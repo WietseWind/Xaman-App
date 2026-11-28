@@ -1,6 +1,57 @@
 # Android fold evidence — #557
 
-## Latest portrait follow-up
+## Full width and height in split mode
+
+[PR #561](https://github.com/WietseWind/Xaman-App/pull/561) fills the actual Android split window on either side,
+at normal text scale. Leaving split restores the existing full-screen phone column. The screen and draft remain mounted.
+
+Final JavaScript source **ddc5bb9c3** uses native implementation **26bb7cf6b**, in the new **5.5.0 (565)** Android binary.
+The two private v11 Debug APKs have identical 32 DEX files and 55 native libraries. Only their private Metro-port
+resource differs. All 1,976 native/config inputs, six implementation files, four restored dependency sources and
+six pinned SDK artifacts match the build seal. The APKs load production JavaScript from private Metro servers;
+[validation.json](validation.json) records each source and runtime hash separately.
+
+| Check | Result |
+|---|---|
+| Final full Jest suite | 4,116 tests and 60 unchanged snapshots pass; 338 active suites; 7 existing skipped tests and 2 skipped suites |
+| Native return regression | Eight caught native layout/retention regressions fail earlier code and pass after the fixes |
+| Java source host | 333 assertions pass against framework doubles; this does not run Android's layout engine |
+| TypeScript, lint, normal commit checks | Pass |
+| Fold native checks | Both split sides and keyboard borders, true width resize, retained draft, full return, first Cancel and isolated sheets pass at the sources listed in the reports |
+| Final PIN return checks | Same Lock/PIN and empty Auth survive split/full return; all keys fit; first Cancel restores Home; setup state/allocation restore |
+| Normal Android | Old/new normal layouts pass; Auth retains its input, Change and static-sheet return checks pass; measured edge differences stay documented |
+| Bounded iPhone | Home, Settings, returned Home and empty Lock are pixel-identical; real password keyboard and first Cancel pass |
+
+Tests found and fixed short-pane padding, focus-scroll timing and outer-padding faults. A true old/new normal-phone
+comparison also found and fixed keypad clipping and Authenticate spacing. A later split-to-full-screen test found
+retained content with **zero native height**. Removing `flexGrow` had reset it to native zero, which overrides
+`flex:1`. Both content wrappers now restore the intended native flex fields explicitly. No scroll reset, delay,
+widget remount or authentication-handler change is used to hide the fault. The same native-grow reset is fixed in Lock, Change Passcode, the setup explanation and static panels. Modern Android BlurView keeps a stable child tree, and the Auth footer explicitly invalidates its cached intrinsic Yoga basis on return. All eight caught regressions have temporal tests; the footer cache also has a probe using the actual pinned Yoga engine.
+
+The [photo manifest](full-pane-20261128/images.json) records unedited PNG hashes and their exact source stages.
+The [original issue comment](https://github.com/WietseWind/Xaman-App/issues/557#issuecomment-7222883965) embeds the
+images side by side. The broader Home/bar/Scanner/Lock-shield checks retain their **1f4** source label; **835**
+repeats keyboard/lifecycle and sheet checks; **cfaa**, **3cfb** and **ddc** repeat their listed affected PIN/overlay transitions. Reports preserve those limits.
+
+The normal Pixel comparison uses old **798** JavaScript with the old v7 native binary, and new JavaScript with v11.
+Home and Settings match exactly. PIN layouts are recorded at **b940/cfaa**, then **3cfb** repeats all three BlurView callers and Auth mode retention. Final **ddc** repeats the remaining affected mode transitions. Each report keeps its actual source label. Lock and Change Passcode have 1-pixel shifts;
+the disabled password button edge differs by 1–2 pixels. All tested targets fit. These small differences are disclosed,
+not presented as full pixel equality. See [normal-android.json](full-pane-20261128/normal-android.json).
+
+The iPhone comparison uses production components at **798** and **0aca**, synthetic data and a common older
+**5.4.0 (442)** simulator native base. Its password field differs vertically by one physical pixel and remains visible.
+Later changes are excluded from the iOS runtime path by the [source audit](full-pane-20261128/source-audit.json).
+This is not a current full-native iOS build or full wallet E2E test.
+
+Use [TESTING.md](TESTING.md) for target Galaxy/One UI QA. Keep #557 open for that hardware check. Android controls
+physical display rotation; the app requests portrait. Older Galaxy models can lack the public hinge interface.
+No physical NFC/camera, funded signing or Release-performance result is claimed. SDK recovery [#560](https://github.com/WietseWind/Xaman-App/pull/560)
+is already merged into `release/5.5.0`; include it when making a clean build of #561, for example with the PR merge preview.
+This PR does not change the SDK version. PR #561 remains unmerged. The original `16kb` folder is unchanged.
+
+The sections below retain the earlier portrait and window stages. Their source labels and limits apply to those stages.
+
+## Earlier portrait follow-up
 
 Source `2b72e6055c05e2ac2f2fd9e2b71a08f2759f0c64` requests portrait from the Android fold Activity,
 normal screens and early overlays. Both documented OEM orientation opt-outs are false at application level;
@@ -35,7 +86,7 @@ A public dummy value remained in both the same native input and the same overlay
 real keyboard; Back/Cancel returned empty Home. No Authenticate/sign action or typed screenshot was used.
 This is a text-retention/refocus pass, not a claim that focus or the IME stays open through rotation.
 
-The requested full-pane split layout remains separate pending work.
+At this earlier portrait stage, full-pane split layout was still pending. The later results are above.
 
 ## Earlier fold and input validation
 
@@ -163,4 +214,4 @@ with no animation leash. No app geometry compensation or source-cause claim was 
 
 No Samsung hardware, physical camera/NFC, funded transaction, iOS build or Release-performance result is claimed.
 The pinned SDK recovery is separate [PR #560](https://github.com/WietseWind/Xaman-App/pull/560); review it before a
-clean build of [PR #561](https://github.com/WietseWind/Xaman-App/pull/561). Both PRs remain open for review.
+clean build of [PR #561](https://github.com/WietseWind/Xaman-App/pull/561). Both PRs were open at this earlier stage; #560 has since merged into `release/5.5.0`.

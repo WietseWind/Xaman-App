@@ -65,22 +65,91 @@ landscape window. A fresh
 leaves those fields undefined so Android can update them. The existing font-scale and English-locale policies
 remain intact; no extra window polling or React Native cache patch is added.
 
-Every registered screen stays mounted in one phone column. The column is on the right of the current app window;
-it fits down when the window is smaller. The native bottom-tab container follows that same visible width and
-keeps its existing height and navigation insets. The free area uses the existing empty `FoldPhoneExtraPanel`.
-Modal and overlay backdrops cover the whole app window; their content stays in the phone column.
+Outside multi-window mode, every registered screen stays mounted in the existing phone column. The column is on
+the right of a wide inner window and fits down when the window is smaller. Its native tab height and navigation
+insets stay under the existing policy. The free area uses the existing empty `FoldPhoneExtraPanel`.
 
-The requested full-width, full-height layout inside either true Android split pane is still pending separate
-geometry work. The current fixed-column split screenshots do not prove that request. Fullscreen use of a wide
-inner display keeps the phone column; split mode must eventually fill its available pane without stretching
-text or controls, with the bottom controls and sheets following the same pane.
+### Full-pane split layout
+
+Native source `26bb7cf6b` publishes the real Activity multi-window flag, current window bounds and window-local top system inset in DP, with a
+process-monotonic revision. `Activity.isInMultiWindowMode()` is the authority: screen shape, model name and hinge
+state do not identify a split window. Cold constants, the UI-thread getter and events carry the same snapshot.
+On Android below API 30, missing root insets are unknown: no new snapshot is published until they arrive. The last valid snapshot/revision remains intact; a measured zero inset is still accepted.
+
+Activity configuration/multi-window/resume callbacks and a final decor layout listener refresh it without timers
+or inset-listener replacement. The existing inset callback also refreshes the atomic snapshot, so a same-size pane move can update its top spacing. Destroyed or replaced Activities and invalidated React modules cannot publish.
+
+JavaScript source `ddc5bb9c3` fills the measured pane at scale 1 when that flag is true. Text and controls keep
+their normal proportions. The native bar follows the global snapshot width, not a detached screen's old frame.
+A wide top/bottom split is still `FoldPhone.mode='split'`; it does not become an open inner display by aspect ratio.
+Leaving split restores the normal column while keeping the same screen and input instances.
+
+One shared native subscription/query serves all mounted screens. Revision checks reject stale Promise replies;
+query bursts coalesce, subscription leases are owned independently, and the last release cancels late work. A new
+screen reconciles the current cached snapshot before it can publish an old bar width. Delayed RN Dimensions events
+cannot overwrite a newer native snapshot. Local `onLayout` still supplies the actual content height after tabs and
+insets. Old binaries without `supportsAndroidMultiWindowLayout` retain the previous fixed-column behavior.
+
+Only in actual split mode, the shared Header uses a 56dp height and the current local top inset; the Footer uses the pane width. This avoids a cached portrait header consuming the short landscape form viewport. The focused-input scroll clearance is capped to keep the complete field and its rounded wrapper inside that viewport. Same-height width or origin changes also invalidate its old focus measurement. Normal full-screen Android and iOS retain their previous Header/Footer style paths.
+
+Full-pane focused fields are measured relative to the outer native scroll view's shadow layout. Their scroll
+target is absolute and includes the native content placement caused by outer padding. Measuring relative to the
+inner content alone omits that padding and can leave a field below the visible boundary.
+Android can scroll a focused child itself while JavaScript waits for keyboard padding. Adding a stale relative
+measurement to the latest offset counted that movement twice and clipped the field. Content-relative coordinates
+avoid that race. The request also checks focus, scroll ref, layout, scale and pane mode before applying the result.
+A same-scale mode change schedules a replacement measurement; hide and unmount cancel late work. Normal scrolling
+keeps its existing formula. The current-ref identity guard also cancels work for a replaced normal Android scroll
+ref; native comparison covers the normal-phone flows recorded in the validation report.
+
+Cards, token rows and static form sheets use the actual pane width. Cards and panels measure their real viewport
+origin and intersect it with current native keyboard geometry. They cap content above the IME and scroll focused
+inputs inside that space; the former whole-card translation is disabled only in full-pane mode. The input subtree
+stays mounted across entry, resize and return. Plain scrolling is opt-in for audited static panels; caller-owned
+lists keep their own scroll tree. Geometry observers exist only while the pane needs keyboard work, and hide,
+resize, close and unmount invalidate late measurements.
+
+The six virtual PIN entry forms share measured slots. Pane keys target at least 44dp before physical-pixel rounding, with compact dots and a 232dp minimum pad; shorter bodies scroll. Stable, capability-gated wrappers preserve the same PIN/key subtree through a mode change. Normal new-Android wrappers are inert and retain original flex/intrinsic sizing; iOS and old native builds keep their original native tree. Authentication, input, biometric and routing handlers are unchanged. Compact padding overrides each edge explicitly: a generic `padding` value cannot replace the existing axis-specific styles.
+
+Normal secret-number callers keep the original keypad width, including its outer touch areas, and intrinsic
+height. The full-height Authenticate card keeps a bounded zero-basis flex allocation through each scroll layer;
+grow-only content changed the old header/footer spacing. True old/new normal-phone captures caught both faults.
+
+Retained native content also needs explicit flex restoration on return from a pane. Android RN resets a removed
+`flexGrow` property to zero; Yoga gives that explicit value priority over `flex:1`. A native Import test confirmed
+an outer height of 522.67dp, inner height zero and scroll offset zero. The corrected content keeps growth at one,
+and the keyboard-aware inner view explicitly restores its normal grow/shrink/basis fields. iOS and older binaries
+keep their original props. This uses no remount, delay or scroll reset. Temporal tests use the actual RN prop
+diff payload and the pinned native setter/Yoga resolution rules; device tests separately verify visible keys.
+
+The same native reset applied to the Lock and Change Passcode bodies, setup explanation and static panel content.
+Lock/Change now override positive `flex` directly in a pane, so normal growth returns without removing an explicit
+grow property. Setup and static panels retain explicit normal growth. The source audit checks every mode-dependent
+grow declaration; entry/Slot views without a positive normal flex base are recorded separately as safe cases.
+
+Authenticate's unchanged footer also kept its intrinsic button basis after the parent returned from an
+intrinsic pane height to a fixed normal height. Native shadow frames showed a 19.81dp transfer from the header
+to the footer. A small model using the actual pinned Yoga sources reproduces that cache result. Explicit normal
+`flexBasis:0` and pane `flexBasis:auto` dirty the footer's cache on mode change, restoring the original allocation.
+The existing positive `flex:1` has the same zero basis on a cold normal mount. This change is gated to capable
+Android builds; iOS and older binaries keep their original footer props.
+
+Modal and overlay backdrops cover the available window. Full-pane blur uses the actual unscaled pane dimensions;
+normal wide-inner backdrops continue to cover both the column and free area. Earlier fixed-column split photos are
+historical evidence, not screenshots of the new full-pane behavior. Native acceptance for the new source is
+recorded separately in `repro/issue-557/validation.json`.
 
 Android blur backdrops are bounded to that window. An adaptive native layout flag preserves Yoga's positions
 instead of letting Android's `FrameLayout` replace them. Controls remain descendants of the blur view, so the
 native blur capture excludes them instead of drawing a blurred copy behind the controls. The blur cancels the
 column scale so its bitmap samples the visible window at its actual size; its React content keeps the column
-scale. The large iOS backdrop bleed does not become an Android bitmap. Ordinary full-size phone and iOS blur trees
-retain the existing path; the native Android layout flag defaults to the original behaviour.
+scale. The large iOS backdrop bleed does not become an Android bitmap. iOS and older native binaries retain their
+existing blur tree. Capable Android builds keep the same transparent outer/inner wrappers even when an ordinary
+phone's surround context becomes undefined, so entering or leaving split cannot replace the PIN controls.
+Normal mode applies the legacy root style once and keeps the native child-layout flag false. Edge-filled Lock
+uses its actual parent bounds; only intrinsic roots need the existing screen-size fallback. Auth, Lock and
+CriticalProcessing are the three callers covered by this change. Native comparison checks their normal layout;
+the native Android flag still defaults to the original behaviour.
 
 New Android builds also wrap ordinary phone screens so a later split-screen entry can resize without replacing
 the screen. At full size those transparent views retain the existing sizes. A cold start or JavaScript reload in
@@ -180,7 +249,7 @@ layout engine. Real emulator screenshots, native bounds and actual taps are requ
 
 These portrait checks define acceptance for source `2b72e6055`; recorded build and native results are in
 `repro/issue-557/validation.json`. Distinguish a physical quarter-turn from an automatic app-forced display turn,
-and record split behavior separately. Full-pane split acceptance remains pending the geometry change above.
+and record split behavior separately. The full-pane native acceptance results are recorded separately from the earlier portrait/window stages.
 
 The test emulator uses Android's stock Pixel Fold display/state mechanism, with separate cover and inner displays.
 One task-only profile has a narrow cover (884 × 2208 px) and an inner display (1768 × 2208 px). Its vendor hinge

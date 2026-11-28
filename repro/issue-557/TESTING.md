@@ -1,12 +1,12 @@
 # Android fold handover — #557
 
 Review [PR #561](https://github.com/WietseWind/Xaman-App/pull/561) against the one-phone-column decisions in
-[#544](https://github.com/WietseWind/Xaman-App/issues/544). The PR targets `release/5.5.0`, build 561.
+[#544](https://github.com/WietseWind/Xaman-App/issues/544). The PR targets `release/5.5.0`, build 565.
 Use a new native Android build. An OTA update alone cannot enable the window behaviour.
 
 The separate [SDK recovery PR #560](https://github.com/WietseWind/Xaman-App/pull/560) preserves the pinned Tangem
-files and checks clean recovery. Review and merge that build change before making a clean build of #561.
-Neither PR has been merged by this task.
+files and checks clean recovery. It is merged into `release/5.5.0`; include that change when making a clean build
+of #561. PR #561 remains unmerged.
 
 ## Portrait policy to verify
 
@@ -26,10 +26,20 @@ OS-selected display orientation. This temporary opt-out ends when targeting API 
 sw600dp. See the [Activity orientation contract](https://developer.android.com/guide/topics/manifest/activity-element#screen)
 and [Android 16 policy](https://developer.android.com/develop/adaptive-apps/guides/app-orientation-aspect-ratio-resizability).
 
-The request to fill the full available width and height of either split pane is **pending separate geometry
-work**. Existing split photos show the fixed-column layout and do not establish the requested full-pane result.
-Keep normal padding and system insets, preserve the shape of text and controls, and use the same pane for content,
-bottom controls and sheets when that change is implemented. Fullscreen wide inner displays keep the phone column.
+## Full-pane split policy
+
+Native `26bb7cf6b` and JavaScript `ddc5bb9c3` use the actual multi-window flag and revisioned window bounds. The pane
+fills its full available width and height at scale 1, with normal padding/system insets and native tab height.
+Cards and static forms use the measured keyboard boundary and scroll; caller-owned lists stay unwrapped. The split-only Header is 56dp with the live local system inset, and the Footer fills the pane.
+Check the complete Name field, not just its caret, after the first real focus in the shortest pane. The Header Back button must also stay below the actual system status area.
+Check the destination-tag sheet's complete native field and rounded border after the first focus, after typing
+public test text, and after a resize/refocus. Full-pane scrolling uses outer native shadow-layout coordinates,
+including scroll padding, so a concurrent Android focus scroll cannot be counted twice. After hiding the keyboard, scroll the form body to reach Header
+Cancel where needed; starting a gesture inside the input can focus it again and is not a body-scroll check.
+Fullscreen wide inner displays restore the existing phone column. Older binaries retain their earlier path.
+
+Earlier v5/v6/v7 split photos show the fixed column. Use the separately labeled full-pane source and captures in
+[validation.json](validation.json) for this change; the matrix below is also the target-hardware acceptance list.
 
 The checks below define acceptance work. Recorded results are in [validation.json](validation.json); the gallery's
 earlier test stages remain scoped to their recorded source and APKs. The stock API 36 control retained a
@@ -45,6 +55,8 @@ update; the new fold layout does not activate there. Do not treat the emulator a
 
 Use a spare, unfunded test account. Keep secrets, passcodes and device IDs out of screenshots and issue logs.
 
+Check the whole native screen for OS prompts, the keyboard and transition surfaces before capture. An app-only accessibility tree can list controls while a system alert covers them. Check actual app and field/key bounds: zero or negative clipped bounds do not establish a usable control. Layout tests must use the real production padding-axis declarations and native text heights; a simplified style mock can conceal an overflow.
+
 ## Required hardware checks
 
 | Flow | Actions | Pass condition |
@@ -55,11 +67,17 @@ Use a spare, unfunded test account. Keep secrets, passcodes and device IDs out o
 | Live fold | Open and close on Home, Settings and a sheet; repeat after cold cover and cold inner starts | Actual fullscreen portrait display restores; same account and screen; no input or draft loss |
 | Rotation | Turn the open device in each supported direction outside split mode | Record actual display/window orientation; longer physical side remains height where the OS honors the request; content and native tabs share one column |
 | Cold landscape → portrait | Start on the short landscape cover, return to portrait, unfold, open another stack screen and return Home | Phone column and native tab width restore; no retained landscape height |
-| Split left/right | Use Android's split action; resize and swap both panes; record actual OS orientation | Current column fits inside the app pane; no late width from a hidden screen. Full-pane width/height acceptance remains pending separate geometry work |
-| Return to full | Leave split with another stack screen open, then return Home | Full width and native tabs restore |
+| Split left/right with keyboard | Use Android's real split action beside Settings; open the same safe form on each side and focus the input | Pane, rows, sheets and native bar fill the real Activity width; field remains above IME; no fixed phone-width strip or forced bounds |
+| Split resize/swap | Keep public draft text and the real keyboard open; move the divider and swap sides | Text and input instance retained; actual width/height update; controls remain reachable; no late measurement or background action |
+| Short password/tag pane | Use both sides of a landscape ordinary phone; focus fields, scroll when needed, hide keyboard and Cancel | Header can be reached; input is visible; first Cancel before focus works; Cancel saves/authenticates/signs nothing |
+| List sheets | Open network/account sheets in both split sizes, scroll their lists, drag/Cancel and reopen | Lists retain their own scroll tree and remain populated/reachable; no nested VirtualizedList or close regression |
+| Return to full | Keep the same form and public draft open; leave split, refocus its input, then return Home | Draft and input instance remain; ordinary full width or fold column and native tabs restore; Cancel saves nothing |
 | Sheets | Open network/account sheets; tap free area, drag down, Cancel/Back | Backdrop covers the full app window; only the intended sheet closes |
-| Lock | Lock while open or in split; tap the free area and tab positions | Nothing behind Lock responds; correct passcode restores the screen |
-| PIN state | Start PIN entry, swap split sides, finish | Entered digits remain; no reset or incorrect unlock |
+| Lock | Lock while open or in either split side; check every keypad target before any digit, then tap free area/tab positions | 0, Delete and all digit keys have positive bounds inside the pane and nominal 44dp targets (record physical-pixel rounding); nothing behind Lock responds; one correct test passcode restores the screen |
+| PIN state and forms | Check Lock, Authenticate, Vault PIN, setup/change PIN and secret-number entry; resize with partial public test input in an inert host | Same PIN/key instances and entered count remain; no reset or unintended callback. Test short slots, long text and the normal-phone allocation; readonly secret display stays unchanged |
+| PIN split → full return | Open empty Import secret numbers and Authenticate; enter real OS split, then return to verified fullscreen without reopening the form | Same mounted widget; all 11 targets visible and whole. Native inner content has positive height, not only a visible outer ScrollView. First Cancel works; no import or authentication action |
+| Lifecycle Lock return | Keep the actual Lock shown during OS pairing mounted while leaving split; check its own targets before entering the correct test passcode | All 11 Lock targets have whole positive bounds; no overlapping rows or zero-height body. Unlock only the actual top Lock; the underlying form and draft remain |
+| Other flex bodies | Keep Change Passcode, setup explanation and a static destination-tag sheet mounted through split and full return | Positive body/content height, same empty state or public draft, no security callback. Normal proportions return; setup image and Go remain reachable |
 | Keyboard | Open Add Contact full size; enter safe draft, resize, focus bottom tag | Field stays above the real keyboard; draft remains; Cancel saves nothing |
 | Refocus | While keyboard is open, move Name → destination tag; dismiss it | Focused field stays visible; padding clears after hide |
 | Fresh split form | Enter split first, open Add Contact, focus Name only, then swipe to the bottom tag with the same keyboard open | Scroll range exists before a lower field has focus; Name does not jump; tag is reachable; Cancel saves nothing |
@@ -83,11 +101,11 @@ Use a spare, unfunded test account. Keep secrets, passcodes and device IDs out o
 | Portrait policy | Native fold request, navigator defaults and early overlays agree; OEM opt-outs are application properties; distinguish actual portrait display bounds from a portrait letterbox |
 | SDK screens | On target hardware, open and close camera, card and identity-verification UI where available; each SDK keeps its own orientation request and returns to usable Xaman screens |
 | Hardware gate | Positive public hinge capability, process-stable phone model, no model-name or aspect-ratio guess |
-| Resizing | Same screen instance and state across changes; native tabs use the global window width |
+| Resizing | Actual native split flag, atomic bounds/revision, stale Promise and mount-cache guards; same screen/input instance; global native tab width |
 | Blur | Bounded bitmap; correct input positions; React controls excluded from capture |
 | Keyboard | Current window coordinates, transformed input height, stale-request cancellation, old-native fallback; invisible observer window cannot receive touches |
 | Theme | Opaque native tab background follows live theme; transparent/default paths retain existing behaviour |
-| Compatibility | Ordinary Android full-size and iOS paths keep their existing formulas and keyboard protocol |
+| Compatibility | Ordinary Android full-size and iOS paths keep their existing formulas and keyboard protocol; replaced scroll refs cancel late work. Compare previous and final code on the same normal-phone profile |
 | SDK recovery | Clean checkout/npm ci/Pod cleanup can recover pinned files; corruption fails clearly |
 
 ## Scope and known limits
@@ -95,7 +113,9 @@ Use a spare, unfunded test account. Keep secrets, passcodes and device IDs out o
 The committed gallery and validation report state the exact APK/source for each test stage. Native tests use
 Android emulators and Debug builds. Direct tag/password overlay checks use programmatic entry into production
 components with synthetic public data; they are not end-to-end Send or signing tests. They do not establish Samsung One UI, physical hinge/camera/NFC behaviour,
-funded transaction results, iOS app behaviour or Release performance.
+funded transaction results or Release performance. A separate bounded iPhone simulator comparison uses production
+components and the same older native base; it is not a full current-native iOS build or wallet E2E test. Its exact
+sources, pixel differences and later Android-only exclusions are recorded separately in the validation report.
 
 An existing developer Reload registration warning was reproduced with the unchanged baseline APK and frozen
 baseline JavaScript. It is not a clean Reload pass. A process kill removed the Android split task, so cold-process
