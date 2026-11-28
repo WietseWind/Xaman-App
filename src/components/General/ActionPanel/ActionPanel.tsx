@@ -75,7 +75,8 @@ const PanePanelContents = ({ children, enabled }: React.PropsWithChildren<{ enab
     return (
         <KeyboardAwareScrollView
             style={AppStyles.flex1}
-            contentContainerStyle={fullPane ? PANE_CONTENT_STYLE : AppStyles.flex1}
+            // Retain explicit native growth when returning to the flex:1 body.
+            contentContainerStyle={fullPane ? PANE_CONTENT_STYLE : [AppStyles.flex1, PANE_CONTENT_STYLE]}
             scrollEnabled={fullPane}
             enabled={fullPane}
             observeKeyboard={fullPane}

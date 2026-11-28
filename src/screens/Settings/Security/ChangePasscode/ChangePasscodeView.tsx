@@ -252,7 +252,7 @@ class ChangePasscodeView extends Component<Props, State> {
                     </View>
                     <View style={[AppStyles.flex8, AppStyles.paddingSml, AppStyles.centerAligned,
                     ...(fullPane ? [{ paddingTop: 8, paddingBottom: 8, paddingLeft: 8, paddingRight: 8,
-                        flexGrow: 1, flexShrink: 0 }] : [])]}>
+                        flex: 1, flexShrink: 0 }] : [])]}>
                         <AndroidPinEntrySlot>{(paneLayout) => <SecurePinInput
                         ref={this.pinInput}
                         virtualKeyboard

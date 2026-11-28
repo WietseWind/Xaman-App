@@ -10,6 +10,32 @@ let mockSupports = false;
 jest.mock('@common/helpers/androidMultiWindow', () => ({
     supportsAndroidMultiWindowLayout: () => mockSupports,
 }));
+jest.mock('@common/helpers/keyboard', () => ({
+    __esModule: true, default: { addListener: jest.fn(), removeListener: jest.fn() },
+}));
+
+const nativePayload = require(
+    'react-native/Libraries/ReactNative/ReactFabricPublicInstance/ReactNativeAttributePayload',
+);
+
+const flexAttributes = { style: { flex: true, flexGrow: true, flexBasis: true } };
+const effectiveNativeFlex = (frames: any[]) => {
+    const native: any = {};
+    frames.forEach((style, index) => {
+        const payload = index === 0 ? nativePayload.create({ style }, flexAttributes)
+            : nativePayload.diff({ style: frames[index - 1] }, { style }, flexAttributes);
+        Object.entries(payload ?? {}).forEach(([key, value]) => {
+            // RN LayoutShadowNode/ViewManagersPropertyCache clear grow to 0;
+            // Yoga node/Node.cpp then prioritizes it over the flex shorthand.
+            native[key] = value === null ? key === 'flexBasis' ? undefined : 0 : value;
+        });
+    });
+    return {
+        grow: native.flexGrow ?? Math.max(0, native.flex ?? 0),
+        basis: native.flexBasis != null && native.flexBasis !== 'auto'
+            ? native.flexBasis : native.flex > 0 ? 0 : 'auto',
+    };
+};
 
 describe('ActionPanel', () => {
     const springCallbacks: Array<(result: { finished: boolean }) => void> = [];
@@ -53,6 +79,33 @@ describe('ActionPanel', () => {
             jest.advanceTimersByTime(50);
         });
     };
+
+    it('restores the actual static-panel content growth after two pane returns', () => {
+        mockSupports = true;
+        const pane = { left: 0, width: 600, height: 400, columnWidth: 600, scale: 1, fullPane: true };
+        const render = (surround?: typeof pane) => (
+            <AndroidWindowSurroundContext.Provider value={surround}>
+                <WrappedActionPanel height={300} scrollableContent><Text>Public content</Text></WrappedActionPanel>
+            </AndroidWindowSurroundContext.Provider>
+        );
+        let tree: renderer.ReactTestRenderer;
+        act(() => { tree = renderer.create(render()); });
+        const contentStyle = () => tree!.root.findByType(KeyboardAwareScrollView).props.contentContainerStyle;
+        const update = (surround?: typeof pane) => act(() => tree!.update(render(surround)));
+        const frames = [contentStyle()];
+        expect(effectiveNativeFlex(frames)).toEqual({ grow: 1, basis: 0 });
+        try {
+            for (let cycle = 0; cycle < 2; cycle++) {
+                update(pane);
+                frames.push(contentStyle());
+                update();
+                frames.push(contentStyle());
+                expect(effectiveNativeFlex(frames)).toEqual({ grow: 1, basis: 0 });
+            }
+        } finally {
+            act(() => tree!.unmount());
+        }
+    });
 
     it('keeps a shifted short pane panel within its actual above-IME bounds', () => {
         const geometry = ActionPanel.getDerivedStateFromProps({

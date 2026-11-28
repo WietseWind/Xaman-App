@@ -229,7 +229,7 @@ class LockOverlay extends Component<Props, State> {
                         style={[
                             AppStyles.flex5,
                             AppStyles.flexEnd,
-                            ...(fullPane ? [{ alignSelf: 'stretch' as const, flexGrow: 1, flexShrink: 0 }] : []),
+                            ...(fullPane ? [{ alignSelf: 'stretch' as const, flex: 1, flexShrink: 0 }] : []),
                         ]}
                     >
                             <Text

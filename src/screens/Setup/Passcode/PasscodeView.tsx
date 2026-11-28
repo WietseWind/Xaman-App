@@ -17,6 +17,7 @@ import { AppScreens } from '@common/constants';
 import { Navigator } from '@common/helpers/navigator';
 import { VibrateHapticFeedback, Toast } from '@common/helpers/interface';
 import { AndroidWindowSurroundContext } from '@common/helpers/androidWindowContext';
+import { supportsAndroidMultiWindowLayout } from '@common/helpers/androidMultiWindow';
 import { AndroidPinEntryScroll, AndroidPinEntrySlot } from '@components/General/SecurePinInput/AndroidPinEntry';
 
 import { PushNotificationsService, StyleService } from '@services';
@@ -312,6 +313,9 @@ class PasscodeSetupView extends Component<Props, State> {
         if (currentStep === Steps.EXPLANATION) {
             return (
                 <View testID="pin-code-explanation-view" style={[AppStyles.flex8, AppStyles.paddingSml,
+                    // A removed native grow becomes zero and overrides flex:8.
+                    ...(!fullPane && supportsAndroidMultiWindowLayout()
+                        ? [{ flexGrow: 8, flexShrink: 0, flexBasis: 0 }] : []),
                     ...(fullPane ? [{ flex: 0, flexGrow: 1, flexShrink: 0, flexBasis: 'auto' as const }] : [])]}>
                     <View style={[AppStyles.centerAligned]}>
                         <Text style={[AppStyles.h5, AppStyles.strong]}>
