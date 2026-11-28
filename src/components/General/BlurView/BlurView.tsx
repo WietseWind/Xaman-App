@@ -1,9 +1,12 @@
 import React, { Component } from 'react';
-import { requireNativeComponent, StyleProp, View, ViewStyle } from 'react-native';
+import { requireNativeComponent, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
 import { AndroidWindowSurroundContext } from '@common/helpers/androidWindowContext';
+import { supportsAndroidMultiWindowLayout } from '@common/helpers/androidMultiWindow';
+import { AppSizes } from '@theme';
 
 const NativeBlurView: any = requireNativeComponent('BlurView');
+const FILL: ViewStyle = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 };
 
 /* Types ==================================================================== */
 interface Props {
@@ -24,6 +27,26 @@ class BlurView extends Component<Props> {
     render() {
         const { blurType, blurAmount, style, contentStyle, children } = this.props;
         const surround = this.context;
+        if (!surround && supportsAndroidMultiWindowLayout()) {
+            const normal = StyleSheet.flatten(style) ?? {};
+            const fallback: ViewStyle = {};
+            // Keep edge-filled roots tied to their actual parent allocation.
+            // Only intrinsic roots (CriticalProcessing) need the screen-size fallback.
+            if (normal.width == null && !(normal.position === 'absolute' &&
+                normal.left != null && normal.right != null)) fallback.width = AppSizes.screen.width;
+            if (normal.height == null && !(normal.position === 'absolute' &&
+                normal.top != null && normal.bottom != null)) fallback.height = AppSizes.screen.height;
+            // Keep the same React parents through split entry/return. The root
+            // style applies once; the legacy native layout still fills its child.
+            return (
+                <View style={[style, fallback]}>
+                    <NativeBlurView blurType={blurType} blurAmount={blurAmount}
+                        preserveReactChildLayout={false} style={FILL}>
+                        <View style={FILL}>{children}</View>
+                    </NativeBlurView>
+                </View>
+            );
+        }
         if (surround) {
             // Bound the native bitmap to this window, not the large iOS bleed.
             // Its adaptive layout flag preserves Yoga's child positions, and

@@ -42,6 +42,7 @@ import { AppStyles, AppSizes } from '@theme';
 import { sideBleedAbsolute } from '@common/helpers/sideSafeArea';
 import { AnimatedAndroidPaneCard } from '@components/General/AndroidPaneCard/AndroidPaneCard';
 import { AndroidWindowSurroundContext } from '@common/helpers/androidWindowContext';
+import { supportsAndroidMultiWindowLayout } from '@common/helpers/androidMultiWindow';
 import { AndroidPinEntrySlot } from '@components/General/SecurePinInput/AndroidPinEntry';
 
 import styles from './styles';
@@ -355,7 +356,13 @@ class AuthenticateOverlay extends Component<Props, State> {
                         </View>
                         <View style={[AppStyles.row, AppStyles.paddingTopSml,
                             ...(fullPane ? [{ paddingTop: 4 }] : [])]}>{this.renderPasscode()}</View>
-                        <View style={[AppStyles.row, AppStyles.flex1, AppStyles.centerContent]}>
+                        <View style={[
+                            AppStyles.row, AppStyles.flex1, AppStyles.centerContent,
+                            // Yoga can retain the pane's intrinsic button basis when
+                            // only its parent becomes bounded. Reset this row's basis.
+                            ...(supportsAndroidMultiWindowLayout()
+                                ? [{ flexBasis: fullPane ? 'auto' as const : 0 }] : []),
+                        ]}>
                             <Button label={Localize.t('global.cancel')} roundedSmall contrast onPress={this.dismiss} />
                         </View>
                     </AnimatedAndroidPaneCard>
