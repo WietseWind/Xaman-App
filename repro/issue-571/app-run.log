@@ -1,0 +1,11 @@
+10:10:24 test node stale: {"mode":"stale","lastClosed":14509823,"frozen":14509823,"connections":9,"counts":{"request:server_info":80,"request:subscribe":21,"request:ledger_entry":11,"request:account_info":28,"request:server_definitions":3,"request:account_obje
+10:12:06 stale for 100 s: app "{\"status\":\"Connected\",\"uri\":\"ws://127.0.0.1:6006\",\"online\":true,\"lastLedger\":14509823,\"secLastContact\":6}" | test node {"mode":"stale","lastClosed":14509857,"frozen":14509823,"connections":13,"counts":{"request:serv
+10:13:07 after the first sign: app "{\"status\":\"Connected\",\"uri\":\"ws://127.0.0.1:6006\",\"online\":true,\"lastLedger\":14509823,\"secLastContact\":34}" | test node {"mode":"stale","lastClosed":14509877,"frozen":14509823,"connections":14,"counts":{"reques
+10:13:54 test node live: {"mode":"live","lastClosed":14509893,"frozen":14509823,"connections":17,"counts":{"request:server_info":104,"request:subscribe":41,"request:ledger_entry":20,"request:account_info":40,"request:server_definitions":4,"request:account_obje
+
+10:17:14.436 MODE slow
+10:18:17.457 MODE live
+10:18:25.469 MODE silent
+10:18:33.476 MODE live
+10:19:03.483 MODE silent
+10:19:23.490 MODE live

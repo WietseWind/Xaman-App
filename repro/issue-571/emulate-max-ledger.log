@@ -1,0 +1,25 @@
+09:32:31 account rffzmLauumdYsmukwroDuYKSUqjc1Jer3L
+09:32:37 --- 1. healthy node
+09:32:37 request 1: Sequence 112975, LastLedgerSequence 112995 (client's last ledger 112975, real validated ledger 112975) -> tesSUCCESS
+09:32:37    blob 120003240001B94F201B0001…213DD0CAD0103D8B  hash DE3122089232683D
+09:32:45 --- 2. the node goes stale: it answers, its validated ledger does not move
+09:32:50 proxy {"mode":"stale","lastClosed":112979,"frozen":112979,"connections":1,"counts":{"request:server_info":7,"request:subscribe":1,"request:account_info":1,"request:submit":1}}
+09:32:50 variant: no sign request in the first 2 minutes of the stale node
+09:32:50 --- 3. waiting 100 s (more than 20 ledgers)
+09:34:30 request B (2 minutes later, same txjson): Sequence 112976, LastLedgerSequence 112999 (client's last ledger 112979, real validated ledger 113009) -> tefMAX_LEDGER
+09:34:30    blob 120003240001B950201B0001…213DD0CAD0103D8B  hash 70C8F7DD8E09B1EF
+09:34:30    same bytes as A0: true
+09:35:01 request B2 (30 s later, same txjson): Sequence 112976, LastLedgerSequence 112999 (client's last ledger 112979, real validated ledger 113018) -> tefMAX_LEDGER
+09:35:01    blob 120003240001B950201B0001…213DD0CAD0103D8B  hash 70C8F7DD8E09B1EF
+09:35:01    same bytes as B: true
+09:35:01 client state {"online":true,"last":112979,"secLastContact":0}
+09:35:01 connection events while stale: 4 09:32:33 online | 09:32:59 close | 09:32:59 offline | 09:33:02 online
+09:35:01 --- 4. the node is healthy again
+09:35:10 request C (node healthy again, same txjson): Sequence 112976, LastLedgerSequence 113041 (client's last ledger 113021, real validated ledger 113021) -> tesSUCCESS
+09:35:10    blob 120003240001B950201B0001…213DD0CAD0103D8B  hash 4C040EFC12948B96
+09:35:10    same bytes as A0: false
+09:35:10 --- 5. a stalling websocket: open, and silent
+09:35:50 request D on a silent socket after 40 s: no signature (Call timeout after 40 seconds)
+09:35:50 connection events while silent: 09:35:18 close | 09:35:18 offline
+09:35:50 proxy {"mode":"live","lastClosed":113021,"frozen":112979,"connections":3,"counts":{"request:server_info":12,"request:subscribe":2,"request:account_info":5,"request:submit":4,"dropped-ledgerClosed":38,"dropped-request":2,"dropped-message":2}}
+EXIT 0
