@@ -1,0 +1,15 @@
+10:41:51 patch: "sent to the test node (two nodes)"
+10:42:14 two nodes, healthy: app "{\"status\":\"Connected\",\"uri\":\"ws://127.0.0.1:6006\",\"online\":true,\"lastLedger\":14510459,\"fresh\":true}" | test node {"mode":"live","lastClosed":14510459,"f
+10:42:42 stale for 20 s: app "{\"status\":\"Connected\",\"uri\":\"ws://127.0.0.1:6006\",\"online\":true,\"lastLedger\":14510461,\"fresh\":true}" | test node {"mode":"stale","lastClosed":14510468,"froz
+10:44:04 stale for 100 s: app "{\"status\":\"Connected\",\"uri\":\"wss://xahau-test.net\",\"online\":true,\"lastLedger\":14510495,\"fresh\":true}" | test node {"mode":"stale","lastClosed":14510472,"fr
+10:44:35 patch: "sent to the test node (one node)"
+10:44:50 one node, healthy: app "{\"status\":\"Connected\",\"uri\":\"ws://127.0.0.1:6006\",\"online\":true,\"lastLedger\":14510511,\"fresh\":true}" | test node {"mode":"live","lastClosed":14510511,"fr
+10:46:03 one node, stale for 70 s: app "{\"status\":\"Disconnected\",\"uri\":\"ws://127.0.0.1:6006\",\"online\":true,\"lastLedger\":14510511,\"fresh\":false}" | test node {"mode":"stale","lastClosed":
+10:47:01 after the refused sign: app "{\"status\":\"Connecting\",\"uri\":\"ws://127.0.0.1:6006\",\"online\":false,\"lastLedger\":0,\"fresh\":false}" | test node {"mode":"stale","lastClosed":14510554,"
+10:47:18 test node live (planned): {"mode":"live","lastClosed":14510560,"frozen":14510511,"connections":36,"counts"
+10:41:50.481 MODE live
+10:42:20.828 MODE stale (validated ledger stays 14510461)
+10:44:34.322 MODE live
+10:44:51.602 MODE stale (validated ledger stays 14510511)
+10:47:18.882 MODE live
+10:47:35.523 client 36: submit result tesSUCCESS (TrustSet, Sequence 849347779, LastLedgerSequence 14510585, real validated ledger 14510565, hash B4993C5CBD5B4035)

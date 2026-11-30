@@ -11,4 +11,5 @@ meant to be merged.
 | `margins.js`, `margins.log` | How far apart validated ledgers arrive: healthy, slow connection, short drops |
 | `issue571.feature`, `issue571-steps.js`, `cdp571.js` | The same fault in the real app (Debug build, iOS simulator, Xahau Testnet) |
 | `app-run.log` | What the app knew about its node, and what the node answered to the submit |
-| `*.png` | The app during that run |
+| `issue571-fixed.feature`, `app-run-fixed.log`, `fixed-*.png` | The same run with the fix: two nodes (the app goes to the next node), one node (not "Connected", a signature waits and is refused, then goes on when the node is healthy again) |
+| the other `*.png` | The app during the run without the fix |

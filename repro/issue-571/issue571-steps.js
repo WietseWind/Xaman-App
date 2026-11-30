@@ -18,17 +18,40 @@ const cdp = (expression) => execFileSync('node', [path.join(DIR, 'cdp571.js'), e
 }).toString().trim();
 const note = (line) => fs.appendFileSync(path.join(DIR, 'app-notes.log'), `${new Date().toISOString().slice(11, 19)} ${line}\n`);
 
-const PATCH = `(() => { const NS = M('services/NetworkService').default; let fresh = false; if (!NS.__issue571) { const orig = NS.normalizeEndpoint; NS.normalizeEndpoint = (e) => (/xahau-test\\.net/.test(e) ? 'ws://127.0.0.1:6006' : orig(e)); NS.__issue571 = true; fresh = true; } const s = NS.connection ? NS.connection.getState() : {}; const onTestNode = /127\\.0\\.0\\.1:6006/.test(String(s.server && s.server.uri)); if (!onTestNode) NS.renewConnection(); return fresh ? 'sent to the test node' : (onTestNode ? 'on the test node' : 'connecting to the test node again'); })()`;
-const STATE = `(() => { const NS = M('services/NetworkService').default; const s = NS.connection ? NS.connection.getState() : {}; return JSON.stringify({ status: NS.status, uri: s.server && s.server.uri, online: s.online, lastLedger: s.ledger && s.ledger.last, secLastContact: s.secLastContact && Math.round(s.secLastContact) }); })()`;
+// The app goes to the test node in place of the node of Xahau Testnet. With `two`, the network has a second
+// node (the real one, healthy): what the app does with a stale first node when there is a next node.
+const patch = (two) => `(() => { const NS = M('services/NetworkService').default; const want = ${two ? 'true' : 'false'}; if (!NS.__issue571) { NS.__issue571 = { normalize: NS.normalizeEndpoint, getNetwork: NS.getNetwork, mode: undefined }; } const o = NS.__issue571; NS.normalizeEndpoint = (e) => (e === 'wss://xahau-test.net' ? 'ws://127.0.0.1:6006' : e === 'wss://second.test' ? 'wss://xahau-test.net' : o.normalize(e)); NS.getNetwork = want ? (() => { const real = o.getNetwork(); return new Proxy(real, { get: (t, k) => { if (k === 'nodes') return [{ endpoint: 'wss://xahau-test.net' }, { endpoint: 'wss://second.test' }]; if (k === 'defaultNode') return { endpoint: 'wss://xahau-test.net' }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }); }) : o.getNetwork; const changed = o.mode !== want; o.mode = want; const s = NS.connection ? NS.connection.getState() : {}; const uri = String(s.server && s.server.uri); const onTestNode = /127\\.0\\.0\\.1:6006/.test(uri) || (want && /xahau-test\\.net/.test(uri) && NS.__issue571.left); if (changed || !onTestNode) { if (NS.resetLedgerFreshness) NS.resetLedgerFreshness(); NS.renewConnection(); return 'sent to the test node (' + (want ? 'two nodes' : 'one node') + ')'; } return 'on the test node set-up'; })()`;
+let twoNodes = false;
+const STATE = `(() => { const NS = M('services/NetworkService').default; const s = NS.connection ? NS.connection.getState() : {}; return JSON.stringify({ status: NS.status, uri: s.server && s.server.uri, online: s.online, lastLedger: s.ledger && s.ledger.last, fresh: NS.isLedgerFresh ? NS.isLedgerFresh() : 'n/a' }); })()`;
 
-Then('the app connects to Xahau Testnet through the test node', { timeout: 120000 }, async () => {
-    note(`patch: ${cdp(PATCH)}`);
+const useTestNode = async () => {
+    note(`patch: ${cdp(patch(twoNodes))}`);
     for (let i = 0; i < 30; i++) {
         await sleep(2000);
         const state = cdp(STATE);
-        if (/127\.0\.0\.1:6006/.test(state) && /\\"online\\":true/.test(state)) { note(`connected: ${state}`); return; }
+        if (/\\"online\\":true/.test(state)) { note(`connected: ${state}`); return; }
     }
     throw new Error(`the app is not on the test node: ${cdp(STATE)}`);
+};
+
+Then('the app connects to Xahau Testnet through the test node', { timeout: 120000 }, async () => {
+    twoNodes = false;
+    await useTestNode();
+});
+
+Then('the app has the test node as its first node, and a healthy node as its second', { timeout: 120000 }, async () => {
+    twoNodes = true;
+    await useTestNode();
+});
+
+// the app can be started again between scenarios: it then has to go to the test node again
+Then('the app keeps its test node set-up', { timeout: 120000 }, async () => {
+    const state = cdp(`(() => { const NS = M('services/NetworkService').default; return String(!!NS.__issue571); })()`);
+    if (!/true/.test(state)) await useTestNode();
+});
+
+Then('the test node goes {string} in {int} seconds', async (mode, seconds) => {
+    setTimeout(() => { get(`http://127.0.0.1:6007/mode/${mode}`).then((body) => note(`test node ${mode} (planned): ${body.trim().slice(0, 80)}`), () => undefined); }, seconds * 1000);
 });
 
 Then('the test node goes {string}', async (mode) => {
