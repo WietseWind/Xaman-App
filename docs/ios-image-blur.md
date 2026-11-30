@@ -14,8 +14,9 @@
 - What was after the buffer decided the result: nothing (most phones, most tile sizes), or a crash a moment later in
   code that has no relation to the blur (the image scaler, the Objective-C runtime).
 - On a phone with a 382 point layout (the iPhone Duo with its tab bar on a side) the tile is 165 points wide, the icon
-  is 495 pixels, and the buffer ends 480 bytes before the end of its memory pages: the write left the allocation.
-  The app crashed there when the xApps tab showed an xApp with a grey icon.
+  is 495 pixels, and the write went into memory that other code used (in one crash report: 492 bytes into the next,
+  read-only memory region). The app crashed there when the xApps tab showed an xApp with a grey icon. On an iPhone 12
+  (other tile size) the same steps gave no crash.
 
 ## The fix
 
