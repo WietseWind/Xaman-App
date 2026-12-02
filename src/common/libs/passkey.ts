@@ -42,6 +42,8 @@ export enum PasskeyErrors {
     LARGE_BLOB_NOT_SUPPORTED = 'LARGE_BLOB_NOT_SUPPORTED',
     // another create or get is open
     IN_PROGRESS = 'IN_PROGRESS',
+    // the time limit of the settings (timeoutMs) passed; the module closed the sheet and ended the request
+    TIMED_OUT = 'TIMED_OUT',
     // anything else; the message has the native detail
     FAILED = 'FAILED',
 }
@@ -55,10 +57,19 @@ export interface PasskeyNativeError {
     code?: number;
     description?: string;
     failureReason?: string;
-    underlying?: { domain?: string; code?: number; description?: string; failureReason?: string };
-    // Android: the type of the Credential Manager exception, and its message
+    debugDescription?: string;
+    // the other entries of the error's userInfo: texts, numbers, errors (as below), lists of these
+    userInfo?: Record<string, unknown>;
+    // NSUnderlyingErrorKey: the same values, to a depth of 4
+    underlying?: PasskeyNativeError;
+    // NSMultipleUnderlyingErrorsKey
+    underlyingErrors?: PasskeyNativeError[];
+    // Android: the type of the Credential Manager exception (not there for another exception), its message,
+    // its class, and the class and message of each cause
     type?: string;
     message?: string;
+    class?: string;
+    causes?: { class?: string; message?: string }[];
 }
 
 export class PasskeyError extends Error {
@@ -118,10 +129,27 @@ export interface PasskeyExtensionsInput {
 //   'any'           both in one sheet
 export type PasskeyAuthenticators = 'platform' | 'security-key' | 'any';
 
-export interface PasskeyCreateSettings {
-    // Without it: 'security-key' when the options have authenticatorAttachment 'cross-platform', else 'platform'
+// What to do with an extension (prf, largeBlob read / write) that a kind of authenticator cannot do on this OS:
+//   'fail' (the default)  end before any sheet with PRF_NOT_SUPPORTED / LARGE_BLOB_NOT_SUPPORTED, so that a flow
+//                         that needs the extension never ends with a passkey without it
+//   'skip'                send each kind the extensions it can do; the result names the ones that were left out
+//                         for the kind that answered (skippedExtensions)
+// largeBlob support 'preferred' is always 'skip' and 'required' is always 'fail' (WebAuthn).
+// iOS only: on Android the passkey provider gets the whole request and decides.
+export type PasskeyUnsupportedExtensions = 'fail' | 'skip';
+
+export interface PasskeyCommonSettings {
+    // Which kind of authenticator (see PasskeyAuthenticators)
     authenticators?: PasskeyAuthenticators;
+    // A time limit in milliseconds. When it passes, the module closes the system sheet and the call rejects with
+    // TIMED_OUT, also when the system does not answer. Not on Android 9 to 13 (see Passkey.cancel).
+    timeoutMs?: number;
+    unsupportedExtensions?: PasskeyUnsupportedExtensions;
 }
+
+// authenticators without a value: 'security-key' when the options have authenticatorAttachment 'cross-platform',
+// else 'platform'
+export type PasskeyCreateSettings = PasskeyCommonSettings;
 
 // PublicKeyCredentialCreationOptionsJSON
 export interface PasskeyCreationOptions {
@@ -151,12 +179,11 @@ export interface PasskeyRequestOptions {
     extensions?: PasskeyExtensionsInput;
 }
 
-export interface PasskeyGetSettings {
+// authenticators: iOS, default 'platform'. On Android the sheet of the provider offers what it has.
+export interface PasskeyGetSettings extends PasskeyCommonSettings {
     // Do not offer a passkey on another device (QR code): when this device has no passkey for the request, end
     // with NO_CREDENTIAL and show no sheet. Platform passkeys only.
     preferImmediatelyAvailableCredentials?: boolean;
-    // iOS: which kind to ask (default 'platform'). Android: the sheet of the provider offers what it has.
-    authenticators?: PasskeyAuthenticators;
 }
 
 export interface PasskeyExtensionsOutput {
@@ -193,6 +220,9 @@ export interface PasskeyRegistrationResponse {
         publicKeyAlgorithm?: number;
     };
     clientExtensionResults: PasskeyExtensionsOutput;
+    // Not a WebAuthn field (iOS, unsupportedExtensions 'skip' or largeBlob 'preferred'): the extensions of the
+    // request that the authenticator that answered did not get, because it cannot do them on this OS version
+    skippedExtensions?: string[];
 }
 
 // AuthenticationResponseJSON
@@ -208,6 +238,9 @@ export interface PasskeyAuthenticationResponse {
         userHandle?: Base64UrlString;
     };
     clientExtensionResults: PasskeyExtensionsOutput;
+    // Not a WebAuthn field (iOS, unsupportedExtensions 'skip' or largeBlob 'preferred'): the extensions of the
+    // request that the authenticator that answered did not get, because it cannot do them on this OS version
+    skippedExtensions?: string[];
 }
 
 /* base64url ==================================================================== */
@@ -585,6 +618,26 @@ const normalizeError = (error: any, operation: 'create' | 'get'): PasskeyError =
     );
 };
 
+// The settings both calls share, checked. Only values that are given go to native.
+const commonSettings = (settings?: PasskeyCommonSettings | null): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    if (isGiven(settings?.timeoutMs)) {
+        const { timeoutMs } = settings!;
+        if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+            throw invalid('timeoutMs is not a number above 0');
+        }
+        out.timeoutMs = Math.round(timeoutMs);
+    }
+    if (isGiven(settings?.unsupportedExtensions)) {
+        const { unsupportedExtensions } = settings!;
+        if (unsupportedExtensions !== 'fail' && unsupportedExtensions !== 'skip') {
+            throw invalid('unsupportedExtensions is not fail or skip');
+        }
+        out.unsupportedExtensions = unsupportedExtensions;
+    }
+    return out;
+};
+
 // The request as the native modules get it. Android reads the kind of authenticator from
 // authenticatorSelection.authenticatorAttachment (iOS from the settings): set it to what was asked.
 const creationRequest = (options: PasskeyCreationOptions, authenticators: PasskeyAuthenticators): string => {
@@ -681,19 +734,26 @@ export const Passkey = {
     },
 
     /**
-     * Close the system sheet of an open create or get. That call then rejects with CANCELLED.
-     * No effect when nothing is open. Never rejects.
-     * Android: while the sheet is open React Native runs no JS timers, so call this from an event, not a timer.
+     * Close the system sheet of an open create or get. That call then rejects with CANCELLED, also when the
+     * system does not answer (the module ends the request itself after a short time).
+     *
+     * True: the open request is ended. False: nothing is open, or the sheet cannot be closed: on Android 9 to 13
+     * the sheet is the one of Google Play services, and the request stays open until the user ends it (a passkey
+     * the user makes in that sheet is then not lost).
+     * Never rejects.
+     * Android: while the sheet is open React Native runs no JS timers, so call this from an event, or give the
+     * request a time limit (timeoutMs).
      */
-    cancel: async (): Promise<void> => {
+    cancel: async (): Promise<boolean> => {
         try {
             const nativeModule = getNativeModule();
             if (nativeModule && typeof nativeModule.cancel === 'function') {
-                await nativeModule.cancel();
+                return (await nativeModule.cancel()) === true;
             }
         } catch {
             // ignore
         }
+        return false;
     },
 
     /**
@@ -705,6 +765,7 @@ export const Passkey = {
     ): Promise<PasskeyRegistrationResponse> => {
         const authenticators = creationAuthenticators(options, settings);
         validateCreationOptions(options, authenticators);
+        const common = commonSettings(settings);
 
         const nativeModule = getNativeModule();
         if (!nativeModule) {
@@ -713,7 +774,10 @@ export const Passkey = {
 
         let result;
         try {
-            result = await nativeModule.create(creationRequest(options, authenticators), { authenticators });
+            result = await nativeModule.create(creationRequest(options, authenticators), {
+                authenticators,
+                ...common,
+            });
         } catch (error) {
             throw normalizeError(error, 'create');
         }
@@ -732,6 +796,7 @@ export const Passkey = {
         if (!AUTHENTICATORS.includes(authenticators)) {
             throw invalid('authenticators is not platform, security-key or any');
         }
+        const common = commonSettings(settings);
 
         const nativeModule = getNativeModule();
         if (!nativeModule) {
@@ -743,6 +808,7 @@ export const Passkey = {
             result = await nativeModule.get(JSON.stringify(options), {
                 authenticators,
                 preferImmediatelyAvailable: settings?.preferImmediatelyAvailableCredentials === true,
+                ...common,
             });
         } catch (error) {
             throw normalizeError(error, 'get');

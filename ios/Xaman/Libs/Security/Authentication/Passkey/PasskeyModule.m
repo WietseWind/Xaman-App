@@ -54,8 +54,9 @@ RCT_EXPORT_METHOD(isLargeBlobSupported:(RCTPromiseResolveBlock)resolve
 RCT_EXPORT_METHOD(cancel:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
-  [Passkey cancel];
-  resolve(nil);
+  [Passkey cancel:^(BOOL ended) {
+    resolve(@(ended));
+  }];
 }
 
 RCT_EXPORT_METHOD(create:(NSString *)requestJson

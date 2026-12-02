@@ -22,8 +22,18 @@ await Passkey.isPrfSupported();        // boolean, never rejects
 await Passkey.isLargeBlobSupported();  // boolean, never rejects
 const registration = await Passkey.create(creationOptions, { authenticators: 'platform' });
 const assertion = await Passkey.get(requestOptions, { preferImmediatelyAvailableCredentials: true });
-await Passkey.cancel();                // closes the open system sheet; that call rejects with CANCELLED
+const ended = await Passkey.cancel();  // closes the open system sheet; that call rejects with CANCELLED
 ```
+
+Settings (the second value of `create` and `get`). They are JS values, so a flow can change them without a new app
+binary:
+
+| Setting | Meaning |
+| --- | --- |
+| `authenticators` | `'platform'` (default), `'security-key'` or `'any'`: see "Which authenticator". |
+| `timeoutMs` | A time limit. When it passes, the module closes the sheet and the call rejects with `TIMED_OUT`, also when the system does not answer. See "One request at a time". |
+| `unsupportedExtensions` | `'fail'` (default) or `'skip'`: see "Extensions an authenticator cannot do". iOS only. |
+| `preferImmediatelyAvailableCredentials` | `get` only: do not offer a passkey on another device; with no passkey on this device end with `NO_CREDENTIAL` and show no sheet. |
 
 The options and the results are WebAuthn JSON (WebAuthn level 3): `create` takes
 `PublicKeyCredentialCreationOptionsJSON` and gives `RegistrationResponseJSON`; `get` takes
@@ -105,6 +115,7 @@ detail (for logs, not for the user); its `native` has the raw values of the erro
 | `PRF_NOT_SUPPORTED` | The options ask for PRF and this OS version does not have it for the asked kind of authenticator. No sheet was shown. |
 | `LARGE_BLOB_NOT_SUPPORTED` | The same for the largeBlob extension. |
 | `IN_PROGRESS` | Another `create` or `get` is open. |
+| `TIMED_OUT` | The time limit of the settings passed; the module closed the sheet and ended the request. |
 | `FAILED` | Anything else. |
 
 How the native errors map:
@@ -135,29 +146,86 @@ The OS gives no own code for some of these, so the mapping reads more than the c
 
 ### The raw error, and how to correct a mapping with an over-the-air update
 
-The native modules give the error value and also the raw values they made it from. The wrapper puts the raw values
-on the error as `native`:
+The native modules give the error value and also the raw values of the error of the OS. The wrapper puts them on
+the error as `native`:
 
 ```ts
 // iOS: the NSError of the system
 { platform: 'ios', domain: 'com.apple.AuthenticationServices.AuthorizationError', code: 1004,
-  description: '…', failureReason: '…',                       // failureReason only when the system gives one
-  underlying: { domain: '…', code: 0, description: '…', failureReason: '…' } }   // only when there is one
+  description: '…',
+  failureReason: '…',            // only when the system gives one
+  debugDescription: '…',         // NSDebugDescriptionErrorKey, only when there is one
+  userInfo: { … },               // every other entry of the error's userInfo: texts, numbers, URLs (as text),
+                                 // errors (in this same shape), lists of these
+  underlying: { domain, code, description, … },   // NSUnderlyingErrorKey, the same shape, to a depth of 4
+  underlyingErrors: [ { … } ] }                   // NSMultipleUnderlyingErrorsKey
 
-// Android: the Credential Manager exception
-{ platform: 'android', type: 'android.credentials.GetCredentialException.TYPE_NO_CREDENTIAL', message: '…' }
+// Android: the exception of Credential Manager (or another one that was thrown)
+{ platform: 'android',
+  type: 'android.credentials.GetCredentialException.TYPE_NO_CREDENTIAL',   // not there for another exception
+  message: '…', class: 'androidx.credentials.exceptions.NoCredentialException',
+  causes: [ { class: '…', message: '…' } ] }      // the cause chain, to a depth of 5
 ```
 
-`native` is not there for an error the module made itself (`INVALID_OPTIONS`, `IN_PROGRESS`, the checks before a
-sheet).
+- A text is cut at 500 characters; a userInfo has at most 30 entries. A value JSON cannot hold (data, an object)
+  is left out.
+- No value of a request or a result is in it (no credential id, user handle, PRF output or blob): the system
+  errors do not hold these.
+- `native` is not there for an error the module made itself (`INVALID_OPTIONS`, `IN_PROGRESS`, the checks before a
+  sheet, `cancel()` or the time limit when the system did not answer).
 
-`errorCodeFromNative(nativeCode, native)` in `passkey.ts` has the last word about the error value. Without a rule
-that fits, the value of the native module stays. A rule there corrects it. So when the OS changes an error text or
-adds a code, the mapping can change with an over-the-air update: add a rule that reads the raw values. The rules
-above are in that function too (it gets the operation, `create` or `get`, as its third value).
+`errorCodeFromNative(nativeCode, native, operation)` in `passkey.ts` has the last word about the error value.
+Without a rule that fits, the value of the native module stays. A rule there corrects it. So when the OS changes an
+error text or adds a code, the mapping can change with an over-the-air update: add a rule that reads the raw
+values. The rules above are in that function too.
 
 On the native side the shape is: the promise is rejected with the error value as `code`, and the raw values as
 `userInfo`.
+
+### One request at a time: cancel, the time limit, a system that never answers
+
+The module has at most one open request; a second `create` or `get` rejects with `IN_PROGRESS`. Each request is
+answered once.
+
+- `cancel()` asks the system to close its sheet. The system then answers the request, and the call rejects with
+  `CANCELLED`. `cancel()` gives `true` when it ended the open request, `false` when nothing was open.
+- `timeoutMs` does the same when the time passes, with `TIMED_OUT`.
+- When the system does not answer within 1 second after that, the module ends the request itself (the promise
+  rejects, the module is free for the next request). So a system that never answers cannot block the module until
+  the app restarts: JS can always end the open request with `cancel()` or a time limit.
+- An answer of the system that comes after such a forced end is dropped. It never reaches JS and never touches a
+  newer request. A result that comes before the forced end is kept (the call resolves).
+- After a forced end of a `create` a passkey can exist that JS did not get (the user confirmed in that last second).
+  The server sees it only when the user uses it; a flow that ended a `create` this way should start over.
+
+Android 9 to 13 is different: the sheet is the one of Google Play services, and the library gives the app no way
+to close it. There `cancel()` gives `false` and does nothing, and `timeoutMs` is not used: the request stays open
+until the user ends the sheet, and its real result reaches JS. (Ending the request in JS while the sheet stays
+open would lose a passkey that the user makes in it.) On Android 14 and later the system closes its sheet.
+
+Android: while the system sheet is open the app's activity is paused, and React Native runs no JS timers. A
+`setTimeout` around `create` / `get` does not fire until the sheet is closed. Use `timeoutMs` (a native timer), or
+call `cancel()` from an event.
+
+### Extensions an authenticator cannot do
+
+On iOS the OS version decides what an authenticator can do (table in "OS limits"). The setting
+`unsupportedExtensions` says what to do when a request asks an extension that a kind of authenticator cannot do:
+
+| Setting | PRF, largeBlob read / write |
+| --- | --- |
+| `'fail'` (default) | The request ends before any sheet with `PRF_NOT_SUPPORTED` / `LARGE_BLOB_NOT_SUPPORTED` when one of the asked kinds cannot do it. A flow that needs the extension then never ends with a passkey without it. |
+| `'skip'` | Each kind gets the extensions it can do. With `authenticators: 'any'` this gives, for example, a platform passkey with PRF and a security key without, in one sheet. |
+
+- `largeBlob.support: 'preferred'` is always `'skip'`, and `largeBlob.support: 'required'` is always `'fail'`, as
+  WebAuthn says.
+- The result says what was left out: `skippedExtensions` (for example `['prf']`) names the extensions of the
+  request that the authenticator that answered did not get. It is not a WebAuthn field. An extension that was sent
+  but not done by the authenticator is not in that list: read `clientExtensionResults` for that.
+- Android: the passkey provider gets the whole request and decides. The setting is not used, and there is no
+  `skippedExtensions`.
+- An extension the module does not know (not `prf`, not `largeBlob`) is not sent on iOS; Android passes it on to
+  the provider.
 
 ### PRF (a key from a passkey)
 
@@ -172,8 +240,8 @@ On the native side the shape is: the promise is rejected with the error value as
 `isPrfSupported()`:
 
 - iOS: true on iOS 18 and later (a platform passkey). A security key can do PRF from iOS 26.4. Below these, a
-  request with `extensions.prf` ends with `PRF_NOT_SUPPORTED` before any sheet, so a flow that needs the key does
-  not make a passkey without it. With `authenticators: 'any'` both kinds must be able to.
+  request with `extensions.prf` ends with `PRF_NOT_SUPPORTED` before any sheet (or goes on without PRF with
+  `unsupportedExtensions: 'skip'`).
 - Android: the passkey provider decides (for example Google Password Manager), not the Android version. True means
   "ask". The answer is in the result: no `prf` in `clientExtensionResults` means no PRF.
 
@@ -191,8 +259,9 @@ On the native side the shape is: the promise is rejected with the error value as
 `isLargeBlobSupported()`:
 
 - iOS: true on iOS 17 and later, for a platform passkey. Below that, and for a security key on every iOS version
-  (AuthenticationServices has no largeBlob for security keys), a request with `extensions.largeBlob` ends with
-  `LARGE_BLOB_NOT_SUPPORTED` before any sheet.
+  (AuthenticationServices has no largeBlob for security keys): `support: 'required'`, and a read or write with
+  the default setting, end with `LARGE_BLOB_NOT_SUPPORTED` before any sheet; `support: 'preferred'` goes on
+  without it.
 - iOS, seen on the iOS 26.5 simulator with a real passkey: the system gave no largeBlob answer at all (not for
   `create` with `support: 'required'`, not for a write, not for a read), and the passkey was made. The result then
   has no `largeBlob`. So read the result: no `largeBlob` means "not done". Whether an iPhone with iCloud Keychain
@@ -216,7 +285,7 @@ On the native side the shape is: the promise is rejected with the error value as
 | `excludeCredentials` | platform: iOS 17.4 and later, ignored below; security key: yes | yes |
 | `transports` in the result of a security key | iOS 17.5 and later | by provider |
 | `preferImmediatelyAvailableCredentials` | platform passkeys | yes |
-| `cancel()` | yes | yes, but not from a JS timer (see below) |
+| `cancel()`, `timeoutMs` | yes | Android 14 and later; not on Android 9 to 13 |
 | Algorithm | platform: ES256 (P-256); security key: the list of the request | the provider decides |
 
 Other notes:
@@ -233,18 +302,58 @@ Other notes:
 - iOS gives `clientDataJSON` with origin `https://xaman.app`. Android gives origin
   `android:apk-key-hash:<base64url SHA-256 of the signing certificate>`: the server must accept that origin for the
   certificate of the store app.
-- One request at a time (`IN_PROGRESS`). A request the system never answers stays open until `cancel()` or until
-  the app restarts.
 - Android: only the callback methods of Credential Manager are used. Its Kotlin suspend methods need a newer
   `kotlinx-coroutines` than the 1.5.2 the app pins for the Tangem SDK.
 - Android: `androidx.credentials` 1.3.0 and `credentials-play-services-auth` 1.3.0 have no native library (no
   16 KB page size question) and ask no permission.
-- Android: while the system sheet is open the app's activity is paused, and React Native does not run JS timers.
-  A `setTimeout` around `create` / `get` does not fire until the sheet is closed; call `cancel()` from an event.
 - Android without a passkey provider that is set up (no Google account, no screen lock): the system still shows a
   sheet ("Create passkey on another device?"). The user closes it: `CANCELLED`.
 - Dormant: nothing calls the module at start-up. iOS makes the module at the first JS call. Android makes every
   module of a package when React Native starts; the constructor of this one only keeps the context.
+
+## No AutoFill on the app's own fields
+
+`webcredentials:xaman.app` is also what lets iOS connect the Passwords app with this app. The app has no field that
+the system may save or fill: its fields hold secrets (passphrase, passcode, family seed, private key, mnemonic),
+addresses, amounts and labels. The rule: on no screen does the system offer to save, suggest or fill a secret.
+
+The guard has two parts:
+
+| Part | What it stops | Where |
+| --- | --- | --- |
+| Content type `oneTimeCode` on every secret field (`secretNoAutofillProps`) | The "Passwords" key that iOS puts above the keyboard of a secure text field. `textContentType: 'none'` does not stop it. With this type the field is no password field for iOS: no strong-password proposal, no "save password" question. | `src/components/General/TextInput/noAutofill.ts`; used by `PasswordInput`, `PinInput`, `SecurePinInput`, the secure `TextInput` (family seed) and the mnemonic word fields |
+| The "AutoFill" item taken out of the edit menu of every text input of the app | iOS 17 and later show "AutoFill" (Passwords, Contacts) in the edit menu of an empty text field. React Native has no prop for it. | `ios/Xaman/Libs/UI/TextInputAutoFillGuard` (the two text input classes of React Native get an edit menu method that removes the item) |
+
+- Android: `importantForAutofill: 'noExcludeDescendants'` and `autoComplete: 'off'` on every field keep it out of
+  the autofill framework and of Credential Manager (both were there before this change).
+- Both offers of iOS were in the app before the entitlement: a build without `webcredentials` shows the same
+  "Passwords" key and the same "AutoFill" item. The guard is new.
+- `src/components/General/__tests__/secretFieldGuard.test.tsx` fails when a secure field loses the guard, and
+  finds a new secure field that does not have it. `ios/XamanTests/TextInputAutoFillGuardTest.m` checks the edit menu.
+- The only thing iOS can still show on a secret field is a code from a text message that just came in (that is
+  what the content type is for). It is not a value from the keychain.
+- xApps run in a web view; this guard is about the app's own fields.
+
+What a run on a device showed (iOS 26.5 simulator, Settings → General → AutoFill & Passwords: "AutoFill
+Passwords and Passkeys" on, "Suggest Strong Passwords" on, three passkeys for `xaman.app` in Passwords, the
+association with `xaman.app` live; every field typed with the real keyboard, a second tap for the edit menu, the
+keyboard closed, the screen left):
+
+| Field | Before the guard (also in a build without the entitlement) | With the guard |
+| --- | --- | --- |
+| Family seed / private key | "Passwords" key above the keyboard; "AutoFill" in the edit menu | neither |
+| Passphrase set-up, both fields | "Passwords" key; "AutoFill" in the edit menu | neither |
+| Change passphrase: current, new, repeat | not run | neither |
+| Passphrase question (the field of a sign request) | not run | neither |
+| Mnemonic words | not run | neither |
+| Passcode set-up and lock screen, secret numbers | the app's own number pad, no keyboard of the system | the same |
+| Account label (no secret) | "AutoFill" in the edit menu | not there |
+| After each screen | no "save password" question, no strong-password proposal | the same |
+
+Not shown on a device: "Paste" in the edit menu of a guarded field (the clipboard of the simulator could not be
+set from outside; the XCTest shows that the guard removes the AutoFill item and nothing else). Not run on a real
+iPhone, and not on iOS below 26.5.
+
 
 ## Server files (not part of the app)
 
@@ -313,8 +422,10 @@ The relation `delegate_permission/common.get_login_creds` is what passkeys need.
 | Test | What it covers |
 | --- | --- |
 | `src/common/libs/__tests__/passkey.test.ts` | The JS wrapper with a mock of the native module: validation, which authenticator, extensions, error values, the raw error and the JS rules, results, no native look-up at import. With a software authenticator: the results can be verified by a server (P-256 signature, PRF passed through). |
-| `ios/XamanTests/PasskeyTest.swift` | iOS: base64url, options, which requests a call makes, what each OS version can do (PRF, largeBlob), the security key request values, error mapping and raw error, responses, the requests that end before the sheet. |
-| `android/app/src/test/.../PasskeyErrorsTest.java` | Android (JVM, `./gradlew :app:testDebugUnitTest`): the error value for every Credential Manager exception type and message. |
+| `ios/XamanTests/PasskeyTest.swift` | iOS: base64url, options, settings, which requests a call makes, what each OS version can do and the strict / lenient plan for the extensions, the security key request values, error mapping and the whole raw error, responses, the one-request state machine (answered once, cancel, time limit, a system that never answers, a late answer), the requests that end before the sheet. |
+| `ios/XamanTests/TextInputAutoFillGuardTest.m` | iOS: the edit menu of the app's text inputs has no "AutoFill" item. |
+| `android/app/src/test/.../PasskeyErrorsTest.java`, `PasskeyRequestSlotTest.java` | Android (JVM, `./gradlew :app:testDebugUnitTest`): the error value for every Credential Manager exception type and message; the one-request state machine. |
+| `src/components/General/__tests__/secretFieldGuard.test.tsx` | Every secret field has the guard against AutoFill; no file has a secure field without it. |
 | `android/.../Passkey/__tests__/passkeyErrors.test.ts` | The same table in Jest (compiles and runs `PasskeyErrors.java`), and: Java and JS have the same error values. |
 
 ### What ran on a device
@@ -330,23 +441,45 @@ Real passkey, iOS 26.5 simulator (enrolled Face ID, sheets driven by a script):
 | `create` with `prf: {}` | A passkey for `xaman.app` in "Passwords"; `prf.enabled` true; origin `https://xaman.app` |
 | `get` twice with the same PRF salt | Two assertions; `scripts/passkey-verify.js`: registration OK, both P-256 signatures valid with the sent challenges, the same PRF output; a wrong challenge fails |
 | `create` with `excludeCredentials` of that passkey | `CREDENTIAL_EXCLUDED` (1006) |
-| `get` for an unknown credential, immediately available only | `NO_CREDENTIAL` (1001 with a failure reason) |
+| `get` for an unknown credential, immediately available only | `NO_CREDENTIAL` (1001 with a failure reason), in English and in Dutch |
 | First request after an install | `DOMAIN_CHECK_PENDING`; the next one works |
 | largeBlob (`support: 'required'`, write, read) | The passkey is made and used; no `largeBlob` in any result |
+
+One request at a time:
+
+| Device | Step | Result |
+| --- | --- | --- |
+| iOS 26.5 simulator | `create` (security key) and `get` with `timeoutMs: 6000` | the sheet closes, `TIMED_OUT` after 6.3 s |
+| iOS 26.5 simulator | a second request while a sheet is open; then `cancel()`; then `cancel()` again | `IN_PROGRESS`; `true`, and the first request ends with `CANCELLED`; `false`; the next request works |
+| Android 16 emulator (API 36) | `create` (security key) and `get` with `timeoutMs: 6000`, screen not touched | the system replaces its sheet by "Request cancelled by Xaman" and goes back to the app; `TIMED_OUT` after about 7 s. The system gives no answer to the request after the cancel (system log: "Cancellation invoked from the client"), so the answer is the forced end of the module |
+
+On Android 16 the message "Request cancelled by Xaman" stays for about 4 seconds. A request that starts in that
+time can end at once with an error of the system; start the next request after it.
 
 Other calls:
 
 | Device | `create` | `get` |
 | --- | --- | --- |
-| iOS 26.5 simulator, English and Dutch | platform: sheet "Save a passkey?"; security key: sheet "Set Up Security Key"; `any`: one sheet; closed by a tap or by `cancel()`: `CANCELLED`. Another domain than `xaman.app` (native call): `DOMAIN_NOT_ASSOCIATED`. Security key with largeBlob: `LARGE_BLOB_NOT_SUPPORTED`, no sheet | sheet "Sign In"; closed: `CANCELLED` |
+| iOS 26.5 simulator, English and Dutch | platform: sheet "Save a passkey?"; security key: sheet "Set Up Security Key"; `any`: one sheet; closed by a tap or by `cancel()`: `CANCELLED`. Another domain than `xaman.app` (native call): `DOMAIN_NOT_ASSOCIATED`. Security key with `largeBlob.support: 'required'`: `LARGE_BLOB_NOT_SUPPORTED`, no sheet; with `'preferred'`: the sheet | sheet "Sign In"; closed: `CANCELLED` |
 | Android 16 emulator (API 36, system Credential Manager, no account) | platform: `NOT_CONFIGURED` ("No create options available"); security key and `any`: system sheet "Create passkey on another device?", Back: `CANCELLED` | no passkey: `NO_CREDENTIAL`; else sheet "Sign in another way", Back: `CANCELLED` |
 | Android 13 emulator (API 33, Google Play services 23.18) | every kind: `DOMAIN_NOT_ASSOCIATED` (`SecurityError`, before any sheet) | `NO_CREDENTIAL` |
 | Samsung SM-M215F (Android 12, Google Play services 26.45, Google account), before the server files were live | `DOMAIN_NOT_ASSOCIATED` (`DataError` "RP ID cannot be validated") | no passkey: `NO_CREDENTIAL`; sheet closed: `CANCELLED` |
 
-Not run on a device: a real passkey on a phone (iPhone, Android); a real security key; a largeBlob that the
-provider stores; PRF of a security key; `cancel()` on Android with a sheet open; iOS 15 to 18 and Android 8 (no
-simulator or emulator image for them on the build Mac); what Google Password Manager does for a security key request
-and for largeBlob.
+Not run on a device:
+
+- A real passkey on a phone (iPhone, Android), and a real security key.
+- A largeBlob that the provider stores; PRF of a security key; `skippedExtensions` in a real result (iOS 26.5 can do
+  every extension of a platform passkey).
+- Android 9 to 13 with a sheet open: that `cancel()` leaves the sheet and the result still comes (the emulator
+  image has an old Google Play services that shows no sheet for this build). The rule there comes from the code of
+  `androidx.credentials` 1.3.0, which looks at the cancellation signal only before it starts and before it gives
+  the result.
+- A system that never answers (iOS): the forced end is tested in the unit tests of the state machine; on the
+  simulator the system always answered within the second.
+- `cancel()` from JS on Android with a sheet open (no JS timer runs then; the time limit, which is the same native
+  path, was run).
+- iOS 15 to 18 and Android 8 (no simulator or emulator image for them on the build Mac); the "no passkey" rule
+  with a security key; what Google Password Manager does for a security key request and for largeBlob.
 
 ### A check with real phones
 

@@ -21,6 +21,7 @@ public final class PasskeyErrors {
     public static final String PRF_NOT_SUPPORTED = "PRF_NOT_SUPPORTED";
     public static final String LARGE_BLOB_NOT_SUPPORTED = "LARGE_BLOB_NOT_SUPPORTED";
     public static final String IN_PROGRESS = "IN_PROGRESS";
+    public static final String TIMED_OUT = "TIMED_OUT";
     public static final String FAILED = "FAILED";
 
     private static final String DOM_EXCEPTION = "_DOM_EXCEPTION/";

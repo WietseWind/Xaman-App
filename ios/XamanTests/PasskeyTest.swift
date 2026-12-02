@@ -284,20 +284,22 @@ class PasskeyTest: XCTestCase {
     XCTAssertEqual(PasskeyErrorCode.notSupported, failure { try PasskeyCapabilities.platformCanServe(none, .platform) }?.code)
   }
 
-  func testExtensionsPerOsVersion() {
+  func testExtensionsPerOsVersionStrict() {
     let ios16 = PasskeyCapabilities(platformPrf: false, platformLargeBlob: false, securityKeyPrf: false)
     let ios17 = PasskeyCapabilities(platformPrf: false, platformLargeBlob: true, securityKeyPrf: false)
     let ios18 = PasskeyCapabilities(platformPrf: true, platformLargeBlob: true, securityKeyPrf: false)
     let ios264 = PasskeyCapabilities(platformPrf: true, platformLargeBlob: true, securityKeyPrf: true)
 
-    func code(_ os: PasskeyCapabilities, _ authenticators: PasskeyAuthenticators, prf: Bool = false, largeBlob: Bool = false) -> String? {
-      return failure { try os.check(authenticators: authenticators, prf: prf, largeBlob: largeBlob) }?.code
+    // strict (the default): the error value, or nil when the request goes on
+    func code(_ os: PasskeyCapabilities, _ authenticators: PasskeyAuthenticators, prf: Bool = false, largeBlob: PasskeyLargeBlobNeed = .none) -> String? {
+      return failure { try os.plan(authenticators: authenticators, prf: prf, largeBlob: largeBlob, lenient: false) }?.code
     }
 
     // no extension: every version, every kind
     for os in [ios16, ios17, ios18, ios264] {
       for authenticators in [PasskeyAuthenticators.platform, .securityKey, .any] {
         XCTAssertNil(code(os, authenticators))
+        XCTAssertEqual(PasskeyExtensionPlan(), try os.plan(authenticators: authenticators, prf: false, largeBlob: .none, lenient: false))
       }
     }
 
@@ -310,16 +312,215 @@ class PasskeyTest: XCTestCase {
     XCTAssertNil(code(ios264, .securityKey, prf: true))
     XCTAssertNil(code(ios264, .any, prf: true))
 
-    // largeBlob: platform from iOS 17; never for a security key
-    XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios16, .platform, largeBlob: true))
-    XCTAssertNil(code(ios17, .platform, largeBlob: true))
-    XCTAssertNil(code(ios264, .platform, largeBlob: true))
-    XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios264, .securityKey, largeBlob: true))
-    XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios264, .any, largeBlob: true))
+    // largeBlob required (create) and read / write (get): platform from iOS 17; never for a security key
+    for need in [PasskeyLargeBlobNeed.required, .readOrWrite] {
+      XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios16, .platform, largeBlob: need))
+      XCTAssertNil(code(ios17, .platform, largeBlob: need))
+      XCTAssertNil(code(ios264, .platform, largeBlob: need))
+      XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios264, .securityKey, largeBlob: need))
+      XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios264, .any, largeBlob: need))
+    }
 
     // both asked: PRF is checked first
-    XCTAssertEqual(PasskeyErrorCode.prfNotSupported, code(ios17, .platform, prf: true, largeBlob: true))
-    XCTAssertNil(code(ios18, .platform, prf: true, largeBlob: true))
+    XCTAssertEqual(PasskeyErrorCode.prfNotSupported, code(ios17, .platform, prf: true, largeBlob: .required))
+    XCTAssertNil(code(ios18, .platform, prf: true, largeBlob: .required))
+
+    // what goes where when everything can be done
+    XCTAssertEqual(
+      PasskeyExtensionPlan(platformPrf: true, platformLargeBlob: true, securityKeyPrf: false),
+      try ios18.plan(authenticators: .platform, prf: true, largeBlob: .required, lenient: false)
+    )
+    XCTAssertEqual(
+      PasskeyExtensionPlan(platformPrf: true, platformLargeBlob: false, securityKeyPrf: true),
+      try ios264.plan(authenticators: .any, prf: true, largeBlob: .none, lenient: false)
+    )
+  }
+
+  // largeBlob "preferred" goes on without the extension where it cannot be done, whatever the setting (WebAuthn)
+  func testLargeBlobPreferredIsAlwaysLenient() throws {
+    let ios16 = PasskeyCapabilities(platformPrf: false, platformLargeBlob: false, securityKeyPrf: false)
+    let ios17 = PasskeyCapabilities(platformPrf: false, platformLargeBlob: true, securityKeyPrf: false)
+    for lenient in [false, true] {
+      let old = try ios16.plan(authenticators: .platform, prf: false, largeBlob: .preferred, lenient: lenient)
+      XCTAssertFalse(old.platformLargeBlob)
+      XCTAssertEqual(["largeBlob"], old.platformSkipped)
+
+      let platform = try ios17.plan(authenticators: .platform, prf: false, largeBlob: .preferred, lenient: lenient)
+      XCTAssertTrue(platform.platformLargeBlob)
+      XCTAssertEqual([], platform.platformSkipped)
+
+      // both kinds in one sheet: the platform passkey gets it, the security key does not
+      let any = try ios17.plan(authenticators: .any, prf: false, largeBlob: .preferred, lenient: lenient)
+      XCTAssertTrue(any.platformLargeBlob)
+      XCTAssertEqual([], any.platformSkipped)
+      XCTAssertEqual(["largeBlob"], any.securityKeySkipped)
+
+      let key = try ios17.plan(authenticators: .securityKey, prf: false, largeBlob: .preferred, lenient: lenient)
+      XCTAssertFalse(key.platformLargeBlob)
+      XCTAssertEqual(["largeBlob"], key.securityKeySkipped)
+    }
+  }
+
+  // "skip": each kind of authenticator gets the extensions it can do; the rest is named, not refused
+  func testLenientExtensions() throws {
+    let ios16 = PasskeyCapabilities(platformPrf: false, platformLargeBlob: false, securityKeyPrf: false)
+    let ios18 = PasskeyCapabilities(platformPrf: true, platformLargeBlob: true, securityKeyPrf: false)
+
+    // the case strict cannot give: a platform passkey with PRF, a security key without, in one sheet
+    let any = try ios18.plan(authenticators: .any, prf: true, largeBlob: .none, lenient: true)
+    XCTAssertEqual(
+      PasskeyExtensionPlan(platformPrf: true, platformLargeBlob: false, securityKeyPrf: false, platformSkipped: [], securityKeySkipped: ["prf"]),
+      any
+    )
+
+    let old = try ios16.plan(authenticators: .platform, prf: true, largeBlob: .readOrWrite, lenient: true)
+    XCTAssertEqual(
+      PasskeyExtensionPlan(platformPrf: false, platformLargeBlob: false, securityKeyPrf: false, platformSkipped: ["prf", "largeBlob"], securityKeySkipped: []),
+      old
+    )
+
+    let key = try ios18.plan(authenticators: .securityKey, prf: true, largeBlob: .readOrWrite, lenient: true)
+    XCTAssertEqual(["prf", "largeBlob"], key.securityKeySkipped)
+    XCTAssertFalse(key.securityKeyPrf)
+
+    // "required" stays strict, also with the lenient setting
+    XCTAssertEqual(
+      PasskeyErrorCode.largeBlobNotSupported,
+      failure { try ios16.plan(authenticators: .platform, prf: false, largeBlob: .required, lenient: true) }?.code
+    )
+    XCTAssertEqual(
+      PasskeyErrorCode.largeBlobNotSupported,
+      failure { try ios18.plan(authenticators: .any, prf: false, largeBlob: .required, lenient: true) }?.code
+    )
+  }
+
+  func testSettings() {
+    let none = PasskeySettings(nil)
+    XCTAssertEqual(.platform, none.authenticators)
+    XCTAssertFalse(none.preferImmediatelyAvailable)
+    XCTAssertNil(none.timeout)
+    XCTAssertFalse(none.lenientExtensions)
+
+    let all = PasskeySettings([
+      "authenticators": "any", "preferImmediatelyAvailable": true, "timeoutMs": 2500, "unsupportedExtensions": "skip",
+    ])
+    XCTAssertEqual(.any, all.authenticators)
+    XCTAssertTrue(all.preferImmediatelyAvailable)
+    XCTAssertEqual(2.5, all.timeout)
+    XCTAssertTrue(all.lenientExtensions)
+
+    // values this app version does not know, or of another type: the defaults
+    let odd = PasskeySettings(["timeoutMs": "soon", "preferImmediatelyAvailable": 1, "unsupportedExtensions": "ignore"])
+    XCTAssertNil(odd.timeout)
+    XCTAssertFalse(odd.preferImmediatelyAvailable)
+    XCTAssertFalse(odd.lenientExtensions)
+    XCTAssertNil(PasskeySettings(["timeoutMs": 0]).timeout)
+    XCTAssertNil(PasskeySettings(["timeoutMs": -5]).timeout)
+    XCTAssertNil(PasskeySettings(["timeoutMs": true]).timeout)
+    XCTAssertFalse(PasskeySettings(["unsupportedExtensions": "fail"]).lenientExtensions)
+  }
+
+  /* one request at a time: the state machine ==================================================================== */
+  final class Answers {
+    var list: [String] = []
+    func completion(_ name: String) -> PasskeyCompletion {
+      return { response, code, message, native in
+        self.list.append("\(name): \(response ?? "-") \(code ?? "-") \(message ?? "-") \(native?["tag"] as? String ?? "-")")
+      }
+    }
+  }
+
+  func testOneRequestAtATimeAndOneAnswer() {
+    let slot = PasskeyRequestSlot()
+    let answers = Answers()
+    let first = slot.begin(answers.completion("first"))
+    XCTAssertNotNil(first)
+    XCTAssertTrue(slot.current === first)
+    // IN_PROGRESS for a second request while the first is open
+    XCTAssertNil(slot.begin(answers.completion("second")))
+
+    var released = 0
+    first?.onSettled = { released += 1 }
+    XCTAssertTrue(slot.finish(first!, response: "{}", code: nil, message: nil, native: nil))
+    XCTAssertNil(slot.current)
+    XCTAssertTrue(first!.settled)
+    // a second answer for the same request is dropped
+    XCTAssertFalse(slot.finish(first!, response: nil, code: "FAILED", message: "again", native: nil))
+    XCTAssertEqual(["first: {} - - -"], answers.list)
+    XCTAssertEqual(1, released)
+    // free again
+    XCTAssertNotNil(slot.begin(answers.completion("third")))
+  }
+
+  // cancel() / the time limit, and the system answers: JS gets the end the module asked for, with the raw values
+  func testTheModuleEndsARequestAndTheSystemAnswers() {
+    let slot = PasskeyRequestSlot()
+    let answers = Answers()
+    let pending = slot.begin(answers.completion("get"))!
+    var closed = 0
+    var forcedEnd: (() -> Void)?
+
+    XCTAssertTrue(slot.end(code: PasskeyErrorCode.timedOut, message: "limit", close: { closed += 1 }, later: { forcedEnd = $0 }))
+    XCTAssertEqual(1, closed)
+    XCTAssertEqual(PasskeyErrorCode.timedOut, pending.endCode)
+    // asked once only
+    XCTAssertFalse(slot.end(code: PasskeyErrorCode.cancelled, message: "again", close: { closed += 1 }, later: { _ in }))
+    XCTAssertEqual(1, closed)
+
+    // the system answers with "canceled"
+    XCTAssertTrue(slot.finish(pending, response: nil, code: PasskeyErrorCode.cancelled, message: "1001", native: ["tag": "raw"]))
+    XCTAssertEqual(["get: - TIMED_OUT limit raw"], answers.list)
+    XCTAssertNil(slot.current)
+    // the forced end that was planned finds a request with its answer
+    forcedEnd?()
+    XCTAssertEqual(1, answers.list.count)
+  }
+
+  // the system never answers: the forced end answers the request and frees the slot; a late answer is dropped
+  func testTheSystemNeverAnswers() {
+    let slot = PasskeyRequestSlot()
+    let answers = Answers()
+    let stuck = slot.begin(answers.completion("stuck"))!
+    var released = 0
+    stuck.onSettled = { released += 1 }
+    var forcedEnd: (() -> Void)?
+    XCTAssertTrue(slot.end(code: PasskeyErrorCode.cancelled, message: "Cancelled by the app", close: {}, later: { forcedEnd = $0 }))
+    // still open until the time is over
+    XCTAssertTrue(slot.current === stuck)
+    XCTAssertNil(slot.begin(answers.completion("too early")))
+
+    forcedEnd?()
+    XCTAssertEqual(["stuck: - CANCELLED Cancelled by the app -"], answers.list)
+    XCTAssertNil(slot.current)
+    XCTAssertEqual(1, released)
+
+    // the next request works; the late callback of the old controller reaches nobody
+    let next = slot.begin(answers.completion("next"))!
+    XCTAssertFalse(slot.finish(stuck, response: "{\"late\":true}", code: nil, message: nil, native: nil))
+    XCTAssertFalse(slot.finish(stuck, response: nil, code: "FAILED", message: "late", native: nil))
+    XCTAssertTrue(slot.current === next)
+    XCTAssertEqual(1, answers.list.count)
+    XCTAssertTrue(slot.finish(next, response: "{}", code: nil, message: nil, native: nil))
+    XCTAssertEqual("next: {} - - -", answers.list.last)
+  }
+
+  // the user ended the sheet with a result in the moment the module asked for the end: the result is kept
+  func testAResultBeforeTheForcedEndIsKept() {
+    let slot = PasskeyRequestSlot()
+    let answers = Answers()
+    let pending = slot.begin(answers.completion("create"))!
+    var forcedEnd: (() -> Void)?
+    slot.end(code: PasskeyErrorCode.cancelled, message: "Cancelled by the app", close: {}, later: { forcedEnd = $0 })
+    XCTAssertTrue(slot.finish(pending, response: "{\"id\":\"x\"}", code: nil, message: nil, native: nil))
+    forcedEnd?()
+    XCTAssertEqual(["create: {\"id\":\"x\"} - - -"], answers.list)
+  }
+
+  func testNothingToEndWhenNothingIsOpen() {
+    let slot = PasskeyRequestSlot()
+    var closed = 0
+    XCTAssertFalse(slot.end(code: PasskeyErrorCode.cancelled, message: "x", close: { closed += 1 }, later: { _ in XCTFail("no forced end") }))
+    XCTAssertEqual(0, closed)
   }
 
   func testCapabilitiesOfThisOsVersion() {
@@ -361,7 +562,8 @@ class PasskeyTest: XCTestCase {
       $0["excludeCredentials"] = [["type": "public-key", "id": "AQID", "transports": ["nfc"]]]
     })
 
-    let securityKey = PasskeyRequests.securityKeyRegistration(creation) as? ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest
+    let noExtensions = PasskeyExtensionPlan()
+    let securityKey = PasskeyRequests.securityKeyRegistration(creation, noExtensions) as? ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest
     XCTAssertEqual("xaman.app", securityKey?.relyingPartyIdentifier)
     XCTAssertEqual(creation.challenge, securityKey?.challenge)
     XCTAssertEqual(Data([1, 2, 3, 4]), securityKey?.userID)
@@ -374,7 +576,7 @@ class PasskeyTest: XCTestCase {
     XCTAssertEqual([Data([1, 2, 3])], securityKey?.excludedCredentials.map { $0.credentialID })
     XCTAssertEqual([[.nfc]], securityKey?.excludedCredentials.map { $0.transports })
 
-    let platform = PasskeyRequests.platformRegistration(creation) as? ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest
+    let platform = PasskeyRequests.platformRegistration(creation, noExtensions) as? ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest
     XCTAssertEqual("xaman.app", platform?.relyingPartyIdentifier)
     XCTAssertEqual("rTest", platform?.name)
     XCTAssertEqual(.discouraged, platform?.userVerificationPreference)
@@ -383,12 +585,12 @@ class PasskeyTest: XCTestCase {
       $0["allowCredentials"] = [["type": "public-key", "id": "AQID", "transports": ["usb", "nfc"]]]
       $0["userVerification"] = "required"
     })
-    let securityKeyGet = PasskeyRequests.securityKeyAssertion(request) as? ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest
+    let securityKeyGet = PasskeyRequests.securityKeyAssertion(request, noExtensions) as? ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest
     XCTAssertEqual(request.challenge, securityKeyGet?.challenge)
     XCTAssertEqual([Data([1, 2, 3])], securityKeyGet?.allowedCredentials.map { $0.credentialID })
     XCTAssertEqual([[.usb, .nfc]], securityKeyGet?.allowedCredentials.map { $0.transports })
     XCTAssertEqual(.required, securityKeyGet?.userVerificationPreference)
-    let platformGet = PasskeyRequests.platformAssertion(request) as? ASAuthorizationPlatformPublicKeyCredentialAssertionRequest
+    let platformGet = PasskeyRequests.platformAssertion(request, noExtensions) as? ASAuthorizationPlatformPublicKeyCredentialAssertionRequest
     XCTAssertEqual([Data([1, 2, 3])], platformGet?.allowedCredentials.map { $0.credentialID })
   }
 
@@ -577,7 +779,82 @@ class PasskeyTest: XCTestCase {
     let plain = PasskeyErrorMapper.raw(NSError(domain: "D", code: 7, userInfo: nil))
     XCTAssertNil(plain["failureReason"])
     XCTAssertNil(plain["underlying"])
+    XCTAssertNil(plain["userInfo"])
     XCTAssertEqual(7, plain["code"] as? Int)
+  }
+
+  // every entry of the error's userInfo in a form JSON can hold; errors at every level; long texts cut
+  func testRawErrorHasTheWholeUserInfoInASafeForm() {
+    let deepest = NSError(domain: "Deepest", code: 3, userInfo: [NSDebugDescriptionErrorKey: "debug of the deepest"])
+    let middle = NSError(domain: "Middle", code: 2, userInfo: [NSUnderlyingErrorKey: deepest, "Extra": "value"])
+    var info: [String: Any] = [
+      NSLocalizedDescriptionKey: "top",
+      NSUnderlyingErrorKey: middle,
+      NSDebugDescriptionErrorKey: "debug of the top",
+      NSLocalizedRecoverySuggestionErrorKey: "Try again",
+      "Number": 42,
+      "Flag": true,
+      "Url": URL(string: "https://xaman.app/x")!,
+      "ErrorValue": NSError(domain: "Inner", code: 9, userInfo: nil),
+      "List": ["a", 1, NSError(domain: "InList", code: 5, userInfo: nil), Date()] as [Any],
+      "Long": String(repeating: "x", count: 2000),
+      "Object": NSObject(),
+      "Data": Data([1, 2, 3]),
+    ]
+    if #available(iOS 14.5, *) {
+      info[NSMultipleUnderlyingErrorsKey] = [NSError(domain: "One", code: 1, userInfo: nil), NSError(domain: "Two", code: 2, userInfo: nil)]
+    }
+    let raw = PasskeyErrorMapper.raw(NSError(domain: authorizationDomain, code: 1004, userInfo: info))
+
+    XCTAssertTrue(JSONSerialization.isValidJSONObject(raw))
+    XCTAssertEqual("debug of the top", raw["debugDescription"] as? String)
+    let middleRaw = raw["underlying"] as? [String: Any]
+    XCTAssertEqual("Middle", middleRaw?["domain"] as? String)
+    XCTAssertEqual("value", (middleRaw?["userInfo"] as? [String: Any])?["Extra"] as? String)
+    let deepestRaw = middleRaw?["underlying"] as? [String: Any]
+    XCTAssertEqual("Deepest", deepestRaw?["domain"] as? String)
+    XCTAssertEqual("debug of the deepest", deepestRaw?["debugDescription"] as? String)
+    if #available(iOS 14.5, *) {
+      XCTAssertEqual(["One", "Two"], (raw["underlyingErrors"] as? [[String: Any]])?.compactMap { $0["domain"] as? String })
+    }
+
+    let userInfo = raw["userInfo"] as? [String: Any]
+    XCTAssertEqual("Try again", userInfo?[NSLocalizedRecoverySuggestionErrorKey] as? String)
+    XCTAssertEqual(42, userInfo?["Number"] as? Int)
+    XCTAssertEqual(true, userInfo?["Flag"] as? Bool)
+    XCTAssertEqual("https://xaman.app/x", userInfo?["Url"] as? String)
+    XCTAssertEqual("Inner", (userInfo?["ErrorValue"] as? [String: Any])?["domain"] as? String)
+    let list = userInfo?["List"] as? [Any]
+    XCTAssertEqual(3, list?.count)
+    XCTAssertEqual("InList", (list?[2] as? [String: Any])?["domain"] as? String)
+    XCTAssertEqual(PasskeyErrorMapper.maxText + 1, (userInfo?["Long"] as? String)?.count)
+    // values JSON cannot hold are left out, and the keys that have their own place are not doubled
+    XCTAssertNil(userInfo?["Object"])
+    XCTAssertNil(userInfo?["Data"])
+    XCTAssertNil(userInfo?[NSUnderlyingErrorKey])
+    XCTAssertNil(userInfo?[NSLocalizedDescriptionKey])
+    XCTAssertNil(userInfo?[NSDebugDescriptionErrorKey])
+  }
+
+  func testRawErrorStopsAtADepthAndASize() {
+    // a chain of 10 errors: 4 levels below the top are kept
+    var error = NSError(domain: "L10", code: 10, userInfo: nil)
+    for level in stride(from: 9, through: 0, by: -1) {
+      error = NSError(domain: "L\(level)", code: level, userInfo: [NSUnderlyingErrorKey: error])
+    }
+    var raw = PasskeyErrorMapper.raw(error)
+    var depth = 0
+    while let next = raw["underlying"] as? [String: Any] {
+      raw = next
+      depth += 1
+    }
+    XCTAssertEqual(PasskeyErrorMapper.maxDepth, depth)
+
+    // many entries: a limit
+    var many: [String: Any] = [:]
+    for index in 0 ..< 100 { many["key\(index)"] = "value" }
+    let limited = PasskeyErrorMapper.raw(NSError(domain: "D", code: 1, userInfo: many))["userInfo"] as? [String: Any]
+    XCTAssertEqual(PasskeyErrorMapper.maxEntries, limited?.count)
   }
 
   func testErrorDomainIsTheSystemOne() {
@@ -695,6 +972,24 @@ class PasskeyTest: XCTestCase {
     XCTAssertEqual(0, (result["clientExtensionResults"] as? [String: Any])?.count)
   }
 
+  func testResponsesNameTheExtensionsThatWereLeftOut() {
+    let registration = json(PasskeyResponseBuilder.registration(
+      credentialId: Data([1]), clientDataJSON: Data([2]), attestationObject: Data([3]), attachment: "cross-platform",
+      transports: [], extensions: extensions { $0.skipped = ["prf", "largeBlob"] }
+    ))
+    XCTAssertEqual(["prf", "largeBlob"], registration["skippedExtensions"] as? [String])
+    let assertion = json(PasskeyResponseBuilder.assertion(
+      credentialId: Data([1]), clientDataJSON: Data([2]), authenticatorData: Data([3]), signature: Data([4]),
+      userHandle: nil, attachment: nil, extensions: extensions { $0.skipped = ["prf"] }
+    ))
+    XCTAssertEqual(["prf"], assertion["skippedExtensions"] as? [String])
+    // nothing left out: the field is not there
+    XCTAssertNil(json(PasskeyResponseBuilder.assertion(
+      credentialId: Data([1]), clientDataJSON: Data([2]), authenticatorData: Data([3]), signature: Data([4]),
+      userHandle: nil, attachment: nil, extensions: PasskeyExtensionResults()
+    ))["skippedExtensions"])
+  }
+
   func testAssertionResponseWithLargeBlob() {
     func largeBlob(_ extensions: PasskeyExtensionResults) -> [String: Any]? {
       return (json(PasskeyResponseBuilder.assertion(
@@ -738,10 +1033,12 @@ class PasskeyTest: XCTestCase {
     }
   }
 
-  func testCancelWithNothingOpenDoesNothing() {
-    Passkey.cancel()
-    let done = expectation(description: "main queue")
-    DispatchQueue.main.async { done.fulfill() }
+  func testCancelWithNothingOpenSaysSo() {
+    let done = expectation(description: "cancel")
+    Passkey.cancel { ended in
+      XCTAssertFalse(ended)
+      done.fulfill()
+    }
     wait(for: [done], timeout: 5)
   }
 
@@ -750,6 +1047,7 @@ class PasskeyTest: XCTestCase {
     var supported = false
     if #available(iOS 16.0, *) { supported = true }
     let largeBlob: [String: Any] = ["extensions": ["largeBlob": ["support": "required"]]]
+    // with "required" also the lenient setting ends before the sheet
 
     let creates: [(String, String, [String: Any]?, String)] = [
       ("not JSON", "{", nil, PasskeyErrorCode.invalidOptions),
@@ -761,6 +1059,8 @@ class PasskeyTest: XCTestCase {
        ["authenticators": "security-key"], PasskeyErrorCode.largeBlobNotSupported),
       ("largeBlob with both kinds", creationJson { $0.merge(largeBlob) { $1 } },
        ["authenticators": "any"], PasskeyErrorCode.largeBlobNotSupported),
+      ("largeBlob required on a security key, lenient setting", creationJson { $0.merge(largeBlob) { $1 } },
+       ["authenticators": "security-key", "unsupportedExtensions": "skip"], PasskeyErrorCode.largeBlobNotSupported),
     ]
     var waits: [XCTestExpectation] = []
     for (name, json, settings, expected) in creates {

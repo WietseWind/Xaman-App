@@ -33,7 +33,7 @@ import {
     Spacer,
     Switch,
     Footer,
-    noAutofillProps,
+    secretNoAutofillProps,
 } from '@components/General';
 import { SensitiveAccessibilityView } from '@components/General/SensitiveAccessibilityView';
 
@@ -439,7 +439,7 @@ class EnterMnemonicStep extends Component<Props, State> {
                         autoCapitalize="none"
                         keyboardType={Platform.OS === 'android' ? 'visible-password' : 'default'}
                         // eslint-disable-next-line react/jsx-props-no-spreading
-                        {...noAutofillProps}
+                        {...secretNoAutofillProps}
                         value={value}
                         style={[styles.input, isActive && styles.inputActive]}
                         returnKeyType={i + 1 === length ? 'done' : 'next'}

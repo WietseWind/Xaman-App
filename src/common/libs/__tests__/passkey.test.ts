@@ -572,19 +572,89 @@ describe('Passkey', () => {
     });
 
     describe('cancel', () => {
-        it('asks the native module to close the open sheet', async () => {
-            await Passkey.cancel();
-            expect(native.cancel).toHaveBeenCalledTimes(1);
+        it('asks the native module to close the open sheet, and says if a request was ended', async () => {
+            native.cancel.mockResolvedValueOnce(true);
+            expect(await Passkey.cancel()).toBe(true);
+            // nothing open, or a sheet the app cannot close (Android 9 to 13)
+            native.cancel.mockResolvedValueOnce(false);
+            expect(await Passkey.cancel()).toBe(false);
+            native.cancel.mockResolvedValueOnce(undefined);
+            expect(await Passkey.cancel()).toBe(false);
+            expect(native.cancel).toHaveBeenCalledTimes(3);
         });
 
-        it('does nothing, and does not reject, without the module, without the method, or when it fails', async () => {
+        it('is false, and does not reject, without the module, without the method, or when it fails', async () => {
             NativeModules.PasskeyModule = undefined;
-            await expect(Passkey.cancel()).resolves.toBeUndefined();
+            expect(await Passkey.cancel()).toBe(false);
             NativeModules.PasskeyModule = { ...native, cancel: undefined };
-            await expect(Passkey.cancel()).resolves.toBeUndefined();
+            expect(await Passkey.cancel()).toBe(false);
             NativeModules.PasskeyModule = native;
             native.cancel.mockRejectedValueOnce(new Error('boom'));
-            await expect(Passkey.cancel()).resolves.toBeUndefined();
+            expect(await Passkey.cancel()).toBe(false);
+        });
+    });
+
+    describe('settings: time limit and extensions an authenticator cannot do', () => {
+        it('sends only the settings that are given', async () => {
+            await Passkey.create(creationOptions());
+            expect(sentTo(native.create, 0).settings).toEqual({ authenticators: 'platform' });
+
+            await Passkey.create(creationOptions(), { timeoutMs: 60000.4, unsupportedExtensions: 'skip' });
+            expect(sentTo(native.create, 1).settings).toEqual({
+                authenticators: 'platform',
+                timeoutMs: 60000,
+                unsupportedExtensions: 'skip',
+            });
+
+            await Passkey.get(requestOptions(), { timeoutMs: 1500, unsupportedExtensions: 'fail' });
+            expect(sentTo(native.get, 0).settings).toEqual({
+                authenticators: 'platform',
+                preferImmediatelyAvailable: false,
+                timeoutMs: 1500,
+                unsupportedExtensions: 'fail',
+            });
+        });
+
+        const invalidSettings: [string, any][] = [
+            ['timeoutMs 0', { timeoutMs: 0 }],
+            ['timeoutMs below 0', { timeoutMs: -5 }],
+            ['timeoutMs a text', { timeoutMs: '1000' }],
+            ['timeoutMs not a number', { timeoutMs: NaN }],
+            ['timeoutMs without end', { timeoutMs: Infinity }],
+            ['unsupportedExtensions another value', { unsupportedExtensions: 'ignore' }],
+        ];
+        it.each(invalidSettings)('rejects with INVALID_OPTIONS and shows no sheet: %s', async (_name, settings) => {
+            expect((await failureOf(() => Passkey.create(creationOptions(), settings))).code).toBe(
+                PasskeyErrors.INVALID_OPTIONS,
+            );
+            expect((await failureOf(() => Passkey.get(requestOptions(), settings))).code).toBe(
+                PasskeyErrors.INVALID_OPTIONS,
+            );
+            expect(native.create).not.toHaveBeenCalled();
+            expect(native.get).not.toHaveBeenCalled();
+        });
+
+        it('gives TIMED_OUT of the native module as a PasskeyError', async () => {
+            native.get.mockRejectedValueOnce(nativeError('TIMED_OUT', 'No answer within the time limit'));
+            const error = await failureOf(() => Passkey.get(requestOptions(), { timeoutMs: 1000 }));
+            expect(error.code).toBe(PasskeyErrors.TIMED_OUT);
+        });
+
+        it('keeps the list of extensions the authenticator did not get', async () => {
+            native.create.mockResolvedValueOnce(
+                JSON.stringify({ ...registrationResult, skippedExtensions: ['prf', 'largeBlob'] }),
+            );
+            const created = await Passkey.create(creationOptions({ extensions: { prf: {} } }), {
+                authenticators: 'any',
+                unsupportedExtensions: 'skip',
+            });
+            expect(created.skippedExtensions).toEqual(['prf', 'largeBlob']);
+
+            native.get.mockResolvedValueOnce(JSON.stringify({ ...assertionResult, skippedExtensions: ['prf'] }));
+            const signed = await Passkey.get(requestOptions(), { unsupportedExtensions: 'skip' });
+            expect(signed.skippedExtensions).toEqual(['prf']);
+            // not there when nothing was left out
+            expect((await Passkey.get(requestOptions())).skippedExtensions).toBeUndefined();
         });
     });
 
@@ -785,6 +855,38 @@ describe('Passkey', () => {
             const getError = await failureOf(() => Passkey.get(requestOptions()));
             expect(getError.code).toBe(PasskeyErrors.NO_CREDENTIAL);
             expect(getError.native).toEqual(rawAndroid);
+        });
+
+        it('keeps every raw value the native module gives', async () => {
+            const rawIos: PasskeyNativeError = {
+                platform: 'ios',
+                domain: 'com.apple.AuthenticationServices.AuthorizationError',
+                code: 1004,
+                description: 'The operation couldn’t be completed.',
+                debugDescription: 'debug text',
+                userInfo: { NSLocalizedRecoverySuggestion: 'Try again', SomeNumber: 3, List: ['a', 1] },
+                underlying: {
+                    domain: 'ASCAuthorizationErrorDomain',
+                    code: 12,
+                    description: 'underlying',
+                    underlying: { domain: 'NSPOSIXErrorDomain', code: 60, description: 'timed out' },
+                },
+                underlyingErrors: [{ domain: 'Other', code: 1, description: 'one of many' }],
+            };
+            native.create.mockRejectedValueOnce(nativeError('FAILED', 'detail', rawIos));
+            expect((await failureOf(() => Passkey.create(creationOptions()))).native).toEqual(rawIos);
+
+            // Android: an exception that is not one of Credential Manager has no type, but its class and causes
+            const rawAndroid: PasskeyNativeError = {
+                platform: 'android',
+                class: 'java.lang.IllegalStateException',
+                message: 'no activity',
+                causes: [{ class: 'android.os.DeadObjectException' }, { class: 'java.io.IOException', message: 'x' }],
+            };
+            native.get.mockRejectedValueOnce(nativeError('FAILED', 'detail', rawAndroid));
+            const error = await failureOf(() => Passkey.get(requestOptions()));
+            expect(error.code).toBe(PasskeyErrors.FAILED);
+            expect(error.native).toEqual(rawAndroid);
         });
 
         it('is not there for an error the module made itself, or for values in another form', async () => {

@@ -25,6 +25,7 @@ enum PasskeyErrorCode {
   static let prfNotSupported = "PRF_NOT_SUPPORTED"
   static let largeBlobNotSupported = "LARGE_BLOB_NOT_SUPPORTED"
   static let inProgress = "IN_PROGRESS"
+  static let timedOut = "TIMED_OUT"
   static let failed = "FAILED"
 }
 
@@ -504,28 +505,86 @@ enum PasskeyErrorMapper {
     ].joined(separator: " ")
   }
 
-  // The raw values of a system error, for JS (the "native" field of a PasskeyError). Strings and numbers only.
-  //   { platform: "ios", domain, code, description, failureReason?,
-  //     underlying?: { domain, code, description, failureReason? } }
+  // The raw values of a system error, for JS (the "native" field of a PasskeyError). JSON values only.
+  //   { platform: "ios", domain, code, description, failureReason?, debugDescription?,
+  //     userInfo: { <key>: text | number | error | list },       every other entry of the error's userInfo
+  //     underlying?: <the same shape, without platform>,         NSUnderlyingErrorKey, to a depth of 4
+  //     underlyingErrors?: [ <the same shape> ] }                NSMultipleUnderlyingErrorsKey
+  // No value of a request or a result is in a system error; long texts are cut.
+  static let maxText = 500
+  static let maxEntries = 30
+  static let maxDepth = 4
+
   static func raw(_ error: NSError) -> [String: Any] {
-    var result = values(error)
+    var result = values(error, depth: 0)
     result["platform"] = "ios"
+    return result
+  }
+
+  private static func cut(_ text: String) -> String {
+    return text.count > maxText ? String(text.prefix(maxText)) + "…" : text
+  }
+
+  private static func values(_ error: NSError, depth: Int) -> [String: Any] {
+    var result: [String: Any] = [
+      "domain": error.domain,
+      "code": error.code,
+      "description": cut(error.localizedDescription),
+    ]
+    if let failureReason = error.localizedFailureReason {
+      result["failureReason"] = cut(failureReason)
+    }
+    if let debug = error.userInfo[NSDebugDescriptionErrorKey] as? String {
+      result["debugDescription"] = cut(debug)
+    }
+    guard depth < maxDepth else {
+      return result
+    }
     if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
-      result["underlying"] = values(underlying)
+      result["underlying"] = values(underlying, depth: depth + 1)
+    }
+    if #available(iOS 14.5, *), let many = error.userInfo[NSMultipleUnderlyingErrorsKey] as? [NSError], !many.isEmpty {
+      result["underlyingErrors"] = many.prefix(maxEntries).map { values($0, depth: depth + 1) }
+    }
+
+    // the other entries, in a form JSON can hold
+    var info: [String: Any] = [:]
+    var skip: Set<String> = [
+      NSUnderlyingErrorKey, NSLocalizedDescriptionKey, NSLocalizedFailureReasonErrorKey, NSDebugDescriptionErrorKey,
+    ]
+    if #available(iOS 14.5, *) {
+      skip.insert(NSMultipleUnderlyingErrorsKey)
+    }
+    for key in error.userInfo.keys.sorted() where !skip.contains(key) {
+      if info.count >= maxEntries {
+        break
+      }
+      if let value = safe(error.userInfo[key], depth: depth + 1) {
+        info[key] = value
+      }
+    }
+    if !info.isEmpty {
+      result["userInfo"] = info
     }
     return result
   }
 
-  private static func values(_ error: NSError) -> [String: Any] {
-    var result: [String: Any] = [
-      "domain": error.domain,
-      "code": error.code,
-      "description": error.localizedDescription,
-    ]
-    if let failureReason = error.localizedFailureReason {
-      result["failureReason"] = failureReason
+  // A text, a number, an error, a URL, or a list of these. Anything else is left out.
+  private static func safe(_ value: Any?, depth: Int) -> Any? {
+    switch value {
+    case let text as String:
+      return cut(text)
+    case let number as NSNumber:
+      return number
+    case let url as URL:
+      return cut(url.absoluteString)
+    case let error as NSError:
+      return depth <= maxDepth ? values(error, depth: depth) : nil
+    case let list as [Any]:
+      return depth <= maxDepth ? list.prefix(maxEntries).compactMap { safe($0, depth: depth + 1) } : nil
+    default:
+      return nil
     }
-    return result
   }
 }
 
@@ -540,6 +599,9 @@ struct PasskeyExtensionResults {
   var largeBlob: Data?
   // get, write: the blob was written
   var largeBlobWritten: Bool?
+  // Extensions of the request that were not sent to the kind of authenticator that answered, because it cannot
+  // do them on this OS version ("prf", "largeBlob"). Not a WebAuthn field.
+  var skipped: [String] = []
 }
 
 // RegistrationResponseJSON / AuthenticationResponseJSON (WebAuthn level 3), as a JSON string.
@@ -569,6 +631,9 @@ enum PasskeyResponseBuilder {
     ]
     if let attachment = attachment {
       result["authenticatorAttachment"] = attachment
+    }
+    if !extensions.skipped.isEmpty {
+      result["skippedExtensions"] = extensions.skipped
     }
     return serialize(result)
   }
@@ -600,6 +665,9 @@ enum PasskeyResponseBuilder {
     ]
     if let attachment = attachment {
       result["authenticatorAttachment"] = attachment
+    }
+    if !extensions.skipped.isEmpty {
+      result["skippedExtensions"] = extensions.skipped
     }
     return serialize(result)
   }
@@ -648,6 +716,26 @@ enum PasskeyResponseBuilder {
   }
 }
 
+// How much a request needs the largeBlob extension
+enum PasskeyLargeBlobNeed: Equatable {
+  case none
+  // create: support "preferred"
+  case preferred
+  // create: support "required"
+  case required
+  // get: read or write
+  case readOrWrite
+}
+
+// Which extensions go to which kind of authenticator, and which were left out
+struct PasskeyExtensionPlan: Equatable {
+  var platformPrf = false
+  var platformLargeBlob = false
+  var securityKeyPrf = false
+  var platformSkipped: [String] = []
+  var securityKeySkipped: [String] = []
+}
+
 /* What an OS version can do ==================================================================== */
 // The checks before a sheet: what the asked kinds of authenticator can do on this OS version. The versions are
 // values, so that a test can ask for another OS version than the one it runs on.
@@ -668,34 +756,66 @@ struct PasskeyCapabilities: Equatable {
     return PasskeyCapabilities(platformPrf: prf, platformLargeBlob: largeBlob, securityKeyPrf: securityKeyPrf)
   }
 
-  // Every kind of authenticator that is asked for must be able to do every extension that is asked for:
+  // What to do with the extensions of a request.
+  //
+  // strict ("fail", the default): every kind of authenticator that is asked for must be able to do every
+  // extension that is asked for, or the request ends before a sheet (PRF_NOT_SUPPORTED, LARGE_BLOB_NOT_SUPPORTED):
   // a flow that needs the extension then never ends with a passkey without it.
-  func check(authenticators: PasskeyAuthenticators, prf: Bool, largeBlob: Bool) throws {
+  // lenient ("skip"): each kind gets the extensions it can do; the result names the ones that were left out for
+  // the kind that answered (skippedExtensions).
+  // Two cases do not follow the setting, as WebAuthn says: largeBlob support "preferred" is always lenient, and
+  // largeBlob support "required" is always strict.
+  func plan(
+    authenticators: PasskeyAuthenticators,
+    prf: Bool,
+    largeBlob: PasskeyLargeBlobNeed,
+    lenient: Bool
+  ) throws -> PasskeyExtensionPlan {
+    var plan = PasskeyExtensionPlan()
+
     if prf {
+      plan.platformPrf = authenticators.includesPlatform && platformPrf
+      plan.securityKeyPrf = authenticators.includesSecurityKey && securityKeyPrf
       if authenticators.includesPlatform && !platformPrf {
-        throw PasskeyFailure(code: PasskeyErrorCode.prfNotSupported, message: "The PRF extension needs iOS 18 or later")
+        if !lenient {
+          throw PasskeyFailure(code: PasskeyErrorCode.prfNotSupported, message: "The PRF extension needs iOS 18 or later")
+        }
+        plan.platformSkipped.append("prf")
       }
       if authenticators.includesSecurityKey && !securityKeyPrf {
-        throw PasskeyFailure(
-          code: PasskeyErrorCode.prfNotSupported,
-          message: "The PRF extension of a security key needs iOS 26.4 or later"
-        )
+        if !lenient {
+          throw PasskeyFailure(
+            code: PasskeyErrorCode.prfNotSupported,
+            message: "The PRF extension of a security key needs iOS 26.4 or later"
+          )
+        }
+        plan.securityKeySkipped.append("prf")
       }
     }
-    if largeBlob {
+
+    if largeBlob != .none {
+      let skip = largeBlob == .preferred || (lenient && largeBlob != .required)
+      plan.platformLargeBlob = authenticators.includesPlatform && platformLargeBlob
       if authenticators.includesSecurityKey {
-        throw PasskeyFailure(
-          code: PasskeyErrorCode.largeBlobNotSupported,
-          message: "iOS has no largeBlob extension for a security key"
-        )
+        if !skip {
+          throw PasskeyFailure(
+            code: PasskeyErrorCode.largeBlobNotSupported,
+            message: "iOS has no largeBlob extension for a security key"
+          )
+        }
+        plan.securityKeySkipped.append("largeBlob")
       }
-      if !platformLargeBlob {
-        throw PasskeyFailure(
-          code: PasskeyErrorCode.largeBlobNotSupported,
-          message: "The largeBlob extension needs iOS 17 or later"
-        )
+      if authenticators.includesPlatform && !platformLargeBlob {
+        if !skip {
+          throw PasskeyFailure(
+            code: PasskeyErrorCode.largeBlobNotSupported,
+            message: "The largeBlob extension needs iOS 17 or later"
+          )
+        }
+        plan.platformSkipped.append("largeBlob")
       }
     }
+    return plan
   }
 
   // Apple platform passkeys are ES256 only. True: make the platform request.
@@ -786,7 +906,7 @@ enum PasskeyRequests {
     }
   }
 
-  static func platformRegistration(_ options: PasskeyCreationOptions) -> ASAuthorizationRequest {
+  static func platformRegistration(_ options: PasskeyCreationOptions, _ plan: PasskeyExtensionPlan) -> ASAuthorizationRequest {
     let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: options.rpId)
     let request = provider.createCredentialRegistrationRequest(
       challenge: options.challenge,
@@ -804,10 +924,10 @@ enum PasskeyRequests {
         ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0.id)
       }
     }
-    if #available(iOS 17.0, *), let support = options.largeBlobSupport {
+    if #available(iOS 17.0, *), plan.platformLargeBlob, let support = options.largeBlobSupport {
       request.largeBlob = support == "required" ? .supportRequired : .supportPreferred
     }
-    if #available(iOS 18.0, *), options.prfRequested {
+    if #available(iOS 18.0, *), plan.platformPrf, options.prfRequested {
       if let eval = options.prfEval {
         request.prf = .inputValues(.init(saltInput1: eval.first, saltInput2: eval.second))
       } else {
@@ -817,7 +937,7 @@ enum PasskeyRequests {
     return request
   }
 
-  static func securityKeyRegistration(_ options: PasskeyCreationOptions) -> ASAuthorizationRequest {
+  static func securityKeyRegistration(_ options: PasskeyCreationOptions, _ plan: PasskeyExtensionPlan) -> ASAuthorizationRequest {
     let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: options.rpId)
     let request = provider.createCredentialRegistrationRequest(
       challenge: options.challenge,
@@ -840,7 +960,7 @@ enum PasskeyRequests {
     if let kind = attestation(options.attestation) {
       request.attestationPreference = kind
     }
-    if #available(iOS 26.4, *), options.prfRequested {
+    if #available(iOS 26.4, *), plan.securityKeyPrf, options.prfRequested {
       if let eval = options.prfEval {
         request.prf = .inputValues(.init(saltInput1: eval.first, saltInput2: eval.second))
       } else {
@@ -865,7 +985,7 @@ enum PasskeyRequests {
     return byCredential.isEmpty ? nil : .perCredentialInputValues(byCredential)
   }
 
-  static func platformAssertion(_ options: PasskeyRequestOptions) -> ASAuthorizationRequest {
+  static func platformAssertion(_ options: PasskeyRequestOptions, _ plan: PasskeyExtensionPlan) -> ASAuthorizationRequest {
     let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: options.rpId)
     let request = provider.createCredentialAssertionRequest(challenge: options.challenge)
     if !options.allowCredentials.isEmpty {
@@ -876,19 +996,19 @@ enum PasskeyRequests {
     if let preference = userVerification(options.userVerification) {
       request.userVerificationPreference = preference
     }
-    if #available(iOS 17.0, *), let operation = options.largeBlob {
+    if #available(iOS 17.0, *), plan.platformLargeBlob, let operation = options.largeBlob {
       switch operation {
       case .read: request.largeBlob = .read
       case let .write(data): request.largeBlob = .write(data)
       }
     }
-    if #available(iOS 18.0, *), options.prfRequested {
+    if #available(iOS 18.0, *), plan.platformPrf, options.prfRequested {
       request.prf = prfAssertionInput(options)
     }
     return request
   }
 
-  static func securityKeyAssertion(_ options: PasskeyRequestOptions) -> ASAuthorizationRequest {
+  static func securityKeyAssertion(_ options: PasskeyRequestOptions, _ plan: PasskeyExtensionPlan) -> ASAuthorizationRequest {
     let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: options.rpId)
     let request = provider.createCredentialAssertionRequest(challenge: options.challenge)
     if !options.allowCredentials.isEmpty {
@@ -897,66 +1017,180 @@ enum PasskeyRequests {
     if let preference = userVerification(options.userVerification) {
       request.userVerificationPreference = preference
     }
-    if #available(iOS 26.4, *), options.prfRequested {
+    if #available(iOS 26.4, *), plan.securityKeyPrf, options.prfRequested {
       request.prf = prfAssertionInput(options)
     }
     return request
   }
 }
 
-/* Authorization ==================================================================== */
+/* One request at a time ==================================================================== */
 typealias PasskeyCompletion = (_ response: String?, _ code: String?, _ message: String?, _ native: [String: Any]?) -> Void
 
-// One request at a time. Keeps the controller and itself alive until the system answers. Main thread only.
+// The promise of one create or get. It is answered once.
+final class PasskeyPending {
+  fileprivate let completion: PasskeyCompletion
+  private(set) var settled = false
+  // set when the module itself ends the request (cancel(), the time limit): the error value JS gets
+  fileprivate(set) var endCode: String?
+  fileprivate var endMessage: String?
+  // runs when the request has its answer (the owner lets go of the system objects)
+  var onSettled: (() -> Void)?
+
+  fileprivate init(completion: @escaping PasskeyCompletion) {
+    self.completion = completion
+  }
+
+  fileprivate func settle() -> Bool {
+    if settled {
+      return false
+    }
+    settled = true
+    return true
+  }
+}
+
+// The open request of the module: at most one. Main thread only. No system type in here, so that a test can
+// drive it: the answers of the system, a cancel, a time limit, a system that never answers, a late answer.
+final class PasskeyRequestSlot {
+  private(set) var current: PasskeyPending?
+
+  // nil: another request is open (IN_PROGRESS)
+  func begin(_ completion: @escaping PasskeyCompletion) -> PasskeyPending? {
+    if current != nil {
+      return nil
+    }
+    let pending = PasskeyPending(completion: completion)
+    current = pending
+    return pending
+  }
+
+  // The answer of a request, given to JS once. An answer for a request that already has one (a late callback of
+  // the system, after a forced end) is dropped, and it does not touch a newer request.
+  @discardableResult
+  func finish(_ pending: PasskeyPending, response: String?, code: String?, message: String?, native: [String: Any]?) -> Bool {
+    guard pending.settle() else {
+      return false
+    }
+    if current === pending {
+      current = nil
+    }
+    pending.onSettled?()
+    pending.onSettled = nil
+    // an error after the module asked for the end is that end (CANCELLED, TIMED_OUT), with the raw system values
+    if response == nil, let endCode = pending.endCode {
+      pending.completion(nil, endCode, pending.endMessage ?? message, native)
+    } else {
+      pending.completion(response, code, message, native)
+    }
+    return true
+  }
+
+  // The module ends the open request: cancel() or the time limit. `close` asks the system to close its sheet;
+  // the system then answers the request ("canceled"). When no answer comes, `later` runs the forced end: the
+  // request is answered with `code` and the slot is free again, so that a system that never answers cannot
+  // block every later request. False: nothing is open, or the end was already asked.
+  @discardableResult
+  func end(
+    code: String,
+    message: String,
+    close: () -> Void,
+    later: (@escaping () -> Void) -> Void
+  ) -> Bool {
+    guard let pending = current, pending.endCode == nil else {
+      return false
+    }
+    pending.endCode = code
+    pending.endMessage = message
+    close()
+    later { [weak self] in
+      _ = self?.finish(pending, response: nil, code: code, message: message, native: nil)
+    }
+    return true
+  }
+}
+
+/* Authorization ==================================================================== */
+// Keeps the controller and itself alive until the request has its answer. Main thread only.
 @available(iOS 16.0, *)
 final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
   ASAuthorizationControllerPresentationContextProviding {
-  private static var current: PasskeyAuthorization?
+  static let slot = PasskeyRequestSlot()
+  // how long the system gets to answer after the module asked it to close the sheet
+  static let closeGrace: TimeInterval = 1.0
+  private static var active: PasskeyAuthorization?
 
-  private let completion: PasskeyCompletion
+  private let pending: PasskeyPending
   private let window: UIWindow
   // a get (true) or a create (false)
   private let isAssertion: Bool
+  private let plan: PasskeyExtensionPlan
   private var controller: ASAuthorizationController?
 
-  private init(window: UIWindow, isAssertion: Bool, completion: @escaping PasskeyCompletion) {
+  private init(pending: PasskeyPending, window: UIWindow, isAssertion: Bool, plan: PasskeyExtensionPlan) {
+    self.pending = pending
     self.window = window
     self.isAssertion = isAssertion
-    self.completion = completion
+    self.plan = plan
   }
 
   static func start(
     requests: [ASAuthorizationRequest],
     isAssertion: Bool,
+    plan: PasskeyExtensionPlan,
     preferImmediatelyAvailable: Bool,
+    timeout: TimeInterval?,
     completion: @escaping PasskeyCompletion
   ) {
-    if current != nil {
-      completion(nil, PasskeyErrorCode.inProgress, "Another passkey request is open", nil)
-      return
-    }
     guard let window = keyWindow() else {
       completion(nil, PasskeyErrorCode.failed, "No window to show the passkey sheet in", nil)
       return
     }
+    guard let pending = slot.begin(completion) else {
+      completion(nil, PasskeyErrorCode.inProgress, "Another passkey request is open", nil)
+      return
+    }
 
-    let authorization = PasskeyAuthorization(window: window, isAssertion: isAssertion, completion: completion)
+    let authorization = PasskeyAuthorization(pending: pending, window: window, isAssertion: isAssertion, plan: plan)
     let controller = ASAuthorizationController(authorizationRequests: requests)
     controller.delegate = authorization
     controller.presentationContextProvider = authorization
     authorization.controller = controller
-    current = authorization
+    active = authorization
+    pending.onSettled = { [weak authorization] in
+      // let go of the controller; a late callback of it finds a request that has its answer
+      authorization?.controller = nil
+      if active === authorization {
+        active = nil
+      }
+    }
 
     if preferImmediatelyAvailable {
       controller.performRequests(options: .preferImmediatelyAvailableCredentials)
     } else {
       controller.performRequests()
     }
+
+    // the time limit of JS: for a sheet that stays open, and for a system that never answers
+    if let timeout = timeout, timeout > 0 {
+      DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+        guard slot.current === pending else {
+          return
+        }
+        end(code: PasskeyErrorCode.timedOut, message: "No answer within the time limit")
+      }
+    }
   }
 
-  // Close the sheet of the open request, if there is one. The system then answers that request with "canceled".
-  static func cancelCurrent() {
-    current?.controller?.cancel()
+  // Ends the open request from the module's side. False: nothing is open.
+  @discardableResult
+  static func end(code: String, message: String) -> Bool {
+    return slot.end(
+      code: code,
+      message: message,
+      close: { active?.controller?.cancel() },
+      later: { forcedEnd in DispatchQueue.main.asyncAfter(deadline: .now() + closeGrace, execute: forcedEnd) }
+    )
   }
 
   private static func keyWindow() -> UIWindow? {
@@ -968,9 +1202,7 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
   }
 
   private func finish(_ response: String?, _ code: String?, _ message: String?, _ native: [String: Any]? = nil) {
-    PasskeyAuthorization.current = nil
-    controller = nil
-    completion(response, code, message, native)
+    PasskeyAuthorization.slot.finish(pending, response: response, code: code, message: message, native: native)
   }
 
   private func finishWith(_ response: String?) {
@@ -1013,6 +1245,7 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
         attachment = credential.attachment == .platform ? "platform" : "cross-platform"
       }
       var extensions = PasskeyExtensionResults()
+      extensions.skipped = plan.platformSkipped
       if #available(iOS 17.0, *), let largeBlob = credential.largeBlob {
         extensions.largeBlobSupported = largeBlob.isSupported
       }
@@ -1027,6 +1260,7 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
         transports = credential.transports.map { PasskeyRequests.transportName($0) }
       }
       var extensions = PasskeyExtensionResults()
+      extensions.skipped = plan.securityKeySkipped
       if #available(iOS 26.4, *), let prf = credential.prf {
         PasskeyAuthorization.add(prf, to: &extensions)
       }
@@ -1038,6 +1272,7 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
         attachment = credential.attachment == .platform ? "platform" : "cross-platform"
       }
       var extensions = PasskeyExtensionResults()
+      extensions.skipped = plan.platformSkipped
       if #available(iOS 17.0, *), let largeBlob = credential.largeBlob {
         switch largeBlob.result {
         case let .read(data):
@@ -1056,6 +1291,7 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
 
     case let credential as ASAuthorizationSecurityKeyPublicKeyCredentialAssertion:
       var extensions = PasskeyExtensionResults()
+      extensions.skipped = plan.securityKeySkipped
       if #available(iOS 26.4, *), let prf = credential.prf {
         extensions.prfResults = PasskeyAuthorization.values(prf)
       }
@@ -1128,6 +1364,41 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
 }
 
 /* Entry points (called by PasskeyModule.m) ==================================================================== */
+// The settings of a request: values JS gives next to the WebAuthn options.
+struct PasskeySettings: Equatable {
+  let authenticators: PasskeyAuthenticators
+  let preferImmediatelyAvailable: Bool
+  // seconds; nil: no time limit
+  let timeout: TimeInterval?
+  // "skip": an extension that a kind of authenticator cannot do is left out for that kind (see plan)
+  let lenientExtensions: Bool
+
+  init(_ settings: [String: Any]?) {
+    authenticators = PasskeyAuthenticators.from(settings)
+    preferImmediatelyAvailable = PasskeySettings.bool(settings?["preferImmediatelyAvailable"])
+    if let milliseconds = PasskeySettings.number(settings?["timeoutMs"]), milliseconds > 0 {
+      timeout = milliseconds / 1000.0
+    } else {
+      timeout = nil
+    }
+    lenientExtensions = (settings?["unsupportedExtensions"] as? String) == "skip"
+  }
+
+  private static func bool(_ value: Any?) -> Bool {
+    guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else {
+      return false
+    }
+    return number.boolValue
+  }
+
+  private static func number(_ value: Any?) -> Double? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
+      return nil
+    }
+    return number.doubleValue
+  }
+}
+
 @objc class Passkey: NSObject {
   // Passkeys (in the passkey provider of the device, and on a security key): iOS 16 and later. The deployment
   // target is iOS 15.
@@ -1148,13 +1419,15 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
     return isSupported() && PasskeyCapabilities.current.platformLargeBlob
   }
 
-  // Close the system sheet of an open create or get; that call then ends with CANCELLED. Nothing open: no effect.
-  @objc static func cancel() {
+  // Close the system sheet of an open create or get; that call then ends with CANCELLED, also when the system
+  // does not answer. The completion gets false when nothing is open.
+  @objc static func cancel(_ completion: @escaping (Bool) -> Void) {
     guard #available(iOS 16.0, *) else {
+      completion(false)
       return
     }
     DispatchQueue.main.async {
-      PasskeyAuthorization.cancelCurrent()
+      completion(PasskeyAuthorization.end(code: PasskeyErrorCode.cancelled, message: "Cancelled by the app"))
     }
   }
 
@@ -1166,25 +1439,32 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
     }
   }
 
-  // settings: { authenticators: "platform" (default) | "security-key" | "any" }
+  // settings: { authenticators: "platform" (default) | "security-key" | "any", timeoutMs: number,
+  //             unsupportedExtensions: "fail" (default) | "skip" }
   @objc static func create(_ json: String, settings: [String: Any]?, completion: @escaping PasskeyCompletion) {
     guard #available(iOS 16.0, *) else {
       completion(nil, PasskeyErrorCode.notSupported, "Passkeys need iOS 16 or later", nil)
       return
     }
 
-    let authenticators = PasskeyAuthenticators.from(settings)
+    let values = PasskeySettings(settings)
     let options: PasskeyCreationOptions
     let platform: Bool
     let securityKey: Bool
+    let plan: PasskeyExtensionPlan
     do {
       options = try PasskeyOptionsParser.creation(json: json)
-      platform = try PasskeyCapabilities.platformCanServe(options, authenticators)
-      securityKey = try PasskeyCapabilities.securityKeyCanServe(options, authenticators)
-      try PasskeyCapabilities.current.check(
-        authenticators: platform ? authenticators : .securityKey,
+      platform = try PasskeyCapabilities.platformCanServe(options, values.authenticators)
+      securityKey = try PasskeyCapabilities.securityKeyCanServe(options, values.authenticators)
+      var largeBlob = PasskeyLargeBlobNeed.none
+      if let support = options.largeBlobSupport {
+        largeBlob = support == "required" ? .required : .preferred
+      }
+      plan = try PasskeyCapabilities.current.plan(
+        authenticators: platform ? values.authenticators : .securityKey,
         prf: options.prfRequested,
-        largeBlob: options.largeBlobSupport != nil
+        largeBlob: largeBlob,
+        lenient: values.lenientExtensions
       )
     } catch {
       fail(error, completion)
@@ -1194,36 +1474,39 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
     DispatchQueue.main.async {
       var requests: [ASAuthorizationRequest] = []
       if platform {
-        requests.append(PasskeyRequests.platformRegistration(options))
+        requests.append(PasskeyRequests.platformRegistration(options, plan))
       }
       if securityKey {
-        requests.append(PasskeyRequests.securityKeyRegistration(options))
+        requests.append(PasskeyRequests.securityKeyRegistration(options, plan))
       }
       PasskeyAuthorization.start(
         requests: requests,
         isAssertion: false,
+        plan: plan,
         preferImmediatelyAvailable: false,
+        timeout: values.timeout,
         completion: completion
       )
     }
   }
 
-  // settings: { authenticators: as for create, preferImmediatelyAvailable: Bool }
+  // settings: as for create, and { preferImmediatelyAvailable: Bool }
   @objc static func get(_ json: String, settings: [String: Any]?, completion: @escaping PasskeyCompletion) {
     guard #available(iOS 16.0, *) else {
       completion(nil, PasskeyErrorCode.notSupported, "Passkeys need iOS 16 or later", nil)
       return
     }
 
-    let authenticators = PasskeyAuthenticators.from(settings)
-    let preferImmediatelyAvailable = (settings?["preferImmediatelyAvailable"] as? Bool) ?? false
+    let values = PasskeySettings(settings)
     let options: PasskeyRequestOptions
+    let plan: PasskeyExtensionPlan
     do {
       options = try PasskeyOptionsParser.request(json: json)
-      try PasskeyCapabilities.current.check(
-        authenticators: authenticators,
+      plan = try PasskeyCapabilities.current.plan(
+        authenticators: values.authenticators,
         prf: options.prfRequested,
-        largeBlob: options.largeBlob != nil
+        largeBlob: options.largeBlob != nil ? .readOrWrite : .none,
+        lenient: values.lenientExtensions
       )
     } catch {
       fail(error, completion)
@@ -1232,17 +1515,19 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
 
     DispatchQueue.main.async {
       var requests: [ASAuthorizationRequest] = []
-      if authenticators.includesPlatform {
-        requests.append(PasskeyRequests.platformAssertion(options))
+      if values.authenticators.includesPlatform {
+        requests.append(PasskeyRequests.platformAssertion(options, plan))
       }
-      if authenticators.includesSecurityKey {
-        requests.append(PasskeyRequests.securityKeyAssertion(options))
+      if values.authenticators.includesSecurityKey {
+        requests.append(PasskeyRequests.securityKeyAssertion(options, plan))
       }
       PasskeyAuthorization.start(
         requests: requests,
         isAssertion: true,
+        plan: plan,
         // only a platform passkey can be "immediately available"
-        preferImmediatelyAvailable: preferImmediatelyAvailable && authenticators == .platform,
+        preferImmediatelyAvailable: values.preferImmediatelyAvailable && values.authenticators == .platform,
+        timeout: values.timeout,
         completion: completion
       )
     }
