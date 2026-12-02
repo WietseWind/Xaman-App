@@ -148,8 +148,15 @@ describe('native permissions (issue 591)', () => {
 
         it('Android refuses a page request that includes the microphone', () => {
             const hunk = hunkOf('android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java');
-            const refusal =
-                /if \(requestedResource\.equals\(PermissionRequest\.RESOURCE_AUDIO_CAPTURE\)\) \{\n([-+][^\n]*\n)*?\+\s+request\.deny\(\);\n\+\s+grantedPermissions = null;\n\+\s+return;/;
+            const refusal = new RegExp(
+                [
+                    'if \\(requestedResource\\.equals\\(PermissionRequest\\.RESOURCE_AUDIO_CAPTURE\\)\\) \\{\\n',
+                    '([-+][^\\n]*\\n)*?',
+                    '\\+\\s+request\\.deny\\(\\);\\n',
+                    '\\+\\s+grantedPermissions = null;\\n',
+                    '\\+\\s+return;',
+                ].join(''),
+            );
             expect(hunk).toMatch(refusal);
             // the library's line that asks the system for the microphone is taken out
             expect(hunk).toMatch(/^-\s+androidPermission = Manifest\.permission\.RECORD_AUDIO;$/m);
@@ -157,8 +164,14 @@ describe('native permissions (issue 591)', () => {
 
         it('iOS refuses a page request that includes the microphone', () => {
             const hunk = hunkOf('apple/RNCWebViewImpl.m');
-            const refusal =
-                /\+\s+if \(type != WKMediaCaptureTypeCamera\) \{\n\+\s+decisionHandler\(WKPermissionDecisionDeny\);\n\+\s+return;\n\+\s+\}/;
+            const refusal = new RegExp(
+                [
+                    '\\+\\s+if \\(type != WKMediaCaptureTypeCamera\\) \\{\\n',
+                    '\\+\\s+decisionHandler\\(WKPermissionDecisionDeny\\);\\n',
+                    '\\+\\s+return;\\n',
+                    '\\+\\s+\\}',
+                ].join(''),
+            );
             expect(hunk).toMatch(refusal);
         });
     });
