@@ -1,6 +1,7 @@
 #import "SceneDelegate.h"
 #import "AppDelegate.h"
 #import "Libs/Utils/DeviceUtils.h"
+#import "Libs/Utils/ScreenFacts/ScreenFactsLayoutRules.h"
 
 #import <React/RCTLinkingManager.h>
 
@@ -15,6 +16,11 @@
 // Does nothing on an iPhone.
 - (void)keepPadWindowSize:(UIWindowScene *)windowScene
 {
+    // JS can give the window size request (ScreenFactsModule.setLayoutRules, docs/screen-facts.md). Until it does,
+    // the request is the one below.
+    if ([ScreenFactsLayoutRules applySceneSizeRestrictions:windowScene]) {
+        return;
+    }
     CGSize padLayout = [DeviceUtilsModule padLayoutSize];
     UISceneSizeRestrictions *restrictions = windowScene.sizeRestrictions;
     if (padLayout.width <= 0.0 || restrictions == nil) {
