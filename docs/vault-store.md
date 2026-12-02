@@ -24,6 +24,9 @@ existing code is that the wipe functions also remove the store (see "Wipe").
 - **A failed write keeps the value of before.** `setItem` stores the new value first (a new keychain item on iOS, a
   new Keystore key and a new entry on Android) and deletes the item / key of before only after that. When any step
   fails, `getItem` gives the value of before.
+- **Only `getItem` can ask for authentication.** `setItem`, `hasItem`, `listKeys` and `removeItem` never touch the
+  protected value of an item. On iOS this needs an index (see "Where the data is"): a keychain query that touches
+  an item with an access control asks for the authentication on a real iPhone, also when it reads attributes only.
 - No error text holds a stored value, and none holds the name of an item or key: the text of a native error goes
   through the filter of the crypto module, and on Android a Keystore alias of the store in that text becomes
   `[alias]`. The code of the store writes no log line. On Android the cipher storage of the vaults, which the store
@@ -191,17 +194,17 @@ When the native module does not have a function (a JS bundle on an older native 
 
 | | iOS | Android |
 |---|---|---|
-| Item | One keychain item: class generic password, service `app.xaman.vaultstore`, account = `<key>#<generation>` (a 10-digit number that goes up with each write; the item with the highest number is the value), data = the value (UTF-8) | One entry `item.<key>` = `<generation>:<envelope>` in the preferences file `XAMAN_VAULT_STORE`, encrypted with a Keystore key of that write (`generation`: 8 hex characters, new for each write) |
+| Item | Two keychain items of the class generic password. The value: service `app.xaman.vaultstore`, account = `<key>#<generation>` (8 hex characters, new for each write), data = the value (UTF-8). The index entry: service `app.xaman.vaultstore.index`, account = `<key>`, data = the generation of the value; it never has an access control | One entry `item.<key>` = `<generation>:<envelope>` in the preferences file `XAMAN_VAULT_STORE`, encrypted with a Keystore key of that write (`generation`: 8 hex characters, new for each write) |
 | Protection | The access group of the vault items (`group.app.xaman`; the default group in a build without the app group, as for the vaults) and their protection class: `WhenUnlockedThisDeviceOnly` | The cipher storage of the vaults, used as it is (`CipherStorageKeystoreAesGcm`: AES-256-GCM, a key in StrongBox when the device has it, else in the TEE), alias `app.xaman.vaultstore.item.<key>#<generation>`. The key name is encrypted with the value: an entry that is copied to another name does not open. |
-| Item with `requireAuthentication` | The same item with an access control: `WhenUnlockedThisDeviceOnly` + `.userPresence` | A one-time AES-256-GCM key encrypts the value; an RSA-2048 Keystore key (alias `app.xaman.vaultstore.auth.<key>#<generation>`, OAEP with SHA-256, usable for 10 seconds after a device authentication) wraps that key. A write uses the public key only. |
+| Item with `requireAuthentication` | The value item has an access control: `WhenUnlockedThisDeviceOnly` + `.userPresence`. The index entry has none | A one-time AES-256-GCM key encrypts the value; an RSA-2048 Keystore key (alias `app.xaman.vaultstore.auth.<key>#<generation>`, OAEP with SHA-256, usable for 10 seconds after a device authentication) wraps that key. A write uses the public key only. |
 | Hardware-bound key | Keychain class key, P-256 in the Secure Enclave, application tag `app.xaman.vaultstore.key.<keyId>`, access control `WhenUnlockedThisDeviceOnly` + `.privateKeyUsage` (+ `.userPresence`), the access group of the vault items | Keystore alias `app.xaman.vaultstore.key.<keyId>`, P-256, purpose `SIGN` (digests SHA-256 and NONE) or `AGREE_KEY` |
 
 Why the namespaces cannot meet:
 
 | Other data | Where it is | Why the store cannot reach it |
 |---|---|---|
-| Vault entries, storage encryption key (iOS) | Keychain class internet password | Every query of the store names the class generic password and the service `app.xaman.vaultstore` |
-| Device identifier (iOS) | Generic password with its own service and account | The service of every query of the store is `app.xaman.vaultstore` |
+| Vault entries, storage encryption key (iOS) | Keychain class internet password | Every query of the store names the class generic password and one of its two services (`app.xaman.vaultstore`, `app.xaman.vaultstore.index`) |
+| Device identifier (iOS) | Generic password with its own service and account | The service of every query of the store is one of its two services |
 | Key of the biometric module (iOS) | Class key, tag `BiometricModuleKey` | The store only names tags with the prefix `app.xaman.vaultstore.key.` |
 | Vault entries, storage encryption key (Android) | Preferences file `RN_KEYCHAIN`; Keystore aliases = the vault names | The store opens only `XAMAN_VAULT_STORE`, and only names aliases with the prefix `app.xaman.vaultstore.`; a key name cannot hold `:` or `/` |
 | Device identifier, key of the biometric module (Android) | Other preferences / another alias | The same |
@@ -230,8 +233,8 @@ secret) or must keep it somewhere else.
 
 `VaultManagerModule.clearStorage()` and `wipeLocalDatastore()` now also remove the store, as their last step:
 
-- iOS: after the existing `[Keychain clear]`, `[VaultStore clear]` deletes the generic password items of the service
-  `app.xaman.vaultstore` and the keys with the tag prefix of the store, in every access group of the app.
+- iOS: after the existing `[Keychain clear]`, `[VaultStore clear]` deletes the generic password items of the two
+  services of the store and the keys with the tag prefix of the store, in every access group of the app.
 - Android: after the existing `keychain.clear()`, `VaultStoreAndroid.clearAll` deletes every Keystore alias with the
   prefix `app.xaman.vaultstore.` and then the preferences file `XAMAN_VAULT_STORE`. The keys go first: without its
   key an entry cannot be read, also when the file cannot be deleted.
@@ -246,7 +249,7 @@ map in memory, and an "empty" write after it would be skipped and would report a
 
 | Test | Where | What |
 |---|---|---|
-| iOS | `ios/XamanTests/VaultStoreTest.swift` | Set / get / remove / list, limits, keychain attributes, a failed overwrite keeps the value, namespace separation in both directions (vault entries, storage encryption key, device identifier), authentication items, hardware-bound keys (sign, key agreement, purposes, namespace), wipe, the module entry point, error values |
+| iOS | `ios/XamanTests/VaultStoreTest.swift` | Set / get / remove / list, limits, keychain attributes, the value item and the index entry, a failed overwrite keeps the value (the add fails, the index write fails), namespace separation in both directions (vault entries, storage encryption key, device identifier), authentication items, hardware-bound keys (sign, key agreement, purposes, namespace), wipe, the module entry point, error values |
 | Android (JVM) | `android/app/src/test/java/libs/security/vault/store/VaultStoreCoreTest.java` | The rules of the store with storage and keys in memory: set / get / remove / list, limits, namespace, binding of a value to its name, authentication flow, failures, a failed overwrite keeps the value (4 ways to fail), no key name in an error text |
 | JS layer | `src/common/libs/__tests__/vaultStore.test.ts` | Arguments, results, error mapping, not imported by the app |
 | Existing vault tests | `ios/XamanTests/VaultMangerTest.m`, `CipherTest.m`, jest | Unchanged, and pass |
@@ -262,5 +265,7 @@ What a simulator cannot show:
   that is compiled for the simulator only), so that the same tests run.
 - An iOS simulator does not enforce the access control of a keychain item: it gives the value of an item with
   `requireAuthentication` without any authentication. The tests check on a simulator that the item and the key
-  have the access control; that iOS asks for Face ID / Touch ID / the passcode needs a real iPhone.
+  have the access control; that iOS asks for Face ID / Touch ID / the passcode needs a real iPhone. For the same
+  reason a simulator cannot show that a call does not ask: the first run on a real iPhone showed that a query
+  for the attributes of a protected item authenticates (1.7 s with Face ID), and the index is the answer to that.
 - An Android emulator has no StrongBox.

@@ -4,18 +4,25 @@
 //
 //  A secure key-value store and hardware-bound keys for JS (docs/vault-store.md).
 //
-//  Key-value store: one keychain item per key. Class generic password, service `app.xaman.vaultstore`,
-//  account = KEY#GENERATION, in the access group of the vaults (group.app.xaman), protection class
-//  WhenUnlockedThisDeviceOnly: the class that the vault items have. With `requireAuthentication` the item also
-//  has an access control of "user presence" (biometrics or the device passcode) for every read.
+//  Key-value store: two keychain items per key, class generic password, in the access group of the vaults
+//  (group.app.xaman), protection class WhenUnlockedThisDeviceOnly: the class that the vault items have.
+//  - The value: service `app.xaman.vaultstore`, account = KEY#GENERATION. With `requireAuthentication` this
+//    item also has an access control of "user presence" (biometrics or the device passcode).
+//  - The index entry: service `app.xaman.vaultstore.index`, account = KEY, data = the generation of the value.
+//    It never has an access control.
 //
-//  A write never puts the value of before at risk: it adds a new item with the next generation number, and
-//  deletes the item of before only after that. (An update in place would ask for authentication when the item
-//  of before needs it.) The item with the highest generation is the value; '#' cannot be in a key.
+//  Why the index: on a real iPhone a query that touches an item with an access control asks for the
+//  authentication, also when it reads attributes only. hasItem, listKeys and the first step of a write read
+//  the index and never name a value item, so they never ask. Only getItem reads a value item.
+//
+//  A write never puts the value of before at risk: it adds a new value item (a new generation), then points
+//  the index at it, and deletes the value item of before only after that. When a step fails, the index and
+//  the value item of before are as they were. '#' cannot be in a key.
 //
 //  Hardware-bound keys: P-256 keys made in the Secure Enclave. The private key never leaves it.
 //
-//  Namespace: every query here names the service (items) or an application tag with a fixed prefix (keys).
+//  Namespace: every query here names one of the two services (items) or an application tag with a fixed
+//  prefix (keys).
 //  The vault entries and the storage encryption key are internet password items, the device identifier is a
 //  generic password of another service: no call of this file can read, list, change or delete them.
 //  Nothing here runs before JS calls the module. No error text of this file holds a key name or a stored
@@ -46,6 +53,7 @@ final class VaultStore: NSObject {
 
   /* Names */
   static let service = "app.xaman.vaultstore"
+  static let indexService = "app.xaman.vaultstore.index"
   static let keyTagPrefix = "app.xaman.vaultstore.key."
   private static let labelPrefix = "app.xaman.vaultstore.key"
 
@@ -195,6 +203,7 @@ final class VaultStore: NSObject {
 
   /* Key-value store ==================================================================== */
 
+  /// A value item (account = KEY#GENERATION). With nil: all value items, only for a delete.
   private static func itemQuery(_ account: String?) -> [CFString: Any] {
     var query: [CFString: Any] = [
       kSecClass: kSecClassGenericPassword,
@@ -204,9 +213,21 @@ final class VaultStore: NSObject {
     return query
   }
 
+  /// An index entry (account = KEY). With nil: all index entries.
+  private static func indexQuery(_ key: String?) -> [CFString: Any] {
+    var query: [CFString: Any] = [
+      kSecClass: kSecClassGenericPassword,
+      kSecAttrService: indexService,
+    ]
+    if let key = key { query[kSecAttrAccount] = key }
+    return query
+  }
+
   #if DEBUG
-  /// Test seam (Debug builds only): the status that the keychain gives for the add of a new item.
+  /// Test seams (Debug builds only): the status that the keychain gives for the add of a new value item, and
+  /// for the write of an index entry.
   static var addStatusForTests: OSStatus?
+  static var indexStatusForTests: OSStatus?
   #endif
 
   private static func addItem(_ attributes: [CFString: Any]) -> OSStatus {
@@ -217,46 +238,54 @@ final class VaultStore: NSObject {
     return Keychain.addItem(attributes as [AnyHashable: Any])
   }
 
-  /// The accounts of all items of the store. Reads attributes only: never shows the system authentication.
-  private static func accounts(_ operation: String) throws -> [String] {
-    var query = itemQuery(nil)
-    query[kSecMatchLimit] = kSecMatchLimitAll
-    query[kSecReturnAttributes] = true
+  private static func account(_ key: String, _ generation: String) -> String {
+    return "\(key)#\(generation)"
+  }
+
+  private static func newGeneration(not before: String?) -> String {
+    while true {
+      let generation = String(format: "%08x", UInt32.random(in: UInt32.min...UInt32.max))
+      if generation != before { return generation }
+    }
+  }
+
+  /// The generation that the index gives for a key, or nil when there is no item with this key. The index
+  /// entry has no access control: this never shows the system authentication.
+  private static func generation(_ operation: String, _ key: String) throws -> String? {
+    var query = indexQuery(key)
+    query[kSecReturnData] = true
+    query[kSecMatchLimit] = kSecMatchLimitOne
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecItemNotFound {
-      return []
-    }
-    guard status == errSecSuccess, let items = result as? [[String: Any]] else {
-      throw failure(operation, status: status)
-    }
-    return Array(Set(items.compactMap { $0[kSecAttrAccount as String] as? String }))
-  }
-
-  /// KEY#GENERATION -> (key, generation); nil for an account in another form.
-  private static func parse(_ account: String) -> (key: String, generation: Int)? {
-    guard let at = account.lastIndex(of: "#"), let generation = Int(account[account.index(after: at)...]), generation > 0 else {
       return nil
     }
-    return (String(account[..<at]), generation)
-  }
-
-  private static func account(_ key: String, _ generation: Int) -> String {
-    return "\(key)#\(String(format: "%010d", generation))"
-  }
-
-  /// The generations of one key that are in the keychain, lowest first. The last one is the value.
-  private static func generations(_ operation: String, _ key: String) throws -> [Int] {
-    return try accounts(operation).compactMap { parse($0) }.filter { $0.key == key }.map { $0.generation }.sorted()
-  }
-
-  /// Deletes the item of one generation, in every access group of the app (an item of a build without the app
-  /// group is in the default group).
-  private static func deleteItem(_ operation: String, _ key: String, _ generation: Int) throws {
-    let status = SecItemDelete(itemQuery(account(key, generation)) as CFDictionary)
-    guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw failure(operation, status: status)
+    guard status == errSecSuccess, let data = result as? Data, let generation = String(data: data, encoding: .utf8),
+          generation.count == 8 else {
+      throw failure(operation, status: status == errSecSuccess ? errSecDecode : status)
     }
+    return generation
+  }
+
+  /// Points the index entry of a key at a generation: an update of the entry, or a new entry.
+  private static func writeIndex(_ key: String, _ generation: String, exists: Bool) -> OSStatus {
+    #if DEBUG
+    if let status = indexStatusForTests { return status }
+    #endif
+    let data = Data(generation.utf8)
+    if exists {
+      return SecItemUpdate(indexQuery(key) as CFDictionary, [kSecValueData: data] as CFDictionary)
+    }
+    var attributes = indexQuery(key)
+    attributes[kSecValueData] = data
+    attributes[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    return Keychain.addItem(attributes as [AnyHashable: Any])
+  }
+
+  /// Deletes the value item of one generation, in every access group of the app (an item of a build without
+  /// the app group is in the default group). A delete never asks for authentication.
+  private static func deleteValue(_ key: String, _ generation: String) -> OSStatus {
+    return SecItemDelete(itemQuery(account(key, generation)) as CFDictionary)
   }
 
   static func setItem(_ key: String?, _ value: String?, _ options: NSDictionary?) throws {
@@ -270,8 +299,9 @@ final class VaultStore: NSObject {
     }
     let requireAuthentication = try flag(options, "requireAuthentication")
 
-    let before = try generations("setItem", key)
-    var attributes = itemQuery(account(key, (before.last ?? 0) + 1))
+    let before = try generation("setItem", key)
+    let generation = newGeneration(not: before)
+    var attributes = itemQuery(account(key, generation))
     attributes[kSecValueData] = data
     if requireAuthentication {
       // without a device passcode nobody could read the item again
@@ -288,22 +318,29 @@ final class VaultStore: NSObject {
       attributes[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
     }
 
-    // 1. the new item. The item of before is not touched: when this fails, its value can still be read.
-    let status = addItem(attributes)
-    guard status == errSecSuccess else {
-      throw failure("setItem", status: status)
+    // 1. the new value item. The index and the value item of before are not touched.
+    let added = addItem(attributes)
+    guard added == errSecSuccess else {
+      throw failure("setItem", status: added)
     }
-    // 2. the new item is stored: the items of before go. A failure here leaves an old item that no read uses
-    //    (the highest generation is the value); the next write or removeItem deletes it.
-    for generation in before {
-      try? deleteItem("setItem", key, generation)
+    // 2. the index now names the new value. When this fails the new value item goes, and the value of before
+    //    can still be read.
+    let indexed = writeIndex(key, generation, exists: before != nil)
+    guard indexed == errSecSuccess else {
+      _ = deleteValue(key, generation)
+      throw failure("setItem", status: indexed)
+    }
+    // 3. the value item of before is not needed any more. A failure here leaves an item that nothing names;
+    //    the wipe deletes it.
+    if let before = before {
+      _ = deleteValue(key, before)
     }
   }
 
   /// The value, or nil when there is no item with this key.
   static func getItem(_ key: String?, _ options: NSDictionary?) throws -> String? {
     let key = try checkName(key, "key", maxKeyLength)
-    guard let generation = try generations("getItem", key).last else {
+    guard let generation = try generation("getItem", key) else {
       return nil
     }
     var query = itemQuery(account(key, generation))
@@ -312,10 +349,8 @@ final class VaultStore: NSObject {
     query[kSecUseAuthenticationContext] = try context(options)
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
-    if status == errSecItemNotFound {
-      return nil
-    }
     guard status == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8) else {
+      // errSecItemNotFound here: the index names a value item that is gone
       throw failure("getItem", status: status == errSecSuccess ? errSecDecode : status)
     }
     return value
@@ -323,23 +358,42 @@ final class VaultStore: NSObject {
 
   static func removeItem(_ key: String?) throws -> Bool {
     let key = try checkName(key, "key", maxKeyLength)
-    let all = try generations("removeItem", key)
-    // the value (the highest generation) last: when a delete fails, the item is still what it was
-    for generation in all {
-      try deleteItem("removeItem", key, generation)
+    guard let generation = try generation("removeItem", key) else {
+      return false
     }
-    return !all.isEmpty
+    // the value first: when its delete fails, the item is still what it was
+    let deleted = deleteValue(key, generation)
+    guard deleted == errSecSuccess || deleted == errSecItemNotFound else {
+      throw failure("removeItem", status: deleted)
+    }
+    let status = SecItemDelete(indexQuery(key) as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else {
+      throw failure("removeItem", status: status)
+    }
+    return true
   }
 
-  /// True also for an item that needs authentication: this call never shows the system authentication.
+  /// True also for an item that needs authentication. Reads the index only: never shows the system
+  /// authentication.
   static func hasItem(_ key: String?) throws -> Bool {
     let key = try checkName(key, "key", maxKeyLength)
-    return !(try generations("hasItem", key).isEmpty)
+    return try generation("hasItem", key) != nil
   }
 
-  /// The keys of all items, sorted. Reads attributes only: never shows the system authentication.
+  /// The keys of all items, sorted. Reads the index only: never shows the system authentication.
   static func listKeys() throws -> [String] {
-    return Array(Set(try accounts("listKeys").compactMap { parse($0)?.key })).sorted()
+    var query = indexQuery(nil)
+    query[kSecMatchLimit] = kSecMatchLimitAll
+    query[kSecReturnAttributes] = true
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    if status == errSecItemNotFound {
+      return []
+    }
+    guard status == errSecSuccess, let items = result as? [[String: Any]] else {
+      throw failure("listKeys", status: status)
+    }
+    return Array(Set(items.compactMap { $0[kSecAttrAccount as String] as? String })).sorted()
   }
 
   /* Hardware-bound keys ==================================================================== */
@@ -663,9 +717,12 @@ final class VaultStore: NSObject {
   /// wipe of the vaults. Returns false when something of the store is left; `clearPending` is then set.
   @objc @discardableResult static func clear() -> Bool {
     var complete = true
-    let status = SecItemDelete(itemQuery(nil) as CFDictionary)
-    if status != errSecSuccess && status != errSecItemNotFound {
-      complete = false
+    // the value items and the index entries; a delete never asks for authentication
+    for query in [itemQuery(nil), indexQuery(nil)] {
+      let status = SecItemDelete(query as CFDictionary)
+      if status != errSecSuccess && status != errSecItemNotFound {
+        complete = false
+      }
     }
     if let keyIds = try? listKeyIds() {
       for keyId in keyIds {

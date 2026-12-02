@@ -27,6 +27,7 @@ class VaultStoreTest: XCTestCase {
 
   override func tearDown() {
     VaultStore.addStatusForTests = nil
+    VaultStore.indexStatusForTests = nil
     VaultStore.clear()
     VaultStore.contextForTests = nil
     _ = VaultManagerModule.purgeVault(vaultName)
@@ -132,8 +133,8 @@ class VaultStoreTest: XCTestCase {
     let query: [CFString: Any] = [
       kSecClass: kSecClassGenericPassword,
       kSecAttrService: "app.xaman.vaultstore",
-      // account = KEY#GENERATION; the first write of a key is generation 1
-      kSecAttrAccount: "attributes#0000000001",
+      // the value item: account = KEY#GENERATION
+      kSecAttrAccount: try XCTUnwrap(storeAccounts().first { $0.hasPrefix("attributes#") }),
       kSecReturnAttributes: true,
       kSecMatchLimit: kSecMatchLimitOne,
     ]
@@ -159,11 +160,11 @@ class VaultStoreTest: XCTestCase {
     XCTAssertEqual(attributes[kSecAttrAccessGroup as String] as? String, XamanKeychainSharedGroup)
   }
 
-  /// The accounts of the keychain items of the store (KEY#GENERATION), sorted.
-  private func storeAccounts() -> [String] {
+  /// The accounts of the generic password items of one service of the store, sorted.
+  private func accounts(_ service: String) -> [String] {
     let query: [CFString: Any] = [
       kSecClass: kSecClassGenericPassword,
-      kSecAttrService: "app.xaman.vaultstore",
+      kSecAttrService: service,
       kSecReturnAttributes: true,
       kSecMatchLimit: kSecMatchLimitAll,
     ]
@@ -174,12 +175,44 @@ class VaultStoreTest: XCTestCase {
     return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
   }
 
-  /// A write that fails keeps the value of before: the new item is added first, the old one is deleted after.
+  /// The value items (KEY#GENERATION) and the index entries (KEY) of the store.
+  private func storeAccounts() -> [String] { return accounts("app.xaman.vaultstore") }
+  private func indexAccounts() -> [String] { return accounts("app.xaman.vaultstore.index") }
+
+  /// Every item of the store has a value item and an index entry: KEY#GENERATION (8 hex characters) and KEY.
+  func testValueItemAndIndexEntry() throws {
+    try VaultStore.setItem("one", "1", nil)
+    try VaultStore.setItem("two.b", "2", nil)
+    XCTAssertEqual(indexAccounts(), ["one", "two.b"])
+    let values = storeAccounts()
+    XCTAssertEqual(values.count, 2)
+    for account in values {
+      XCTAssertNotNil(account.range(of: "^(one|two\\.b)#[0-9a-f]{8}$", options: .regularExpression), account)
+    }
+    // a new write: a new value item, the same index entry, and the value item of before is gone
+    try VaultStore.setItem("one", "1b", nil)
+    XCTAssertEqual(indexAccounts(), ["one", "two.b"])
+    XCTAssertEqual(storeAccounts().count, 2)
+    XCTAssertNotEqual(storeAccounts(), values)
+    XCTAssertEqual(try VaultStore.getItem("one", nil), "1b")
+    // removeItem deletes both
+    XCTAssertTrue(try VaultStore.removeItem("one"))
+    XCTAssertEqual(indexAccounts(), ["two.b"])
+    XCTAssertEqual(storeAccounts().count, 1)
+    // the wipe deletes both
+    XCTAssertTrue(VaultStore.clear())
+    XCTAssertEqual(indexAccounts(), [])
+    XCTAssertEqual(storeAccounts(), [])
+  }
+
+  /// A write that fails keeps the value of before: the new value item is added first, then the index is
+  /// changed, and the value item of before is deleted after that.
   func testFailedOverwriteKeepsTheValue() throws {
     try VaultStore.setItem("x", "old value", nil)
-    XCTAssertEqual(storeAccounts(), ["x#0000000001"])
+    let before = storeAccounts()
+    XCTAssertEqual(before.count, 1)
 
-    // the keychain refuses the add of the new item (the status of a locked device)
+    // 1. the keychain refuses the add of the new value item (the status of a locked device, and another one)
     VaultStore.addStatusForTests = errSecInteractionNotAllowed
     assertFails("AUTH_FAILED") { try VaultStore.setItem("x", "new value", nil) }
     VaultStore.addStatusForTests = errSecDuplicateItem
@@ -187,38 +220,61 @@ class VaultStoreTest: XCTestCase {
     VaultStore.addStatusForTests = nil
     XCTAssertEqual(try VaultStore.getItem("x", nil), "old value")
     XCTAssertTrue(try VaultStore.hasItem("x"))
-    XCTAssertEqual(storeAccounts(), ["x#0000000001"])
+    XCTAssertEqual(storeAccounts(), before)
 
-    // an item with authentication on a device without a passcode: refused before anything changes
+    // 2. the new value item is stored, the write of the index fails: the new value item goes
+    VaultStore.indexStatusForTests = errSecInteractionNotAllowed
+    assertFails("AUTH_FAILED") { try VaultStore.setItem("x", "new value", nil) }
+    // a first write of another key that fails at the index leaves nothing
+    assertFails("AUTH_FAILED") { try VaultStore.setItem("fresh", "value", nil) }
+    VaultStore.indexStatusForTests = nil
+    XCTAssertEqual(try VaultStore.getItem("x", nil), "old value")
+    XCTAssertEqual(storeAccounts(), before)
+    XCTAssertEqual(indexAccounts(), ["x"])
+    XCTAssertFalse(try VaultStore.hasItem("fresh"))
+
+    // 3. an item with authentication on a device without a passcode: refused before anything changes
     if !canAuthenticate() {
       assertFails("AUTH_NOT_AVAILABLE") { try VaultStore.setItem("x", "new value", ["requireAuthentication": true]) }
       XCTAssertEqual(try VaultStore.getItem("x", nil), "old value")
-      XCTAssertEqual(storeAccounts(), ["x#0000000001"])
+      XCTAssertEqual(storeAccounts(), before)
     }
 
-    // a good write: the new generation is the value, the item of before is gone
+    // a good write: the new value, one value item, not the one of before
     try VaultStore.setItem("x", "new value", nil)
     XCTAssertEqual(try VaultStore.getItem("x", nil), "new value")
-    XCTAssertEqual(storeAccounts(), ["x#0000000002"])
+    XCTAssertEqual(storeAccounts().count, 1)
+    XCTAssertNotEqual(storeAccounts(), before)
 
-    // an item of an older generation that was left (its delete failed): no read uses it, the next write and
-    // removeItem delete it
+    // a value item that nothing names (its delete failed): no call sees it, the wipe deletes it
     let leftover: [CFString: Any] = [
       kSecClass: kSecClassGenericPassword,
       kSecAttrService: "app.xaman.vaultstore",
-      kSecAttrAccount: "x#0000000001",
+      kSecAttrAccount: "x#00000000",
       kSecValueData: Data("left over".utf8),
       kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
     ]
     XCTAssertEqual(Keychain.addItem(leftover as [AnyHashable: Any]), errSecSuccess)
     XCTAssertEqual(try VaultStore.getItem("x", nil), "new value")
     XCTAssertEqual(try VaultStore.listKeys(), ["x"])
-    try VaultStore.setItem("x", "third value", nil)
-    XCTAssertEqual(storeAccounts(), ["x#0000000003"])
-    XCTAssertEqual(Keychain.addItem(leftover as [AnyHashable: Any]), errSecSuccess)
     XCTAssertTrue(try VaultStore.removeItem("x"))
-    XCTAssertEqual(storeAccounts(), [])
     XCTAssertNil(try VaultStore.getItem("x", nil))
+    XCTAssertFalse(try VaultStore.hasItem("x"))
+    XCTAssertEqual(storeAccounts(), ["x#00000000"])
+    XCTAssertTrue(VaultStore.clear())
+    XCTAssertEqual(storeAccounts(), [])
+
+    // the index names a value item that is gone: a failure, not a value; removeItem repairs it
+    try VaultStore.setItem("lost", "value", nil)
+    for account in storeAccounts() {
+      let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: account]
+      XCTAssertEqual(SecItemDelete(query as CFDictionary), errSecSuccess)
+    }
+    XCTAssertTrue(try VaultStore.hasItem("lost"))
+    assertFails("OPERATION_FAILED") { try VaultStore.getItem("lost", nil) }
+    try VaultStore.setItem("lost", "again", nil)
+    XCTAssertEqual(try VaultStore.getItem("lost", nil), "again")
+    XCTAssertTrue(try VaultStore.removeItem("lost"))
 
     // a key that starts with the name of another key has its own items
     try VaultStore.setItem("y", "1", nil)
@@ -310,8 +366,12 @@ class VaultStoreTest: XCTestCase {
     XCTAssertTrue(try VaultStore.hasItem("locked"))
     XCTAssertEqual(try VaultStore.listKeys(), ["locked", "open"])
     // the item has an access control, the item without the option has none
-    XCTAssertTrue(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: "locked#0000000001"]))
-    XCTAssertFalse(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: "open#0000000001"]))
+    let lockedAccount = try XCTUnwrap(storeAccounts().first { $0.hasPrefix("locked#") })
+    let openAccount = try XCTUnwrap(storeAccounts().first { $0.hasPrefix("open#") })
+    XCTAssertTrue(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: lockedAccount]))
+    XCTAssertFalse(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: openAccount]))
+    // the index entry of an item with authentication has no access control: hasItem and listKeys read only it
+    XCTAssertFalse(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore.index", kSecAttrAccount: "locked"]))
     #if targetEnvironment(simulator)
     // A simulator does not enforce the access control of a keychain item: it gives the value without any
     // authentication. That iOS asks, and refuses without an answer, can only be shown on a real phone.
