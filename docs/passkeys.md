@@ -228,6 +228,7 @@ temporary test hook that is not in the repository):
 | iOS 26.5 simulator | true / true | `DOMAIN_NOT_ASSOCIATED` (system error 1004) | `DOMAIN_NOT_ASSOCIATED` |
 | Android 16 emulator (API 36, system Credential Manager, no account) | true / true | system sheet, closed: `CANCELLED` | no passkey: `NO_CREDENTIAL`; sheet closed: `CANCELLED` |
 | Android 13 emulator (API 33, Google Play services) | true / true | `DOMAIN_NOT_ASSOCIATED` (WebAuthn `SecurityError`) | `NO_CREDENTIAL` |
+| Samsung SM-M215F (Android 12, Google Play services 26.45, Google account) | true / true | `DOMAIN_NOT_ASSOCIATED` (`DataError` "RP ID cannot be validated") | no passkey: `NO_CREDENTIAL`; sheet closed: `CANCELLED` |
 
 Not run on a device: a real passkey, a real signature, PRF output, `CREDENTIAL_EXCLUDED`, `NOT_CONFIGURED`,
 iOS 15 to 17 and Android 8 (no simulator or emulator image for them on the build Mac).
