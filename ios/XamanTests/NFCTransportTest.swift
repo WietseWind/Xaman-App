@@ -365,6 +365,7 @@ class NFCTransportTest: XCTestCase {
     XCTAssertEqual(NFCReaderError.Code.readerErrorSecurityViolation.rawValue, 2)
     XCTAssertEqual(NFCReaderError.Code.readerErrorRadioDisabled.rawValue, 6)
     XCTAssertEqual(NFCReaderError.Code.readerTransceiveErrorTagConnectionLost.rawValue, 100)
+    XCTAssertEqual(NFCReaderError.Code.readerTransceiveErrorTagResponseError.rawValue, 102)
     XCTAssertEqual(NFCReaderError.Code.readerTransceiveErrorSessionInvalidated.rawValue, 103)
     XCTAssertEqual(NFCReaderError.Code.readerTransceiveErrorTagNotConnected.rawValue, 104)
     XCTAssertEqual(NFCReaderError.Code.readerTransceiveErrorPacketTooLong.rawValue, 105)

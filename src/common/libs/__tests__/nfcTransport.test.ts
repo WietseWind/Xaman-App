@@ -629,18 +629,44 @@ describe('NfcTransport', () => {
             expect(native.restartPolling).toHaveBeenCalledTimes(1);
         });
 
-        it('does not give a tag whose connection the OS reports as gone', async () => {
+        it('a connected tag that the OS reports as gone: it looks again and gives the next tag', async () => {
+            // seen on an iPhone: the card is taken away, the blocking exchange gets no error in time (TIMEOUT),
+            // and the status says tagConnected with tagAvailable false
             native.getStatus.mockResolvedValue({ ...activeStatus(TAG), tagAvailable: false } as any);
             await NfcTransport.startSession();
+            nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
+            native.transceiveSync.mockReturnValueOnce({
+                error: {
+                    code: 'SYNC_TIMEOUT',
+                    userInfo: { platform: 'ios', stage: 'transceive', elapsedMs: 3000, timeoutMs: 3000 },
+                },
+            });
+            expect(() => NfcTransport.transceiveSync('00A40400')).toThrow(NfcTransportError);
+
             let given: any;
             const waiting = NfcTransport.waitForTag().then((tag) => {
                 given = tag;
             });
             await flush();
             expect(given).toBeUndefined();
+            expect(native.restartPolling).toHaveBeenCalledTimes(1);
             nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
             await waiting;
             expect(given).toEqual(TAG);
+        });
+
+        it('restart: false does not start polling again for a tag that is gone', async () => {
+            native.getStatus.mockResolvedValue({ ...activeStatus(TAG), tagAvailable: false } as any);
+            await NfcTransport.startSession();
+            let given: any;
+            const waiting = NfcTransport.waitForTag({ restart: false }).then((tag) => {
+                given = tag;
+            });
+            await flush();
+            expect(given).toBeUndefined();
+            expect(native.restartPolling).not.toHaveBeenCalled();
+            nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
+            await waiting;
         });
 
         it.each([
@@ -898,7 +924,8 @@ describe('NfcTransport', () => {
             ['NATIVE_ERROR', iosFacts(104), NfcTransportErrors.TAG_LOST],
             ['NATIVE_ERROR', iosFacts(103), NfcTransportErrors.SESSION_ENDED],
             ['NATIVE_ERROR', iosFacts(105), NfcTransportErrors.APDU_TOO_LONG],
-            ['NATIVE_ERROR', iosFacts(102), NfcTransportErrors.FAILED],
+            ['NATIVE_ERROR', iosFacts(102), NfcTransportErrors.TAG_LOST],
+            ['NATIVE_ERROR', iosFacts(101), NfcTransportErrors.FAILED],
             ['NATIVE_ERROR', iosFacts(1), NfcTransportErrors.NOT_SUPPORTED],
             ['NATIVE_ERROR', iosFacts(2), NfcTransportErrors.NOT_SUPPORTED],
             ['NATIVE_ERROR', iosFacts(6), NfcTransportErrors.NOT_ENABLED],

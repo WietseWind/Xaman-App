@@ -342,7 +342,10 @@ const valueForFacts = (facts: NfcNativeFacts): NfcTransportErrors => {
                 return NfcTransportErrors.NOT_SUPPORTED;
             case 6: // radio disabled
                 return NfcTransportErrors.NOT_ENABLED;
+            // 102 (tag response error / no response) is what an iPhone 12 gave, after 5 seconds, for a card that
+            // was taken away during an exchange
             case 100: // tag connection lost
+            case 102:
             case 104: // tag not connected
                 return NfcTransportErrors.TAG_LOST;
             case 103: // session invalidated
@@ -789,10 +792,13 @@ const NfcTransport = {
                         }
                         if (!first) return;
                         const lost = !!current && current.sessionId === status.sessionId && current.tagLost;
-                        if (lost) {
+                        // the OS knows that the connected tag is gone (seen on a phone: a card that is taken
+                        // away gives a blocking exchange no error in time, only this)
+                        const gone = status.tagConnected === true && status.tagAvailable === false;
+                        if (lost || gone) {
                             // the native side still has the tag that is gone: look again
                             if (restart) NfcTransport.restartPolling().catch(() => {});
-                        } else if (status.tagConnected === true && status.tagAvailable !== false && status.tag) {
+                        } else if (status.tagConnected === true && status.tag) {
                             if (current && current.sessionId === status.sessionId) {
                                 current.tagPresent = true;
                             }

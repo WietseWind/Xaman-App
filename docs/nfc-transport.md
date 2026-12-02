@@ -81,8 +81,9 @@ check a record with the same rules. Text and URI records are made in JS from the
 The native side connects to a tag only when exactly one is found, and does nothing else on its own.
 `waitForTag` (and `connect`) does the rest in JS:
 
-- A tag that was lost (an exchange gave `TAG_LOST`) is not given again. The native side keeps that tag until
-  polling starts again, so `waitForTag` calls `restartPolling()` and gives the next tag.
+- A tag that is gone is not given again: a tag that was lost (an exchange gave `TAG_LOST`), and a connected
+  tag that the OS reports as not available (`tagAvailable: false` in the status). The native side keeps
+  that tag until polling starts again, so `waitForTag` calls `restartPolling()` and gives the next tag.
 - After `multipleTags` and `tagConnectFailed` it calls `restartPolling()` (after 500 ms). With
   `restart: false` the caller does this.
 - Android: it asks for the status one time each second. When the Tangem SDK took the reader, the native
@@ -130,7 +131,7 @@ do not interpret them, so that this mapping can change with an OTA update.
 | `OTHER_SESSION_ACTIVE` | The Tangem SDK has the NFC reader. |
 | `NO_SESSION`, `NO_TAG` | No session / no connected tag. |
 | `TAG_NOT_SUPPORTED` | The tag has no ISO 7816 commands (Android: no ISO-DEP; iOS: FeliCa, ISO 15693, MIFARE Ultralight), or no NDEF. |
-| `TAG_LOST` | The tag left the field or the connection broke. iOS `NFCError` 100, 104. Android `TagLostException`, `IOException` in an exchange, `SecurityException` (tag out of date). |
+| `TAG_LOST` | The tag left the field or the connection broke. iOS `NFCError` 100, 102, 104. Android `TagLostException`, `IOException` in an exchange, `SecurityException` (tag out of date). |
 | `APDU_TOO_LONG` | Android: the command is longer than `maxTransceiveLength`. iOS `NFCError` 105. |
 | `TIMEOUT` | No tag in time (`waitForTag`); a blocking exchange without answer in `syncTimeoutMs`; Android: an exchange that took as long as its time limit (`elapsedMs` ≥ 95 % of `timeoutMs` in the facts). |
 | `USER_CANCELLED`, `SESSION_TIMEOUT`, `SYSTEM_BUSY` | iOS `NFCError` 200, 201, 203. |
@@ -158,7 +159,7 @@ The same call with the same input gives the same result on both platforms, with 
 
 | Case | iOS | Android |
 | --- | --- | --- |
-| An exchange without answer in time | Core NFC ends the exchange with its own error (`NFCError` 100 or 102): `TAG_LOST` or `FAILED` | `TIMEOUT` when the exchange took as long as `timeoutMs`, else `TAG_LOST` |
+| An exchange without answer in time | `transceive`: Core NFC ends the exchange after about 5 seconds with `NFCError` 102: `TAG_LOST`. `transceiveSync`: `TIMEOUT` after `syncTimeoutMs` | `TIMEOUT` when the exchange took as long as its time limit, else `TAG_LOST` |
 | A MIFARE tag that is not Ultralight and has no ISO 7816 commands | The command is sent; Core NFC gives an error: `FAILED` (see `error.native`) | The tag has no ISO-DEP: `TAG_NOT_SUPPORTED` |
 | `setMessage` | changes the sheet | resolves `false` |
 | `poll: ['iso18092']` | `NOT_SUPPORTED` | polls for FeliCa |
@@ -203,7 +204,13 @@ session before it does.
 
 iOS (Core NFC):
 
-- A session lives for 60 seconds at most, then `sessionEnded` with reason `timeout`.
+- A session lives for 60 seconds at most, then `sessionEnded` with reason `timeout` (`NFCError` 201).
+- With a tag connected and no exchange, the OS ends the session sooner: after about 23 seconds on an
+  iPhone 12, with `NFCError` 202 (reason `failed`, value `SESSION_ENDED`). `restartPolling()` starts that
+  time again.
+- A card that is taken away: `transceive` gets `NFCError` 102 after about 5 seconds (`TAG_LOST`). The
+  blocking call has given up before that, after `syncTimeoutMs`: `TIMEOUT`, and no `tagLost` event. In both
+  cases the status has `tagAvailable: false`, and `waitForTag` looks again.
 - The system sheet is on screen during the session. Its text is `message` / `setMessage`.
 - After a session ends the OS needs a moment (the sheet closes) before the next one can start: a start too
   soon is reported as `NFCError` 203 (`SYSTEM_BUSY`) or 202 (`SESSION_ENDED`). Wait about 2 seconds and try
@@ -316,8 +323,16 @@ of `NfcCardConnection` with a mock of the native module and a simulated card beh
 and strong encryption, the step from plain to fast to strong, the security delay, a response above 256
 bytes, a command with extended length, a card that goes away in the middle of a command.
 
-What a port to the app still needs (not in this change): `node:crypto` (AES-256-CBC, PBKDF2, SHA-256) and
-`@noble/curves` 2 for the app's JS engine, and `Bun.sleep`.
+What a port to the app still needs (not in this change):
+
+- `node:crypto` (AES-256-CBC, PBKDF2, SHA-256, random bytes) and `@noble/curves` 2 for the app's JS engine,
+  and `Bun.sleep`.
+- A `Buffer` whose `subarray` gives a `Buffer`, as in Node. The `buffer` package of the app (4.9) gives a
+  plain `Uint8Array` there, and the protocol files then fail (`readUInt16BE is not a function`,
+  `"list" argument must be an Array of Buffers`).
+
+The check on a phone (below) did this with a temporary hook: shims for the two packages and a changed
+`Buffer.prototype.subarray`, the five protocol files without change.
 
 ## Tests
 
@@ -330,25 +345,56 @@ What a port to the app still needs (not in this change): `node:crypto` (AES-256-
 
 The APDU test vectors are the same in the three languages.
 
-## Check with a real card (not done yet)
+## Check with a real card
 
-A simulator and an emulator have no NFC reader. What only a real phone and a real card can show:
+Tracked in issue 605. A simulator and an emulator have no NFC reader.
 
-- a session starts, a Tangem card is found (`type: iso7816`, `selectedAid: A000000812010208` on iOS);
-- READ with plain, fast and strong encryption gives the same card data as the Tangem flow of the app;
-- a response above 256 bytes arrives complete;
-- session end, cancel, and a card that is removed in the middle of a command give the documented values, and
-  the next session starts;
-- the Tangem flow and this module at the same time give the answers of the table above;
-- the existing Tangem flows (scan, sign) work as before on the same build.
+### Done: iPhone 12, iOS 27.2.1, 2026-12-02
+
+A development-signed Release build of commit `ba870ad27` with a temporary hook (not in the repository), a
+Tangem card (firmware 3.06) and the protocol files of the Tangem NFC CLI utility without change. Only READ
+and OPEN_SESSION went to the card.
+
+| Check | Result |
+| --- | --- |
+| `getStatus` | `supported` and `enabled` true; Tangem state `none` |
+| Session, tag found | `type: iso7816`, `selectedAid: A000000812010208` |
+| READ, no encryption | status word 9000, card data parsed (card ID with a valid check digit, firmware, settings) |
+| READ, fast encryption | the same card data |
+| READ, strong encryption | the same card data |
+| A response above 256 bytes | 375 bytes, complete |
+| Time of one blocking READ | 40 to 60 ms (OPEN_SESSION: 15 ms fast, 110 ms strong) |
+| NDEF read (of the Tangem card) | `readOnly`, capacity 801, one record (`tnf` 4, type `android.com:pkg`) |
+| Cancel on the sheet | `sessionEnded`, reason `userCancelled` (`NFCError` 200) |
+| A start directly after that end | started (0.5 s), no `SYSTEM_BUSY` |
+| `endSession` | reason `ended` |
+| 60 seconds without a tag | reason `timeout` (`NFCError` 201) after 63 s |
+| A connected tag, no exchange | the OS ended the session after 23 s (`NFCError` 202) |
+| Card taken away, `transceive` | `NFCError` 102 after 5.0 s; status `tagAvailable: false`; `waitForTag` found the card again after 3.9 s and the READ worked |
+| Card taken away, `transceiveSync` | `TIMEOUT` after 3.0 s (`syncTimeoutMs`); status `tagAvailable: false`; `waitForTag` found the card again and the READ worked |
+| Tangem scan open, then `startSession` here | `OTHER_SESSION_ACTIVE`; the status gave `otherSession: tangem` (`active`) during the scan and `none` (`inactive`) after it |
+| Session of this module open, then a Tangem scan | the Tangem SDK gave its error 10006 ("NFC does not work properly") after 5 s; the session of this module went on with its tag; no crash |
+
+Two faults were found and corrected with this check: `waitForTag` did not look again for a connected tag that
+the OS reports as gone, and `NFCError` 102 was not `TAG_LOST`.
+
+### Not done
+
+- Android, on a real phone: everything, and above all the rule for reader mode when a session ends while the
+  Tangem SDK has the reader.
+- iOS: the existing Tangem flows (scan, sign) with a real card on a build of this change; the new
+  application identifiers with real cards; a Type A card without a listed application (`mifare` path);
+  NDEF write.
+
+### Steps
 
 **Rules for this check: READ only.** Only these commands go to the card: `OPEN_SESSION` (`FF`) and `READ`
 (`F2`). No command that writes (no `CREATE_WALLET`, `PURGE_WALLET`, `SET_PIN`, `SIGN`, no personalize, no
 back-up command), no key change, nothing after "back-up card ready". Use a card whose access code is known,
 or a card with the default code, and do not try access codes.
 
-Steps (a throwaway build with a temporary hook that is not in the repository; the owner is present and gives
-his OK for the phone):
+A throwaway build with a temporary hook that is not in the repository; the owner is present and gives his OK
+for the phone:
 
 1. Build a Release app from the commit under test, with a temporary hook in `index.js` that imports the
    wrapper and runs the steps below from a hidden entry point. Install it as an update (never uninstall the
@@ -375,6 +421,4 @@ his OK for the phone):
 
 ## Not proven
 
-See the pull request of issue 586 for the list at the time of the change. In short: everything that needs an
-NFC reader (a real session, a real exchange, NDEF on a real tag, the OS answers for two sessions at the same
-time, the look at the Tangem state while a real Tangem session is open).
+See "Not done" above and the pull request of issue 586 for the list at the time of the change.
