@@ -1078,27 +1078,36 @@ final class PasskeyRequestSlot {
     pending.onSettled?()
     pending.onSettled = nil
     // an error after the module asked for the end is that end (CANCELLED, TIMED_OUT), with the raw system values
+    // and a mark: the module decided this error value, JS must not read another one from the raw values
     if response == nil, let endCode = pending.endCode {
-      pending.completion(nil, endCode, pending.endMessage ?? message, native)
+      var values = native ?? ["platform": "ios"]
+      values["endedBy"] = "module"
+      pending.completion(nil, endCode, pending.endMessage ?? message, values)
     } else {
       pending.completion(response, code, message, native)
     }
     return true
   }
 
-  // The module ends the open request: cancel() or the time limit. `close` asks the system to close its sheet;
-  // the system then answers the request ("canceled"). When no answer comes, `later` runs the forced end: the
-  // request is answered with `code` and the slot is free again, so that a system that never answers cannot
-  // block every later request. False: nothing is open, or the end was already asked.
+  // The module ends a request: cancel() or the time limit. It acts on this request only: a request that has its
+  // answer, or that is not the open one, is left alone (a time limit that fires late cannot end a newer request).
+  // `close` asks the system to close its sheet; the system then answers the request ("canceled"). When no answer
+  // comes, `later` runs the forced end: the request is answered with `code` and the slot is free again, so that a
+  // system that never answers cannot block every later request.
+  // .ended: the end is asked (now, or before). .nothingOpen: this request is not open.
   @discardableResult
   func end(
+    _ pending: PasskeyPending?,
     code: String,
     message: String,
     close: () -> Void,
     later: (@escaping () -> Void) -> Void
-  ) -> Bool {
-    guard let pending = current, pending.endCode == nil else {
-      return false
+  ) -> PasskeyEndResult {
+    guard let pending = pending, current === pending, !pending.settled else {
+      return .nothingOpen
+    }
+    if pending.endCode != nil {
+      return .ended
     }
     pending.endCode = code
     pending.endMessage = message
@@ -1106,8 +1115,15 @@ final class PasskeyRequestSlot {
     later { [weak self] in
       _ = self?.finish(pending, response: nil, code: code, message: message, native: nil)
     }
-    return true
+    return .ended
   }
+}
+
+// What the module did when it was asked to end a request: the value cancel() gives to JS. iOS can always close
+// its sheet, so the Android values CANNOT_CLOSE and FORCED do not occur here.
+enum PasskeyEndResult: String {
+  case ended = "ENDED"
+  case nothingOpen = "NOTHING_OPEN"
 }
 
 /* Authorization ==================================================================== */
@@ -1174,18 +1190,17 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
     // the time limit of JS: for a sheet that stays open, and for a system that never answers
     if let timeout = timeout, timeout > 0 {
       DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-        guard slot.current === pending else {
-          return
-        }
-        end(code: PasskeyErrorCode.timedOut, message: "No answer within the time limit")
+        // its own request only: a newer request is not touched
+        end(pending, code: PasskeyErrorCode.timedOut, message: "No answer within the time limit")
       }
     }
   }
 
-  // Ends the open request from the module's side. False: nothing is open.
+  // Ends a request from the module's side: the open one (cancel()), or the one of a time limit.
   @discardableResult
-  static func end(code: String, message: String) -> Bool {
+  static func end(_ pending: PasskeyPending?, code: String, message: String) -> PasskeyEndResult {
     return slot.end(
+      pending,
       code: code,
       message: message,
       close: { active?.controller?.cancel() },
@@ -1376,12 +1391,20 @@ struct PasskeySettings: Equatable {
   init(_ settings: [String: Any]?) {
     authenticators = PasskeyAuthenticators.from(settings)
     preferImmediatelyAvailable = PasskeySettings.bool(settings?["preferImmediatelyAvailable"])
-    if let milliseconds = PasskeySettings.number(settings?["timeoutMs"]), milliseconds > 0 {
-      timeout = milliseconds / 1000.0
-    } else {
-      timeout = nil
-    }
+    timeout = PasskeySettings.timeLimit(PasskeySettings.number(settings?["timeoutMs"]))
     lenientExtensions = (settings?["unsupportedExtensions"] as? String) == "skip"
+  }
+
+  // 24 hours
+  static let maxTimeLimitMs: Double = 24 * 60 * 60 * 1000
+
+  // The time limit JS gave (milliseconds), in seconds: nil for no limit (no number, not above 0), else 1 ms to
+  // 24 hours. A value below 1 ms is 1 ms, not "no limit".
+  static func timeLimit(_ milliseconds: Double?) -> TimeInterval? {
+    guard let milliseconds = milliseconds, !milliseconds.isNaN, milliseconds > 0 else {
+      return nil
+    }
+    return min(max(milliseconds.rounded(), 1), maxTimeLimitMs) / 1000.0
   }
 
   private static func bool(_ value: Any?) -> Bool {
@@ -1420,14 +1443,19 @@ struct PasskeySettings: Equatable {
   }
 
   // Close the system sheet of an open create or get; that call then ends with CANCELLED, also when the system
-  // does not answer. The completion gets false when nothing is open.
-  @objc static func cancel(_ completion: @escaping (Bool) -> Void) {
+  // does not answer. The completion gets "ENDED", or "NOTHING_OPEN" when no request is open.
+  @objc static func cancel(_ completion: @escaping (String) -> Void) {
     guard #available(iOS 16.0, *) else {
-      completion(false)
+      completion(PasskeyEndResult.nothingOpen.rawValue)
       return
     }
     DispatchQueue.main.async {
-      completion(PasskeyAuthorization.end(code: PasskeyErrorCode.cancelled, message: "Cancelled by the app"))
+      let result = PasskeyAuthorization.end(
+        PasskeyAuthorization.slot.current,
+        code: PasskeyErrorCode.cancelled,
+        message: "Cancelled by the app"
+      )
+      completion(result.rawValue)
     }
   }
 

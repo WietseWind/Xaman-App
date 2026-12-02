@@ -8,6 +8,8 @@ import {
     PasskeyCreationOptions,
     PasskeyRequestOptions,
     PasskeyNativeError,
+    PasskeyCancelResults,
+    PASSKEY_MAX_TIMEOUT_MS,
     PASSKEY_RP_ID,
     base64UrlToBytes,
     bytesToBase64Url,
@@ -572,25 +574,44 @@ describe('Passkey', () => {
     });
 
     describe('cancel', () => {
-        it('asks the native module to close the open sheet, and says if a request was ended', async () => {
-            native.cancel.mockResolvedValueOnce(true);
-            expect(await Passkey.cancel()).toBe(true);
-            // nothing open, or a sheet the app cannot close (Android 9 to 13)
-            native.cancel.mockResolvedValueOnce(false);
-            expect(await Passkey.cancel()).toBe(false);
-            native.cancel.mockResolvedValueOnce(undefined);
-            expect(await Passkey.cancel()).toBe(false);
-            expect(native.cancel).toHaveBeenCalledTimes(3);
+        it('asks the native module to end the open request, and says what was done', async () => {
+            for (const value of Object.values(PasskeyCancelResults)) {
+                native.cancel.mockResolvedValueOnce(value);
+                // eslint-disable-next-line no-await-in-loop
+                expect(await Passkey.cancel()).toBe(value);
+            }
+            expect(native.cancel).toHaveBeenCalledTimes(4);
+            // "a request is open and its sheet cannot be closed" is not "nothing is open"
+            expect(PasskeyCancelResults.CANNOT_CLOSE).not.toBe(PasskeyCancelResults.NOTHING_OPEN);
         });
 
-        it('is false, and does not reject, without the module, without the method, or when it fails', async () => {
+        it('passes force only when it is asked', async () => {
+            await Passkey.cancel();
+            expect(native.cancel).toHaveBeenLastCalledWith({ force: false });
+            await Passkey.cancel(null);
+            expect(native.cancel).toHaveBeenLastCalledWith({ force: false });
+            await Passkey.cancel({ force: 'yes' as any });
+            expect(native.cancel).toHaveBeenLastCalledWith({ force: false });
+
+            native.cancel.mockResolvedValueOnce('FORCED');
+            expect(await Passkey.cancel({ force: true })).toBe(PasskeyCancelResults.FORCED);
+            expect(native.cancel).toHaveBeenLastCalledWith({ force: true });
+        });
+
+        it('is NOTHING_OPEN and does not reject: no module, no method, a failure, an unknown value', async () => {
             NativeModules.PasskeyModule = undefined;
-            expect(await Passkey.cancel()).toBe(false);
+            expect(await Passkey.cancel()).toBe(PasskeyCancelResults.NOTHING_OPEN);
             NativeModules.PasskeyModule = { ...native, cancel: undefined };
-            expect(await Passkey.cancel()).toBe(false);
+            expect(await Passkey.cancel()).toBe(PasskeyCancelResults.NOTHING_OPEN);
             NativeModules.PasskeyModule = native;
             native.cancel.mockRejectedValueOnce(new Error('boom'));
-            expect(await Passkey.cancel()).toBe(false);
+            expect(await Passkey.cancel({ force: true })).toBe(PasskeyCancelResults.NOTHING_OPEN);
+            // a value this JS does not know
+            for (const value of [undefined, true, false, 'SOMETHING_NEW']) {
+                native.cancel.mockResolvedValueOnce(value);
+                // eslint-disable-next-line no-await-in-loop
+                expect(await Passkey.cancel()).toBe(PasskeyCancelResults.NOTHING_OPEN);
+            }
         });
     });
 
@@ -613,6 +634,38 @@ describe('Passkey', () => {
                 timeoutMs: 1500,
                 unsupportedExtensions: 'fail',
             });
+
+            await Passkey.get(requestOptions(), { timeoutMs: 1500, forceTimeout: true });
+            expect(sentTo(native.get, 1).settings).toEqual({
+                authenticators: 'platform',
+                preferImmediatelyAvailable: false,
+                timeoutMs: 1500,
+                forceTimeout: true,
+            });
+            await Passkey.create(creationOptions(), { forceTimeout: false });
+            expect(sentTo(native.create, 2).settings).toEqual({ authenticators: 'platform', forceTimeout: false });
+        });
+
+        // native reads 0 as "no time limit", and "now + limit" must not overflow the timer of the OS
+        const limits: [number, number][] = [
+            [0.0001, 1],
+            [0.2, 1],
+            [0.49, 1],
+            [0.5, 1],
+            [1.4, 1],
+            [1.5, 2],
+            [60000.4, 60000],
+            [PASSKEY_MAX_TIMEOUT_MS, PASSKEY_MAX_TIMEOUT_MS],
+            [PASSKEY_MAX_TIMEOUT_MS + 1, PASSKEY_MAX_TIMEOUT_MS],
+            [9.2e18, PASSKEY_MAX_TIMEOUT_MS],
+            [Number.MAX_VALUE, PASSKEY_MAX_TIMEOUT_MS],
+        ];
+        it.each(limits)('keeps the time limit %p inside 1 ms to 24 hours: %p', async (given, sent) => {
+            await Passkey.create(creationOptions(), { timeoutMs: given });
+            expect(sentTo(native.create).settings.timeoutMs).toBe(sent);
+            await Passkey.get(requestOptions(), { timeoutMs: given });
+            expect(sentTo(native.get).settings.timeoutMs).toBe(sent);
+            expect(Number.isSafeInteger(sent) && sent >= 1).toBe(true);
         });
 
         const invalidSettings: [string, any][] = [
@@ -622,6 +675,8 @@ describe('Passkey', () => {
             ['timeoutMs not a number', { timeoutMs: NaN }],
             ['timeoutMs without end', { timeoutMs: Infinity }],
             ['unsupportedExtensions another value', { unsupportedExtensions: 'ignore' }],
+            ['forceTimeout a text', { forceTimeout: 'yes' }],
+            ['forceTimeout a number', { timeoutMs: 1000, forceTimeout: 1 }],
         ];
         it.each(invalidSettings)('rejects with INVALID_OPTIONS and shows no sheet: %s', async (_name, settings) => {
             expect((await failureOf(() => Passkey.create(creationOptions(), settings))).code).toBe(
@@ -638,6 +693,79 @@ describe('Passkey', () => {
             native.get.mockRejectedValueOnce(nativeError('TIMED_OUT', 'No answer within the time limit'));
             const error = await failureOf(() => Passkey.get(requestOptions(), { timeoutMs: 1000 }));
             expect(error.code).toBe(PasskeyErrors.TIMED_OUT);
+        });
+
+        // The module ended the request; the raw values are the answer of iOS to the close: "canceled" (1001), and
+        // on a get that can come with a failure reason. That is the shape of "no passkey", and it must not win.
+        const closeAnswers: [string, PasskeyNativeError][] = [
+            [
+                'with a failure reason',
+                {
+                    platform: 'ios',
+                    domain: 'com.apple.AuthenticationServices.AuthorizationError',
+                    code: 1001,
+                    failureReason: 'No credentials available for login.',
+                },
+            ],
+            [
+                'with the known text',
+                {
+                    platform: 'ios',
+                    domain: 'com.apple.AuthenticationServices.AuthorizationError',
+                    code: 1001,
+                    description: 'No credentials available for login.',
+                },
+            ],
+            [
+                'failed (1004) with a domain text',
+                {
+                    platform: 'ios',
+                    domain: 'com.apple.AuthenticationServices.AuthorizationError',
+                    code: 1004,
+                    description: 'Application is not associated with domain xaman.app',
+                },
+            ],
+            [
+                'android data error',
+                {
+                    platform: 'android',
+                    type: 'androidx.credentials.TYPE_DATA_ERROR',
+                    message: '[50152] RP ID cannot be validated.',
+                },
+            ],
+        ];
+        it.each(closeAnswers)('keeps the end the module decided, raw values %s', async (_name, raw) => {
+            // TIMED_OUT and IN_PROGRESS: only the module gives them, with or without the mark
+            for (const code of [PasskeyErrors.TIMED_OUT, PasskeyErrors.IN_PROGRESS]) {
+                expect(errorCodeFromNative(code, raw, 'get')).toBe(code);
+                expect(errorCodeFromNative(code, raw, 'create')).toBe(code);
+                expect(errorCodeFromNative(code, { ...raw, endedBy: 'module' }, 'get')).toBe(code);
+            }
+            // CANCELLED of Passkey.cancel: the mark of the module
+            const marked: PasskeyNativeError = { ...raw, endedBy: 'module' };
+            expect(errorCodeFromNative(PasskeyErrors.CANCELLED, marked, 'get')).toBe(PasskeyErrors.CANCELLED);
+            expect(errorCodeFromNative(PasskeyErrors.CANCELLED, marked, 'create')).toBe(PasskeyErrors.CANCELLED);
+            // without the mark the rules still correct a value of the OS
+            expect(errorCodeFromNative(PasskeyErrors.CANCELLED, raw, 'get')).not.toBe(PasskeyErrors.CANCELLED);
+
+            native.get.mockRejectedValueOnce(nativeError('TIMED_OUT', 'No answer within the time limit', marked));
+            const timedOut = await failureOf(() => Passkey.get(requestOptions(), { timeoutMs: 1000 }));
+            expect(timedOut.code).toBe(PasskeyErrors.TIMED_OUT);
+            expect(timedOut.native).toEqual(marked);
+
+            native.get.mockRejectedValueOnce(nativeError('CANCELLED', 'Cancelled by the app', marked));
+            expect((await failureOf(() => Passkey.get(requestOptions()))).code).toBe(PasskeyErrors.CANCELLED);
+        });
+
+        it('keeps the end the module decided when the OS did not answer the close', async () => {
+            for (const platform of ['ios', 'android'] as const) {
+                const raw: PasskeyNativeError = { platform, endedBy: 'module' };
+                native.get.mockRejectedValueOnce(nativeError('CANCELLED', 'Cancelled by the app', raw));
+                // eslint-disable-next-line no-await-in-loop
+                const error = await failureOf(() => Passkey.get(requestOptions()));
+                expect(error.code).toBe(PasskeyErrors.CANCELLED);
+                expect(error.native).toEqual(raw);
+            }
         });
 
         it('keeps the list of extensions the authenticator did not get', async () => {

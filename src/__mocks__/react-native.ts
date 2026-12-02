@@ -68,7 +68,7 @@ ReactNative.NativeModules.PasskeyModule = {
     isSupported: jest.fn(() => Promise.resolve(false)),
     isPrfSupported: jest.fn(() => Promise.resolve(false)),
     isLargeBlobSupported: jest.fn(() => Promise.resolve(false)),
-    cancel: jest.fn(() => Promise.resolve(false)),
+    cancel: jest.fn(() => Promise.resolve('NOTHING_OPEN')),
     create: jest.fn((requestJson: string, settings: any) =>
         Promise.reject(Object.assign(new Error('NOT_SUPPORTED'), { code: 'NOT_SUPPORTED' })),
     ),

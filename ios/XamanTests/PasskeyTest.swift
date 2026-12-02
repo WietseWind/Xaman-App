@@ -417,6 +417,13 @@ class PasskeyTest: XCTestCase {
     XCTAssertNil(PasskeySettings(["timeoutMs": 0]).timeout)
     XCTAssertNil(PasskeySettings(["timeoutMs": -5]).timeout)
     XCTAssertNil(PasskeySettings(["timeoutMs": true]).timeout)
+    XCTAssertNil(PasskeySettings(["timeoutMs": Double.nan]).timeout)
+    // a small value is a limit (1 ms), not "no limit"; a very large one is 24 hours
+    XCTAssertEqual(0.001, PasskeySettings(["timeoutMs": 0.2]).timeout)
+    XCTAssertEqual(0.001, PasskeySettings(["timeoutMs": 0.5]).timeout)
+    XCTAssertEqual(6.0, PasskeySettings(["timeoutMs": 6000]).timeout)
+    XCTAssertEqual(86400.0, PasskeySettings(["timeoutMs": 9.2e18]).timeout)
+    XCTAssertEqual(86400.0, PasskeySettings(["timeoutMs": Double.infinity]).timeout)
     XCTAssertFalse(PasskeySettings(["unsupportedExtensions": "fail"]).lenientExtensions)
   }
 
@@ -425,7 +432,8 @@ class PasskeyTest: XCTestCase {
     var list: [String] = []
     func completion(_ name: String) -> PasskeyCompletion {
       return { response, code, message, native in
-        self.list.append("\(name): \(response ?? "-") \(code ?? "-") \(message ?? "-") \(native?["tag"] as? String ?? "-")")
+        let by = (native?["endedBy"] as? String).map { " by the \($0) on \(native?["platform"] as? String ?? "?")" } ?? ""
+        self.list.append("\(name): \(response ?? "-") \(code ?? "-") \(message ?? "-") \(native?["tag"] as? String ?? "-")\(by)")
       }
     }
   }
@@ -460,16 +468,16 @@ class PasskeyTest: XCTestCase {
     var closed = 0
     var forcedEnd: (() -> Void)?
 
-    XCTAssertTrue(slot.end(code: PasskeyErrorCode.timedOut, message: "limit", close: { closed += 1 }, later: { forcedEnd = $0 }))
+    XCTAssertEqual(.ended, slot.end(pending, code: PasskeyErrorCode.timedOut, message: "limit", close: { closed += 1 }, later: { forcedEnd = $0 }))
     XCTAssertEqual(1, closed)
     XCTAssertEqual(PasskeyErrorCode.timedOut, pending.endCode)
-    // asked once only
-    XCTAssertFalse(slot.end(code: PasskeyErrorCode.cancelled, message: "again", close: { closed += 1 }, later: { _ in }))
+    // a second ask does nothing new: the end is under way, and its error value stays
+    XCTAssertEqual(.ended, slot.end(pending, code: PasskeyErrorCode.cancelled, message: "again", close: { closed += 1 }, later: { _ in XCTFail("planned once") }))
     XCTAssertEqual(1, closed)
 
     // the system answers with "canceled"
     XCTAssertTrue(slot.finish(pending, response: nil, code: PasskeyErrorCode.cancelled, message: "1001", native: ["tag": "raw"]))
-    XCTAssertEqual(["get: - TIMED_OUT limit raw"], answers.list)
+    XCTAssertEqual(["get: - TIMED_OUT limit raw by the module on ?"], answers.list)
     XCTAssertNil(slot.current)
     // the forced end that was planned finds a request with its answer
     forcedEnd?()
@@ -484,13 +492,13 @@ class PasskeyTest: XCTestCase {
     var released = 0
     stuck.onSettled = { released += 1 }
     var forcedEnd: (() -> Void)?
-    XCTAssertTrue(slot.end(code: PasskeyErrorCode.cancelled, message: "Cancelled by the app", close: {}, later: { forcedEnd = $0 }))
+    XCTAssertEqual(.ended, slot.end(stuck, code: PasskeyErrorCode.cancelled, message: "Cancelled by the app", close: {}, later: { forcedEnd = $0 }))
     // still open until the time is over
     XCTAssertTrue(slot.current === stuck)
     XCTAssertNil(slot.begin(answers.completion("too early")))
 
     forcedEnd?()
-    XCTAssertEqual(["stuck: - CANCELLED Cancelled by the app -"], answers.list)
+    XCTAssertEqual(["stuck: - CANCELLED Cancelled by the app - by the module on ios"], answers.list)
     XCTAssertNil(slot.current)
     XCTAssertEqual(1, released)
 
@@ -510,7 +518,7 @@ class PasskeyTest: XCTestCase {
     let answers = Answers()
     let pending = slot.begin(answers.completion("create"))!
     var forcedEnd: (() -> Void)?
-    slot.end(code: PasskeyErrorCode.cancelled, message: "Cancelled by the app", close: {}, later: { forcedEnd = $0 })
+    slot.end(pending, code: PasskeyErrorCode.cancelled, message: "Cancelled by the app", close: {}, later: { forcedEnd = $0 })
     XCTAssertTrue(slot.finish(pending, response: "{\"id\":\"x\"}", code: nil, message: nil, native: nil))
     forcedEnd?()
     XCTAssertEqual(["create: {\"id\":\"x\"} - - -"], answers.list)
@@ -519,8 +527,31 @@ class PasskeyTest: XCTestCase {
   func testNothingToEndWhenNothingIsOpen() {
     let slot = PasskeyRequestSlot()
     var closed = 0
-    XCTAssertFalse(slot.end(code: PasskeyErrorCode.cancelled, message: "x", close: { closed += 1 }, later: { _ in XCTFail("no forced end") }))
+    let none: (@escaping () -> Void) -> Void = { _ in XCTFail("no forced end") }
+    XCTAssertEqual(.nothingOpen, slot.end(slot.current, code: PasskeyErrorCode.cancelled, message: "x", close: { closed += 1 }, later: none))
+    let done = slot.begin({ _, _, _, _ in })!
+    slot.finish(done, response: "{}", code: nil, message: nil, native: nil)
+    XCTAssertEqual(.nothingOpen, slot.end(done, code: PasskeyErrorCode.cancelled, message: "x", close: { closed += 1 }, later: none))
     XCTAssertEqual(0, closed)
+    XCTAssertEqual("ENDED", PasskeyEndResult.ended.rawValue)
+    XCTAssertEqual("NOTHING_OPEN", PasskeyEndResult.nothingOpen.rawValue)
+  }
+
+  // the time limit of an old request fires while a newer request is open: the newer one is not touched
+  func testATimeLimitActsOnItsOwnRequestOnly() {
+    let slot = PasskeyRequestSlot()
+    let answers = Answers()
+    let old = slot.begin(answers.completion("old"))!
+    slot.finish(old, response: nil, code: PasskeyErrorCode.cancelled, message: "closed by the user", native: nil)
+    let newer = slot.begin(answers.completion("newer"))!
+    var closed = 0
+
+    let result = slot.end(old, code: PasskeyErrorCode.timedOut, message: "limit", close: { closed += 1 }, later: { _ in XCTFail("no forced end") })
+    XCTAssertEqual(.nothingOpen, result)
+    XCTAssertEqual(0, closed)
+    XCTAssertNil(newer.endCode)
+    XCTAssertTrue(slot.current === newer)
+    XCTAssertEqual(["old: - CANCELLED closed by the user -"], answers.list)
   }
 
   func testCapabilitiesOfThisOsVersion() {
@@ -1035,8 +1066,8 @@ class PasskeyTest: XCTestCase {
 
   func testCancelWithNothingOpenSaysSo() {
     let done = expectation(description: "cancel")
-    Passkey.cancel { ended in
-      XCTAssertFalse(ended)
+    Passkey.cancel { result in
+      XCTAssertEqual("NOTHING_OPEN", result)
       done.fulfill()
     }
     wait(for: [done], timeout: 5)

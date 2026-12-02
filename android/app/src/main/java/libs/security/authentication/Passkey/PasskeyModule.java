@@ -46,7 +46,8 @@ import java.util.concurrent.Executor;
  * it can do: this module passes the JSON on and the answer back, unchanged.
  *
  * A rejection has the error value as its code. When Credential Manager gave the error, its raw values are in
- * userInfo ({ platform: "android", type, message }), so that JS can correct the error value.
+ * userInfo ({ platform: "android", type, message }), so that JS can correct the error value. When the module
+ * itself ended the request (cancel, the time limit), userInfo has endedBy "module" and JS keeps the value.
  *
  * Only the callback methods of Credential Manager (createCredentialAsync, getCredentialAsync) are used. Its suspend
  * methods need a newer kotlinx-coroutines than the 1.5.2 this app pins for the Tangem SDK.
@@ -69,8 +70,6 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
     // the open request: one at a time, answered once
     private final PasskeyRequestSlot slot = new PasskeyRequestSlot();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    // the signal of the open request, when the system can close its sheet on it (Android 14 and later)
-    private volatile CancellationSignal activeSignal;
 
     public PasskeyModule(ReactApplicationContext reactContext) {
         super(reactContext);
@@ -86,9 +85,18 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
             }
 
             @Override
-            public void reject(String code, String message, Object raw) {
-                if (raw instanceof WritableMap) {
-                    promise.reject(code, message, (WritableMap) raw);
+            public void reject(String code, String message, Object raw, boolean byModule) {
+                WritableMap values = raw instanceof WritableMap ? (WritableMap) raw : null;
+                if (byModule) {
+                    // the module decided this error value: JS must not read another one from the raw values
+                    if (values == null) {
+                        values = Arguments.createMap();
+                        values.putString("platform", "android");
+                    }
+                    values.putString("endedBy", "module");
+                }
+                if (values != null) {
+                    promise.reject(code, message, values);
                 } else {
                     promise.reject(code, message);
                 }
@@ -111,29 +119,20 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
     }
 
     /**
-     * Ends the open request from the module's side (cancel(), the time limit), where the system can close its
-     * sheet. The request is answered with the code: by the system's own answer, or after a short time when no
-     * answer comes. False: nothing is open, or this Android version cannot close the sheet (the request stays
-     * open and gives its real result when the user ends the sheet: no result is dropped).
+     * Ends a request from the module's side (cancel(), the time limit). The value is one of
+     * PasskeyRequestSlot.ENDED / FORCED / CANNOT_CLOSE / NOTHING_OPEN (see PasskeyRequestSlot.end).
+     *
+     * Android 14 and later: the system closes its sheet and answers; when no answer comes the request is answered
+     * after a short time. Android 9 to 13: the sheet is the one of Google Play services and the app cannot close
+     * it. Without force the request stays open (no result is lost). With force the request is answered now and the
+     * slot is free; the sheet stays on the screen and a result that comes later is dropped.
      */
-    private boolean end(final String code, final String message) {
-        if (!systemCredentialManager()) {
-            return false;
-        }
-        final PasskeyRequestSlot.Pending pending = slot.markEnding(code, message);
-        if (pending == null) {
-            return false;
-        }
-        final CancellationSignal signal = activeSignal;
-        if (signal != null) {
-            try {
-                signal.cancel();
-            } catch (Throwable e) {
-                // the forced end below answers the request in any case
-            }
-        }
-        mainHandler.postDelayed(() -> slot.reject(pending, code, message, null), CLOSE_GRACE_MS);
-        return true;
+    private String end(PasskeyRequestSlot.Pending pending, String code, String message, boolean force) {
+        return slot.end(pending, code, message, force, task -> mainHandler.postDelayed(task, CLOSE_GRACE_MS));
+    }
+
+    private static boolean flag(ReadableMap map, String key) {
+        return map != null && map.hasKey(key) && map.getType(key) == ReadableType.Boolean && map.getBoolean(key);
     }
 
     /** The time limit JS gave ("timeoutMs" of the settings), or 0. */
@@ -141,19 +140,29 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
         if (settings == null || !settings.hasKey("timeoutMs") || settings.getType("timeoutMs") != ReadableType.Number) {
             return 0;
         }
-        double value = settings.getDouble("timeoutMs");
-        return value > 0 ? (long) value : 0;
+        return PasskeyRequestSlot.timeLimit(settings.getDouble("timeoutMs"));
     }
 
-    private void startTimeLimit(final PasskeyRequestSlot.Pending pending, long timeoutMs) {
+    /** The time limit acts on its own request only. "forceTimeout": see end(). */
+    private void startTimeLimit(final PasskeyRequestSlot.Pending pending, ReadableMap settings) {
+        final long timeoutMs = timeoutMs(settings);
         if (timeoutMs <= 0) {
             return;
         }
-        mainHandler.postDelayed(() -> {
-            if (slot.current() == pending) {
-                end(PasskeyErrors.TIMED_OUT, "No answer within the time limit");
-            }
-        }, timeoutMs);
+        final boolean force = flag(settings, "forceTimeout");
+        mainHandler.postDelayed(
+                () -> end(pending, PasskeyErrors.TIMED_OUT, "No answer within the time limit", force),
+                timeoutMs);
+    }
+
+    /** The signal of one request, when the system can close its sheet on it (Android 14 and later); else null. */
+    private CancellationSignal closeSignal(final PasskeyRequestSlot.Pending pending) {
+        if (!systemCredentialManager()) {
+            return null;
+        }
+        final CancellationSignal signal = new CancellationSignal();
+        pending.setCloser(signal::cancel);
+        return signal;
     }
 
     @NonNull
@@ -200,7 +209,7 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
     }
 
     /**
-     * settings: { timeoutMs: number } (Android 14 and later, see end()). Which authenticator makes the passkey
+     * settings: { timeoutMs: number, forceTimeout: boolean } (see end()). Which authenticator makes the passkey
      * follows from the request itself (authenticatorSelection.authenticatorAttachment), which the JS wrapper sets.
      */
     @ReactMethod
@@ -229,8 +238,7 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
             return;
         }
 
-        final CancellationSignal signal = systemCredentialManager() ? new CancellationSignal() : null;
-        activeSignal = signal;
+        final CancellationSignal signal = closeSignal(request);
         try {
             CredentialManager.create(reactContext).createCredentialAsync(
                     activity,
@@ -258,22 +266,19 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
                         }
                     }
             );
-            startTimeLimit(request, timeoutMs(settings));
+            startTimeLimit(request, settings);
         } catch (Throwable e) {
             slot.reject(request, PasskeyErrors.FAILED, describe(null, e), raw(null, e));
         }
     }
 
     /**
-     * settings: { preferImmediatelyAvailable: boolean, timeoutMs: number }. "authenticators" is not used on
+     * settings: { preferImmediatelyAvailable: boolean, timeoutMs: number, forceTimeout: boolean }. "authenticators" is not used on
      * Android: the sheet of the provider offers what the provider has.
      */
     @ReactMethod
     public void get(String requestJson, ReadableMap settings, Promise promise) {
-        final boolean preferImmediatelyAvailable = settings != null
-                && settings.hasKey("preferImmediatelyAvailable")
-                && settings.getType("preferImmediatelyAvailable") == ReadableType.Boolean
-                && settings.getBoolean("preferImmediatelyAvailable");
+        final boolean preferImmediatelyAvailable = flag(settings, "preferImmediatelyAvailable");
 
         if (!supported()) {
             promise.reject(PasskeyErrors.NOT_SUPPORTED, "Passkeys need Android 9 or later with a passkey provider");
@@ -302,8 +307,7 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
             return;
         }
 
-        final CancellationSignal signal = systemCredentialManager() ? new CancellationSignal() : null;
-        activeSignal = signal;
+        final CancellationSignal signal = closeSignal(request);
         try {
             CredentialManager.create(reactContext).getCredentialAsync(
                     (Context) activity,
@@ -331,26 +335,32 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
                         }
                     }
             );
-            startTimeLimit(request, timeoutMs(settings));
+            startTimeLimit(request, settings);
         } catch (Throwable e) {
             slot.reject(request, PasskeyErrors.FAILED, describe(null, e), raw(null, e));
         }
     }
 
     /**
-     * Close the system sheet of an open create or get; that call then ends with CANCELLED, also when the system
-     * does not answer. Resolves false when nothing is open, and on Android 9 to 13: there the sheet is the one of
-     * Google Play services, the app cannot close it, and the request stays open until the user ends the sheet (so
-     * that a passkey the user makes in it is not lost).
+     * End the open create or get; that call then ends with CANCELLED. options: { force: boolean }.
+     * Resolves what was done:
+     *   "ENDED"         the system closes its sheet (Android 14 and later); the request also ends when the system
+     *                   does not answer
+     *   "CANNOT_CLOSE"  Android 9 to 13 without force: the sheet is the one of Google Play services, the app
+     *                   cannot close it, and the request stays open until the user ends the sheet (so that a
+     *                   passkey the user makes in it is not lost)
+     *   "FORCED"        Android 9 to 13 with force: the request is ended now and the next one can start; the
+     *                   sheet stays on the screen and what the user does in it after this is lost
+     *   "NOTHING_OPEN"  no open request
      */
     @ReactMethod
-    public void cancel(Promise promise) {
-        promise.resolve(end(PasskeyErrors.CANCELLED, "Cancelled by the app"));
+    public void cancel(ReadableMap options, Promise promise) {
+        promise.resolve(end(slot.current(), PasskeyErrors.CANCELLED, "Cancelled by the app", flag(options, "force")));
     }
 
     /**
      * The raw values of an error, for JS (the "native" field of a PasskeyError):
-     * { platform: "android", type?, message?, class, causes?: [{ class, message? }] }
+     * { platform: "android", type?, message?, class, causes?: [{ class, message? }], endedBy?: "module" }
      * type is the type of a Credential Manager exception; it is not there for another exception.
      */
     private static WritableMap raw(String type, Throwable e) {

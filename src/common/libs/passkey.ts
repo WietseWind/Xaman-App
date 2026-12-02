@@ -42,16 +42,42 @@ export enum PasskeyErrors {
     LARGE_BLOB_NOT_SUPPORTED = 'LARGE_BLOB_NOT_SUPPORTED',
     // another create or get is open
     IN_PROGRESS = 'IN_PROGRESS',
-    // the time limit of the settings (timeoutMs) passed; the module closed the sheet and ended the request
+    // the time limit of the settings (timeoutMs) passed; the module ended the request
     TIMED_OUT = 'TIMED_OUT',
     // anything else; the message has the native detail
     FAILED = 'FAILED',
 }
 
+// What Passkey.cancel did
+export enum PasskeyCancelResults {
+    // the system closes its sheet and the open call rejects with CANCELLED (also when the system does not answer)
+    ENDED = 'ENDED',
+    // Android 9 to 13 with force: the open call is rejected with CANCELLED now and the next request can start. The
+    // sheet of Google Play services stays on the screen, and what the user does in it after this is lost.
+    FORCED = 'FORCED',
+    // Android 9 to 13 without force: a request is open and the app cannot close its sheet. The request stays open
+    // until the user ends the sheet (a passkey the user makes in it is then not lost).
+    CANNOT_CLOSE = 'CANNOT_CLOSE',
+    // no request is open
+    NOTHING_OPEN = 'NOTHING_OPEN',
+}
+
+export interface PasskeyCancelOptions {
+    // Android 9 to 13: end the request also when the sheet cannot be closed (see PasskeyCancelResults.FORCED).
+    // No effect where the system can close its sheet (iOS, Android 14 and later).
+    force?: boolean;
+}
+
+// The longest time limit: 24 hours
+export const PASSKEY_MAX_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+
 // The raw values of the error the OS gave, as the native module passes them on. They let JS correct the error
 // value (errorCodeFromNative) without a new app binary.
 export interface PasskeyNativeError {
     platform?: 'ios' | 'android';
+    // 'module': the module itself ended the request (Passkey.cancel, the time limit) and decided the error value;
+    // the other values are then the answer of the OS to the close, or not there when the OS did not answer
+    endedBy?: 'module';
     // iOS: NSError
     domain?: string;
     code?: number;
@@ -141,9 +167,15 @@ export type PasskeyUnsupportedExtensions = 'fail' | 'skip';
 export interface PasskeyCommonSettings {
     // Which kind of authenticator (see PasskeyAuthenticators)
     authenticators?: PasskeyAuthenticators;
-    // A time limit in milliseconds. When it passes, the module closes the system sheet and the call rejects with
-    // TIMED_OUT, also when the system does not answer. Not on Android 9 to 13 (see Passkey.cancel).
+    // A time limit in milliseconds, 1 to PASSKEY_MAX_TIMEOUT_MS (a value outside is moved to the nearest end).
+    // When it passes, the module closes the system sheet and the call rejects with TIMED_OUT, also when the system
+    // does not answer. On Android 9 to 13 the app cannot close the sheet: see forceTimeout.
     timeoutMs?: number;
+    // Android 9 to 13 only: what the time limit does there.
+    //   false (the default)  nothing: the request stays open until the user ends the sheet, no result is lost
+    //   true                 the call rejects with TIMED_OUT and the next request can start; the sheet stays on
+    //                        the screen and what the user does in it after this is lost
+    forceTimeout?: boolean;
     unsupportedExtensions?: PasskeyUnsupportedExtensions;
 }
 
@@ -539,6 +571,9 @@ const getNativeModule = (): any => {
 
 const IOS_AUTHORIZATION_ERROR = 'com.apple.AuthenticationServices.AuthorizationError';
 
+// Values only the module gives; no error of the OS has them, so no rule may change them.
+const MODULE_DECIDED = [PasskeyErrors.TIMED_OUT, PasskeyErrors.IN_PROGRESS];
+
 const nativeText = (native: PasskeyNativeError): string => {
     return [
         native.description,
@@ -564,6 +599,11 @@ export const errorCodeFromNative = (
     operation?: 'create' | 'get',
 ): PasskeyErrors => {
     if (!isObject(native)) {
+        return nativeCode;
+    }
+    // The module itself ended the request (the time limit, Passkey.cancel): that value stays. The raw values are
+    // then the answer of the OS to the close ("canceled", sometimes with a failure reason), not the cause.
+    if (MODULE_DECIDED.includes(nativeCode) || native.endedBy === 'module') {
         return nativeCode;
     }
     const text = nativeText(native);
@@ -626,7 +666,15 @@ const commonSettings = (settings?: PasskeyCommonSettings | null): Record<string,
         if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
             throw invalid('timeoutMs is not a number above 0');
         }
-        out.timeoutMs = Math.round(timeoutMs);
+        // 1 ms to 24 hours: a value below 1 must not become 0 ("no limit" for native), and a very large one must
+        // not overflow the timer of the OS
+        out.timeoutMs = Math.min(Math.max(Math.round(timeoutMs), 1), PASSKEY_MAX_TIMEOUT_MS);
+    }
+    if (isGiven(settings?.forceTimeout)) {
+        if (typeof settings!.forceTimeout !== 'boolean') {
+            throw invalid('forceTimeout is not a boolean');
+        }
+        out.forceTimeout = settings!.forceTimeout;
     }
     if (isGiven(settings?.unsupportedExtensions)) {
         const { unsupportedExtensions } = settings!;
@@ -734,26 +782,33 @@ export const Passkey = {
     },
 
     /**
-     * Close the system sheet of an open create or get. That call then rejects with CANCELLED, also when the
-     * system does not answer (the module ends the request itself after a short time).
-     *
-     * True: the open request is ended. False: nothing is open, or the sheet cannot be closed: on Android 9 to 13
-     * the sheet is the one of Google Play services, and the request stays open until the user ends it (a passkey
-     * the user makes in that sheet is then not lost).
+     * End the open create or get. That call then rejects with CANCELLED. The result says what was done
+     * (PasskeyCancelResults):
+     *   ENDED         the system closes its sheet; the call rejects also when the system does not answer (the
+     *                 module ends the request itself after a short time)
+     *   CANNOT_CLOSE  Android 9 to 13: a request is open, and the app cannot close its sheet (Google Play
+     *                 services). The request stays open until the user ends the sheet.
+     *   FORCED        Android 9 to 13 with { force: true }: the call is rejected now and the next request can
+     *                 start. The sheet stays on the screen; what the user does in it after this is lost. For a
+     *                 request that never answers.
+     *   NOTHING_OPEN  no request is open
      * Never rejects.
      * Android: while the sheet is open React Native runs no JS timers, so call this from an event, or give the
-     * request a time limit (timeoutMs).
+     * request a time limit (timeoutMs, forceTimeout).
      */
-    cancel: async (): Promise<boolean> => {
+    cancel: async (options?: PasskeyCancelOptions | null): Promise<PasskeyCancelResults> => {
         try {
             const nativeModule = getNativeModule();
             if (nativeModule && typeof nativeModule.cancel === 'function') {
-                return (await nativeModule.cancel()) === true;
+                const result = await nativeModule.cancel({ force: options?.force === true });
+                if (Object.values(PasskeyCancelResults).includes(result)) {
+                    return result;
+                }
             }
         } catch {
             // ignore
         }
-        return false;
+        return PasskeyCancelResults.NOTHING_OPEN;
     },
 
     /**

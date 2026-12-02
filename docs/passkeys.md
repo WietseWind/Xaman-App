@@ -22,7 +22,9 @@ await Passkey.isPrfSupported();        // boolean, never rejects
 await Passkey.isLargeBlobSupported();  // boolean, never rejects
 const registration = await Passkey.create(creationOptions, { authenticators: 'platform' });
 const assertion = await Passkey.get(requestOptions, { preferImmediatelyAvailableCredentials: true });
-const ended = await Passkey.cancel();  // closes the open system sheet; that call rejects with CANCELLED
+const done = await Passkey.cancel();   // ends the open request; that call rejects with CANCELLED
+                                       // 'ENDED' | 'CANNOT_CLOSE' | 'FORCED' | 'NOTHING_OPEN', never rejects
+await Passkey.cancel({ force: true }); // Android 9 to 13: end a request whose sheet the app cannot close
 ```
 
 Settings (the second value of `create` and `get`). They are JS values, so a flow can change them without a new app
@@ -31,7 +33,8 @@ binary:
 | Setting | Meaning |
 | --- | --- |
 | `authenticators` | `'platform'` (default), `'security-key'` or `'any'`: see "Which authenticator". |
-| `timeoutMs` | A time limit. When it passes, the module closes the sheet and the call rejects with `TIMED_OUT`, also when the system does not answer. See "One request at a time". |
+| `timeoutMs` | A time limit, 1 ms to 24 hours (a value outside is moved to the nearest end). When it passes, the module closes the sheet and the call rejects with `TIMED_OUT`, also when the system does not answer. See "One request at a time". |
+| `forceTimeout` | Android 9 to 13 only, default `false`: what the time limit does where the app cannot close the sheet. See "One request at a time". |
 | `unsupportedExtensions` | `'fail'` (default) or `'skip'`: see "Extensions an authenticator cannot do". iOS only. |
 | `preferImmediatelyAvailableCredentials` | `get` only: do not offer a passkey on another device; with no passkey on this device end with `NO_CREDENTIAL` and show no sheet. |
 
@@ -115,7 +118,7 @@ detail (for logs, not for the user); its `native` has the raw values of the erro
 | `PRF_NOT_SUPPORTED` | The options ask for PRF and this OS version does not have it for the asked kind of authenticator. No sheet was shown. |
 | `LARGE_BLOB_NOT_SUPPORTED` | The same for the largeBlob extension. |
 | `IN_PROGRESS` | Another `create` or `get` is open. |
-| `TIMED_OUT` | The time limit of the settings passed; the module closed the sheet and ended the request. |
+| `TIMED_OUT` | The time limit of the settings passed; the module ended the request. |
 | `FAILED` | Anything else. |
 
 How the native errors map:
@@ -165,19 +168,29 @@ the error as `native`:
   type: 'android.credentials.GetCredentialException.TYPE_NO_CREDENTIAL',   // not there for another exception
   message: '…', class: 'androidx.credentials.exceptions.NoCredentialException',
   causes: [ { class: '…', message: '…' } ] }      // the cause chain, to a depth of 5
+
+// Both: the module itself ended the request (Passkey.cancel, the time limit)
+{ platform: '…', endedBy: 'module', … }           // with the answer of the OS to the close, when it gave one
 ```
 
 - A text is cut at 500 characters; a userInfo has at most 30 entries. A value JSON cannot hold (data, an object)
   is left out.
 - No value of a request or a result is in it (no credential id, user handle, PRF output or blob): the system
   errors do not hold these.
-- `native` is not there for an error the module made itself (`INVALID_OPTIONS`, `IN_PROGRESS`, the checks before a
-  sheet, `cancel()` or the time limit when the system did not answer).
+- `native` is not there for an error the module made before a sheet (`INVALID_OPTIONS`, `IN_PROGRESS`, the other
+  checks).
+- When the module itself ended the request (`cancel()`, the time limit), `native` has `endedBy: 'module'`. The
+  other values are then the answer of the OS to the close (iOS: "canceled", 1001), or are not there when the OS
+  did not answer. They are not the cause of the end.
 
 `errorCodeFromNative(nativeCode, native, operation)` in `passkey.ts` has the last word about the error value.
 Without a rule that fits, the value of the native module stays. A rule there corrects it. So when the OS changes an
 error text or adds a code, the mapping can change with an over-the-air update: add a rule that reads the raw
 values. The rules above are in that function too.
+
+The rules never change a value that the module decided: `TIMED_OUT` and `IN_PROGRESS` (no error of the OS has
+them), and any value with `endedBy: 'module'`. (The answer of iOS to a close is 1001, and on a `get` that is also
+the shape of "no passkey": without this, a time limit could come out as `NO_CREDENTIAL`.)
 
 On the native side the shape is: the promise is rejected with the error value as `code`, and the raw values as
 `userInfo`.
@@ -188,20 +201,41 @@ The module has at most one open request; a second `create` or `get` rejects with
 answered once.
 
 - `cancel()` asks the system to close its sheet. The system then answers the request, and the call rejects with
-  `CANCELLED`. `cancel()` gives `true` when it ended the open request, `false` when nothing was open.
-- `timeoutMs` does the same when the time passes, with `TIMED_OUT`.
+  `CANCELLED`.
+- `timeoutMs` does the same when the time passes, with `TIMED_OUT`. A time limit acts on its own request only: one
+  that fires late does not touch a newer request.
 - When the system does not answer within 1 second after that, the module ends the request itself (the promise
   rejects, the module is free for the next request). So a system that never answers cannot block the module until
-  the app restarts: JS can always end the open request with `cancel()` or a time limit.
+  the app restarts.
 - An answer of the system that comes after such a forced end is dropped. It never reaches JS and never touches a
   newer request. A result that comes before the forced end is kept (the call resolves).
 - After a forced end of a `create` a passkey can exist that JS did not get (the user confirmed in that last second).
   The server sees it only when the user uses it; a flow that ended a `create` this way should start over.
 
+`cancel()` says what it did:
+
+| Value | Meaning | Where |
+| --- | --- | --- |
+| `ENDED` | The system closes its sheet; the open call rejects with `CANCELLED`. | iOS; Android 14 and later |
+| `CANNOT_CLOSE` | A request is open and the app cannot close its sheet. Nothing was done: the request stays open until the user ends the sheet, and its real result reaches JS. | Android 9 to 13, `cancel()` without `force` |
+| `FORCED` | The open call was rejected with `CANCELLED` now, and the next request can start. The sheet stays on the screen. | Android 9 to 13, `cancel({ force: true })` |
+| `NOTHING_OPEN` | No request is open. | all |
+
 Android 9 to 13 is different: the sheet is the one of Google Play services, and the library gives the app no way
-to close it. There `cancel()` gives `false` and does nothing, and `timeoutMs` is not used: the request stays open
-until the user ends the sheet, and its real result reaches JS. (Ending the request in JS while the sheet stays
-open would lose a passkey that the user makes in it.) On Android 14 and later the system closes its sheet.
+to close it (`androidx.credentials` 1.3.0 looks at the cancellation signal only before it starts and before it
+gives the result). So there are two choices, and JS makes the choice:
+
+- Without force (the default: `cancel()`, and `timeoutMs` alone): the request stays open until the user ends the
+  sheet, and its real result reaches JS. No result is lost. But a request that never answers keeps the module
+  busy (`IN_PROGRESS` for every later request) until the app restarts.
+- With force (`cancel({ force: true })`, or `timeoutMs` with `forceTimeout: true`): the call rejects now
+  (`CANCELLED` / `TIMED_OUT`) and the module is free. The sheet can still be on the screen, and **what the user
+  does in it after this is lost**: the result is dropped, and a passkey that the user makes in it exists on the
+  phone and at the provider but never reaches JS or the server. Use it for a request that does not answer (for
+  example: the app is in front again, no sheet is on the screen, and the call is still open), not as the normal
+  way to close a sheet.
+
+On iOS and on Android 14 and later `force` and `forceTimeout` change nothing: the system closes its sheet.
 
 Android: while the system sheet is open the app's activity is paused, and React Native runs no JS timers. A
 `setTimeout` around `create` / `get` does not fire until the sheet is closed. Use `timeoutMs` (a native timer), or
@@ -285,7 +319,7 @@ On iOS the OS version decides what an authenticator can do (table in "OS limits"
 | `excludeCredentials` | platform: iOS 17.4 and later, ignored below; security key: yes | yes |
 | `transports` in the result of a security key | iOS 17.5 and later | by provider |
 | `preferImmediatelyAvailableCredentials` | platform passkeys | yes |
-| `cancel()`, `timeoutMs` | yes | Android 14 and later; not on Android 9 to 13 |
+| `cancel()`, `timeoutMs` close the sheet | yes | Android 14 and later. Android 9 to 13: the sheet cannot be closed; the request can be ended with `force` / `forceTimeout`, and its late result is lost |
 | Algorithm | platform: ES256 (P-256); security key: the list of the request | the provider decides |
 
 Other notes:
@@ -321,17 +355,27 @@ The guard has two parts:
 
 | Part | What it stops | Where |
 | --- | --- | --- |
-| Content type `oneTimeCode` on every secret field (`secretNoAutofillProps`) | The "Passwords" key that iOS puts above the keyboard of a secure text field. `textContentType: 'none'` does not stop it. With this type the field is no password field for iOS: no strong-password proposal, no "save password" question. | `src/components/General/TextInput/noAutofill.ts`; used by `PasswordInput`, `PinInput`, `SecurePinInput`, the secure `TextInput` (family seed) and the mnemonic word fields |
-| The "AutoFill" item taken out of the edit menu of every text input of the app | iOS 17 and later show "AutoFill" (Passwords, Contacts) in the edit menu of an empty text field. React Native has no prop for it. | `ios/Xaman/Libs/UI/TextInputAutoFillGuard` (the two text input classes of React Native get an edit menu method that removes the item) |
+| Content type `oneTimeCode` on every secret field (`secretNoAutofillProps`) | The "Passwords" key that iOS puts above the keyboard of a secure text field. `textContentType: 'none'` does not stop it. With this type the field is no password field for iOS: no strong-password proposal, no "save password" question. What iOS can still offer on such a field is a one-time code (see below). | `src/components/General/TextInput/noAutofill.ts`; used by `PasswordInput`, `PinInput`, `SecurePinInput`, the secure `TextInput` (family seed) and the mnemonic word fields |
+| The "AutoFill" item taken out of the edit menu of every text input of the app (React Native fields: also the fields without a secret) | iOS 17 and later show "AutoFill" in the edit menu of an empty text field. Under it (seen on iOS 26.5, in a build without this guard): "Contact", "Credit Card", "Passwords" and "Scan Text". React Native has no prop for it. | `ios/Xaman/Libs/UI/TextInputAutoFillGuard` (the two text input classes of React Native get an edit menu method that removes the item) |
 
 - Android: `importantForAutofill: 'noExcludeDescendants'` and `autoComplete: 'off'` on every field keep it out of
   the autofill framework and of Credential Manager (both were there before this change).
 - Both offers of iOS were in the app before the entitlement: a build without `webcredentials` shows the same
   "Passwords" key and the same "AutoFill" item. The guard is new.
-- `src/components/General/__tests__/secretFieldGuard.test.tsx` fails when a secure field loses the guard, and
-  finds a new secure field that does not have it. `ios/XamanTests/TextInputAutoFillGuardTest.m` checks the edit menu.
-- The only thing iOS can still show on a secret field is a code from a text message that just came in (that is
-  what the content type is for). It is not a value from the keychain.
+- `src/components/General/__tests__/secretFieldGuard.test.tsx` has the list of every secret field and of every
+  other text field of the app. It fails when a secret field loses the guard or when a new text field is in no
+  list. `ios/XamanTests/TextInputAutoFillGuardTest.m` checks the edit menu.
+- What the user loses with the edit-menu part, on every text field of the app (label, address, memo, tag, search,
+  amount): the menu way to put in a value from a contact card ("Contact": name, phone, mail, address), a saved
+  credit card, a saved password, and text read by the camera ("Scan Text"). Paste, Select and the other items
+  stay. The app has no field for a contact value, a card or a password; "Scan Text" for an r-address is the one
+  that a user could miss (the app has its own QR scanner).
+- A one-time code is what iOS can still offer on a secret field (that is what the content type is for): a code
+  from a text message or a mail that just came in, or the verification code that the Passwords app holds for a
+  login of `xaman.app`. It is not a secret of the user, and nothing is saved. See the run below; a real phone is
+  still to check.
+- The screens of the Tangem SDK where the user types the access code or passcode of a card are not React Native
+  fields. This guard does not reach them (see "The Tangem code screens").
 - xApps run in a web view; this guard is about the app's own fields.
 
 What a run on a device showed (iOS 26.5 simulator, Settings → General → AutoFill & Passwords: "AutoFill
@@ -353,6 +397,35 @@ keyboard closed, the screen left):
 Not shown on a device: "Paste" in the edit menu of a guarded field (the clipboard of the simulator could not be
 set from outside; the XCTest shows that the guard removes the AutoFill item and nothing else). Not run on a real
 iPhone, and not on iOS below 26.5.
+
+A second run, for the one-time code (iOS 26.5 and iOS 27.2 simulator; in Passwords a login for `xaman.app` with
+a verification code; the same settings):
+
+| Field | What iOS offered |
+| --- | --- |
+| Family seed / private key; passphrase set-up, both fields; mnemonic words (focus, second tap, typed) | nothing: no key above the keyboard, no code, no menu item |
+| Control (a test build only): a secure field without a content type | "Use Strong Password?" with "Fill Strong Password" |
+| Control: a secure field with the content type `password`, a plain field with `username` | the "Passwords" key (iOS 27.2: not on the `username` field) |
+| Control: a plain and a secure field with `oneTimeCode`, right after the saved login was filled in the fields above | nothing above the keyboard |
+
+For the last row iOS had checked the association of the app with `xaman.app` (a passkey request before it), and
+it filled the saved login without a question; before that check it asked "Use the password for “xaman.app” with
+the app “Xaman”?". Not shown: a code from a text message or a mail (a simulator gets none), and a real iPhone,
+where the bar above the keyboard can show more than the simulator did.
+
+### The Tangem code screens
+
+The access code and the passcode of a Tangem card are typed on screens of the Tangem SDK, not in React Native
+fields. A test build that shows these screens without a card gave (iOS 26.5 and 27.2 simulator; Android 16
+emulator with the autofill service of Google, no account):
+
+| Screen | Now | With a guard (tried in the test build only) |
+| --- | --- | --- |
+| iOS "Enter access code", "Change access code" (both fields) | the "Passwords" key above the keyboard; "AutoFill" in the edit menu. No "save password" question after "Continue" | content type `oneTimeCode` on the field of the SDK: no key; "AutoFill" stays in the edit menu (the edit-menu guard is on React Native fields only) |
+| Android access code dialog, change dialog | the fields are important for autofill with the hint `passwordAuto`: a password manager gets them and can offer to fill and to save | the two layouts of the SDK with `importantForAutofill="noExcludeDescendants"`: the fields are not important for autofill, as the app's own fields |
+
+These screens are not guarded in this change: the iOS part is a change in the vendored SDK source, the Android
+part an override of two layouts of the SDK.
 
 
 ## Server files (not part of the app)
@@ -425,7 +498,7 @@ The relation `delegate_permission/common.get_login_creds` is what passkeys need.
 | `ios/XamanTests/PasskeyTest.swift` | iOS: base64url, options, settings, which requests a call makes, what each OS version can do and the strict / lenient plan for the extensions, the security key request values, error mapping and the whole raw error, responses, the one-request state machine (answered once, cancel, time limit, a system that never answers, a late answer), the requests that end before the sheet. |
 | `ios/XamanTests/TextInputAutoFillGuardTest.m` | iOS: the edit menu of the app's text inputs has no "AutoFill" item. |
 | `android/app/src/test/.../PasskeyErrorsTest.java`, `PasskeyRequestSlotTest.java` | Android (JVM, `./gradlew :app:testDebugUnitTest`): the error value for every Credential Manager exception type and message; the one-request state machine. |
-| `src/components/General/__tests__/secretFieldGuard.test.tsx` | Every secret field has the guard against AutoFill; no file has a secure field without it. |
+| `src/components/General/__tests__/secretFieldGuard.test.tsx` | Render: the native field of each field component has the guard. Source scan: every text field element of the app, one JSX element at a time (also under another import name or the React Native namespace), must be in the list of secret fields or in the list of fields without a secret; a secret field has the guard as its last spread with no guarded prop after it; a new text field, a text field of another package, `require('react-native')` or a wrapper made from the React Native `TextInput` fails the test until the lists change on purpose. |
 | `android/.../Passkey/__tests__/passkeyErrors.test.ts` | The same table in Jest (compiles and runs `PasskeyErrors.java`), and: Java and JS have the same error values. |
 
 ### What ran on a device
@@ -450,7 +523,7 @@ One request at a time:
 | Device | Step | Result |
 | --- | --- | --- |
 | iOS 26.5 simulator | `create` (security key) and `get` with `timeoutMs: 6000` | the sheet closes, `TIMED_OUT` after 6.3 s |
-| iOS 26.5 simulator | a second request while a sheet is open; then `cancel()`; then `cancel()` again | `IN_PROGRESS`; `true`, and the first request ends with `CANCELLED`; `false`; the next request works |
+| iOS 26.5 simulator | a second request while a sheet is open; then `cancel()`; then `cancel()` again | `IN_PROGRESS`; the request is ended, and the first request ends with `CANCELLED`; nothing open; the next request works. (Run with the build before `cancel()` gave a value: it gave `true`, then `false`. The values `ENDED` / `NOTHING_OPEN` are in the unit tests; the device run is not repeated.) |
 | Android 16 emulator (API 36) | `create` (security key) and `get` with `timeoutMs: 6000`, screen not touched | the system replaces its sheet by "Request cancelled by Xaman" and goes back to the app; `TIMED_OUT` after about 7 s. The system gives no answer to the request after the cancel (system log: "Cancellation invoked from the client"), so the answer is the forced end of the module |
 
 On Android 16 the message "Request cancelled by Xaman" stays for about 4 seconds. A request that starts in that
@@ -470,10 +543,12 @@ Not run on a device:
 - A real passkey on a phone (iPhone, Android), and a real security key.
 - A largeBlob that the provider stores; PRF of a security key; `skippedExtensions` in a real result (iOS 26.5 can do
   every extension of a platform passkey).
-- Android 9 to 13 with a sheet open: that `cancel()` leaves the sheet and the result still comes (the emulator
-  image has an old Google Play services that shows no sheet for this build). The rule there comes from the code of
-  `androidx.credentials` 1.3.0, which looks at the cancellation signal only before it starts and before it gives
-  the result.
+- Android 9 to 13 with a sheet open: that `cancel()` gives `CANNOT_CLOSE` and leaves the sheet, that the result
+  still comes, and that `cancel({ force: true })` / `forceTimeout` end the request and drop the late result (the
+  emulator image has an old Google Play services that shows no sheet for this build). The JVM tests of the
+  request slot run these cases without a device. The rule there comes from the code of `androidx.credentials`
+  1.3.0, which looks at the cancellation signal only before it starts and before it gives the result.
+- The values of `cancel()` (`ENDED`, `NOTHING_OPEN`) and the `endedBy` mark on a device: unit tests only.
 - A system that never answers (iOS): the forced end is tested in the unit tests of the state machine; on the
   simulator the system always answered within the second.
 - `cancel()` from JS on Android with a sheet open (no JS timer runs then; the time limit, which is the same native

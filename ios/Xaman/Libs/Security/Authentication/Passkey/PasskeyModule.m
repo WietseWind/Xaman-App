@@ -7,7 +7,8 @@
 //  React Native makes this module on the first JS call; it has no constants and no set-up.
 //
 //  A rejection has the error value as its code. When the system gave the error, its raw values are in
-//  userInfo (the shape is in docs/passkeys.md), so that JS can correct the error value.
+//  userInfo (the shape is in docs/passkeys.md), so that JS can correct the error value. When the module itself
+//  ended the request (cancel, the time limit), userInfo has endedBy "module" and JS keeps the value.
 //
 
 #import "PasskeyModule.h"
@@ -51,11 +52,14 @@ RCT_EXPORT_METHOD(isLargeBlobSupported:(RCTPromiseResolveBlock)resolve
   resolve(@([Passkey isLargeBlobSupported]));
 }
 
-RCT_EXPORT_METHOD(cancel:(RCTPromiseResolveBlock)resolve
+// options: { force: boolean }. "force" is for Android 9 to 13; iOS can always close its sheet.
+// Resolves "ENDED" or "NOTHING_OPEN".
+RCT_EXPORT_METHOD(cancel:(NSDictionary *)options
+                  resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
-  [Passkey cancel:^(BOOL ended) {
-    resolve(@(ended));
+  [Passkey cancel:^(NSString *result) {
+    resolve(result);
   }];
 }
 
