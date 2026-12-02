@@ -154,9 +154,13 @@ public final class VaultStoreBridge {
      */
     private void attempt(String operation, String prompt, Promise promise, Call call, boolean mayAsk, String lockedCode) {
         try {
-            if (VaultStoreAndroid.isClearPending()) {
-                // a wipe could not remove all of the store: finish it before anything is read or written
-                VaultStoreAndroid.clearAll(context);
+            if (!"storeGetInfo".equals(operation) && VaultStoreAndroid.isClearPending(context)
+                    && !VaultStoreAndroid.clearAll(context)) {
+                // A wipe could not remove all of the store, and it still cannot: nothing is read, and nothing
+                // new is written on top of it (a later clear would delete that too).
+                reject(promise, operation, VaultStoreCore.OPERATION_FAILED,
+                        operation + ": the store could not be wiped, no call is possible until a wipe works", null, null, null);
+                return;
             }
             promise.resolve(toJs(call.run()));
         } catch (VaultStoreCore.AuthenticationRequired required) {
@@ -218,8 +222,9 @@ public final class VaultStoreBridge {
             // a screen lock is set: items and keys with requireAuthentication are possible
             info.put("authentication", VaultStoreAndroid.isDeviceSecure(context));
             info.put("authenticationValiditySeconds", VaultStoreAndroid.AUTH_VALIDITY_SECONDS);
-            // true: a wipe of the app could not remove all of the store (the store tries again at each call)
-            info.put("clearPending", VaultStoreAndroid.isClearPending());
+            // true: a wipe of the app could not remove all of the store (each call tries again, and is refused
+            // while it does not work)
+            info.put("clearPending", VaultStoreAndroid.isClearPending(context));
             Map<String, Object> keys = new LinkedHashMap<>();
             keys.put("available", true);
             keys.put("hardware", HardwareKeys.hasStrongBox(context) ? "strongBox" : "trustedEnvironment");

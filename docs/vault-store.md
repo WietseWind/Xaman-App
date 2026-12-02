@@ -9,8 +9,10 @@ JS, with one API on iOS and Android.
   `HardwareKeys`, `DeviceAuthentication`, `VaultStoreBridge`) and the methods at the end of `VaultManagerModule.java`
 
 Nothing in the app uses these functions yet: they are there so that a feature can be built in JS and can change
-with an OTA update. The vault functions, the vault items and their format are not changed. The only change to the
-existing code is that the wipe functions also remove the store (see "Wipe").
+with an OTA update. The vault functions, the vault items and their format are not changed. The changes to the
+existing code are: the wipe functions also remove the store (see "Wipe"), and on Android the biometric module of the
+app starts no prompt while another prompt shows and never resolves for a device credential (see "How the
+authentication works"; the shared check is `libs/security/authentication/SystemPrompt.java`).
 
 ## Rules
 
@@ -19,7 +21,9 @@ existing code is that the wipe functions also remove the store (see "Wipe").
 - **This device only.** Every item and key is bound to the device. None is part of a back-up, and none is there
   after a restore to another device or after the app is installed again on Android (see "What is bound to the
   device").
-- **Wipe.** `clearStorage` and `wipeLocalDatastore` of the vault module remove every item and key of the store.
+- **Wipe.** `clearStorage` and `wipeLocalDatastore` of the vault module remove every item and key of the store. A
+  store call that is on its way when the wipe runs stores nothing. While a wipe could not remove all of the store,
+  every call of the store is refused (see "Wipe").
 - **Dormant.** No code runs, and no file or key is made, before JS calls a function of the store.
 - **A failed write keeps the value of before.** `setItem` stores the new value first (a new keychain item on iOS, a
   new Keystore key and a new entry on Android) and deletes the item / key of before only after that. When any step
@@ -76,7 +80,9 @@ How the authentication works:
 | New fingerprint / face | The item stays | The item stays |
 | Passcode / screen lock removed | Not tested. The item has the protection class `WhenUnlockedThisDeviceOnly` and the access control `.userPresence`; do not count on the item to be readable after the passcode is removed | The Keystore makes the key unusable: the item cannot be read again (`OPERATION_FAILED`); remove it and write it again |
 | Android 8 to 10 (API 26 to 29) | | The prompt of these versions cannot ask for "a strong biometric or the device credential", so it also takes a biometric of the weak class (a face unlock without secure hardware). Such a biometric does not open a Keystore key: the user authenticates, and the call rejects with `AUTH_FAILED` ("the key stays locked"). The user must use the PIN / pattern / password or a fingerprint. |
-| Another prompt of the app shows (Android) | | One Activity has one system prompt. When a prompt of the app's biometric module shows, a call of the store that needs authentication rejects with `AUTH_FAILED` (`native.message`: "another authentication prompt is showing") and shows nothing. When the prompt of the store goes away and gives no result (the Activity was destroyed, or another prompt took its place), the store tries the key once: the call resolves when the user did authenticate, else it rejects with `AUTH_CANCELLED`. The biometric module of the app is not changed: do not start its prompt while a call of the store waits for authentication. |
+| Another prompt of the app shows (Android) | | One Activity has one system prompt and one callback (`libs.security.authentication.SystemPrompt`). Both sides start nothing while a prompt shows. A call of the store that needs authentication while a prompt of the app's biometric module shows: `AUTH_FAILED` (`native.message`: "another authentication prompt is showing"). `BiometricModule.authenticate` while a prompt of the store shows: it rejects with `NOT_AVAILABLE` and makes no prompt object, so the prompt of the store (which accepts the device PIN) can never answer the biometric unlock of the app. As a second guard the biometric module never resolves for a success with the device credential. |
+| The prompt goes away without a result (Android) | | The Activity was destroyed, or no result came in 10 minutes: the store tries the key once. The call resolves when the user did authenticate, else it rejects with `AUTH_CANCELLED`. After an Activity that was made again (rotation, font scale, locale) the prompt goes on, and the store watches the new Activity. |
+| Another authentication of the app at the same time (iOS) | The two cannot answer each other. The biometric module of the app signs with its own Secure Enclave key (tag `BiometricModuleKey`) through its own `LAContext`; a read of the store uses another `LAContext` and another keychain item. A success of one is not a result of the other. | |
 
 ## API: hardware-bound keys
 
@@ -194,7 +200,7 @@ When the native module does not have a function (a JS bundle on an older native 
 
 | | iOS | Android |
 |---|---|---|
-| Item | Two keychain items of the class generic password. The value: service `app.xaman.vaultstore`, account = `<key>#<generation>` (8 hex characters, new for each write), data = the value (UTF-8). The index entry: service `app.xaman.vaultstore.index`, account = `<key>`, data = the generation of the value; it never has an access control | One entry `item.<key>` = `<generation>:<envelope>` in the preferences file `XAMAN_VAULT_STORE`, encrypted with a Keystore key of that write (`generation`: 8 hex characters, new for each write) |
+| Item | Two keychain items of the class generic password. The value: service `app.xaman.vaultstore`, account = `<key>#<generation>` (8 hex characters, new for each write), data = the value (UTF-8). The index entry: service `app.xaman.vaultstore.index`, account = `<key>`, data = `<current>\|<other>\|…`: the generation of the value, then every other generation of this key that can exist (a write on its way, an old item whose delete failed); it never has an access control. A write names its generation in the index before it adds the value item, so no value item exists that the index does not name, and `removeItem` and the next write delete every generation that is named | One entry `item.<key>` = `<generation>:<envelope>` in the preferences file `XAMAN_VAULT_STORE`, encrypted with a Keystore key of that write (`generation`: 8 hex characters, new for each write) |
 | Protection | The access group of the vault items (`group.app.xaman`; the default group in a build without the app group, as for the vaults) and their protection class: `WhenUnlockedThisDeviceOnly` | The cipher storage of the vaults, used as it is (`CipherStorageKeystoreAesGcm`: AES-256-GCM, a key in StrongBox when the device has it, else in the TEE), alias `app.xaman.vaultstore.item.<key>#<generation>`. The key name is encrypted with the value: an entry that is copied to another name does not open. |
 | Item with `requireAuthentication` | The value item has an access control: `WhenUnlockedThisDeviceOnly` + `.userPresence`. The index entry has none | A one-time AES-256-GCM key encrypts the value; an RSA-2048 Keystore key (alias `app.xaman.vaultstore.auth.<key>#<generation>`, OAEP with SHA-256, usable for 10 seconds after a device authentication) wraps that key. A write uses the public key only. |
 | Hardware-bound key | Keychain class key, P-256 in the Secure Enclave, application tag `app.xaman.vaultstore.key.<keyId>`, access control `WhenUnlockedThisDeviceOnly` + `.privateKeyUsage` (+ `.userPresence`), the access group of the vault items | Keystore alias `app.xaman.vaultstore.key.<keyId>`, P-256, purpose `SIGN` (digests SHA-256 and NONE) or `AGREE_KEY` |
@@ -231,33 +237,51 @@ secret) or must keep it somewhere else.
 
 ## Wipe
 
-`VaultManagerModule.clearStorage()` and `wipeLocalDatastore()` now also remove the store, as their last step:
+`VaultManagerModule.clearStorage()` now also removes the store, as its last step (`wipeLocalDatastore` calls
+`clearStorage` as its first step, then does what it did before):
 
 - iOS: after the existing `[Keychain clear]`, `[VaultStore clear]` deletes the generic password items of the two
   services of the store and the keys with the tag prefix of the store, in every access group of the app.
 - Android: after the existing `keychain.clear()`, `VaultStoreAndroid.clearAll` deletes every Keystore alias with the
   prefix `app.xaman.vaultstore.` and then the preferences file `XAMAN_VAULT_STORE`. The keys go first: without its
-  key an entry cannot be read, also when the file cannot be deleted.
+  key an entry cannot be read, also when the file cannot be deleted. The file is deleted, not written empty: a
+  write that failed leaves an empty map in memory, and an "empty" write after it would be skipped and would report
+  a success.
 
-The wipe of the store never throws and never stops the wipe: the steps of `wipeLocalDatastore` after it run as they
-did before. When something of the store could not be removed, the store remembers it (in memory, until the process
-ends): the next call of the store finishes the wipe before it does anything else, and `getInfo().clearPending` is
-`true` until that worked. The file is deleted, not written empty: on Android a write that failed leaves an empty
-map in memory, and an "empty" write after it would be skipped and would report a success.
+The wipe of the store never throws and never stops the wipe: the steps after it run as they did before.
+
+**A store call at the same time as the wipe.** The wipe and the steps of a store call that change the store hold
+one lock. Those steps are short and never show a prompt, so the wipe never waits for the user. On Android a new
+Keystore key is made outside the lock (it can take seconds in StrongBox); the wipe raises a number (the epoch), and
+a write or a new hardware-bound key that started before the wipe stores nothing, deletes its key, and rejects with
+`OPERATION_FAILED` ("the store was wiped during the call").
+
+**A wipe that could not remove all of the store** (a Keystore alias or the file cannot be deleted). The store
+remembers it in memory and in a place that a new process finds (Android: an empty file `vaultstore.clear-pending`
+in the no-back-up files directory; iOS: one value in the preferences of the app); a problem with that marker
+changes nothing of the wipe. `getInfo().clearPending` is then `true`. Every other call of the store first tries
+the wipe again, and while that does not work the call is refused with `OPERATION_FAILED`: nothing is read, and
+nothing new is written on top of a store that is not clean.
+
+**Items of an earlier form.** A test build of this code before 83ae82e94 / 367d24b8d made iOS items with the
+account `<key>` (no generation, no index entry) and Android entries and aliases without `#<generation>`. The
+store does not read them and `removeItem` does not find them; only the wipe removes them. No released build made
+such items.
 
 ## Tests
 
 | Test | Where | What |
 |---|---|---|
-| iOS | `ios/XamanTests/VaultStoreTest.swift` | Set / get / remove / list, limits, keychain attributes, the value item and the index entry, a failed overwrite keeps the value (the add fails, the index write fails), namespace separation in both directions (vault entries, storage encryption key, device identifier), authentication items, hardware-bound keys (sign, key agreement, purposes, namespace), wipe, the module entry point, error values |
-| Android (JVM) | `android/app/src/test/java/libs/security/vault/store/VaultStoreCoreTest.java` | The rules of the store with storage and keys in memory: set / get / remove / list, limits, namespace, binding of a value to its name, authentication flow, failures, a failed overwrite keeps the value (4 ways to fail), no key name in an error text |
+| iOS | `ios/XamanTests/VaultStoreTest.swift` | Set / get / remove / list, limits, keychain attributes, the value item and the index entry, a failed overwrite keeps the value (each of the 3 steps fails), every generation is named in the index and removed, calls are refused while a wipe is pending, namespace separation in both directions (vault entries, storage encryption key, device identifier), authentication items, hardware-bound keys (sign, key agreement, purposes, namespace), wipe, the module entry point, error values |
+| Android (JVM) | `android/app/src/test/java/libs/security/vault/store/VaultStoreCoreTest.java` | The rules of the store with storage and keys in memory: set / get / remove / list, limits, namespace, binding of a value to its name, authentication flow, failures, a failed overwrite keeps the value (4 ways to fail), a wipe during a write leaves nothing, no key name in an error text |
+| Android (device or emulator) | `android/app/src/androidTest/java/libs/security/vault/store/VaultStoreAndroidTest.java` | The real preferences file and the real Keystore: nothing exists before the first write, the form of an entry and of an alias, a new key per write, the keys of one item are not those of another, `PreferencesEntries`, an item with authentication (with and without a screen lock), the namespace with a real vault, hardware-bound keys (sign, key agreement), `clearAll` (file and keys gone, no file made by a second wipe), `clearStorage` of the vault module |
 | JS layer | `src/common/libs/__tests__/vaultStore.test.ts` | Arguments, results, error mapping, not imported by the app |
 | Existing vault tests | `ios/XamanTests/VaultMangerTest.m`, `CipherTest.m`, jest | Unchanged, and pass |
 
-The Android Keystore, the real preferences file, the wipe (`clearStorage`), the hardware-bound keys and the system
-authentication (one prompt for calls at the same time) need a device. No automated test of the repository runs
-them: they are checked through the native module in a Release build on an emulator, with a test hook that is not
-part of the app. An instrumented Android test for them does not exist yet.
+The instrumented Android test needs a device or emulator (`connectedAndroidTest`, or `am instrument` with the two
+APKs). What no automated test of the repository covers: the system prompt (the queue of calls, the cancel, the
+Activity that is destroyed, the two prompts of the app) and a preferences commit that fails. The prompt is checked
+through the native module in a Release build on an emulator, with a test hook that is not part of the app.
 
 What a simulator cannot show:
 

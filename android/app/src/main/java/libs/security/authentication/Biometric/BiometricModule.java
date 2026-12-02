@@ -17,6 +17,8 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.module.annotations.ReactModule;
 import com.facebook.react.bridge.UiThreadUtil;
 
+import libs.security.authentication.SystemPrompt;
+
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -114,6 +116,14 @@ public class BiometricModule extends ReactContextBaseJavaModule implements Lifec
                         return;
                     }
 
+                    // Another prompt shows on this Activity (the vault store: its prompt also accepts the device
+                    // credential). A BiometricPrompt made now would not show, would take the callback of that
+                    // prompt, and would be resolved by it. Start nothing.
+                    if (SystemPrompt.isShowing(fragmentActivity)) {
+                        request.reject(ERROR_NOT_AVAILABLE);
+                        return;
+                    }
+
                     activeRequest = request;
                     request.prompt = new BiometricPrompt(fragmentActivity, callbackExecutor,
                             new BiometricPrompt.AuthenticationCallback() {
@@ -124,6 +134,13 @@ public class BiometricModule extends ReactContextBaseJavaModule implements Lifec
 
                                 @Override
                                 public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
+                                    // This prompt allows a strong biometric only. A success with the device
+                                    // credential is the result of another prompt: never an unlock.
+                                    // (Before Android 11 the system does not say the type: UNKNOWN.)
+                                    if (result.getAuthenticationType() == BiometricPrompt.AUTHENTICATION_RESULT_TYPE_DEVICE_CREDENTIAL) {
+                                        request.reject(ERROR_NOT_AVAILABLE);
+                                        return;
+                                    }
                                     request.resolve();
                                 }
                             });

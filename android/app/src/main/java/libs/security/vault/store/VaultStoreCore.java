@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -41,8 +42,30 @@ public final class VaultStoreCore {
 
     static final String ENTRY_PREFIX = "item.";
 
-    /** One lock for every operation of the store and for the wipe (VaultStoreAndroid.clearAll). */
+    /**
+     * The lock for the short steps that change the store: the write of an entry, a remove, the check after a
+     * new hardware-bound key, and the wipe (VaultStoreAndroid.clearAll). Never held while a key is made (that
+     * can take seconds in StrongBox) or while a prompt shows, so the wipe never waits for those.
+     */
     public static final Object LOCK = new Object();
+
+    // Goes up at each wipe. A write reads it before it makes its key; when the number changed before the write
+    // is stored, a wipe ran in between: the write stores nothing and deletes its key.
+    private static final AtomicInteger EPOCH = new AtomicInteger();
+
+    public static int epoch() {
+        return EPOCH.get();
+    }
+
+    /** Called by the wipe, inside LOCK, before it deletes anything. */
+    static void nextEpoch() {
+        EPOCH.incrementAndGet();
+    }
+
+    /** For a hardware-bound key that was made: inside LOCK, true when no wipe ran since `epoch` was read. */
+    static boolean isCurrent(int epoch) {
+        return EPOCH.get() == epoch;
+    }
 
     /** A failure with a stable value for JS and the facts of the native error, when there is one. */
     public static final class Failure extends Exception {
@@ -173,54 +196,74 @@ public final class VaultStoreCore {
         if (value.getBytes(StandardCharsets.UTF_8).length > MAX_VALUE_BYTES) {
             throw new Failure(INVALID_INPUT, "value: at most " + MAX_VALUE_BYTES + " bytes (UTF-8)");
         }
+        String name = ENTRY_PREFIX + key;
+        String before = null;
+        final int epoch;
         synchronized (LOCK) {
-            String name = ENTRY_PREFIX + key;
-            String before = null;
+            epoch = EPOCH.get();
             try {
                 String[] old = parse(entries.get(name));
                 before = old == null ? null : old[0];
             } catch (RuntimeException unreadable) {
                 // an entry in an unknown form: the write replaces it
             }
-            String generation = newGeneration(before);
+        }
+        String generation = newGeneration(before);
+        String text;
+        try {
+            // 1. the new key (not inside LOCK: it can take seconds). The entry and the key of before are not touched.
+            text = generation + ":" + wrapper.wrap(key, generation, value, requireAuthentication);
+        } catch (Exception error) {
+            forgetQuietly(key, generation);
+            throw error instanceof Failure ? (Failure) error : failed("setItem", error);
+        }
+        synchronized (LOCK) {
+            if (EPOCH.get() != epoch) {
+                // a wipe ran while the key was made: nothing of this write stays
+                forgetQuietly(key, generation);
+                throw new Failure(OPERATION_FAILED, "setItem: the store was wiped during the call");
+            }
             try {
-                // 1. the new key and the new entry. The entry and the key of before are not touched.
-                entries.put(name, generation + ":" + wrapper.wrap(key, generation, value, requireAuthentication));
+                // 2. the new entry
+                entries.put(name, text);
             } catch (Exception error) {
                 // the value of before can still be read; the key of the write that failed goes
-                try {
-                    wrapper.forget(key, generation);
-                } catch (Exception ignored) {
-                    // a key without an entry holds no data
-                }
-                throw error instanceof Failure ? (Failure) error : failed("setItem", error);
+                forgetQuietly(key, generation);
+                throw failed("setItem", error);
             }
-            // 2. the new entry is stored: the key of before is not needed any more
-            try {
-                if (before != null) {
-                    wrapper.forget(key, before);
-                }
-            } catch (Exception ignored) {
-                // a key without an entry holds no data; removeItem and the wipe delete it
+            // 3. the new entry is stored: the key of before is not needed any more
+            if (before != null) {
+                forgetQuietly(key, before);
             }
+        }
+    }
+
+    // a key without an entry holds no data; removeItem and the wipe delete what stays
+    private void forgetQuietly(String key, String generation) {
+        try {
+            wrapper.forget(key, generation);
+        } catch (Exception ignored) {
+            // see above
         }
     }
 
     /** The value, or null when there is no item with this key. */
     public String getItem(String key) throws Failure, AuthenticationRequired {
         checkName(key, "key", MAX_KEY_LENGTH);
-        synchronized (LOCK) {
-            try {
-                String[] entry = parse(entries.get(ENTRY_PREFIX + key));
-                if (entry == null) {
-                    return null;
-                }
-                return wrapper.unwrap(key, entry[0], entry[1]);
-            } catch (AuthenticationRequired | Failure known) {
-                throw known;
-            } catch (Exception error) {
-                throw failed("getItem", error);
+        try {
+            String[] entry;
+            synchronized (LOCK) {
+                entry = parse(entries.get(ENTRY_PREFIX + key));
             }
+            if (entry == null) {
+                return null;
+            }
+            // not inside LOCK: the Keystore can be slow
+            return wrapper.unwrap(key, entry[0], entry[1]);
+        } catch (AuthenticationRequired | Failure known) {
+            throw known;
+        } catch (Exception error) {
+            throw failed("getItem", error);
         }
     }
 

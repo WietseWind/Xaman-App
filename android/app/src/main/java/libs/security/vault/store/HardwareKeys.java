@@ -80,6 +80,9 @@ public final class HardwareKeys {
             throw new VaultStoreCore.Failure(VaultStoreCore.AUTH_NOT_AVAILABLE, "hardwareKeyCreate: the device has no screen lock");
         }
 
+        // a wipe that runs while the key is made must not leave the key (VaultStoreCore.LOCK is not held here:
+        // a StrongBox key can take seconds)
+        final int epoch = VaultStoreCore.epoch();
         boolean strongBox = useStrongBox && hasStrongBox(context);
         try {
             generate(alias, purpose, requireAuthentication, strongBox);
@@ -92,6 +95,14 @@ public final class HardwareKeys {
                 keyStore.deleteEntry(alias);
             }
             generate(alias, purpose, requireAuthentication, false);
+        }
+        synchronized (VaultStoreCore.LOCK) {
+            if (!VaultStoreCore.isCurrent(epoch)) {
+                if (keyStore.containsAlias(alias)) {
+                    keyStore.deleteEntry(alias);
+                }
+                throw new VaultStoreCore.Failure(VaultStoreCore.OPERATION_FAILED, "hardwareKeyCreate: the store was wiped during the call");
+            }
         }
         Map<String, Object> info = info(keyId);
         if (info == null) {

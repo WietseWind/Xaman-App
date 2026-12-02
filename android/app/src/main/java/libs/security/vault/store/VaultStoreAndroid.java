@@ -142,22 +142,53 @@ public final class VaultStoreAndroid {
         }
     }
 
-    // a wipe that could not remove all of the store: the next call of the store tries again first
+    // A wipe that could not remove all of the store. In memory, and as an empty marker file that a new process
+    // finds (in the directory that is never part of a back-up). The file is best effort: a problem with it
+    // changes nothing of the wipe.
     private static volatile boolean clearPending = false;
+    private static final String CLEAR_PENDING_FILE = "vaultstore.clear-pending";
 
-    public static boolean isClearPending() {
-        return clearPending;
+    private static File clearPendingFile(Context context) {
+        return new File(context.getNoBackupFilesDir(), CLEAR_PENDING_FILE);
+    }
+
+    public static boolean isClearPending(Context context) {
+        if (clearPending) {
+            return true;
+        }
+        try {
+            return clearPendingFile(context).exists();
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    private static void setClearPending(Context context, boolean pending) {
+        clearPending = pending;
+        try {
+            File marker = clearPendingFile(context);
+            if (pending) {
+                marker.createNewFile();
+            } else if (marker.exists()) {
+                marker.delete();
+            }
+        } catch (Exception ignored) {
+            // the value in memory is set
+        }
     }
 
     /**
      * The wipe of the store, as part of the wipe of the app. It never throws: a problem here must not stop
-     * the steps of the wipe that come after it. The Keystore keys go first: without its key an entry cannot
-     * be read, also when the file of the entries cannot be deleted.
+     * the steps of the wipe that come after it. It waits only for a short step of a store call (LOCK), never
+     * for a key that is being made or for a prompt; a write that was on its way stores nothing (the epoch).
+     * The Keystore keys go first: without its key an entry cannot be read, also when the file of the entries
+     * cannot be deleted.
      *
-     * @return false when something of the store is left; clearPending is then set
+     * @return false when something of the store is left: the store then refuses every call until a clear works
      */
     public static boolean clearAll(Context context) {
         synchronized (VaultStoreCore.LOCK) {
+            VaultStoreCore.nextEpoch();
             boolean complete = true;
             try {
                 deleteAllKeys();
@@ -169,7 +200,7 @@ public final class VaultStoreAndroid {
             } catch (Exception error) {
                 complete = false;
             }
-            clearPending = !complete;
+            setClearPending(context, !complete);
             return complete;
         }
     }

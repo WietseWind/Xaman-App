@@ -74,6 +74,8 @@ public class VaultStoreCoreTest {
         VaultStoreCore.Failure failWrap;
         boolean failWrapAfterKey;
         boolean failForget;
+        // a wipe that runs while the key of a write is made
+        boolean wipeDuringWrap;
 
         Set<String> keysOf(String key) {
             Set<String> found = new HashSet<>();
@@ -92,6 +94,14 @@ public class VaultStoreCoreTest {
                 throw failWrap;
             }
             keys.add(key + "#" + generation);
+            if (wipeDuringWrap) {
+                // what VaultStoreAndroid.clearAll does: the next epoch, then every key and entry goes
+                synchronized (VaultStoreCore.LOCK) {
+                    VaultStoreCore.nextEpoch();
+                    keys.clear();
+                    locked.clear();
+                }
+            }
             if (failWrapAfterKey) {
                 throw new IllegalStateException("Cipher failed");
             }
@@ -383,6 +393,36 @@ public class VaultStoreCoreTest {
         store.setItem("y.z", "3", false);
         assertTrue(store.removeItem("y"));
         assertEquals("3", store.getItem("y.z"));
+    }
+
+    /**
+     * A wipe that runs while a write makes its key: the write stores nothing and leaves no key, so nothing
+     * of the store is there after the wipe.
+     */
+    @Test
+    public void wipeDuringAWriteLeavesNothing() throws Exception {
+        store.setItem("old", "value", false);
+        wrapper.wipeDuringWrap = true;
+        entries.map.clear();
+        try {
+            store.setItem("new", "must not stay", false);
+            fail("no failure");
+        } catch (VaultStoreCore.Failure failure) {
+            assertEquals(VaultStoreCore.OPERATION_FAILED, failure.code);
+            assertTrue(failure.getMessage().contains("wiped"));
+        }
+        wrapper.wipeDuringWrap = false;
+        assertTrue(entries.map.isEmpty());
+        assertTrue(wrapper.keys.isEmpty());
+        assertEquals(Collections.emptyList(), store.listKeys());
+        // the epoch of a key that was made before the wipe is not the current one
+        int epoch = VaultStoreCore.epoch();
+        assertTrue(VaultStoreCore.isCurrent(epoch));
+        VaultStoreCore.nextEpoch();
+        assertFalse(VaultStoreCore.isCurrent(epoch));
+        // the store works after it
+        store.setItem("new", "stays", false);
+        assertEquals("stays", store.getItem("new"));
     }
 
     /** The text of a native error for JS holds no name of an item or key (a Keystore alias holds it). */

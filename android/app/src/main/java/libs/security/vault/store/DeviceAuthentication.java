@@ -17,6 +17,8 @@ import androidx.lifecycle.Lifecycle;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.UiThreadUtil;
 
+import libs.security.authentication.SystemPrompt;
+
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -64,85 +66,117 @@ public final class DeviceAuthentication {
     /** The value of Result.done when the prompt went away and gave no result (see authenticate). */
     public static final String ENDED_WITHOUT_RESULT = "ENDED_WITHOUT_RESULT";
 
-    // the tag that androidx.biometric 1.1.0 gives its fragment (BiometricPrompt.BIOMETRIC_FRAGMENT_TAG)
-    private static final String PROMPT_FRAGMENT_TAG = "androidx.biometric.BiometricFragment";
     private static final long ENDED_GRACE_MS = 1000;
+    // a prompt that gave no result and whose end was not seen: the caller is not left waiting for ever
+    private static final long PROMPT_LIMIT_MS = 10 * 60 * 1000;
+
+    /** One prompt: its result goes to the caller once, from the callback, the watch or the time limit. */
+    private static final class Attempt {
+        final ReactApplicationContext context;
+        final Result result;
+        final AtomicBoolean settled = new AtomicBoolean(false);
+        final Handler handler = new Handler(Looper.getMainLooper());
+        FragmentManager watched;
+        FragmentManager.FragmentLifecycleCallbacks watch;
+
+        Attempt(ReactApplicationContext context, Result result) {
+            this.context = context;
+            this.result = result;
+        }
+
+        void settle(String code, int systemCode, String systemMessage) {
+            if (settled.compareAndSet(false, true)) {
+                stopWatch();
+                handler.removeCallbacksAndMessages(null);
+                result.done(code, systemCode, systemMessage);
+            }
+        }
+
+        void stopWatch() {
+            if (watch != null && watched != null) {
+                watched.unregisterFragmentLifecycleCallbacks(watch);
+            }
+            watch = null;
+            watched = null;
+        }
+
+        /** Watches the fragment of the prompt on this Activity: when it goes away, the prompt ended. */
+        void watch(FragmentActivity activity) {
+            stopWatch();
+            watched = activity.getSupportFragmentManager();
+            watch = new FragmentManager.FragmentLifecycleCallbacks() {
+                @Override
+                public void onFragmentDetached(@NonNull FragmentManager manager, @NonNull Fragment fragment) {
+                    if (!SystemPrompt.FRAGMENT_TAG.equals(fragment.getTag())) {
+                        return;
+                    }
+                    stopWatch();
+                    // a result that is on its way comes first
+                    handler.postDelayed(Attempt.this::afterDetach, ENDED_GRACE_MS);
+                }
+            };
+            watched.registerFragmentLifecycleCallbacks(watch, false);
+        }
+
+        void afterDetach() {
+            if (settled.get()) {
+                return;
+            }
+            // The Activity was made again (rotation, font scale, locale): the prompt goes on in the new
+            // Activity with the same callback. Watch that one. In every other case the prompt is gone.
+            Activity current = context.getCurrentActivity();
+            if (current instanceof FragmentActivity && !current.isFinishing() && !current.isDestroyed()
+                    && SystemPrompt.isShowing((FragmentActivity) current)) {
+                watch((FragmentActivity) current);
+                return;
+            }
+            settle(ENDED_WITHOUT_RESULT, 0, "the prompt ended without a result");
+        }
+    }
 
     /**
      * Shows the prompt. The result comes once, on the main thread.
      *
-     * One Activity has one prompt and one callback (the view model of androidx.biometric): a second prompt
-     * does not show, and it takes the callback of the first. So:
+     * One Activity has one prompt and one callback (SystemPrompt). So:
      * - when a prompt already shows on the Activity (the one of the biometric module of the app), nothing is
      *   started and the result is AUTH_FAILED with the text "another authentication prompt is showing";
-     * - when the prompt of this call goes away and no callback came (another prompt took the callback, or the
-     *   Activity was destroyed), the result is ENDED_WITHOUT_RESULT: the caller tries the key once more.
+     * - when the prompt of this call goes away and no callback came (the Activity was destroyed), or no result
+     *   came in 10 minutes, the result is ENDED_WITHOUT_RESULT: the caller tries the key once more.
      */
     public static void authenticate(ReactApplicationContext context, String title, Result result) {
-        final AtomicBoolean settled = new AtomicBoolean(false);
+        final Attempt attempt = new Attempt(context, result);
         UiThreadUtil.runOnUiThread(() -> {
             try {
                 Activity activity = context.getCurrentActivity();
                 if (!(activity instanceof FragmentActivity)) {
-                    result.done(VaultStoreCore.AUTH_FAILED, 0, "no activity");
+                    attempt.settle(VaultStoreCore.AUTH_FAILED, 0, "no activity");
                     return;
                 }
                 FragmentActivity fragmentActivity = (FragmentActivity) activity;
-                FragmentManager fragments = fragmentActivity.getSupportFragmentManager();
                 if (fragmentActivity.isFinishing() || fragmentActivity.isDestroyed()
                         || !fragmentActivity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)
-                        || fragments.isStateSaved()) {
-                    result.done(VaultStoreCore.AUTH_FAILED, 0, "the app is not in front");
+                        || fragmentActivity.getSupportFragmentManager().isStateSaved()) {
+                    attempt.settle(VaultStoreCore.AUTH_FAILED, 0, "the app is not in front");
                     return;
                 }
-                if (fragments.findFragmentByTag(PROMPT_FRAGMENT_TAG) != null) {
+                if (SystemPrompt.isShowing(fragmentActivity)) {
                     // do not make a BiometricPrompt: that alone would take the callback of the prompt that shows
-                    result.done(VaultStoreCore.AUTH_FAILED, 0, "another authentication prompt is showing");
+                    attempt.settle(VaultStoreCore.AUTH_FAILED, 0, "another authentication prompt is showing");
                     return;
                 }
-                final FragmentManager.FragmentLifecycleCallbacks[] watch = new FragmentManager.FragmentLifecycleCallbacks[1];
-                final Runnable stopWatch = () -> {
-                    if (watch[0] != null) {
-                        fragments.unregisterFragmentLifecycleCallbacks(watch[0]);
-                        watch[0] = null;
-                    }
-                };
-                watch[0] = new FragmentManager.FragmentLifecycleCallbacks() {
-                    @Override
-                    public void onFragmentDetached(@NonNull FragmentManager manager, @NonNull Fragment fragment) {
-                        if (!PROMPT_FRAGMENT_TAG.equals(fragment.getTag())) {
-                            return;
-                        }
-                        stopWatch.run();
-                        if (fragmentActivity.isChangingConfigurations()) {
-                            // the prompt goes on in the new Activity object, with the same callback
-                            return;
-                        }
-                        // a result that is on its way comes first
-                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                            if (settled.compareAndSet(false, true)) {
-                                result.done(ENDED_WITHOUT_RESULT, 0, "the prompt ended without a result");
-                            }
-                        }, ENDED_GRACE_MS);
-                    }
-                };
-                fragments.registerFragmentLifecycleCallbacks(watch[0], false);
+                attempt.watch(fragmentActivity);
+                attempt.handler.postDelayed(
+                        () -> attempt.settle(ENDED_WITHOUT_RESULT, 0, "no result of the prompt in the time limit"), PROMPT_LIMIT_MS);
                 BiometricPrompt prompt = new BiometricPrompt(fragmentActivity, ContextCompat.getMainExecutor(fragmentActivity),
                         new BiometricPrompt.AuthenticationCallback() {
                             @Override
                             public void onAuthenticationError(int code, @NonNull CharSequence message) {
-                                if (settled.compareAndSet(false, true)) {
-                                    stopWatch.run();
-                                    result.done(codeFor(code), code, String.valueOf(message));
-                                }
+                                attempt.settle(codeFor(code), code, String.valueOf(message));
                             }
 
                             @Override
                             public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult authentication) {
-                                if (settled.compareAndSet(false, true)) {
-                                    stopWatch.run();
-                                    result.done(null, 0, null);
-                                }
+                                attempt.settle(null, 0, null);
                             }
                         });
                 BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
@@ -152,9 +186,7 @@ public final class DeviceAuthentication {
                         .build();
                 prompt.authenticate(info);
             } catch (RuntimeException error) {
-                if (settled.compareAndSet(false, true)) {
-                    result.done(VaultStoreCore.AUTH_FAILED, 0, error.getClass().getName());
-                }
+                attempt.settle(VaultStoreCore.AUTH_FAILED, 0, error.getClass().getName());
             }
         });
     }
