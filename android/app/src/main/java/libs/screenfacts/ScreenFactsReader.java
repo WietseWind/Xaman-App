@@ -17,6 +17,10 @@ import java.util.Set;
  * A property is a public field, or a public getter without arguments (getX, isX, hasX, ...). The type is
  * checked on the declaration, before anything is called: a number, a boolean, a string, or one of the
  * small value classes of Android (Rect, Point, Insets, Size). Anything else is refused. Never throws.
+ *
+ * The member is looked up on the public class that the caller names (android.view.Window, not the class of the
+ * object, which can be one of the system that is not public). A member that is not part of the public SDK is
+ * refused: the look-up runs inside a MemberCheck, which tells if the system marked it (ScreenFactsNonSdkCheck).
  */
 public final class ScreenFactsReader {
     public static final String REASON_UNKNOWN_ROOT = "unknownRoot";
@@ -27,6 +31,36 @@ public final class ScreenFactsReader {
     public static final String REASON_HAS_ARGUMENTS = "hasArguments";
     public static final String REASON_UNSUPPORTED_TYPE = "unsupportedType";
     public static final String REASON_EXCEPTION = "exception";
+    /** The member is not part of the public SDK. */
+    public static final String REASON_NOT_PUBLIC_API = "notPublicApi";
+    /** This version of the OS cannot tell if a member is part of the public SDK: nothing is read. */
+    public static final String REASON_UNSUPPORTED_OS = "unsupportedOs";
+
+    /** Runs a look-up of a member and tells if that member is one of the public SDK. */
+    public interface MemberCheck {
+        /** False when this OS cannot tell: the reader then reads nothing. */
+        boolean isSupported();
+
+        /**
+         * Runs `lookUp` for the member `name` of `type`. True when the look-up touched nothing outside the
+         * public SDK.
+         */
+        boolean isPublicApi(Class<?> type, String name, Runnable lookUp);
+    }
+
+    /** A check that takes every member: for the JVM tests, where every class is one of the test. */
+    static final MemberCheck NO_CHECK = new MemberCheck() {
+        @Override
+        public boolean isSupported() {
+            return true;
+        }
+
+        @Override
+        public boolean isPublicApi(Class<?> type, String name, Runnable lookUp) {
+            lookUp.run();
+            return true;
+        }
+    };
 
     private static final int NAME_MAX = 64;
 
@@ -38,14 +72,24 @@ public final class ScreenFactsReader {
             "android.graphics.Rect", "android.graphics.RectF", "android.graphics.Point",
             "android.graphics.PointF", "android.graphics.Insets", "android.util.Size", "android.util.SizeF")));
 
-    private final Set<String> valueClasses;
+    /** Value classes with the sides of a rectangle: given as x, y, width, height (the form of the snapshot). */
+    private static final Set<String> RECT_CLASSES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "android.graphics.Rect", "android.graphics.RectF")));
 
-    /** The reader of the app. */
-    public static final ScreenFactsReader DEFAULT = new ScreenFactsReader(VALUE_CLASSES);
+    private final Set<String> valueClasses;
+    private final Set<String> rectClasses;
+    private final MemberCheck memberCheck;
+
+    /** The reader of the app, with the check of the system. */
+    public static ScreenFactsReader withCheck(MemberCheck memberCheck) {
+        return new ScreenFactsReader(VALUE_CLASSES, RECT_CLASSES, memberCheck);
+    }
 
     /** For tests: a reader that takes other classes as value classes. */
-    ScreenFactsReader(Set<String> valueClasses) {
+    ScreenFactsReader(Set<String> valueClasses, Set<String> rectClasses, MemberCheck memberCheck) {
         this.valueClasses = valueClasses;
+        this.rectClasses = rectClasses;
+        this.memberCheck = memberCheck;
     }
 
     private static Map<String, Object> refused(String reason, String type) {
@@ -71,10 +115,7 @@ public final class ScreenFactsReader {
         return Double.isNaN(value) || Double.isInfinite(value) ? null : (Object) value;
     }
 
-    /**
-     * True for a plain property name: a letter, then letters, digits and underscores (SDK_INT), at most
-     * 64 characters.
-     */
+    /** True for a plain property name: a letter, then letters and digits, at most 64 characters. */
     public static boolean isValidName(Object name) {
         if (!(name instanceof String)) {
             return false;
@@ -87,7 +128,7 @@ public final class ScreenFactsReader {
             char c = text.charAt(index);
             boolean letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
             boolean digit = c >= '0' && c <= '9';
-            if (!(letter || ((digit || c == '_') && index > 0))) {
+            if (!(letter || (digit && index > 0))) {
                 return false;
             }
         }
@@ -137,8 +178,9 @@ public final class ScreenFactsReader {
 
     /**
      * A value for JS. Numbers, booleans and strings as they are; a value class as a map of its public
-     * number fields (Rect: left, top, right, bottom) or, when it has none, of its public number getters
-     * (Size: width, height). Null for null. Throws IllegalArgumentException for any other object.
+     * number fields (Insets: left, top, right, bottom; Point: x, y) or, when it has none, of its public number
+     * getters (Size: width, height). A rectangle (Rect, RectF) as x, y, width, height, the form of the snapshot.
+     * Null for null. Throws IllegalArgumentException for any other object.
      */
     public Object convert(Object value) {
         if (value == null) {
@@ -172,31 +214,22 @@ public final class ScreenFactsReader {
         } catch (Throwable error) {
             throw new IllegalArgumentException(type.getName());
         }
+        if (rectClasses.contains(type.getName())) {
+            Object left = result.get("left");
+            Object top = result.get("top");
+            Object right = result.get("right");
+            Object bottom = result.get("bottom");
+            if (!(left instanceof Number && top instanceof Number && right instanceof Number && bottom instanceof Number)) {
+                throw new IllegalArgumentException(type.getName());
+            }
+            Map<String, Object> rect = new HashMap<>();
+            rect.put("x", left);
+            rect.put("y", top);
+            rect.put("width", number(((Number) right).doubleValue() - ((Number) left).doubleValue()));
+            rect.put("height", number(((Number) bottom).doubleValue() - ((Number) top).doubleValue()));
+            return rect;
+        }
         return result;
-    }
-
-    /** The method on a public class or interface: a public method of a class that is not public cannot be called. */
-    private static Method onPublicClass(Class<?> type, String name) {
-        if (type == null) {
-            return null;
-        }
-        if (Modifier.isPublic(type.getModifiers())) {
-            try {
-                Method method = type.getMethod(name);
-                if (Modifier.isPublic(method.getDeclaringClass().getModifiers())) {
-                    return method;
-                }
-            } catch (NoSuchMethodException | SecurityException ignored) {
-                // look further
-            }
-        }
-        for (Class<?> parent : type.getInterfaces()) {
-            Method method = onPublicClass(parent, name);
-            if (method != null) {
-                return method;
-            }
-        }
-        return onPublicClass(type.getSuperclass(), name);
     }
 
     /** True when the class has a public method with this name that takes arguments. */
@@ -213,68 +246,85 @@ public final class ScreenFactsReader {
         return false;
     }
 
+    /** What a look-up found. */
+    private static final class Found {
+        Field field;
+        Method method;
+    }
+
     /**
-     * Reads the property `name` of `target`: a public field of an instance, or a public getter without
-     * arguments. Result: {available: true, value, type} or {available: false, reason, type?}.
+     * Reads the property `name` of `target`: a public instance field, or a public getter without arguments,
+     * looked up on `publicClass` (a public class of the SDK that `target` is an instance of).
+     * Result: {available: true, value, type} or {available: false, reason, type?}.
      */
-    public Map<String, Object> read(Object target, Object name) {
-        return read(target, target == null ? null : target.getClass(), name);
-    }
-
-    /** The same for the static fields and getters of a class (`target` null): android.os.Build. */
-    public Map<String, Object> readStatic(Class<?> type, Object name) {
-        return read(null, type, name);
-    }
-
-    private Map<String, Object> read(Object target, Class<?> type, Object name) {
+    public Map<String, Object> read(Object target, Class<?> publicClass, Object name) {
         if (name instanceof String && ((String) name).startsWith("_")) {
             return refused(REASON_PRIVATE_NAME, null);
         }
         if (!isValidName(name)) {
             return refused(REASON_INVALID_NAME, null);
         }
-        if (type == null) {
+        if (target == null || publicClass == null) {
             return refused(REASON_NO_OBJECT, null);
         }
-        String property = (String) name;
-        boolean wantStatic = target == null;
+        if (!memberCheck.isSupported()) {
+            return refused(REASON_UNSUPPORTED_OS, null);
+        }
+        if (!Modifier.isPublic(publicClass.getModifiers()) || !publicClass.isInstance(target)) {
+            return refused(REASON_NOT_A_PROPERTY, null);
+        }
+        final String property = (String) name;
         try {
-            // a public field
-            Field field = null;
-            try {
-                field = type.getField(property);
-            } catch (NoSuchFieldException | SecurityException ignored) {
-                // no field with this name
-            }
-            if (field != null && Modifier.isStatic(field.getModifiers()) == wantStatic
-                    && Modifier.isPublic(field.getDeclaringClass().getModifiers())) {
-                String typeName = field.getType().getName();
-                if (!isValueType(field.getType())) {
-                    return refused(REASON_UNSUPPORTED_TYPE, typeName);
-                }
-                return available(convert(field.get(target)), typeName);
-            }
-
             // a public getter without arguments: the name itself, or get<Name> / is<Name>
             String capital = Character.toUpperCase(property.charAt(0)) + property.substring(1);
-            String[] candidates = hasGetterPrefix(property)
+            final String[] candidates = hasGetterPrefix(property)
                     ? new String[]{property, "get" + capital, "is" + capital}
                     : new String[]{"get" + capital, "is" + capital};
-            boolean withArguments = false;
-            for (String candidate : candidates) {
-                Method method = onPublicClass(type, candidate);
-                if (method == null) {
-                    withArguments = withArguments || hasMethodWithArguments(type, candidate);
-                    continue;
+            final Found found = new Found();
+            boolean publicApi = memberCheck.isPublicApi(publicClass, property, () -> {
+                try {
+                    Field field = publicClass.getField(property);
+                    if (!Modifier.isStatic(field.getModifiers()) && Modifier.isPublic(field.getDeclaringClass().getModifiers())) {
+                        found.field = field;
+                        return;
+                    }
+                } catch (NoSuchFieldException | SecurityException ignored) {
+                    // no field with this name
                 }
-                if (Modifier.isStatic(method.getModifiers()) != wantStatic) {
-                    continue;
+                for (String candidate : candidates) {
+                    try {
+                        Method method = publicClass.getMethod(candidate);
+                        if (!Modifier.isStatic(method.getModifiers())
+                                && Modifier.isPublic(method.getDeclaringClass().getModifiers())) {
+                            found.method = method;
+                            return;
+                        }
+                    } catch (NoSuchMethodException | SecurityException ignored) {
+                        // look further
+                    }
                 }
-                String typeName = method.getReturnType().getName();
-                if (!isValueType(method.getReturnType())) {
+            });
+            if (!publicApi) {
+                // nothing of the object was called
+                return refused(REASON_NOT_PUBLIC_API, null);
+            }
+            if (found.field != null) {
+                String typeName = found.field.getType().getName();
+                if (!isValueType(found.field.getType())) {
                     return refused(REASON_UNSUPPORTED_TYPE, typeName);
                 }
-                return available(convert(method.invoke(target)), typeName);
+                return available(convert(found.field.get(target)), typeName);
+            }
+            if (found.method != null) {
+                String typeName = found.method.getReturnType().getName();
+                if (!isValueType(found.method.getReturnType())) {
+                    return refused(REASON_UNSUPPORTED_TYPE, typeName);
+                }
+                return available(convert(found.method.invoke(target)), typeName);
+            }
+            boolean withArguments = false;
+            for (String candidate : candidates) {
+                withArguments = withArguments || hasMethodWithArguments(publicClass, candidate);
             }
             return refused(withArguments ? REASON_HAS_ARGUMENTS : REASON_NOT_A_PROPERTY, null);
         } catch (Throwable error) {
@@ -282,26 +332,14 @@ public final class ScreenFactsReader {
         }
     }
 
+    /** The same, with the class of the object as the public class (an object of a public class). */
+    public Map<String, Object> read(Object target, Object name) {
+        return read(target, target == null ? null : target.getClass(), name);
+    }
+
     /** The value of `read`, or null when it is not available. */
     public Object valueOf(Object target, String name) {
         Map<String, Object> result = read(target, name);
         return Boolean.TRUE.equals(result.get("available")) ? result.get("value") : null;
-    }
-
-    /**
-     * The form of a snapshot that is compared to find a change: without the sequence number, and with the
-     * hinge angle in steps of 10 degrees (the angle changes all the time while the phone opens).
-     */
-    @SuppressWarnings("unchecked")
-    public static Map<String, Object> comparable(Map<String, Object> snapshot) {
-        Map<String, Object> comparable = new HashMap<>(snapshot);
-        comparable.remove("seq");
-        Object hinge = snapshot.get("hinge");
-        if (hinge instanceof Map && ((Map<String, Object>) hinge).get("angle") instanceof Number) {
-            Map<String, Object> stepped = new HashMap<>((Map<String, Object>) hinge);
-            stepped.put("angle", Math.floor(((Number) stepped.get("angle")).doubleValue() / 10.0));
-            comparable.put("hinge", stepped);
-        }
-        return comparable;
     }
 }

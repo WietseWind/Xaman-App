@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.util.DisplayMetrics;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -20,7 +21,10 @@ import android.os.SystemClock;
 import android.view.Display;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import android.view.DisplayCutout;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowMetrics;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
@@ -36,15 +40,17 @@ import com.facebook.react.bridge.ReadableType;
 import com.facebook.react.bridge.UiThreadUtil;
 import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
+import com.facebook.react.common.LifecycleState;
 import com.facebook.react.module.annotations.ReactModule;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
+import com.facebook.react.uimanager.UIManagerHelper;
+import com.facebook.react.bridge.UIManager;
 
 import com.xrpllabs.xumm.AndroidWindowLayout;
 
 import java.lang.ref.WeakReference;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -61,15 +67,38 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     public static final String NAME = "ScreenFactsModule";
     static final String EVENT = "ScreenFactsChanged";
 
-    /** The roots of the read-by-name function. */
-    static final List<String> ROOTS = Arrays.asList(
-            "display", "displayMode", "windowMetrics", "maximumWindowMetrics", "configuration", "insets",
-            "displayCutout", "displayMetrics", "window", "decorView", "powerManager", "build", "buildVersion");
+    /**
+     * The roots of the read-by-name function, each with the public class of the SDK on which a name is looked
+     * up. Only objects of the display, the window and its views.
+     */
+    static final Map<String, Class<?>> ROOTS = rootsFor(Build.VERSION.SDK_INT);
+
+    /** The roots of an OS of this API level. */
+    static Map<String, Class<?>> rootsFor(int sdk) {
+        Map<String, Class<?>> roots = new LinkedHashMap<>();
+        roots.put("display", Display.class);
+        roots.put("displayMode", Display.Mode.class);
+        if (sdk >= Build.VERSION_CODES.R) {
+            roots.put("windowMetrics", WindowMetrics.class);
+            roots.put("maximumWindowMetrics", WindowMetrics.class);
+        }
+        roots.put("configuration", Configuration.class);
+        roots.put("insets", WindowInsets.class);
+        if (sdk >= Build.VERSION_CODES.P) {
+            roots.put("displayCutout", DisplayCutout.class);
+        }
+        roots.put("displayMetrics", DisplayMetrics.class);
+        roots.put("window", Window.class);
+        roots.put("decorView", View.class);
+        return roots;
+    }
 
     // A second look after a change: some values settle after the call that told the change.
     private static final long SETTLE_DELAY_MS = 400;
-    // The least time between two change events: a window that the user drags changes its size at each frame.
-    private static final long MIN_EVENT_INTERVAL_MS = 100;
+    // The least time between two looks: a layout pass of the window comes at each frame of an animation.
+    private static final long MIN_CHECK_INTERVAL_MS = 100;
+    // The hinge angle is a change from this many degrees.
+    private static final double HINGE_STEP_DEGREES = 10.0;
     private static final long SYNC_WAIT_MS = 1000;
 
     // Process wide: the sequence number goes up each time a snapshot differs from the one before it. It
@@ -80,14 +109,16 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     private final ReactApplicationContext reactContext;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private final ScreenFactsReader reader = ScreenFactsReader.withCheck(new ScreenFactsNonSdkCheck());
+
     // UI thread only
+    private final ScreenFactsChangeGate gate =
+            new ScreenFactsChangeGate(MIN_CHECK_INTERVAL_MS, SETTLE_DELAY_MS, HINGE_STEP_DEGREES);
     private int listenerCount;
     private boolean observing;
-    private boolean checkPending;
-    private boolean settlePending;
+    private boolean hingeRegistered;
     private boolean invalidated;
-    private long lastSentAt;
-    private Map<String, Object> lastSent;
+    private long checkNanos;
     private Float hingeAngle;
     private WeakReference<View> observedDecor;
 
@@ -109,16 +140,19 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override
         public void onDisplayAdded(int displayId) {
+            ScreenFactsSnapshot.forgetDisplays();
             postCheck();
         }
 
         @Override
         public void onDisplayRemoved(int displayId) {
+            ScreenFactsSnapshot.forgetDisplays();
             postCheck();
         }
 
         @Override
         public void onDisplayChanged(int displayId) {
+            ScreenFactsSnapshot.forgetDisplays();
             postCheck();
         }
     };
@@ -163,6 +197,7 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
         UiThreadUtil.runOnUiThread(() -> {
             invalidated = true;
             listenerCount = 0;
+            gate.setListening(false);
             detach();
         });
         super.invalidate();
@@ -179,6 +214,7 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
             return;
         }
         observing = true;
+        ScreenFactsSnapshot.forgetDisplays();
         reactContext.addLifecycleEventListener(this);
         reactContext.registerComponentCallbacks(componentCallbacks);
         AndroidWindowLayout.addWindowStateListener(windowStateListener);
@@ -186,12 +222,8 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
         if (displays != null) {
             displays.registerDisplayListener(displayListener, mainHandler);
         }
-        SensorManager sensors = (SensorManager) reactContext.getSystemService(Context.SENSOR_SERVICE);
-        if (sensors != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Sensor hinge = sensors.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE);
-            if (hinge != null) {
-                sensors.registerListener(hingeListener, hinge, SensorManager.SENSOR_DELAY_NORMAL);
-            }
+        if (reactContext.getLifecycleState() == LifecycleState.RESUMED) {
+            listenToHinge(true);
         }
         try {
             ContextCompat.registerReceiver(reactContext, powerReceiver,
@@ -222,10 +254,8 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
         if (displays != null) {
             displays.unregisterDisplayListener(displayListener);
         }
-        SensorManager sensors = (SensorManager) reactContext.getSystemService(Context.SENSOR_SERVICE);
-        if (sensors != null) {
-            sensors.unregisterListener(hingeListener);
-        }
+        listenToHinge(false);
+        ScreenFactsSnapshot.forgetDisplays();
         try {
             reactContext.unregisterReceiver(powerReceiver);
         } catch (RuntimeException ignored) {
@@ -239,6 +269,31 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
             thermalListener = null;
         }
         unobserveDecor();
+    }
+
+    /**
+     * The hinge sensor of a fold phone (API 30). The module listens to it only while JS listens and the app is in
+     * front: a sensor that stays registered keeps the sensor hub of the phone at work.
+     */
+    private void listenToHinge(boolean listen) {
+        if (listen == hingeRegistered) {
+            return;
+        }
+        SensorManager sensors = (SensorManager) reactContext.getSystemService(Context.SENSOR_SERVICE);
+        if (sensors == null) {
+            return;
+        }
+        if (!listen) {
+            hingeRegistered = false;
+            sensors.unregisterListener(hingeListener);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Sensor hinge = sensors.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE);
+            if (hinge != null) {
+                hingeRegistered = sensors.registerListener(hingeListener, hinge, SensorManager.SENSOR_DELAY_NORMAL);
+            }
+        }
     }
 
     /** Listens to the layout of the window of the current activity. Adds nothing to the window. */
@@ -276,13 +331,15 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
         if (observing) {
             // the app can have another activity now
             observeDecor();
+            listenToHinge(true);
             scheduleCheck();
         }
     }
 
     @Override
     public void onHostPause() {
-        // nothing
+        // the app is not in front: no sensor work
+        listenToHinge(false);
     }
 
     @Override
@@ -295,11 +352,11 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     // ---- snapshot, change event ----
 
     private Map<String, Object> buildSnapshot() {
-        Map<String, Object> snapshot = ScreenFactsSnapshot.build(reactContext, getCurrentActivity(), hingeAngle);
-        Map<String, Object> comparable = ScreenFactsReader.comparable(snapshot);
+        Map<String, Object> snapshot = ScreenFactsSnapshot.build(reactContext, getCurrentActivity(), hingeAngle, observing);
         synchronized (ScreenFactsModule.class) {
-            if (lastBuilt == null || !lastBuilt.equals(comparable)) {
-                lastBuilt = comparable;
+            if (lastBuilt == null
+                    || !ScreenFactsChangeGate.changedGroups(lastBuilt, snapshot, HINGE_STEP_DEGREES).isEmpty()) {
+                lastBuilt = new HashMap<>(snapshot);
                 sequence += 1;
             }
             snapshot.put("seq", (double) sequence);
@@ -308,48 +365,51 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     }
 
     /**
-     * Many signals come for one change. They are taken together: one look at the next turn of the UI
-     * thread, and one more after the values have settled. Two events are at least MIN_EVENT_INTERVAL_MS
-     * apart. UI thread.
+     * Many signals come for one change (a layout pass of the window comes at each frame of an animation). They
+     * are taken together: one look, at least MIN_CHECK_INTERVAL_MS after the look before it, and one more after
+     * the values have settled (ScreenFactsChangeGate). UI thread.
      */
     private void scheduleCheck() {
-        if (listenerCount <= 0 || checkPending || invalidated) {
+        if (invalidated) {
             return;
         }
-        checkPending = true;
-        // an event went out a moment ago: the next look is when the interval is over (it sees the values of then)
-        long wait = MIN_EVENT_INTERVAL_MS - (SystemClock.uptimeMillis() - lastSentAt);
-        mainHandler.postDelayed(() -> check(true), Math.max(0, wait));
+        long wait = gate.signalAt(SystemClock.uptimeMillis());
+        if (wait < 0) {
+            return;
+        }
+        mainHandler.postDelayed(() -> {
+            if (gate.beginCheckAt(SystemClock.uptimeMillis())) {
+                check();
+                if (gate.planSettle()) {
+                    mainHandler.postDelayed(() -> {
+                        if (gate.beginSettleCheckAt(SystemClock.uptimeMillis())) {
+                            check();
+                        }
+                    }, gate.settleDelayMs());
+                }
+            }
+        }, wait);
     }
 
-    private void check(boolean settleAfter) {
-        checkPending = false;
-        if (listenerCount <= 0 || invalidated || !reactContext.hasActiveReactInstance()) {
+    /** One look. An error here gives no event; it never reaches the app. */
+    private void check() {
+        if (invalidated || !reactContext.hasActiveReactInstance()) {
             return;
         }
-        if (observing) {
-            observeDecor();
-        }
-        Map<String, Object> snapshot;
+        long started = System.nanoTime();
         try {
-            snapshot = buildSnapshot();
+            if (observing) {
+                observeDecor();
+            }
+            Map<String, Object> event = gate.eventFor(buildSnapshot());
+            if (event != null) {
+                reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+                        .emit(EVENT, Arguments.makeNativeMap(event));
+            }
         } catch (RuntimeException error) {
-            return;
+            // no event for this look
         }
-        Map<String, Object> comparable = ScreenFactsReader.comparable(snapshot);
-        if (lastSent == null || !lastSent.equals(comparable)) {
-            lastSent = comparable;
-            lastSentAt = SystemClock.uptimeMillis();
-            reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
-                    .emit(EVENT, Arguments.makeNativeMap(snapshot));
-        }
-        if (settleAfter && !settlePending) {
-            settlePending = true;
-            mainHandler.postDelayed(() -> {
-                settlePending = false;
-                check(false);
-            }, SETTLE_DELAY_MS);
-        }
+        checkNanos += System.nanoTime() - started;
     }
 
     // ---- JS API ----
@@ -361,8 +421,10 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
                 return;
             }
             listenerCount += 1;
+            gate.setListening(true);
             attach();
-            // the first listener gets the snapshot of now (also after a reload of the JS side)
+            // the first listener gets the snapshot of now (also after a reload of the JS side, and when a
+            // listener comes again after the last one went)
             scheduleCheck();
         });
     }
@@ -372,6 +434,7 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
         UiThreadUtil.runOnUiThread(() -> {
             listenerCount = Math.max(0, listenerCount - (int) count);
             if (listenerCount == 0) {
+                gate.setListening(false);
                 detach();
             }
         });
@@ -409,7 +472,7 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     @ReactMethod
     public void getRoots(Promise promise) {
         WritableArray roots = Arguments.createArray();
-        for (String root : ROOTS) {
+        for (String root : ROOTS.keySet()) {
             roots.pushString(root);
         }
         promise.resolve(roots);
@@ -457,8 +520,6 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
                 return window;
             case "decorView":
                 return decor;
-            case "powerManager":
-                return reactContext.getSystemService(Context.POWER_SERVICE);
             default:
                 return null;
         }
@@ -479,7 +540,7 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
             name.recycle();
         }
         final Object propertyName = nameValue;
-        if (!(rootValue instanceof String) || !ROOTS.contains(rootValue)) {
+        if (!(rootValue instanceof String) || !ROOTS.containsKey(rootValue)) {
             Map<String, Object> refused = new HashMap<>();
             refused.put("available", false);
             refused.put("reason", ScreenFactsReader.REASON_UNKNOWN_ROOT);
@@ -490,14 +551,9 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
         UiThreadUtil.runOnUiThread(() -> {
             Map<String, Object> result;
             try {
-                if ("build".equals(rootName)) {
-                    result = ScreenFactsReader.DEFAULT.readStatic(Build.class, propertyName);
-                } else if ("buildVersion".equals(rootName)) {
-                    result = ScreenFactsReader.DEFAULT.readStatic(Build.VERSION.class, propertyName);
-                } else {
-                    // the name is checked first: a name that is not valid is refused as such, with or without an object
-                    result = ScreenFactsReader.DEFAULT.read(objectForRoot(rootName), propertyName);
-                }
+                // The name is checked first: a name that is not valid is refused as such, with or without an
+                // object. The member is looked up on the public class of the root, not on the class of the object.
+                result = reader.read(objectForRoot(rootName), ROOTS.get(rootName), propertyName);
             } catch (RuntimeException error) {
                 result = new HashMap<>();
                 result.put("available", false);
@@ -522,5 +578,51 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
             rules.recycle();
         }
         getLayoutRules(promise);
+    }
+
+    /**
+     * One view of the app, by its React tag: its rectangle in the window and on the screen, and the part of
+     * each side that the safe area covers. {found: false} when there is no such view.
+     */
+    @ReactMethod
+    public void measureView(Dynamic reactTag, Promise promise) {
+        Double tag = reactTag != null && reactTag.getType() == ReadableType.Number ? reactTag.asDouble() : null;
+        if (reactTag != null) {
+            reactTag.recycle();
+        }
+        UiThreadUtil.runOnUiThread(() -> {
+            View view = null;
+            try {
+                if (tag != null && tag > 0 && tag == Math.floor(tag) && tag <= Integer.MAX_VALUE) {
+                    UIManager manager = UIManagerHelper.getUIManagerForReactTag(reactContext, tag.intValue());
+                    view = manager == null ? null : manager.resolveView(tag.intValue());
+                }
+            } catch (RuntimeException error) {
+                view = null;
+            }
+            try {
+                promise.resolve(Arguments.makeNativeMap(ScreenFactsSnapshot.measure(view)));
+            } catch (RuntimeException error) {
+                Map<String, Object> none = new HashMap<>();
+                none.put("found", false);
+                promise.resolve(Arguments.makeNativeMap(none));
+            }
+        });
+    }
+
+    /** How much work the change event was: the signals of the system, the looks, the events, the time of the looks. */
+    @ReactMethod
+    public void getStats(Promise promise) {
+        UiThreadUtil.runOnUiThread(() -> {
+            WritableMap stats = Arguments.createMap();
+            stats.putDouble("signals", gate.signals());
+            stats.putDouble("checks", gate.checks());
+            stats.putDouble("events", gate.events());
+            stats.putDouble("checkMilliseconds", Math.round(checkNanos / 1e6));
+            stats.putBoolean("listening", gate.isListening());
+            stats.putBoolean("observing", observing);
+            stats.putBoolean("hingeSensorRegistered", hingeRegistered);
+            promise.resolve(stats);
+        });
     }
 }

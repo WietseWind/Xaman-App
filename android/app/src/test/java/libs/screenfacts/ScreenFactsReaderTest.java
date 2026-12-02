@@ -2,7 +2,6 @@ package libs.screenfacts;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -13,7 +12,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The read-by-name function of the screen facts module (docs/screen-facts.md): the conversion of values
@@ -33,6 +36,14 @@ public class ScreenFactsReaderTest {
         public int width() {
             throw new IllegalStateException("not a getter");
         }
+    }
+
+    /** Insets have the same four fields as a rectangle, but they are no rectangle. */
+    public static final class FakeInsets {
+        public int left = 1;
+        public int top = 2;
+        public int right = 3;
+        public int bottom = 4;
     }
 
     public static final class FakeSize {
@@ -235,8 +246,6 @@ public class ScreenFactsReaderTest {
 
     public static final class Statics {
         public static final String MODEL = "Pixel";
-        public static final int SDK_INT = 36;
-        public static final Object OTHER = new Object();
         public String instanceField = "instance";
 
         public static String getRadioVersion() {
@@ -248,8 +257,36 @@ public class ScreenFactsReaderTest {
         }
     }
 
-    private final ScreenFactsReader reader = new ScreenFactsReader(new HashSet<>(Arrays.asList(
-            FakeRect.class.getName(), FakeSize.class.getName(), Broken.class.getName())));
+    private static final Set<String> VALUE_CLASSES = new HashSet<>(Arrays.asList(
+            FakeRect.class.getName(), FakeInsets.class.getName(), FakeSize.class.getName(), Broken.class.getName()));
+    private static final Set<String> RECT_CLASSES = Collections.singleton(FakeRect.class.getName());
+
+    private final ScreenFactsReader reader =
+            new ScreenFactsReader(VALUE_CLASSES, RECT_CLASSES, ScreenFactsReader.NO_CHECK);
+
+    /** A check of the system that marks some names as "not part of the public SDK", and keeps what it was asked. */
+    private static final class MarkingCheck implements ScreenFactsReader.MemberCheck {
+        final Set<String> marked;
+        final boolean supported;
+        final List<String> asked = new ArrayList<>();
+
+        MarkingCheck(boolean supported, String... marked) {
+            this.supported = supported;
+            this.marked = new HashSet<>(Arrays.asList(marked));
+        }
+
+        @Override
+        public boolean isSupported() {
+            return supported;
+        }
+
+        @Override
+        public boolean isPublicApi(Class<?> type, String name, Runnable lookUp) {
+            asked.add(type.getSimpleName() + "#" + name);
+            lookUp.run();
+            return !marked.contains(name);
+        }
+    }
 
     private static void assertRefused(Map<String, Object> result, String reason, Object what) {
         assertEquals(String.valueOf(what), Boolean.FALSE, result.get("available"));
@@ -304,7 +341,10 @@ public class ScreenFactsReaderTest {
     @Test
     public void convertsValueClasses() {
         // public number fields; a static field and a field that is no number are left out
-        assertEquals(map("left", 1.0, "top", 2.0, "right", 3.0, "bottom", 4.0), reader.convert(new FakeRect()));
+        // a rectangle: x, y, width, height (the form of the snapshot, and of iOS)
+        assertEquals(map("x", 1.0, "y", 2.0, "width", 2.0, "height", 2.0), reader.convert(new FakeRect()));
+        // insets: their four sides
+        assertEquals(map("left", 1.0, "top", 2.0, "right", 3.0, "bottom", 4.0), reader.convert(new FakeInsets()));
         // no public field: the number getters
         assertEquals(map("width", 5.0, "height", 6.5), reader.convert(new FakeSize()));
     }
@@ -322,7 +362,7 @@ public class ScreenFactsReaderTest {
         }
         // the reader of the app does not know the stand-ins
         try {
-            ScreenFactsReader.DEFAULT.convert(new FakeRect());
+            ScreenFactsReader.withCheck(ScreenFactsReader.NO_CHECK).convert(new FakeRect());
             fail("FakeRect");
         } catch (IllegalArgumentException expected) {
             // refused
@@ -342,7 +382,7 @@ public class ScreenFactsReaderTest {
         assertValue(target, "title", "a title");
         assertValue(target, "missing", null);
         assertValue(target, "letter", "x");
-        assertValue(target, "bounds", map("left", 1.0, "top", 2.0, "right", 3.0, "bottom", 4.0));
+        assertValue(target, "bounds", map("x", 1.0, "y", 2.0, "width", 2.0, "height", 2.0));
         assertEquals(0, target.calls);
     }
 
@@ -411,7 +451,7 @@ public class ScreenFactsReaderTest {
                 // a static field or getter of an instance
                 "shared", "getShared",
                 // names that do not exist
-                "unknown", "Count", "COUNT", "isCount", "getCount", "rotations", "getrotation", "a_b", "count_",
+                "unknown", "Count", "COUNT", "isCount", "getCount", "rotations", "getrotation",
         };
         for (String name : names) {
             assertRefused(reader.read(target, name), ScreenFactsReader.REASON_NOT_A_PROPERTY, name);
@@ -459,22 +499,74 @@ public class ScreenFactsReaderTest {
         // the public method and field of a class that is not public cannot be read from outside: refused, no exception
         assertRefused(reader.read(new Hidden(), "value"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "value");
         assertRefused(reader.read(new Hidden(), "getValue"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "getValue");
-        // the method of a public interface can
-        assertValue(new HiddenShape(), "sides", 4.0);
+        // An object of a class that is not public (the window of an activity is one of the system): with its own
+        // class nothing is read; with the public class or interface that the caller names, the public member is.
+        assertRefused(reader.read(new HiddenShape(), "sides"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "sides");
+        Map<String, Object> result = reader.read(new HiddenShape(), Shape.class, "sides");
+        assertEquals(Boolean.TRUE, result.get("available"));
+        assertEquals(4.0, result.get("value"));
+        // the look-up is on the named class only: a member of the object that the named class does not have is not read
+        assertRefused(reader.read(new Target(), Object.class, "count"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "count");
+        assertRefused(reader.read(new Target(), Object.class, "rotation"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "rotation");
+        // an object that is not of the named class, a named class that is not public, no named class
+        assertRefused(reader.read("text", Shape.class, "sides"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "sides");
+        assertRefused(reader.read(new Hidden(), Hidden.class, "value"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "value");
+        assertRefused(reader.read(new Target(), null, "count"), ScreenFactsReader.REASON_NO_OBJECT, "count");
     }
 
     @Test
-    public void staticPropertiesOfAClass() {
-        assertEquals("Pixel", reader.readStatic(Statics.class, "MODEL").get("value"));
-        assertEquals(36.0, reader.readStatic(Statics.class, "SDK_INT").get("value"));
-        assertEquals("1.0", reader.readStatic(Statics.class, "radioVersion").get("value"));
-        assertRefused(reader.readStatic(Statics.class, "OTHER"), ScreenFactsReader.REASON_UNSUPPORTED_TYPE, "OTHER");
-        // an instance field or getter is not one of the class
-        assertRefused(reader.readStatic(Statics.class, "instanceField"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "f");
-        assertRefused(reader.readStatic(Statics.class, "instance"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "g");
-        assertRefused(reader.readStatic(Statics.class, "_MODEL"), ScreenFactsReader.REASON_PRIVATE_NAME, "_MODEL");
-        assertRefused(reader.readStatic(Statics.class, "forName"), ScreenFactsReader.REASON_NOT_A_PROPERTY, "forName");
-        assertRefused(reader.readStatic(null, "MODEL"), ScreenFactsReader.REASON_NO_OBJECT, "null");
+    public void staticMembersAreNotRead() {
+        Statics target = new Statics();
+        assertEquals("instance", reader.read(target, "instanceField").get("value"));
+        assertEquals("instance", reader.read(target, "instance").get("value"));
+        for (String name : new String[]{"MODEL", "radioVersion", "getRadioVersion"}) {
+            assertRefused(reader.read(target, name), ScreenFactsReader.REASON_NOT_A_PROPERTY, name);
+        }
+        // a name with an underscore is no property name (the constants of a class are not read)
+        for (String name : new String[]{"SDK_INT", "a_b", "count_"}) {
+            assertRefused(reader.read(target, name), ScreenFactsReader.REASON_INVALID_NAME, name);
+        }
+    }
+
+    // ---- read by name: only the public SDK ----
+
+    @Test
+    public void aMemberThatTheSystemMarksIsRefusedAndNotCalled() {
+        MarkingCheck check = new MarkingCheck(true, "rotation", "count", "broken");
+        ScreenFactsReader checked = new ScreenFactsReader(VALUE_CLASSES, RECT_CLASSES, check);
+        Target target = new Target();
+        // a getter, a field and a getter that would throw: refused before anything of the object is used
+        for (String name : new String[]{"rotation", "count", "broken"}) {
+            assertRefused(checked.read(target, name), ScreenFactsReader.REASON_NOT_PUBLIC_API, name);
+        }
+        assertEquals(0, target.calls);
+        // a member that is not marked is read
+        assertEquals("a title", checked.read(target, "title").get("value"));
+        assertEquals(Arrays.asList("Target#rotation", "Target#count", "Target#broken", "Target#title"), check.asked);
+
+        // the check runs for the class that the caller names
+        check.asked.clear();
+        assertEquals(4.0, checked.read(new HiddenShape(), Shape.class, "sides").get("value"));
+        assertEquals(Collections.singletonList("Shape#sides"), check.asked);
+
+        // a name that is refused for another reason does not get to the check
+        check.asked.clear();
+        assertRefused(checked.read(target, "_count"), ScreenFactsReader.REASON_PRIVATE_NAME, "_count");
+        assertRefused(checked.read(target, "a.b"), ScreenFactsReader.REASON_INVALID_NAME, "a.b");
+        assertRefused(checked.read(null, "count"), ScreenFactsReader.REASON_NO_OBJECT, "count");
+        assertTrue(check.asked.isEmpty());
+    }
+
+    @Test
+    public void anOsThatCannotTellReadsNothing() {
+        MarkingCheck check = new MarkingCheck(false);
+        ScreenFactsReader checked = new ScreenFactsReader(VALUE_CLASSES, RECT_CLASSES, check);
+        Target target = new Target();
+        for (String name : new String[]{"count", "rotation", "title", "bounds", "unknown", "release"}) {
+            assertRefused(checked.read(target, name), ScreenFactsReader.REASON_UNSUPPORTED_OS, name);
+        }
+        assertEquals(0, target.calls);
+        assertTrue(check.asked.isEmpty());
     }
 
     @Test
@@ -498,31 +590,30 @@ public class ScreenFactsReaderTest {
         assertFalse(Thread.currentThread().isInterrupted());
     }
 
-    // ---- change detection ----
+    // ---- roots ----
 
     @Test
-    public void comparableLeavesOutTheSequenceNumberAndSmallHingeMoves() {
-        Map<String, Object> one = map("seq", 1.0, "window", map("a", 1.0), "hinge", map("angle", 91.0, "unit", "deg"));
-        Map<String, Object> two = map("seq", 9.0, "window", map("a", 1.0), "hinge", map("angle", 98.5, "unit", "deg"));
-        Map<String, Object> far = map("seq", 9.0, "window", map("a", 1.0), "hinge", map("angle", 100.0, "unit", "deg"));
-        Map<String, Object> other = map("seq", 1.0, "window", map("a", 2.0), "hinge", map("angle", 91.0, "unit", "deg"));
-        Map<String, Object> none = map("seq", 1.0, "window", map("a", 1.0), "hinge", null);
-        Map<String, Object> noAngle = map("seq", 1.0, "window", map("a", 1.0), "hinge", map("angle", null));
-        assertEquals(ScreenFactsReader.comparable(one), ScreenFactsReader.comparable(two));
-        assertNotEquals(ScreenFactsReader.comparable(one), ScreenFactsReader.comparable(far));
-        assertNotEquals(ScreenFactsReader.comparable(one), ScreenFactsReader.comparable(other));
-        assertNotEquals(ScreenFactsReader.comparable(one), ScreenFactsReader.comparable(none));
-        assertNotEquals(ScreenFactsReader.comparable(none), ScreenFactsReader.comparable(noAngle));
-        assertFalse(ScreenFactsReader.comparable(one).containsKey("seq"));
-        // the snapshot itself is not changed
-        assertEquals(1.0, one.get("seq"));
-        assertEquals(91.0, ((Map<?, ?>) one.get("hinge")).get("angle"));
-    }
-
-    @Test
-    public void theRootsOfTheModuleAreAFixedList() {
+    public void theRootsOfTheModuleAreAFixedListOfPublicClasses() {
+        Map<String, Class<?>> roots = ScreenFactsModule.rootsFor(36);
         assertEquals(Arrays.asList("display", "displayMode", "windowMetrics", "maximumWindowMetrics",
-                "configuration", "insets", "displayCutout", "displayMetrics", "window", "decorView",
-                "powerManager", "build", "buildVersion"), ScreenFactsModule.ROOTS);
+                "configuration", "insets", "displayCutout", "displayMetrics", "window", "decorView"),
+                new ArrayList<>(roots.keySet()));
+        // only objects of the display, the window and its views: nothing of the app, the device or the process
+        for (Map.Entry<String, Class<?>> root : roots.entrySet()) {
+            String name = root.getValue().getName();
+            assertTrue(root.getKey() + " " + name, name.startsWith("android.view.") || name.equals("android.util.DisplayMetrics")
+                    || name.equals("android.content.res.Configuration"));
+            assertTrue(name, java.lang.reflect.Modifier.isPublic(root.getValue().getModifiers()));
+        }
+        assertEquals("android.view.Window", roots.get("window").getName());
+        assertEquals("android.view.View", roots.get("decorView").getName());
+        for (String gone : new String[]{"powerManager", "build", "buildVersion", "activity", "application", "context"}) {
+            assertFalse(gone, roots.containsKey(gone));
+        }
+        // an OS without the class of a root does not have the root
+        Map<String, Class<?>> old = ScreenFactsModule.rootsFor(26);
+        assertEquals(Arrays.asList("display", "displayMode", "configuration", "insets", "displayMetrics", "window",
+                "decorView"), new ArrayList<>(old.keySet()));
+        assertEquals(new LinkedHashMap<>(old).keySet(), old.keySet());
     }
 }

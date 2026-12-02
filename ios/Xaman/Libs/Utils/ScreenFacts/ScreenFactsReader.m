@@ -64,46 +64,6 @@ static objc_property_t FindProperty(Class cls, NSString *name)
   return NULL;
 }
 
-// A name that says "this is a getter": is / has / can / should / supports / prefers, then a capital (isHidden), or
-// "isiOS" (isiOSAppOnMac).
-static BOOL HasGetterPrefix(NSString *name)
-{
-  for (NSString *prefix in @[ @"is", @"has", @"can", @"should", @"supports", @"prefers" ]) {
-    if (name.length > prefix.length && [name hasPrefix:prefix]) {
-      unichar c = [name characterAtIndex:prefix.length];
-      if (c >= 'A' && c <= 'Z') {
-        return YES;
-      }
-    }
-  }
-  return [name hasPrefix:@"isiOS"] && name.length > 5;
-}
-
-// The OS declares some public properties in a category (UIView.hidden, NSProcessInfo.lowPowerModeEnabled): the
-// run time then has no property declaration for them. For such a name the getter is taken when its name says that
-// it is a getter (isHidden), or when the object also has the setter (alpha and setAlpha:). An action
-// (becomeFirstResponder) has neither, and is never called. NULL when there is no such getter.
-static SEL GetterWithoutDeclaration(id target, NSString *name)
-{
-  NSString *capital = [[[name substringToIndex:1] uppercaseString] stringByAppendingString:[name substringFromIndex:1]];
-  NSArray<NSString *> *candidates = HasGetterPrefix(name)
-      ? @[ name ]
-      : @[ name, [@"is" stringByAppendingString:capital], [@"is" stringByAppendingString:name] ];
-  for (NSString *candidate in candidates) {
-    SEL getter = NSSelectorFromString(candidate);
-    if (![target respondsToSelector:getter]) {
-      continue;
-    }
-    if (HasGetterPrefix(candidate)) {
-      return getter;
-    }
-    if ([target respondsToSelector:NSSelectorFromString([NSString stringWithFormat:@"set%@:", capital])]) {
-      return getter;
-    }
-  }
-  return NULL;
-}
-
 // The object classes that are values for JS. The class is read from the property declaration, before any call.
 static BOOL IsValueObjectType(NSString *propertyType)
 {
@@ -368,27 +328,51 @@ static BOOL IsValueObjectType(NSString *propertyType)
   }
   @try {
     // Only a declared property: a method that is not a property (an action such as `becomeFirstResponder`) is
-    // never called. No key-value coding: an unknown key would raise an exception there.
+    // never called, and a getter without a property declaration is not called. No key-value coding: an unknown
+    // key would raise an exception there.
     objc_property_t property = FindProperty(object_getClass(target), (NSString *)name);
-    NSString *propertyType = nil;
-    if (property != NULL) {
-      propertyType = PropertyAttribute(property, "T") ?: @"";
-      NSString *getterName = PropertyAttribute(property, "G") ?: [NSString stringWithUTF8String:property_getName(property)];
-      BOOL plainGetter = ![getterName hasPrefix:@"_"] && ![getterName containsString:@":"];
-      if (plainGetter && [target respondsToSelector:NSSelectorFromString(getterName)]) {
-        return [self invoke:NSSelectorFromString(getterName) on:target propertyType:propertyType];
-      }
+    if (property == NULL) {
+      return Refused(ScreenFactsReasonNotAProperty, nil);
     }
-    // no declaration, or a declaration whose getter has another name at run time (lowPowerModeEnabled)
-    SEL getter = GetterWithoutDeclaration(target, (NSString *)name);
-    if (getter == NULL) {
+    NSString *propertyType = PropertyAttribute(property, "T") ?: @"";
+    NSString *getterName = PropertyAttribute(property, "G") ?: [NSString stringWithUTF8String:property_getName(property)];
+    if ([getterName hasPrefix:@"_"] || [getterName containsString:@":"]) {
       return Refused(ScreenFactsReasonNotAProperty, propertyType);
     }
-    // without a declaration there is no class of an object: an object is then refused before the call
-    return [self invoke:getter on:target propertyType:propertyType ?: @""];
+    return [self invoke:NSSelectorFromString(getterName) on:target propertyType:propertyType];
   } @catch (NSException *exception) {
     return Refused(ScreenFactsReasonException, nil);
   }
+}
+
++ (BOOL)target:(id)target hasMethod:(SEL)selector returning:(const char *)returnType arguments:(const char *)arguments
+{
+  if (target == nil || selector == NULL || ![target respondsToSelector:selector]) {
+    return NO;
+  }
+  NSMethodSignature *signature = [target methodSignatureForSelector:selector];
+  if (signature == nil || signature.numberOfArguments != 2 + strlen(arguments)) {
+    return NO;
+  }
+  const char *type = signature.methodReturnType;
+  while (*type == 'r' || *type == 'n' || *type == 'N' || *type == 'o' || *type == 'O' || *type == 'R' || *type == 'V') {
+    type++;
+  }
+  // an object ("@", also a block "@?" and a class "#" for a class object) by its first character; a value in full
+  if (returnType[0] == '@' ? type[0] != '@' : strcmp(type, returnType) != 0) {
+    return NO;
+  }
+  for (NSUInteger index = 0; index < strlen(arguments); index++) {
+    const char *argument = [signature getArgumentTypeAtIndex:2 + index];
+    while (*argument == 'r' || *argument == 'n' || *argument == 'N' || *argument == 'o' || *argument == 'O' ||
+           *argument == 'R' || *argument == 'V') {
+      argument++;
+    }
+    if (argument[0] != arguments[index]) {
+      return NO;
+    }
+  }
+  return YES;
 }
 
 + (id)valueOfGetter:(NSString *)getter from:(id)target

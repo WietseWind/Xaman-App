@@ -155,6 +155,11 @@
     launchOptions[UIApplicationLaunchOptionsUserActivityDictionaryKey] = activity;
   }
 
+  // The bundle that runs is known from here: values that this bundle gave for the layout rules can apply
+  // (docs/screen-facts.md). With nothing stored this changes nothing.
+  [ScreenFactsLayoutRules launchIsKnown];
+  [ScreenFactsLayoutRules applyToScenes];
+
   // The window must belong to the scene before React Native Navigation reads it.
   RCTBridge *bridge = [[RCTBridge alloc] initWithDelegate:self launchOptions:launchOptions];
   self.bridge = bridge;

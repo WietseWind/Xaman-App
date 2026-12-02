@@ -29,11 +29,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<NSString *> *)roots;
 
 // The object of a root now. nil when the root has no object now; `known` tells if the root is in the list.
-+ (nullable id)objectForRoot:(nullable id)root hinge:(nullable id)hinge known:(BOOL *)known;
++ (nullable id)objectForRoot:(nullable id)root known:(BOOL *)known;
 
-// The form of a snapshot that is compared to find a change: without the sequence number, and with the hinge angle
-// in steps of 10 degrees (the angle changes all the time while the phone opens).
-+ (NSDictionary *)comparable:(NSDictionary *)snapshot;
+// One view: its rectangle in its window and on the screen, and the part of each side that the safe area covers.
+// { found: NO } for nil.
++ (NSDictionary *)measure:(nullable UIView *)view;
 
 @end
 

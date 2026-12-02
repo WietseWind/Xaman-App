@@ -16,7 +16,7 @@ import { NativeEventEmitter, NativeModules } from 'react-native';
 const NATIVE_EVENT = 'ScreenFactsChanged';
 
 /* Types ==================================================================== */
-// type aliases (not interfaces): they are also "an object of numbers" for toLayoutUnits
+// type aliases (not interfaces): they are also "an object of numbers" for pixelsToLayoutUnits
 export type ScreenFactsRect = {
     x: number | null;
     y: number | null;
@@ -37,32 +37,75 @@ export type ScreenFactsInsets = {
 };
 
 /**
- * The snapshot. The fields that both platforms have are typed here; every field is in
- * docs/screen-facts.md. A field is `null` when the OS does not have the fact (an older OS version, no
- * window yet).
+ * The snapshot. The fields that both platforms have are typed here, with the same name, the same unit and
+ * the same form on both; every field is in docs/screen-facts.md. A field is `null` when the OS does not
+ * have the fact (an older OS version, no window yet).
+ *
+ * Units: a length without a unit in its name is in layout units (the numbers of a React Native layout:
+ * points on iOS, dp on Android). A field or a group whose name ends in `Px` is in pixels.
  */
 export interface ScreenFactsSnapshot {
     platform: 'ios' | 'android';
     // goes up each time the facts differ from the snapshot before
     seq: number;
-    // the unit of sizes and insets: points on iOS, pixels on Android (see toLayoutUnits)
-    unit: 'pt' | 'px';
-    // Android: pixels per dp
-    density?: number | null;
+    // the name of the layout unit of the platform
+    unit: 'pt' | 'dp';
     window: {
         bounds: ScreenFactsRect | null;
+        // the window in the coordinates of its screen
+        frameOnScreen: ScreenFactsRect | null;
         safeAreaInsets: ScreenFactsInsets | null;
         [key: string]: any;
     } | null;
     screen: {
         bounds: ScreenFactsRect | null;
-        nativeBounds: ScreenFactsRect | null;
+        nativeBoundsPx: ScreenFactsRect | null;
+        // pixels in one layout unit
         scale: number | null;
         [key: string]: any;
     };
-    statusBar: { hidden: boolean; [key: string]: any } | null;
-    hinge: { angle: number | null; unit: 'rad' | 'deg'; status?: number | null; [key: string]: any } | null;
+    // `frame`: in the window; no height when the bar is hidden
+    statusBar: { hidden: boolean; frame: ScreenFactsRect | null; [key: string]: any } | null;
+    // null when the device has no hinge that the OS tells about. `angleDegrees`: 0 closed, 180 flat; null
+    // until the OS gave a value (it gives one only while a listener is on)
+    hinge: { angleDegrees: number | null; status?: number | null; [key: string]: any } | null;
     device: { model: string | null; systemName: string | null; systemVersion: string | null; [key: string]: any };
+    [key: string]: any;
+}
+
+/**
+ * The snapshot of a change event. `changed`: the names of the top-level groups ('window', 'traits',
+ * 'process', ...) that differ from the event before it; every group for the first event of a listener.
+ * Many groups are not about the layout (power, accessibility, application state): a listener looks at
+ * `changed` (or gives its groups to addListener) and does nothing for the others.
+ */
+export interface ScreenFactsEvent extends ScreenFactsSnapshot {
+    changed: string[];
+}
+
+export type ScreenFactsViewMeasure =
+    | { found: false }
+    | {
+          found: true;
+          // false: the view is not in a window now (the other fields are then null)
+          attached: boolean;
+          frameInWindow: ScreenFactsRect | null;
+          frameOnScreen: ScreenFactsRect | null;
+          // the part of the view, on each side, that the safe area of its window covers
+          safeAreaInsets: ScreenFactsInsets | null;
+          windowBounds: ScreenFactsRect | null;
+      };
+
+export interface ScreenFactsStats {
+    // signals of the OS that something may have changed
+    signals: number;
+    // looks at the screen (a snapshot was built and compared)
+    checks: number;
+    // change events sent to JS
+    events: number;
+    // the time of all looks together
+    checkMilliseconds: number;
+    listening: boolean;
     [key: string]: any;
 }
 
@@ -81,6 +124,10 @@ export type ScreenFactsReadReason =
     | 'hasArguments'
     // the property is not a number, a boolean, a string or a known value type
     | 'unsupportedType'
+    // Android: the member is not part of the public SDK
+    | 'notPublicApi'
+    // Android before API 28: the OS cannot tell if a member is part of the public SDK, so nothing is read
+    | 'unsupportedOs'
     // the getter failed
     | 'exception'
     // this binary has no ScreenFactsModule
@@ -101,9 +148,11 @@ export interface ScreenFactsLayoutRules {
     padShortSideMin?: number;
     // iPad: that layout size (points)
     padLayoutSize?: { width: number; height: number };
-    // the orientations of the app: bits of InterfaceOrientationMask
+    // the orientations of the app: bits of InterfaceOrientationMask. Always with `portrait`: a value without
+    // it is not valid (the screens of the app are portrait screens)
     orientationMask?: number;
-    // the window size request to the system (points)
+    // The window size request to the system (points). A minimum above the maximum is not valid (both are left
+    // out). With one side only, the other side is the one of the native rule.
     sceneMinimumSize?: { width: number; height: number };
     sceneMaximumSize?: { width: number; height: number };
 }
@@ -111,7 +160,7 @@ export interface ScreenFactsLayoutRules {
 export interface ScreenFactsLayoutRulesState {
     // false on Android (it has none of these rules) and in a binary without the module
     supported: boolean;
-    // what is stored now: the valid part of what JS gave
+    // what applies now: the valid part of what this JS bundle gave
     stored: ScreenFactsLayoutRules;
 }
 
@@ -204,6 +253,10 @@ const isSnapshot = (value: unknown): value is ScreenFactsSnapshot => {
     return isObject(value) && (value.platform === 'ios' || value.platform === 'android');
 };
 
+const asRect = (value: unknown): ScreenFactsRect | null => {
+    return isObject(value) ? (value as ScreenFactsRect) : null;
+};
+
 const notSupported = (): ScreenFactsReadResult => {
     return { available: false, reason: 'notSupported' };
 };
@@ -255,18 +308,34 @@ const getSnapshotSync = (): ScreenFactsSnapshot | undefined => {
  * Calls `handler` with a new snapshot each time a fact changes (safe area, window size, traits,
  * orientation, scene geometry, status bar, hinge, ...), and once with the facts of now after the first
  * listener is added. The native side compares with the last snapshot it sent: no event without a change.
+ *
+ * `groups`: the top-level groups of the snapshot that this listener is for (['window', 'traits']). The
+ * handler is then only called for an event that has one of them in `changed`. Without it the handler gets
+ * every event, also those about power, accessibility and the application state: look at `snapshot.changed`.
+ *
+ * The event follows signals of the OS. A change that the app makes itself (another root or tab, a modal)
+ * gives no event: call getSnapshot() after it.
+ *
  * Returns the function that removes the listener. Does nothing in a binary without the module.
  */
-const addListener = (handler: (snapshot: ScreenFactsSnapshot) => void): (() => void) => {
+const addListener = (handler: (snapshot: ScreenFactsEvent) => void, groups?: string[]): (() => void) => {
     const native = nativeModule();
     if (!native || typeof handler !== 'function') {
         return () => {};
     }
+    const wanted = Array.isArray(groups) ? groups.filter((group) => typeof group === 'string') : undefined;
     const emitter = new NativeEventEmitter(native);
     const subscription = emitter.addListener(NATIVE_EVENT, (snapshot: unknown) => {
-        if (isSnapshot(snapshot)) {
-            handler(snapshot);
+        if (!isSnapshot(snapshot)) {
+            return;
         }
+        const changed: string[] = Array.isArray(snapshot.changed)
+            ? snapshot.changed.filter((group: unknown) => typeof group === 'string')
+            : [];
+        if (wanted && !changed.some((group) => wanted.includes(group))) {
+            return;
+        }
+        handler({ ...snapshot, changed });
     });
     let removed = false;
     return () => {
@@ -278,12 +347,13 @@ const addListener = (handler: (snapshot: ScreenFactsSnapshot) => void): (() => v
 };
 
 /**
- * The roots of `read` on this platform. An empty list in a binary without the module.
+ * The roots of `read` on this platform: objects of the screen, the window, the scene, the traits and the
+ * views only. An empty list in a binary without the module.
  * iOS: screen, screenMode, window, keyWindow, windowScene, sceneGeometry, sizeRestrictions,
  * windowingBehaviors, statusBarManager, traitCollection, sceneTraitCollection, screenTraitCollection,
- * rootViewController, rootView, tabBarController, tabBar, hinge, device, processInfo, application.
+ * rootView, tabBar.
  * Android: display, displayMode, windowMetrics, maximumWindowMetrics, configuration, insets,
- * displayCutout, displayMetrics, window, decorView, powerManager, build, buildVersion.
+ * displayCutout, displayMetrics, window, decorView.
  */
 const getRoots = async (): Promise<string[]> => {
     if (!hasFunction('getRoots')) {
@@ -296,8 +366,11 @@ const getRoots = async (): Promise<string[]> => {
 /**
  * Reads one PUBLIC property of the OS by its name: for a property that a later OS version adds, before
  * a store build has it in the snapshot. Public API only: the name must be one of the documentation of
- * the OS. The native side refuses a name that starts with an underscore, a name that is not a property,
- * a getter with arguments and every type that is not a plain value; it never throws.
+ * the OS. The native side refuses a name that starts with an underscore, a name that is not a declared
+ * property (iOS) or not a member of the public SDK (Android), a getter with arguments and every type
+ * that is not a plain value; it never throws.
+ * The value is in the unit of the OS property (iOS: points; Android: pixels, unless the name says dp).
+ * A rectangle is { x, y, width, height } and insets are { top, left, bottom, right } on both platforms.
  * Always resolves (never rejects): { available: true, value, type } or { available: false, reason }.
  */
 const read = async (root: string, name: string): Promise<ScreenFactsReadResult> => {
@@ -343,8 +416,13 @@ const getLayoutRules = async (): Promise<ScreenFactsLayoutRulesState> => {
 /**
  * Gives values for the native device rules (iOS). `rules` takes the place of everything that was stored;
  * a value that is not valid is left out; an empty object removes everything (the native values are used
- * again). The values are kept on the device until they are set again: the orientations and the window
- * size request are used at once, the iPad layout size at the next start of the JS side.
+ * again, at once).
+ *
+ * The values belong to the JS bundle that gave them. They apply while the same bundle runs on the same
+ * build of the app on the same device model. When another bundle starts (another update, an update that
+ * was rolled back, a new store build) they do not apply and are removed: a bundle that wants them gives
+ * them again at its start. The orientations and the window size request are used at once, the iPad
+ * layout size at the next start of the JS side.
  */
 const setLayoutRules = async (rules: ScreenFactsLayoutRules): Promise<ScreenFactsLayoutRulesState> => {
     if (!hasFunction('setLayoutRules')) {
@@ -357,10 +435,49 @@ const resetLayoutRules = (): Promise<ScreenFactsLayoutRulesState> => {
     return setLayoutRules({});
 };
 
+/**
+ * One view, by its React tag (findNodeHandle): its rectangle in its window and on the screen, and the
+ * part of each side that the safe area of the window covers. Layout units. { found: false } when there is
+ * no such view, and in a binary without the module.
+ */
+const measureView = async (reactTag: number | null | undefined): Promise<ScreenFactsViewMeasure> => {
+    if (!hasFunction('measureView') || typeof reactTag !== 'number' || !Number.isInteger(reactTag) || reactTag <= 0) {
+        return { found: false };
+    }
+    try {
+        const result = await nativeModule().measureView(reactTag);
+        if (!isObject(result) || result.found !== true) {
+            return { found: false };
+        }
+        return {
+            found: true,
+            attached: result.attached === true,
+            frameInWindow: asRect(result.frameInWindow),
+            frameOnScreen: asRect(result.frameOnScreen),
+            safeAreaInsets: isObject(result.safeAreaInsets) ? (result.safeAreaInsets as ScreenFactsInsets) : null,
+            windowBounds: asRect(result.windowBounds),
+        };
+    } catch {
+        return { found: false };
+    }
+};
+
+/**
+ * How much work the change event was since the native module was made: signals of the OS, looks at the
+ * screen, events. For a check of the cost on a device. Undefined in a binary without the module.
+ */
+const getStats = async (): Promise<ScreenFactsStats | undefined> => {
+    if (!hasFunction('getStats')) {
+        return undefined;
+    }
+    const stats = await nativeModule().getStats();
+    return isObject(stats) ? (stats as ScreenFactsStats) : undefined;
+};
+
 /* Helpers (no native call) ================================================== */
 /**
  * The paths of the facts that differ between two snapshots ('window.safeAreaInsets.top'). The sequence
- * number is left out.
+ * number and the `changed` list of an event are left out.
  */
 const diff = (before: unknown, after: unknown): string[] => {
     const changed: string[] = [];
@@ -373,7 +490,7 @@ const diff = (before: unknown, after: unknown): string[] => {
             Array.from(keys)
                 .sort()
                 .forEach((key) => {
-                    if (path === '' && key === 'seq') {
+                    if (path === '' && (key === 'seq' || key === 'changed')) {
                         return;
                     }
                     walk(a[key], b[key], path === '' ? key : `${path}.${key}`);
@@ -395,34 +512,50 @@ const diff = (before: unknown, after: unknown): string[] => {
 };
 
 /**
- * The number of units of the snapshot in one layout unit of React Native: 1 on iOS (points), the density
- * on Android (pixels per dp).
+ * The number of pixels in one layout unit (screen.scale). 1 when the snapshot does not tell.
  */
-const unitsPerLayoutUnit = (snapshot: ScreenFactsSnapshot): number => {
-    if (snapshot?.unit !== 'px') {
-        return 1;
-    }
-    const { density } = snapshot;
-    return typeof density === 'number' && Number.isFinite(density) && density > 0 ? density : 1;
+const pixelsPerLayoutUnit = (snapshot: ScreenFactsSnapshot | undefined): number => {
+    const scale = snapshot?.screen?.scale;
+    return typeof scale === 'number' && Number.isFinite(scale) && scale > 0 ? scale : 1;
 };
 
 /**
- * A size, a rectangle or insets of the snapshot in the layout units of React Native (points / dp).
+ * A size, a rectangle or insets in pixels (a field whose name ends in `Px`) in layout units.
  */
-const toLayoutUnits = <T extends { [key: string]: number | null } | null | undefined>(
-    snapshot: ScreenFactsSnapshot,
+const pixelsToLayoutUnits = <T extends { [key: string]: number | null } | null | undefined>(
+    snapshot: ScreenFactsSnapshot | undefined,
     value: T,
 ): T => {
     if (!isObject(value)) {
         return value;
     }
-    const scale = unitsPerLayoutUnit(snapshot);
+    const scale = pixelsPerLayoutUnit(snapshot);
     const result: { [key: string]: number | null } = {};
     Object.keys(value).forEach((key) => {
         const number = value[key];
         result[key] = typeof number === 'number' ? number / scale : number;
     });
     return result as T;
+};
+
+/**
+ * Android has no public value for the navigation mode. It shows in the insets: with 3-button navigation
+ * the bar is a "tappable element" (insetsPx.types.tappableElement); with gesture navigation there is a
+ * navigation bar area (the handle) that is not one. 'buttons', 'gesture', or undefined when the snapshot
+ * does not tell (iOS, Android before API 30, no window, no navigation bar).
+ */
+const androidNavigationModeOf = (snapshot: ScreenFactsSnapshot | undefined): 'buttons' | 'gesture' | undefined => {
+    const types = snapshot?.insetsPx?.types;
+    if (snapshot?.platform !== 'android' || !isObject(types)) {
+        return undefined;
+    }
+    const any = (insets: unknown): boolean => {
+        return isObject(insets) && ['left', 'right', 'bottom'].some((side) => insets[side] > 0);
+    };
+    if (any(types.tappableElement?.insetsIgnoringVisibility)) {
+        return 'buttons';
+    }
+    return any(types.navigationBars?.insetsIgnoringVisibility) ? 'gesture' : undefined;
 };
 
 /**
@@ -447,9 +580,12 @@ const ScreenFacts = {
     getLayoutRules,
     setLayoutRules,
     resetLayoutRules,
+    measureView,
+    getStats,
     diff,
-    unitsPerLayoutUnit,
-    toLayoutUnits,
+    pixelsPerLayoutUnit,
+    pixelsToLayoutUnits,
+    androidNavigationModeOf,
     verticalBarEdgeOf,
 };
 

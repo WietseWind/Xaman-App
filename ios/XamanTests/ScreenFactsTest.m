@@ -3,19 +3,33 @@
 //  XamanTests
 //
 //  The screen facts module (docs/screen-facts.md): the conversion of values, the refusals of the read-by-name
-//  function, the snapshot, and the layout rules that JS can give.
-//  The same rules are checked on Android in android/app/src/test/java/libs/utils/ScreenFactsReaderTest.java.
+//  function, the snapshot, the rules of the change event, and the layout rules that JS can give.
+//  The same rules are checked on Android in android/app/src/test/java/libs/screenfacts/.
 //
 
 #import <XCTest/XCTest.h>
 
 #import <React/RCTBridge.h>
 
+#import "../Xaman/AppDelegate.h"
+#import "../Xaman/SceneDelegate.h"
 #import "../Xaman/Libs/Utils/DeviceUtils.h"
+#import "../Xaman/Libs/Utils/ScreenFacts/ScreenFactsChangeGate.h"
 #import "../Xaman/Libs/Utils/ScreenFacts/ScreenFactsLayoutRules.h"
 #import "../Xaman/Libs/Utils/ScreenFacts/ScreenFactsModule.h"
 #import "../Xaman/Libs/Utils/ScreenFacts/ScreenFactsReader.h"
 #import "../Xaman/Libs/Utils/ScreenFacts/ScreenFactsSnapshot.h"
+
+// The methods that React Native makes of the module for JS.
+@interface ScreenFactsModule (Test)
+- (void)getSnapshot:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject;
+- (void)getStats:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject;
+- (void)measureView:(id)reactTag resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject;
+- (void)read:(id)root name:(id)name resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject;
+@end
+
+// The identity of the launch that the layout rules see in a test.
+static NSString *testLaunch = nil;
 
 // An object with every kind of property and method the reader can meet. Each getter and method counts its calls:
 // a refused name must not call anything.
@@ -128,11 +142,32 @@
   _suite = [NSString stringWithFormat:@"ScreenFactsTest.%@", NSUUID.UUID.UUIDString];
   _defaults = [[NSUserDefaults alloc] initWithSuiteName:_suite];
   [ScreenFactsLayoutRules useDefaults:_defaults];
+  // a launch of the bundle "update-a" on build 600 of an iPhone
+  testLaunch = @"update-a|600|iPhone18,1";
+  [ScreenFactsLayoutRules useLaunchIdentity:^NSString * {
+    return testLaunch;
+  }];
+  [ScreenFactsLayoutRules resetProcessStateForTests];
+  [ScreenFactsLayoutRules launchIsKnown];
 }
 
 - (void)tearDown {
+  // nothing of a test stays on the scene of the host app
+  [ScreenFactsLayoutRules set:nil];
+  [ScreenFactsLayoutRules applyToScenes];
+  [ScreenFactsLayoutRules useLaunchIdentity:nil];
   [ScreenFactsLayoutRules useDefaults:nil];
   [_defaults removePersistentDomainForName:_suite];
+  // the host app again: its own launch, its own store
+  [ScreenFactsLayoutRules resetProcessStateForTests];
+  [ScreenFactsLayoutRules launchIsKnown];
+}
+
+// A launch of another bundle (or build, or device) in the same test.
+- (void)launch:(NSString *)identity {
+  testLaunch = identity;
+  [ScreenFactsLayoutRules resetProcessStateForTests];
+  [ScreenFactsLayoutRules launchIsKnown];
 }
 
 static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what) {
@@ -251,28 +286,39 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   XCTAssertEqual(target.calls, 0);
 }
 
-// A public property that the OS declares in a category has no declaration at run time. Its getter is taken when the
-// name says that it is a getter, or when the object has the setter too.
-- (void)testReadsGettersWithoutADeclaration {
+// A getter that has no property declaration at run time is not read, whatever its name says, and with or without
+// a setter. Nothing is called.
+- (void)testRefusesGettersWithoutADeclaration {
   SFTestTarget *target = [SFTestTarget new];
-  NSDictionary<NSString *, id> *expected = @{
-    @"isReady" : @YES,
-    @"ready" : @YES,
-    @"hasContent" : @NO,
-    @"isiOSThing" : @YES,
-    @"iOSThing" : @YES,
-    @"level" : @0.75,
-  };
-  for (NSString *name in expected) {
-    NSDictionary *result = [ScreenFactsReader read:name from:target];
-    XCTAssertEqualObjects(result[@"available"], @YES, @"%@", name);
-    XCTAssertEqualObjects(result[@"value"], expected[name], @"%@", name);
+  for (NSString *name in @[ @"isReady", @"ready", @"hasContent", @"content", @"isiOSThing", @"iOSThing", @"level",
+                            @"isNamed", @"named" ]) {
+    AssertRefused([ScreenFactsReader read:name from:target], ScreenFactsReasonNotAProperty, name);
   }
-  XCTAssertEqual(target.calls, (NSInteger)expected.count);
-  // a getter name, but an object: refused before the call (there is no declaration that tells its class)
-  target.calls = 0;
-  AssertRefused([ScreenFactsReader read:@"isNamed" from:target], ScreenFactsReasonUnsupportedType, @"isNamed");
-  AssertRefused([ScreenFactsReader read:@"named" from:target], ScreenFactsReasonUnsupportedType, @"named");
+  XCTAssertEqual(target.calls, 0);
+}
+
+// The check before a call by name: the method must be there with the return type and the arguments of the header.
+- (void)testMethodCheckBeforeACallByName {
+  SFTestTarget *target = [SFTestTarget new];
+  XCTAssertTrue([ScreenFactsReader target:target hasMethod:@selector(count) returning:"q" arguments:""]);
+  XCTAssertTrue([ScreenFactsReader target:target hasMethod:@selector(ratio) returning:@encode(CGFloat) arguments:""]);
+  XCTAssertTrue([ScreenFactsReader target:target hasMethod:@selector(insets) returning:@encode(UIEdgeInsets) arguments:""]);
+  XCTAssertTrue([ScreenFactsReader target:target hasMethod:@selector(title) returning:"@" arguments:""]);
+  XCTAssertTrue([ScreenFactsReader target:target hasMethod:@selector(block) returning:"@" arguments:""]);
+  XCTAssertTrue([ScreenFactsReader target:target hasMethod:@selector(valueWith:) returning:"q" arguments:"q"]);
+  XCTAssertTrue([ScreenFactsReader target:target hasMethod:@selector(setLevel:) returning:"v" arguments:"d"]);
+  XCTAssertTrue([ScreenFactsReader target:[NSString class] hasMethod:@selector(stringWithString:) returning:"@" arguments:"@"]);
+  // another return type, another number of arguments, another argument type, no such method, no object
+  XCTAssertFalse([ScreenFactsReader target:target hasMethod:@selector(count) returning:"@" arguments:""]);
+  XCTAssertFalse([ScreenFactsReader target:target hasMethod:@selector(title) returning:"q" arguments:""]);
+  XCTAssertFalse([ScreenFactsReader target:target hasMethod:@selector(insets) returning:@encode(CGRect) arguments:""]);
+  XCTAssertFalse([ScreenFactsReader target:target hasMethod:@selector(count) returning:"q" arguments:"q"]);
+  XCTAssertFalse([ScreenFactsReader target:target hasMethod:@selector(valueWith:) returning:"q" arguments:""]);
+  XCTAssertFalse([ScreenFactsReader target:target hasMethod:@selector(valueWith:) returning:"q" arguments:"@"]);
+  XCTAssertFalse([ScreenFactsReader target:target hasMethod:@selector(valueWith:) returning:"q" arguments:"qq"]);
+  XCTAssertFalse([ScreenFactsReader target:target hasMethod:NSSelectorFromString(@"notThere") returning:"q" arguments:""]);
+  XCTAssertFalse([ScreenFactsReader target:nil hasMethod:@selector(count) returning:"q" arguments:""]);
+  XCTAssertFalse([ScreenFactsReader target:[NSString class] hasMethod:@selector(length) returning:"Q" arguments:""]);
   XCTAssertEqual(target.calls, 0);
 }
 
@@ -356,31 +402,31 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   XCTAssertEqualObjects([ScreenFactsReader read:@"safeAreaInsets" from:window][@"value"],
                         [ScreenFactsReader insets:window.safeAreaInsets]);
   XCTAssertEqualObjects([ScreenFactsReader read:@"bounds" from:window][@"value"], [ScreenFactsReader rect:window.bounds]);
-  XCTAssertEqualObjects([ScreenFactsReader read:@"hidden" from:window][@"value"], @(window.isHidden));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"isHidden" from:window][@"value"], @(window.isHidden));
   XCTAssertEqualObjects([ScreenFactsReader read:@"isKeyWindow" from:window][@"value"], @(window.isKeyWindow));
   XCTAssertEqualObjects([ScreenFactsReader read:@"windowLevel" from:window][@"value"], @(window.windowLevel));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"alpha" from:window][@"value"], @(window.alpha));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"isFirstResponder" from:window][@"value"], @(window.isFirstResponder));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"canBecomeFirstResponder" from:window][@"value"],
-                        @(window.canBecomeFirstResponder));
+  // The OS declares some public properties in a category, without a declaration at run time (UIView.hidden): such
+  // a name is then refused as "not a property". With a declaration the value is the public one.
+  NSDictionary<NSString *, NSNumber *> *maybe = @{
+    @"hidden" : @(window.isHidden),
+    @"isHidden" : @(window.isHidden),
+    @"alpha" : @(window.alpha),
+    @"isFirstResponder" : @(window.isFirstResponder),
+    @"canBecomeFirstResponder" : @(window.canBecomeFirstResponder),
+  };
+  for (NSString *name in maybe) {
+    NSDictionary *result = [ScreenFactsReader read:name from:window];
+    if ([result[@"available"] boolValue]) {
+      XCTAssertEqualObjects(result[@"value"], maybe[name], @"%@", name);
+    } else {
+      XCTAssertEqualObjects(result[@"reason"], ScreenFactsReasonNotAProperty, @"%@", name);
+    }
+  }
   UITraitCollection *traits = window.traitCollection;
   XCTAssertEqualObjects([ScreenFactsReader read:@"horizontalSizeClass" from:traits][@"value"], @(traits.horizontalSizeClass));
   XCTAssertEqualObjects([ScreenFactsReader read:@"userInterfaceStyle" from:traits][@"value"], @(traits.userInterfaceStyle));
   XCTAssertEqualObjects([ScreenFactsReader read:@"displayScale" from:traits][@"value"], @(traits.displayScale));
   XCTAssertEqualObjects([ScreenFactsReader read:@"preferredContentSizeCategory" from:traits][@"value"],
                         traits.preferredContentSizeCategory);
-  XCTAssertEqualObjects([ScreenFactsReader read:@"systemVersion" from:device][@"value"], device.systemVersion);
-  XCTAssertEqualObjects([ScreenFactsReader read:@"model" from:device][@"value"], device.model);
-  XCTAssertEqualObjects([ScreenFactsReader read:@"userInterfaceIdiom" from:device][@"value"], @(device.userInterfaceIdiom));
-  NSProcessInfo *info = NSProcessInfo.processInfo;
-  XCTAssertEqualObjects([ScreenFactsReader read:@"thermalState" from:info][@"value"], @(info.thermalState));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"lowPowerModeEnabled" from:info][@"value"], @(info.isLowPowerModeEnabled));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"isLowPowerModeEnabled" from:info][@"value"], @(info.isLowPowerModeEnabled));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"isiOSAppOnMac" from:info][@"value"], @(info.isiOSAppOnMac));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"processorCount" from:info][@"value"], @(info.processorCount));
-  XCTAssertEqualObjects([ScreenFactsReader read:@"operatingSystemVersion" from:info][@"value"][@"majorVersion"],
-                        @(info.operatingSystemVersion.majorVersion));
 }
 
 #pragma mark - roots
@@ -388,20 +434,39 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
 - (void)testRoots {
   BOOL known = YES;
   for (id root in @[ @"", @"unknown", @"Screen", @"screen ", @"_screen", @"keyWindow.screen", @"view", @42, [NSNull null],
-                     @[ @"screen" ], @{} ]) {
+                     @[ @"screen" ], @{},
+                     // not objects of the screen, the window, the scene, the traits or the views
+                     @"application", @"device", @"processInfo", @"rootViewController", @"tabBarController", @"hinge",
+                     @"delegate", @"bundle", @"userDefaults", @"pasteboard", @"fileManager" ]) {
     known = YES;
-    XCTAssertNil([ScreenFactsSnapshot objectForRoot:root hinge:nil known:&known], @"%@", root);
+    XCTAssertNil([ScreenFactsSnapshot objectForRoot:root known:&known], @"%@", root);
     XCTAssertFalse(known, @"%@", root);
   }
-  XCTAssertNil([ScreenFactsSnapshot objectForRoot:nil hinge:nil known:&known]);
+  XCTAssertNil([ScreenFactsSnapshot objectForRoot:nil known:&known]);
   XCTAssertFalse(known);
 
   NSArray<NSString *> *roots = [ScreenFactsSnapshot roots];
-  XCTAssertEqual([NSSet setWithArray:roots].count, roots.count);
+  NSSet<NSString *> *expected = [NSSet setWithArray:@[
+    @"screen", @"screenMode", @"window", @"keyWindow", @"windowScene", @"sceneGeometry", @"sizeRestrictions",
+    @"windowingBehaviors", @"statusBarManager", @"traitCollection", @"sceneTraitCollection", @"screenTraitCollection",
+    @"rootView", @"tabBar",
+  ]];
+  XCTAssertEqual(roots.count, expected.count);
+  XCTAssertEqualObjects([NSSet setWithArray:roots], expected);
   for (NSString *root in roots) {
     known = NO;
-    id object = [ScreenFactsSnapshot objectForRoot:root hinge:nil known:&known];
+    id object = [ScreenFactsSnapshot objectForRoot:root known:&known];
     XCTAssertTrue(known, @"%@", root);
+    // the object of a root is one of the classes of the screen, the window, the scene, the traits or a view
+    if (object != nil) {
+      BOOL expectedClass = NO;
+      for (Class cls in @[ [UIScreen class], [UIScreenMode class], [UIView class], [UIWindowScene class],
+                           [UIWindowSceneGeometry class], [UISceneSizeRestrictions class], [UISceneWindowingBehaviors class],
+                           [UIStatusBarManager class], [UITraitCollection class] ]) {
+        expectedClass = expectedClass || [object isKindOfClass:cls];
+      }
+      XCTAssertTrue(expectedClass, @"%@ is a %@", root, [object class]);
+    }
     // any name on any root: a result, never an exception
     for (NSString *name in @[ @"bounds", @"frame", @"description", @"unknown", @"becomeFirstResponder", @"_private" ]) {
       NSDictionary *result = [ScreenFactsReader read:name from:object];
@@ -409,12 +474,23 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
       XCTAssertTrue([NSJSONSerialization isValidJSONObject:result], @"%@.%@", root, name);
     }
   }
-  for (NSString *root in @[ @"screen", @"window", @"windowScene", @"traitCollection", @"device", @"processInfo",
-                            @"application", @"statusBarManager" ]) {
-    XCTAssertNotNil([ScreenFactsSnapshot objectForRoot:root hinge:nil known:&known], @"%@", root);
+  for (NSString *root in @[ @"screen", @"window", @"windowScene", @"traitCollection", @"statusBarManager" ]) {
+    XCTAssertNotNil([ScreenFactsSnapshot objectForRoot:root known:&known], @"%@", root);
   }
-  XCTAssertNil([ScreenFactsSnapshot objectForRoot:@"hinge" hinge:nil known:&known]);
-  XCTAssertTrue(known);
+}
+
+// The module answers a root that is not in the list without a look at any object.
+- (void)testModuleRefusesARootThatIsNotInTheList {
+  ScreenFactsModule *module = [ScreenFactsModule new];
+  for (id root in @[ @"application", @"device", @"processInfo", @"rootViewController", @"hinge", @42, [NSNull null] ]) {
+    __block NSDictionary *answer = nil;
+    [module read:root name:@"description" resolver:^(id result) {
+      answer = result;
+    } rejecter:^(NSString *code, NSString *message, NSError *error) {
+      XCTFail(@"%@", root);
+    }];
+    AssertRefused(answer, ScreenFactsReasonUnknownRoot, [root description]);
+  }
 }
 
 #pragma mark - snapshot
@@ -439,7 +515,27 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   XCTAssertEqualObjects(snapshot[@"window"][@"bounds"], [ScreenFactsReader rect:window.bounds]);
   XCTAssertEqualObjects(snapshot[@"window"][@"containerCornerRadii"], [NSNull null]);
   XCTAssertEqualObjects(snapshot[@"screen"][@"bounds"], [ScreenFactsReader rect:screen.bounds]);
-  XCTAssertEqualObjects(snapshot[@"screen"][@"nativeBounds"], [ScreenFactsReader rect:screen.nativeBounds]);
+  // pixels have the unit in the name; no field of the first form stays
+  XCTAssertEqualObjects(snapshot[@"screen"][@"nativeBoundsPx"], [ScreenFactsReader rect:screen.nativeBounds]);
+  XCTAssertNil(snapshot[@"screen"][@"nativeBounds"]);
+  XCTAssertEqualObjects(snapshot[@"screen"][@"currentMode"][@"sizePx"], [ScreenFactsReader size:screen.currentMode.size]);
+  XCTAssertNil(snapshot[@"screen"][@"currentMode"][@"size"]);
+  // the window in the coordinates of the screen
+  XCTAssertEqualObjects(snapshot[@"window"][@"frameOnScreen"],
+                        [ScreenFactsReader rect:[window convertRect:window.bounds toCoordinateSpace:screen.coordinateSpace]]);
+  // the status bar: hidden and a rectangle, the same form as on Android
+  XCTAssertEqualObjects(snapshot[@"statusBar"][@"frame"],
+                        [ScreenFactsReader rect:window.windowScene.statusBarManager.statusBarFrame]);
+  // API of Mac Catalyst is not in the snapshot
+  XCTAssertNil(snapshot[@"scene"][@"isFullScreen"]);
+  // (an iPhone has no size restrictions: NSNull)
+  id restrictions = snapshot[@"scene"][@"sizeRestrictions"];
+  if ([restrictions isKindOfClass:[NSDictionary class]]) {
+    XCTAssertEqualObjects([NSSet setWithArray:[(NSDictionary *)restrictions allKeys]],
+                          ([NSSet setWithArray:@[ @"minimumSize", @"maximumSize" ]]));
+  } else {
+    XCTAssertNil(window.windowScene.sizeRestrictions);
+  }
   XCTAssertEqualObjects(snapshot[@"screen"][@"scale"], @(screen.scale));
   XCTAssertEqualObjects(snapshot[@"screen"][@"nativeScale"], @(screen.nativeScale));
   XCTAssertEqualObjects(snapshot[@"scene"][@"interfaceOrientation"], @(window.windowScene.interfaceOrientation));
@@ -472,25 +568,239 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
 
   // two snapshots of the same state are equal: no change event without a change
   NSDictionary *again = [ScreenFactsSnapshot snapshotWithProbeView:nil hinge:nil];
-  XCTAssertEqualObjects([ScreenFactsSnapshot comparable:snapshot], [ScreenFactsSnapshot comparable:again]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:snapshot to:again hingeStepDegrees:10.0], @[]);
+}
+
+- (void)testMeasureOfAView {
+  XCTAssertEqualObjects([ScreenFactsSnapshot measure:nil], @{ @"found" : @NO });
+
+  UIWindow *window = [ScreenFactsSnapshot appWindow];
+  UIView *view = [[UIView alloc] initWithFrame:CGRectMake(0, 0, window.bounds.size.width, 40)];
+  view.hidden = YES;
+  NSDictionary *detached = [ScreenFactsSnapshot measure:view];
+  XCTAssertEqualObjects(detached[@"found"], @YES);
+  XCTAssertEqualObjects(detached[@"attached"], @NO);
+  XCTAssertEqualObjects(detached[@"frameInWindow"], [NSNull null]);
+  XCTAssertTrue([NSJSONSerialization isValidJSONObject:detached]);
+
+  // at the top of the window: the safe area of the window is over the top of the view, and over no other side
+  [window addSubview:view];
+  [view layoutIfNeeded];
+  NSDictionary *measure = [ScreenFactsSnapshot measure:view];
+  [view removeFromSuperview];
+  XCTAssertEqualObjects(measure[@"attached"], @YES);
+  XCTAssertEqualObjects(measure[@"frameInWindow"], [ScreenFactsReader rect:CGRectMake(0, 0, window.bounds.size.width, 40)]);
+  XCTAssertEqualObjects(measure[@"windowBounds"], [ScreenFactsReader rect:window.bounds]);
+  XCTAssertEqualObjects(measure[@"safeAreaInsets"], [ScreenFactsReader insets:UIEdgeInsetsMake(window.safeAreaInsets.top, 0, 0, 0)]);
+  XCTAssertEqualObjects(measure[@"frameOnScreen"],
+                        [ScreenFactsReader rect:[window convertRect:CGRectMake(0, 0, window.bounds.size.width, 40)
+                                                  toCoordinateSpace:window.windowScene.screen.coordinateSpace]]);
+  XCTAssertTrue([NSJSONSerialization isValidJSONObject:measure]);
+
+  // the module: a tag that is no tag, or of no view, is "not found"
+  ScreenFactsModule *module = [ScreenFactsModule new];
+  for (id tag in @[ @0, @(-1), @1.5, @"41", @YES, [NSNull null], @{}, @999999999 ]) {
+    __block NSDictionary *answer = nil;
+    [module measureView:tag resolver:^(id result) {
+      answer = result;
+    } rejecter:^(NSString *code, NSString *message, NSError *error) {
+      XCTFail(@"%@", tag);
+    }];
+    XCTAssertEqualObjects(answer, @{ @"found" : @NO }, @"%@", tag);
+  }
 }
 
 - (void)testTraitsOfNil {
   XCTAssertEqualObjects([ScreenFactsSnapshot traits:nil], @{});
 }
 
-- (void)testComparable {
-  NSDictionary *one = @{ @"seq" : @1, @"window" : @{ @"a" : @1 }, @"hinge" : @{ @"status" : @2, @"angle" : @(1.00) } };
-  NSDictionary *two = @{ @"seq" : @9, @"window" : @{ @"a" : @1 }, @"hinge" : @{ @"status" : @2, @"angle" : @(1.04) } };
-  NSDictionary *far = @{ @"seq" : @9, @"window" : @{ @"a" : @1 }, @"hinge" : @{ @"status" : @2, @"angle" : @(1.60) } };
-  NSDictionary *other = @{ @"seq" : @1, @"window" : @{ @"a" : @2 }, @"hinge" : @{ @"status" : @2, @"angle" : @(1.00) } };
-  NSDictionary *none = @{ @"seq" : @1, @"window" : @{ @"a" : @1 }, @"hinge" : [NSNull null] };
-  // the sequence number and a small move of the hinge are no change
-  XCTAssertEqualObjects([ScreenFactsSnapshot comparable:one], [ScreenFactsSnapshot comparable:two]);
-  XCTAssertNotEqualObjects([ScreenFactsSnapshot comparable:one], [ScreenFactsSnapshot comparable:far]);
-  XCTAssertNotEqualObjects([ScreenFactsSnapshot comparable:one], [ScreenFactsSnapshot comparable:other]);
-  XCTAssertNotEqualObjects([ScreenFactsSnapshot comparable:one], [ScreenFactsSnapshot comparable:none]);
-  XCTAssertNil([ScreenFactsSnapshot comparable:one][@"seq"]);
+#pragma mark - change event
+
+static NSDictionary *Facts(NSNumber *window, id hinge) {
+  return @{ @"seq" : @1, @"window" : @{ @"a" : window }, @"traits" : @{ @"b" : @1 }, @"hinge" : hinge ?: [NSNull null] };
+}
+
+static NSDictionary *Hinge(double degrees) {
+  return @{ @"status" : @2, @"angleDegrees" : @(degrees) };
+}
+
+- (ScreenFactsChangeGate *)gate {
+  return [[ScreenFactsChangeGate alloc] initWithMinimumInterval:0.1 settleDelay:0.4 hingeStepDegrees:10.0];
+}
+
+- (void)testChangedGroups {
+  NSDictionary *one = Facts(@1, Hinge(90));
+  // the sequence number and the list of an event are not compared
+  NSMutableDictionary *same = [Facts(@1, Hinge(90)) mutableCopy];
+  same[@"seq"] = @9;
+  same[@"changed"] = @[ @"window" ];
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:same hingeStepDegrees:10.0], @[]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:Facts(@2, Hinge(90)) hingeStepDegrees:10.0], @[ @"window" ]);
+  // no snapshot before: every group, sorted
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:nil to:one hingeStepDegrees:10.0],
+                        (@[ @"hinge", @"traits", @"window" ]));
+  // a group that one side does not have
+  NSMutableDictionary *more = [one mutableCopy];
+  more[@"scene"] = @{};
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:more hingeStepDegrees:10.0], @[ @"scene" ]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:more to:one hingeStepDegrees:10.0], @[ @"scene" ]);
+
+  // the hinge: a move below the step is no change, from the step it is one, in both directions
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:Facts(@1, Hinge(99.9)) hingeStepDegrees:10.0], @[]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:Facts(@1, Hinge(80.1)) hingeStepDegrees:10.0], @[]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:Facts(@1, Hinge(100)) hingeStepDegrees:10.0], @[ @"hinge" ]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:Facts(@1, Hinge(80)) hingeStepDegrees:10.0], @[ @"hinge" ]);
+  // another status, an angle that comes or goes, a hinge that comes or goes: a change
+  NSDictionary *closed = @{ @"status" : @1, @"angleDegrees" : @90 };
+  NSDictionary *noAngle = @{ @"status" : @2, @"angleDegrees" : [NSNull null] };
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:Facts(@1, closed) hingeStepDegrees:10.0], @[ @"hinge" ]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:Facts(@1, noAngle) hingeStepDegrees:10.0], @[ @"hinge" ]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:Facts(@1, noAngle) to:one hingeStepDegrees:10.0], @[ @"hinge" ]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:Facts(@1, noAngle) to:Facts(@1, noAngle) hingeStepDegrees:10.0], @[]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:one to:Facts(@1, nil) hingeStepDegrees:10.0], @[ @"hinge" ]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:Facts(@1, nil) to:one hingeStepDegrees:10.0], @[ @"hinge" ]);
+  XCTAssertEqualObjects([ScreenFactsChangeGate changedGroupsFrom:Facts(@1, nil) to:Facts(@1, nil) hingeStepDegrees:10.0], @[]);
+}
+
+- (void)testGateWithoutAListenerDoesNothing {
+  ScreenFactsChangeGate *gate = [self gate];
+  XCTAssertLessThan([gate signalAt:1.0], 0.0);
+  XCTAssertFalse([gate beginCheckAt:1.0]);
+  XCTAssertFalse([gate planSettle]);
+  XCTAssertFalse([gate beginSettleCheckAt:1.0]);
+  XCTAssertNil([gate eventForSnapshot:Facts(@1, nil)]);
+  XCTAssertEqual(gate.signals, (NSUInteger)1);
+  XCTAssertEqual(gate.checks, (NSUInteger)0);
+  XCTAssertEqual(gate.events, (NSUInteger)0);
+}
+
+- (void)testGateFirstListenerGetsAnEventAndTheSameSnapshotGivesNoSecond {
+  ScreenFactsChangeGate *gate = [self gate];
+  [gate setListening:YES];
+  XCTAssertEqual([gate signalAt:1.0], 0.0);
+  XCTAssertTrue([gate beginCheckAt:1.0]);
+  NSDictionary *event = [gate eventForSnapshot:Facts(@1, nil)];
+  XCTAssertEqualObjects(event[@"changed"], (@[ @"hinge", @"traits", @"window" ]));
+  XCTAssertEqualObjects(event[@"window"], @{ @"a" : @1 });
+  XCTAssertEqualObjects(event[@"seq"], @1);
+
+  // the same facts again (another sequence number): no event
+  NSMutableDictionary *again = [Facts(@1, nil) mutableCopy];
+  again[@"seq"] = @2;
+  XCTAssertNil([gate eventForSnapshot:again]);
+  // a change: an event with the group that changed
+  XCTAssertEqualObjects([gate eventForSnapshot:Facts(@2, nil)][@"changed"], @[ @"window" ]);
+  XCTAssertNil([gate eventForSnapshot:Facts(@2, nil)]);
+  XCTAssertEqual(gate.events, (NSUInteger)2);
+}
+
+- (void)testGateLimitsTheLooks {
+  ScreenFactsChangeGate *gate = [self gate];
+  [gate setListening:YES];
+  // a burst of signals in one moment: one look
+  XCTAssertEqual([gate signalAt:10.0], 0.0);
+  for (int index = 0; index < 50; index++) {
+    XCTAssertLessThan([gate signalAt:10.0], 0.0);
+  }
+  XCTAssertTrue([gate beginCheckAt:10.0]);
+  // a signal just after a look: the next look waits for the rest of the interval
+  XCTAssertEqualWithAccuracy([gate signalAt:10.03], 0.07, 0.0001);
+  XCTAssertLessThan([gate signalAt:10.05], 0.0);
+  XCTAssertTrue([gate beginCheckAt:10.1]);
+  // a signal long after a look: at once
+  XCTAssertEqual([gate signalAt:20.0], 0.0);
+  XCTAssertTrue([gate beginCheckAt:20.0]);
+
+  // a signal at each frame for one second (a window that the user drags): at most one look per interval
+  ScreenFactsChangeGate *dragged = [self gate];
+  [dragged setListening:YES];
+  NSTimeInterval lookAt = -1.0;
+  for (int frame = 0; frame <= 60; frame++) {
+    NSTimeInterval now = 100.0 + frame / 60.0;
+    if (lookAt >= 0.0 && now >= lookAt) {
+      XCTAssertTrue([dragged beginCheckAt:lookAt]);
+      lookAt = -1.0;
+    }
+    NSTimeInterval wait = [dragged signalAt:now];
+    if (wait >= 0.0) {
+      lookAt = now + wait;
+    }
+  }
+  XCTAssertEqual(dragged.signals, (NSUInteger)61);
+  XCTAssertLessThanOrEqual(dragged.checks, (NSUInteger)11);
+  XCTAssertGreaterThanOrEqual(dragged.checks, (NSUInteger)9);
+}
+
+- (void)testGateSettleLookComesOncePerBurst {
+  ScreenFactsChangeGate *gate = [self gate];
+  [gate setListening:YES];
+  XCTAssertEqual(gate.settleDelay, 0.4);
+  XCTAssertEqual([gate signalAt:1.0], 0.0);
+  XCTAssertTrue([gate beginCheckAt:1.0]);
+  XCTAssertTrue([gate planSettle]);
+  // more looks before the settle look runs: no second settle look
+  XCTAssertGreaterThanOrEqual([gate signalAt:1.2], 0.0);
+  XCTAssertTrue([gate beginCheckAt:1.2]);
+  XCTAssertFalse([gate planSettle]);
+  XCTAssertTrue([gate beginSettleCheckAt:1.4]);
+  XCTAssertEqual(gate.checks, (NSUInteger)3);
+  // the settle look counts for the interval too
+  XCTAssertEqualWithAccuracy([gate signalAt:1.45], 0.05, 0.0001);
+  XCTAssertTrue([gate beginCheckAt:1.5]);
+  XCTAssertTrue([gate planSettle]);
+}
+
+- (void)testGateAListenerThatComesAgainGetsAFirstEvent {
+  ScreenFactsChangeGate *gate = [self gate];
+  [gate setListening:YES];
+  XCTAssertNotNil([gate eventForSnapshot:Facts(@1, nil)]);
+  XCTAssertNil([gate eventForSnapshot:Facts(@1, nil)]);
+
+  // the last listener goes: planned looks do nothing
+  XCTAssertEqual([gate signalAt:5.0], 0.0);
+  XCTAssertTrue([gate planSettle]);
+  [gate setListening:NO];
+  XCTAssertFalse([gate beginCheckAt:5.0]);
+  XCTAssertFalse([gate beginSettleCheckAt:5.4]);
+  XCTAssertNil([gate eventForSnapshot:Facts(@2, nil)]);
+
+  // a listener comes again, with the same facts as the last event: a first event with every group
+  [gate setListening:YES];
+  XCTAssertGreaterThanOrEqual([gate signalAt:6.0], 0.0);
+  XCTAssertTrue([gate beginCheckAt:6.0]);
+  XCTAssertEqualObjects([gate eventForSnapshot:Facts(@1, nil)][@"changed"], (@[ @"hinge", @"traits", @"window" ]));
+  XCTAssertNil([gate eventForSnapshot:Facts(@1, nil)]);
+}
+
+- (void)testGateHingeAngleInSteps {
+  ScreenFactsChangeGate *gate = [self gate];
+  [gate setListening:YES];
+  XCTAssertNotNil([gate eventForSnapshot:Facts(@1, Hinge(90))]);
+  // the angle moves around a value: no event (no flood at the edge of a step)
+  for (NSNumber *degrees in @[ @89.9, @90.1, @95, @99.9, @85, @80.1, @90 ]) {
+    XCTAssertNil([gate eventForSnapshot:Facts(@1, Hinge(degrees.doubleValue))], @"%@", degrees);
+  }
+  // a full step from the angle of the last hinge event: one event, and the next step counts from there
+  XCTAssertEqualObjects([gate eventForSnapshot:Facts(@1, Hinge(100))][@"changed"], @[ @"hinge" ]);
+  XCTAssertNil([gate eventForSnapshot:Facts(@1, Hinge(91))]);
+  XCTAssertNil([gate eventForSnapshot:Facts(@1, Hinge(109))]);
+  XCTAssertEqualObjects([gate eventForSnapshot:Facts(@1, Hinge(110))][@"hinge"], Hinge(110));
+
+  // An event for another group has the angle of now, but the hinge still counts from the last hinge event: small
+  // steps add up to a hinge change.
+  NSDictionary *other = [gate eventForSnapshot:Facts(@2, Hinge(116))];
+  XCTAssertEqualObjects(other[@"changed"], @[ @"window" ]);
+  XCTAssertEqualObjects(other[@"hinge"], Hinge(116));
+  XCTAssertNil([gate eventForSnapshot:Facts(@2, Hinge(119))]);
+  XCTAssertEqualObjects([gate eventForSnapshot:Facts(@3, Hinge(120))][@"changed"], (@[ @"hinge", @"window" ]));
+  // a phone that opens from 0 to 180 degrees in steps of 1: 18 events
+  ScreenFactsChangeGate *opening = [self gate];
+  [opening setListening:YES];
+  XCTAssertNotNil([opening eventForSnapshot:Facts(@1, Hinge(0))]);
+  for (int degrees = 1; degrees <= 180; degrees++) {
+    [opening eventForSnapshot:Facts(@1, Hinge(degrees))];
+  }
+  XCTAssertEqual(opening.events, (NSUInteger)19);
 }
 
 #pragma mark - module
@@ -501,6 +811,102 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   XCTAssertFalse([ScreenFactsModule instancesRespondToSelector:@selector(constantsToExport)]);
   XCTAssertEqualObjects(RCTBridgeModuleNameForClass([ScreenFactsModule class]), @"ScreenFactsModule");
   XCTAssertEqualObjects([[ScreenFactsModule new] supportedEvents], @[ @"ScreenFactsChanged" ]);
+}
+
+// The host app of the tests is the real app, started as on a phone. Nothing in it asks for the module: the bridge
+// has no instance of it, the window has no view of it, and nothing is stored.
+- (void)testTheRunningAppHasNoModuleInstance {
+  AppDelegate *delegate = (AppDelegate *)UIApplication.sharedApplication.delegate;
+  // the app is past its start: React Native runs (the tests begin while the app still starts)
+  XCTestExpectation *loaded = [self expectationWithDescription:@"JS runs"];
+  __block int tries = 0;
+  __block __weak void (^weakPoll)(void);
+  void (^poll)(void) = ^{
+    RCTBridge *now = delegate.bridge;
+    if ((now != nil && !now.isLoading) || ++tries > 600) {
+      [loaded fulfill];
+      return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), weakPoll);
+  };
+  weakPoll = poll;
+  poll();
+  [self waitForExpectations:@[ loaded ] timeout:330.0];
+  RCTBridge *bridge = delegate.bridge;
+  XCTAssertNotNil(bridge);
+  XCTAssertFalse(bridge.isLoading);
+  // the first screen of the app comes after the bundle
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:10.0]];
+  NSLog(@"ScreenFactsTest host app: bundle %@, bridge valid %d", bridge.bundleURL, bridge.isValid);
+
+  XCTAssertTrue([bridge moduleIsInitialized:[DeviceUtilsModule class]], @"a module that the app uses has an instance");
+  XCTAssertFalse([bridge moduleIsInitialized:[ScreenFactsModule class]]);
+  UIWindow *window = [ScreenFactsSnapshot appWindow];
+  for (UIView *view in window.subviews) {
+    XCTAssertFalse([NSStringFromClass([view class]) hasPrefix:@"ScreenFacts"], @"%@", [view class]);
+  }
+  XCTAssertNil([[NSUserDefaults standardUserDefaults] objectForKey:@"XamanScreenFactsLayoutRules"]);
+}
+
+- (BOOL)probeViewInWindow {
+  for (UIView *view in [ScreenFactsSnapshot appWindow].subviews) {
+    if ([NSStringFromClass([view class]) isEqualToString:@"ScreenFactsProbeView"]) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
+- (NSDictionary *)statsOf:(ScreenFactsModule *)module {
+  __block NSDictionary *stats = nil;
+  [module getStats:^(id result) {
+    stats = result;
+  } rejecter:^(NSString *code, NSString *message, NSError *error) {
+  }];
+  return stats;
+}
+
+// What the module leaves in the app: a view in the window only while something listens.
+- (void)testModuleLeavesNothingInTheWindowWithoutAListener {
+  ScreenFactsModule *module = [ScreenFactsModule new];
+  XCTAssertFalse([self probeViewInWindow]);
+
+  // one snapshot: the view is there for the snapshot only (the corner radius of the display needs it, iOS 26)
+  __block NSDictionary *snapshot = nil;
+  [module getSnapshot:^(id result) {
+    snapshot = result;
+  } rejecter:^(NSString *code, NSString *message, NSError *error) {
+    XCTFail(@"%@", message);
+  }];
+  XCTAssertEqualObjects(snapshot[@"platform"], @"ios");
+  XCTAssertNotNil(snapshot[@"seq"]);
+  if (@available(iOS 26.0, *)) {
+    XCTAssertTrue([snapshot[@"window"][@"containerCornerRadii"] isKindOfClass:[NSDictionary class]]);
+  }
+  XCTAssertFalse([self probeViewInWindow]);
+  XCTAssertEqualObjects([self statsOf:module][@"probeViewInWindow"], @NO);
+  XCTAssertEqualObjects([self statsOf:module][@"observing"], @NO);
+
+  // a listener: the view is there; the last listener goes: it is gone, and so are the observers
+  BOOL generating = UIDevice.currentDevice.isGeneratingDeviceOrientationNotifications;
+  [module startObserving];
+  XCTAssertTrue([self probeViewInWindow]);
+  XCTAssertEqualObjects([self statsOf:module][@"listening"], @YES);
+  XCTAssertEqualObjects([self statsOf:module][@"observing"], @YES);
+  [module stopObserving];
+  XCTAssertFalse([self probeViewInWindow]);
+  XCTAssertEqualObjects([self statsOf:module][@"listening"], @NO);
+  XCTAssertEqualObjects([self statsOf:module][@"observing"], @NO);
+  XCTAssertEqual(UIDevice.currentDevice.isGeneratingDeviceOrientationNotifications, generating);
+  XCTAssertEqualObjects([self statsOf:module][@"events"], @0);
+
+  // again, then the module ends (a reload of the JS side)
+  [module startObserving];
+  XCTAssertTrue([self probeViewInWindow]);
+  [module invalidate];
+  XCTAssertFalse([self probeViewInWindow]);
+  XCTAssertEqualObjects([self statsOf:module][@"listening"], @NO);
+  XCTAssertEqual(UIDevice.currentDevice.isGeneratingDeviceOrientationNotifications, generating);
 }
 
 #pragma mark - layout rules
@@ -515,10 +921,159 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   UIWindowScene *scene = [ScreenFactsSnapshot appWindow].windowScene;
   CGSize minimum = scene.sizeRestrictions.minimumSize;
   CGSize maximum = scene.sizeRestrictions.maximumSize;
-  XCTAssertFalse([ScreenFactsLayoutRules applySceneSizeRestrictions:scene]);
-  XCTAssertFalse([ScreenFactsLayoutRules applySceneSizeRestrictions:nil]);
+  [ScreenFactsLayoutRules restoreSceneSizeRestrictions:scene];
+  [ScreenFactsLayoutRules applySceneSizeRestrictions:scene];
+  [ScreenFactsLayoutRules restoreSceneSizeRestrictions:nil];
+  [ScreenFactsLayoutRules applySceneSizeRestrictions:nil];
+  [ScreenFactsLayoutRules applyToScenes];
+  [SceneDelegate keepPadWindowSize:scene];
   XCTAssertTrue(CGSizeEqualToSize(scene.sizeRestrictions.minimumSize, minimum));
   XCTAssertTrue(CGSizeEqualToSize(scene.sizeRestrictions.maximumSize, maximum));
+}
+
+#pragma mark layout rules: the bundle that wrote them
+
+// The values belong to the JS bundle that wrote them. Another bundle (an update, a rollback to the bundle of the
+// build), another build of the app, or another device model: they do not apply, and they are removed.
+- (void)testRulesOfAnotherLaunchDoNotApply {
+  NSDictionary *rules = @{
+    @"padShortSideMin" : @0,
+    @"padLayoutSize" : @{ @"width" : @402, @"height" : @874 },
+    @"orientationMask" : @(UIInterfaceOrientationMaskAll),
+    @"sceneMaximumSize" : @{ @"width" : @430, @"height" : @932 },
+  };
+  for (NSString *other in @[
+         @"embedded|600|iPhone18,1",   // the update was rolled back: the bundle of the build runs
+         @"update-b|600|iPhone18,1",   // another update
+         @"update-a|601|iPhone18,1",   // a new build of the app
+         @"update-a|600|iPad16,3",     // a back-up put on another model
+         @"",                          // no identity
+       ]) {
+    [self launch:@"update-a|600|iPhone18,1"];
+    XCTAssertEqualObjects([ScreenFactsLayoutRules set:rules], rules, @"%@", other);
+    XCTAssertEqual([ScreenFactsLayoutRules orientationMask], UIInterfaceOrientationMaskAll);
+    XCTAssertNotNil([_defaults objectForKey:@"XamanScreenFactsLayoutRules"]);
+
+    // the same bundle starts again: the values apply
+    [self launch:@"update-a|600|iPhone18,1"];
+    XCTAssertEqualObjects([ScreenFactsLayoutRules stored], rules, @"%@", other);
+
+    [self launch:other];
+    XCTAssertEqualObjects([ScreenFactsLayoutRules stored], @{}, @"%@", other);
+    XCTAssertEqual([ScreenFactsLayoutRules orientationMask], (UIInterfaceOrientationMask)0, @"%@", other);
+    XCTAssertEqual([ScreenFactsLayoutRules padShortSideMinOr:600.0], 600.0, @"%@", other);
+    CGSize size = CGSizeZero;
+    XCTAssertFalse([ScreenFactsLayoutRules padLayoutSize:&size], @"%@", other);
+    // removed: the first bundle does not get them back at a later start
+    XCTAssertNil([_defaults objectForKey:@"XamanScreenFactsLayoutRules"], @"%@", other);
+    [self launch:@"update-a|600|iPhone18,1"];
+    XCTAssertEqualObjects([ScreenFactsLayoutRules stored], @{}, @"%@", other);
+  }
+}
+
+// The rules run before the app knows which bundle starts (the window size request at scene connect). Nothing of
+// JS applies there, and nothing is removed there.
+- (void)testNothingAppliesBeforeTheLaunchIsKnown {
+  NSDictionary *rules = @{ @"orientationMask" : @(UIInterfaceOrientationMaskAll), @"padShortSideMin" : @0 };
+  XCTAssertEqualObjects([ScreenFactsLayoutRules set:rules], rules);
+  id record = [_defaults objectForKey:@"XamanScreenFactsLayoutRules"];
+
+  [ScreenFactsLayoutRules resetProcessStateForTests];
+  XCTAssertEqualObjects([ScreenFactsLayoutRules stored], @{});
+  XCTAssertEqual([ScreenFactsLayoutRules orientationMask], (UIInterfaceOrientationMask)0);
+  XCTAssertEqual([ScreenFactsLayoutRules padShortSideMinOr:600.0], 600.0);
+  XCTAssertEqualObjects([_defaults objectForKey:@"XamanScreenFactsLayoutRules"], record);
+
+  [ScreenFactsLayoutRules launchIsKnown];
+  XCTAssertEqualObjects([ScreenFactsLayoutRules stored], rules);
+}
+
+// A record without the launch that wrote it (the first form of the store, or something else under the key).
+- (void)testARecordWithoutItsWriterIsNotUsed {
+  NSDictionary *rules = @{ @"orientationMask" : @(UIInterfaceOrientationMaskAll) };
+  for (id record in @[ rules, @{ @"rules" : rules }, @{ @"rules" : rules, @"writer" : @"" }, @{ @"rules" : rules, @"writer" : @42 },
+                       @{ @"writer" : @"update-a|600|iPhone18,1" }, @{ @"rules" : @"text", @"writer" : @"update-a|600|iPhone18,1" } ]) {
+    [_defaults setObject:record forKey:@"XamanScreenFactsLayoutRules"];
+    XCTAssertEqualObjects([ScreenFactsLayoutRules stored], @{}, @"%@", record);
+    XCTAssertEqual([ScreenFactsLayoutRules orientationMask], (UIInterfaceOrientationMask)0, @"%@", record);
+  }
+  [_defaults setObject:rules forKey:@"XamanScreenFactsLayoutRules"];
+  [self launch:@"update-a|600|iPhone18,1"];
+  XCTAssertNil([_defaults objectForKey:@"XamanScreenFactsLayoutRules"]);
+}
+
+- (void)testTheRealLaunchIdentity {
+  [ScreenFactsLayoutRules useLaunchIdentity:nil];
+  NSString *identity = [ScreenFactsLayoutRules launchIdentity];
+  NSArray<NSString *> *parts = [identity componentsSeparatedByString:@"|"];
+  XCTAssertEqual(parts.count, (NSUInteger)3, @"%@", identity);
+  // the bundle of the build (the tests do not run an update), the build number, the hardware
+  XCTAssertEqualObjects(parts[0], @"embedded");
+  XCTAssertEqualObjects(parts[1], [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]);
+  XCTAssertGreaterThan(parts[2].length, (NSUInteger)0);
+}
+
+#pragma mark layout rules: the window size request
+
+// The scene of the host app. The rule of SceneDelegate.m runs with the values of JS, and without them again.
+- (void)testWindowSizeRequestWithValuesFromJS {
+  UIWindowScene *scene = [ScreenFactsSnapshot appWindow].windowScene;
+  UISceneSizeRestrictions *restrictions = scene.sizeRestrictions;
+  if (restrictions == nil) {
+    // this device has no window size request
+    return;
+  }
+  // what the app has without values from JS (the rule of SceneDelegate.m ran at the start)
+  [SceneDelegate keepPadWindowSize:scene];
+  CGSize nativeMinimum = restrictions.minimumSize;
+  CGSize nativeMaximum = restrictions.maximumSize;
+
+  // both sides from JS
+  [ScreenFactsLayoutRules set:@{
+    @"sceneMinimumSize" : @{ @"width" : @320, @"height" : @480 },
+    @"sceneMaximumSize" : @{ @"width" : @500, @"height" : @900 },
+  }];
+  [ScreenFactsLayoutRules applyToScenes];
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, CGSizeMake(320, 480)));
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, CGSizeMake(500, 900)));
+  // the rule runs again (the scene becomes active): the same result
+  [SceneDelegate keepPadWindowSize:scene];
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, CGSizeMake(320, 480)));
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, CGSizeMake(500, 900)));
+
+  // only the maximum from JS: the minimum is the native one again (not the one JS gave before)
+  [ScreenFactsLayoutRules set:@{ @"sceneMaximumSize" : @{ @"width" : @5000, @"height" : @5000 } }];
+  [ScreenFactsLayoutRules applyToScenes];
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, CGSizeMake(5000, 5000)));
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, nativeMinimum));
+
+  // only the minimum from JS: the maximum is the native one again
+  [ScreenFactsLayoutRules set:@{ @"sceneMinimumSize" : @{ @"width" : @100, @"height" : @100 } }];
+  [ScreenFactsLayoutRules applyToScenes];
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, CGSizeMake(100, 100)));
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, nativeMaximum));
+
+  // one side from JS that crosses the other side: the two sides agree afterwards
+  [ScreenFactsLayoutRules set:@{ @"sceneMinimumSize" : @{ @"width" : @9000, @"height" : @9000 } }];
+  [ScreenFactsLayoutRules applyToScenes];
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, CGSizeMake(9000, 9000)));
+  XCTAssertGreaterThanOrEqual(restrictions.maximumSize.width, restrictions.minimumSize.width);
+  XCTAssertGreaterThanOrEqual(restrictions.maximumSize.height, restrictions.minimumSize.height);
+
+  // reset: the native result at once, also on a device without a layout size of its own
+  [ScreenFactsLayoutRules set:@{}];
+  [ScreenFactsLayoutRules applyToScenes];
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, nativeMinimum));
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, nativeMaximum));
+
+  // values of another bundle: the rule gives the native result
+  [ScreenFactsLayoutRules set:@{ @"sceneMaximumSize" : @{ @"width" : @500, @"height" : @900 } }];
+  [ScreenFactsLayoutRules applyToScenes];
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, CGSizeMake(500, 900)));
+  [self launch:@"embedded|600|iPhone18,1"];
+  [ScreenFactsLayoutRules applyToScenes];
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, nativeMinimum));
+  XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, nativeMaximum));
 }
 
 - (void)testStoresOnlyValidValues {
@@ -569,19 +1124,47 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   for (id bad in @[ @0, @1, @3, @31, @32, @64, @(-2), @(2.5), @(NAN), @"30", @YES, [NSNull null] ]) {
     XCTAssertEqualObjects([ScreenFactsLayoutRules validated:@{ @"orientationMask" : bad }], @{}, @"%@", bad);
   }
-  for (NSNumber *good in @[ @2, @4, @8, @16, @6, @24, @26, @30 ]) {
+  // A mask without portrait is not valid: the screens of the app are portrait screens, and UIKit raises an
+  // exception for a screen that has no orientation in common with the app.
+  for (NSNumber *bad in @[ @4, @8, @16, @12, @20, @24, @28 ]) {
+    XCTAssertEqualObjects([ScreenFactsLayoutRules validated:@{ @"orientationMask" : bad }], @{}, @"%@", bad);
+  }
+  for (NSNumber *good in @[ @2, @6, @10, @18, @26, @30 ]) {
     XCTAssertEqualObjects([ScreenFactsLayoutRules validated:@{ @"orientationMask" : good }], @{ @"orientationMask" : good });
   }
+  // a minimum above the maximum (one side is enough) is no size request: both are left out
+  NSDictionary *small = @{ @"width" : @320, @"height" : @480 };
+  NSDictionary *large = @{ @"width" : @500, @"height" : @900 };
+  NSDictionary *wide = @{ @"width" : @600, @"height" : @400 };
+  XCTAssertEqualObjects(([ScreenFactsLayoutRules validated:@{ @"sceneMinimumSize" : large, @"sceneMaximumSize" : small }]), @{});
+  XCTAssertEqualObjects(([ScreenFactsLayoutRules validated:@{ @"sceneMinimumSize" : wide, @"sceneMaximumSize" : large }]), @{});
+  XCTAssertEqualObjects(([ScreenFactsLayoutRules validated:@{ @"sceneMinimumSize" : large, @"sceneMaximumSize" : small,
+                                                              @"padShortSideMin" : @700 }]),
+                        @{ @"padShortSideMin" : @700 });
+  NSDictionary *both = @{ @"sceneMinimumSize" : small, @"sceneMaximumSize" : large };
+  XCTAssertEqualObjects([ScreenFactsLayoutRules validated:both], both);
+  NSDictionary *equal = @{ @"sceneMinimumSize" : large, @"sceneMaximumSize" : large };
+  XCTAssertEqualObjects([ScreenFactsLayoutRules validated:equal], equal);
   for (id bad in @[ @"rules", @42, @[], [NSNull null] ]) {
     XCTAssertEqualObjects([ScreenFactsLayoutRules validated:bad], @{}, @"%@", bad);
     XCTAssertEqualObjects([ScreenFactsLayoutRules set:bad], @{}, @"%@", bad);
   }
   XCTAssertEqualObjects([ScreenFactsLayoutRules validated:nil], @{});
 
-  // a value that got into the store in another way is not used
-  [_defaults setObject:@{ @"padShortSideMin" : @"700", @"orientationMask" : @1, @"padLayoutSize" : @{ @"width" : @1 } }
+  // a value that got into the store in another way is not used, also under the launch of now
+  [_defaults setObject:@{
+    @"writer" : testLaunch,
+    @"rules" : @{
+      @"padShortSideMin" : @"700",
+      @"orientationMask" : @(UIInterfaceOrientationMaskLandscape),
+      @"padLayoutSize" : @{ @"width" : @1 },
+      @"sceneMinimumSize" : @{ @"width" : @500, @"height" : @900 },
+      @"sceneMaximumSize" : @{ @"width" : @320, @"height" : @480 },
+    },
+  }
                 forKey:@"XamanScreenFactsLayoutRules"];
   XCTAssertEqualObjects([ScreenFactsLayoutRules stored], @{});
+  XCTAssertEqual([ScreenFactsLayoutRules orientationMask], (UIInterfaceOrientationMask)0);
   [_defaults setObject:@"not a dictionary" forKey:@"XamanScreenFactsLayoutRules"];
   XCTAssertEqualObjects([ScreenFactsLayoutRules stored], @{});
   XCTAssertEqual([ScreenFactsLayoutRules padShortSideMinOr:600.0], 600.0);
@@ -603,12 +1186,19 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   }
 
   [ScreenFactsLayoutRules set:@{
-    @"orientationMask" : @(UIInterfaceOrientationMaskLandscape),
+    @"orientationMask" : @(UIInterfaceOrientationMaskAllButUpsideDown),
     @"padLayoutSize" : @{ @"width" : @402, @"height" : @874 },
     @"padShortSideMin" : @0,
   }];
   XCTAssertEqual([delegate application:application supportedInterfaceOrientationsForWindow:window],
-                 UIInterfaceOrientationMaskLandscape);
+                 UIInterfaceOrientationMaskAllButUpsideDown);
+  // a mask without portrait is not taken: the rule of AppDelegate.m stays
+  [ScreenFactsLayoutRules set:@{ @"orientationMask" : @(UIInterfaceOrientationMaskLandscape) }];
+  XCTAssertEqual([delegate application:application supportedInterfaceOrientationsForWindow:window], mask);
+  [ScreenFactsLayoutRules set:@{
+    @"padLayoutSize" : @{ @"width" : @402, @"height" : @874 },
+    @"padShortSideMin" : @0,
+  }];
   if (pad) {
     XCTAssertTrue(CGSizeEqualToSize([DeviceUtilsModule padLayoutSize], CGSizeMake(402, 874)));
   } else {

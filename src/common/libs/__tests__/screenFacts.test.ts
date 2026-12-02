@@ -16,11 +16,12 @@ const iosSnapshot = (changes: any = {}): ScreenFactsSnapshot => ({
     unit: 'pt',
     window: {
         bounds: { x: 0, y: 0, width: 402, height: 874 },
+        frameOnScreen: { x: 0, y: 0, width: 402, height: 874 },
         safeAreaInsets: { top: 62, left: 0, bottom: 34, right: 0 },
     },
     screen: {
         bounds: { x: 0, y: 0, width: 402, height: 874 },
-        nativeBounds: { x: 0, y: 0, width: 1206, height: 2622 },
+        nativeBoundsPx: { x: 0, y: 0, width: 1206, height: 2622 },
         scale: 3,
     },
     statusBar: { hidden: false, frame: { x: 0, y: 0, width: 402, height: 62 } },
@@ -31,21 +32,31 @@ const iosSnapshot = (changes: any = {}): ScreenFactsSnapshot => ({
     ...changes,
 });
 
+// the same names, units and forms as iOS for what both have; pixels only under a name that ends in Px
 const androidSnapshot = (changes: any = {}): ScreenFactsSnapshot => ({
     platform: 'android',
     seq: 1,
-    unit: 'px',
+    unit: 'dp',
     density: 2.625,
     window: {
-        bounds: { x: 0, y: 0, width: 1080, height: 2400 },
-        safeAreaInsets: { top: 126, left: 0, bottom: 63, right: 0 },
+        bounds: { x: 0, y: 0, width: 1080 / 2.625, height: 2400 / 2.625 },
+        boundsPx: { x: 0, y: 0, width: 1080, height: 2400 },
+        frameOnScreen: { x: 0, y: 0, width: 1080 / 2.625, height: 2400 / 2.625 },
+        safeAreaInsets: { top: 48, left: 0, bottom: 24, right: 0 },
+        safeAreaInsetsPx: { top: 126, left: 0, bottom: 63, right: 0 },
     },
     screen: {
-        bounds: { x: 0, y: 0, width: 1080, height: 2400 },
-        nativeBounds: { x: 0, y: 0, width: 1080, height: 2400 },
+        bounds: { x: 0, y: 0, width: 1080 / 2.625, height: 2400 / 2.625 },
+        nativeBoundsPx: { x: 0, y: 0, width: 1080, height: 2400 },
         scale: 2.625,
     },
-    statusBar: { hidden: false, height: 126 },
+    statusBar: { hidden: false, frame: { x: 0, y: 0, width: 1080 / 2.625, height: 48 }, heightPx: 126 },
+    insetsPx: {
+        types: {
+            navigationBars: { insetsIgnoringVisibility: { top: 0, left: 0, bottom: 63, right: 0 } },
+            tappableElement: { insetsIgnoringVisibility: { top: 126, left: 0, bottom: 0, right: 0 } },
+        },
+    },
     hinge: null,
     device: { model: 'Pixel 9', systemName: 'Android', systemVersion: '16' },
     ...changes,
@@ -56,10 +67,12 @@ const makeNative = () => ({
     removeListeners: jest.fn(),
     getSnapshot: jest.fn((): Promise<any> => Promise.resolve(iosSnapshot())),
     getSnapshotSync: jest.fn((): any => iosSnapshot()),
-    getRoots: jest.fn((): Promise<any> => Promise.resolve(['screen', 'window', 'device'])),
+    getRoots: jest.fn((): Promise<any> => Promise.resolve(['screen', 'window', 'rootView'])),
     read: jest.fn((): Promise<any> => Promise.resolve({ available: true, value: 3, type: 'd' })),
     getLayoutRules: jest.fn((): Promise<any> => Promise.resolve({ supported: true, stored: {} })),
     setLayoutRules: jest.fn((rules: any): Promise<any> => Promise.resolve({ supported: true, stored: rules })),
+    measureView: jest.fn((): Promise<any> => Promise.resolve({ found: false })),
+    getStats: jest.fn((): Promise<any> => Promise.resolve({ signals: 4, checks: 2, events: 1, checkMilliseconds: 3 })),
 });
 
 const nativeEvent = (snapshot: any) => DeviceEventEmitter.emit(NATIVE_EVENT, snapshot);
@@ -96,7 +109,8 @@ describe('ScreenFacts', () => {
 
                 // the helpers that only work on a snapshot do not touch it either
                 lib.diff(iosSnapshot(), iosSnapshot({ seq: 2 }));
-                lib.toLayoutUnits(iosSnapshot(), { top: 1 });
+                lib.pixelsToLayoutUnits(iosSnapshot(), { top: 1 });
+                lib.androidNavigationModeOf(androidSnapshot());
                 lib.verticalBarEdgeOf(iosSnapshot());
                 expect(getter).not.toHaveBeenCalled();
 
@@ -154,6 +168,8 @@ describe('ScreenFacts', () => {
             const none = { supported: false, stored: {} };
             expect(await ScreenFacts.setLayoutRules({ padShortSideMin: 700 })).toEqual(none);
             expect(await ScreenFacts.resetLayoutRules()).toEqual({ supported: false, stored: {} });
+            expect(await ScreenFacts.measureView(12)).toEqual({ found: false });
+            expect(await ScreenFacts.getStats()).toBeUndefined();
 
             const handler = jest.fn();
             const remove = ScreenFacts.addListener(handler);
@@ -203,13 +219,17 @@ describe('ScreenFacts', () => {
     });
 
     describe('change event', () => {
-        it('calls the handler with each snapshot of the native side', () => {
+        it('calls the handler with each snapshot of the native side, with the groups that changed', () => {
             const handler = jest.fn();
             const remove = ScreenFacts.addListener(handler);
             expect(nativeListeners()).toBe(1);
 
-            const first = iosSnapshot({ seq: 1 });
-            const second = iosSnapshot({ seq: 2, window: { bounds: null, safeAreaInsets: null } });
+            const first = iosSnapshot({ seq: 1, changed: ['device', 'screen', 'window'] });
+            const second = iosSnapshot({
+                seq: 2,
+                window: { bounds: null, frameOnScreen: null, safeAreaInsets: null },
+                changed: ['window'],
+            });
             nativeEvent(first);
             nativeEvent(second);
             expect(handler).toHaveBeenCalledTimes(2);
@@ -223,6 +243,48 @@ describe('ScreenFacts', () => {
             // a second call of the remove function does nothing
             remove();
             expect(nativeListeners()).toBe(0);
+        });
+
+        it('gives an empty `changed` for an event without a valid list', () => {
+            const handler = jest.fn();
+            const remove = ScreenFacts.addListener(handler);
+            nativeEvent(iosSnapshot());
+            nativeEvent(iosSnapshot({ changed: 'window' }));
+            nativeEvent(iosSnapshot({ changed: ['window', 3, null, 'traits'] }));
+            expect(handler.mock.calls.map((call) => call[0].changed)).toEqual([[], [], ['window', 'traits']]);
+            remove();
+        });
+
+        it('calls a listener for groups only when one of its groups changed', () => {
+            const layout = jest.fn();
+            const all = jest.fn();
+            const removeLayout = ScreenFacts.addListener(layout, ['window', 'traits']);
+            const removeAll = ScreenFacts.addListener(all);
+
+            // power, accessibility and the application state are no layout facts
+            nativeEvent(iosSnapshot({ seq: 2, changed: ['process'] }));
+            nativeEvent(iosSnapshot({ seq: 3, changed: ['accessibility', 'application'] }));
+            expect(layout).not.toHaveBeenCalled();
+            expect(all).toHaveBeenCalledTimes(2);
+
+            nativeEvent(iosSnapshot({ seq: 4, changed: ['process', 'window'] }));
+            nativeEvent(iosSnapshot({ seq: 5, changed: ['traits'] }));
+            expect(layout).toHaveBeenCalledTimes(2);
+            expect(layout.mock.calls[0][0].seq).toBe(4);
+            // an event without a list is not for a listener of groups
+            nativeEvent(iosSnapshot({ seq: 6 }));
+            expect(layout).toHaveBeenCalledTimes(2);
+            expect(all).toHaveBeenCalledTimes(5);
+
+            // a list of groups that is not valid: every event
+            const loose = jest.fn();
+            const removeLoose = ScreenFacts.addListener(loose, 'window' as any);
+            nativeEvent(iosSnapshot({ seq: 7, changed: ['process'] }));
+            expect(loose).toHaveBeenCalledTimes(1);
+
+            removeLayout();
+            removeAll();
+            removeLoose();
         });
 
         it('keeps the other listeners when one is removed', () => {
@@ -268,7 +330,7 @@ describe('ScreenFacts', () => {
 
             // a property that has no value now
             native.read.mockResolvedValueOnce({ available: true, type: '@"NSString"' });
-            expect(await ScreenFacts.read('device', 'name')).toEqual({
+            expect(await ScreenFacts.read('screenTraitCollection', 'preferredContentSizeCategory')).toEqual({
                 available: true,
                 value: null,
                 type: '@"NSString"',
@@ -286,6 +348,8 @@ describe('ScreenFacts', () => {
                 'notAProperty',
                 'hasArguments',
                 'unsupportedType',
+                'notPublicApi',
+                'unsupportedOs',
                 'exception',
             ];
             for (const reason of reasons) {
@@ -329,9 +393,9 @@ describe('ScreenFacts', () => {
         });
 
         it('lists the roots', async () => {
-            expect(await ScreenFacts.getRoots()).toEqual(['screen', 'window', 'device']);
-            native.getRoots.mockResolvedValueOnce(['screen', 42, null, 'device']);
-            expect(await ScreenFacts.getRoots()).toEqual(['screen', 'device']);
+            expect(await ScreenFacts.getRoots()).toEqual(['screen', 'window', 'rootView']);
+            native.getRoots.mockResolvedValueOnce(['screen', 42, null, 'rootView']);
+            expect(await ScreenFacts.getRoots()).toEqual(['screen', 'rootView']);
             native.getRoots.mockResolvedValueOnce(null);
             expect(await ScreenFacts.getRoots()).toEqual([]);
         });
@@ -376,6 +440,53 @@ describe('ScreenFacts', () => {
         });
     });
 
+    describe('one view, stats', () => {
+        it('measureView: the answer of the native side, in one form', async () => {
+            const measure = {
+                found: true,
+                attached: true,
+                frameInWindow: { x: 0, y: 791, width: 402, height: 83 },
+                frameOnScreen: { x: 0, y: 791, width: 402, height: 83 },
+                safeAreaInsets: { top: 0, left: 0, bottom: 34, right: 0 },
+                windowBounds: { x: 0, y: 0, width: 402, height: 874 },
+            };
+            native.measureView.mockResolvedValueOnce(measure);
+            expect(await ScreenFacts.measureView(41)).toEqual(measure);
+            expect(native.measureView).toHaveBeenCalledWith(41);
+
+            // a view that is not in a window
+            native.measureView.mockResolvedValueOnce({ found: true, attached: false });
+            expect(await ScreenFacts.measureView(41)).toEqual({
+                found: true,
+                attached: false,
+                frameInWindow: null,
+                frameOnScreen: null,
+                safeAreaInsets: null,
+                windowBounds: null,
+            });
+        });
+
+        it('measureView: no native call for a tag that is not one, { found: false } for a bad answer', async () => {
+            for (const tag of [null, undefined, 0, -1, 1.5, NaN, '41', {}, true] as any[]) {
+                expect(await ScreenFacts.measureView(tag)).toEqual({ found: false });
+            }
+            expect(native.measureView).not.toHaveBeenCalled();
+
+            for (const answer of [null, undefined, 'text', [], {}, { found: 'yes' }, { found: false }]) {
+                native.measureView.mockResolvedValueOnce(answer);
+                expect(await ScreenFacts.measureView(41)).toEqual({ found: false });
+            }
+            native.measureView.mockRejectedValueOnce(new Error('no view'));
+            expect(await ScreenFacts.measureView(41)).toEqual({ found: false });
+        });
+
+        it('getStats: the counters of the native side', async () => {
+            expect(await ScreenFacts.getStats()).toEqual({ signals: 4, checks: 2, events: 1, checkMilliseconds: 3 });
+            native.getStats.mockResolvedValueOnce(null);
+            expect(await ScreenFacts.getStats()).toBeUndefined();
+        });
+    });
+
     describe('helpers', () => {
         it('diff: the paths of what changed, without the sequence number', () => {
             const before = iosSnapshot({ seq: 1 });
@@ -386,10 +497,12 @@ describe('ScreenFacts', () => {
                 seq: 2,
                 window: {
                     bounds: { x: 0, y: 0, width: 874, height: 402 },
+                    frameOnScreen: { x: 0, y: 0, width: 402, height: 874 },
                     safeAreaInsets: { top: 0, left: 62, bottom: 21, right: 62 },
                 },
                 traits: { horizontalSizeClass: 1, verticalSizeClass: 1, verticalBarEdge: 0 },
-                hinge: { status: HingeStatus.fullyOpen, angle: 3.14, unit: 'rad' },
+                hinge: { status: HingeStatus.fullyOpen, angleDegrees: 180 },
+                changed: ['hinge', 'traits', 'window'],
             });
             expect(ScreenFacts.diff(before, turned)).toEqual([
                 'hinge',
@@ -410,36 +523,76 @@ describe('ScreenFacts', () => {
             expect(ScreenFacts.diff(null, undefined)).toEqual(['']);
         });
 
-        it('toLayoutUnits: points stay, pixels become dp', () => {
+        it('has the same unit and form on both platforms for the fields that both have', () => {
             const ios = iosSnapshot();
-            expect(ScreenFacts.unitsPerLayoutUnit(ios)).toBe(1);
-            expect(ScreenFacts.toLayoutUnits(ios, ios.window!.safeAreaInsets)).toEqual({
-                top: 62,
-                left: 0,
-                bottom: 34,
-                right: 0,
+            const android = androidSnapshot();
+            const forms = (snapshot: ScreenFactsSnapshot) => ({
+                bounds: Object.keys(snapshot.window!.bounds!).sort(),
+                frameOnScreen: Object.keys(snapshot.window!.frameOnScreen!).sort(),
+                safeAreaInsets: Object.keys(snapshot.window!.safeAreaInsets!).sort(),
+                screenBounds: Object.keys(snapshot.screen.bounds!).sort(),
+                nativeBoundsPx: Object.keys(snapshot.screen.nativeBoundsPx!).sort(),
+                statusBarFrame: Object.keys(snapshot.statusBar!.frame!).sort(),
+                statusBarHidden: typeof snapshot.statusBar!.hidden,
             });
+            expect(forms(android)).toEqual(forms(ios));
+            // layout units on both: the window is the screen in pixels divided by the scale
+            [ios, android].forEach((snapshot) => {
+                const { scale, nativeBoundsPx, bounds } = snapshot.screen;
+                expect(bounds!.width! * scale!).toBeCloseTo(nativeBoundsPx!.width!);
+                expect(snapshot.window!.safeAreaInsets!.top).toBe(snapshot.statusBar!.frame!.height);
+            });
+        });
+
+        it('pixelsToLayoutUnits: a field in pixels as layout units', () => {
+            const ios = iosSnapshot();
+            expect(ScreenFacts.pixelsPerLayoutUnit(ios)).toBe(3);
+            expect(ScreenFacts.pixelsToLayoutUnits(ios, ios.screen.nativeBoundsPx)).toEqual(ios.screen.bounds);
 
             const android = androidSnapshot();
-            expect(ScreenFacts.unitsPerLayoutUnit(android)).toBe(2.625);
-            expect(ScreenFacts.toLayoutUnits(android, android.window!.safeAreaInsets)).toEqual({
-                top: 48,
-                left: 0,
-                bottom: 24,
-                right: 0,
-            });
-            expect(ScreenFacts.toLayoutUnits(android, { x: 0, y: 0, width: 1080, height: null })).toEqual({
+            expect(ScreenFacts.pixelsPerLayoutUnit(android)).toBe(2.625);
+            expect(ScreenFacts.pixelsToLayoutUnits(android, android.window!.safeAreaInsetsPx)).toEqual(
+                android.window!.safeAreaInsets,
+            );
+            expect(ScreenFacts.pixelsToLayoutUnits(android, { x: 0, y: 0, width: 1080, height: null })).toEqual({
                 x: 0,
                 y: 0,
                 width: 1080 / 2.625,
                 height: null,
             });
-            expect(ScreenFacts.toLayoutUnits(android, null)).toBeNull();
-            expect(ScreenFacts.toLayoutUnits(android, undefined)).toBeUndefined();
-            // a density that is no positive number: the values stay as they are
-            [0, -1, NaN, Infinity, null, undefined, '2'].forEach((density: any) => {
-                expect(ScreenFacts.unitsPerLayoutUnit(androidSnapshot({ density }))).toBe(1);
+            expect(ScreenFacts.pixelsToLayoutUnits(android, null)).toBeNull();
+            expect(ScreenFacts.pixelsToLayoutUnits(android, undefined)).toBeUndefined();
+            // a scale that is no positive number: the values stay as they are
+            [0, -1, NaN, Infinity, null, undefined, '2'].forEach((scale: any) => {
+                const snapshot = androidSnapshot({ screen: { bounds: null, nativeBoundsPx: null, scale } });
+                expect(ScreenFacts.pixelsPerLayoutUnit(snapshot)).toBe(1);
             });
+            expect(ScreenFacts.pixelsPerLayoutUnit(undefined)).toBe(1);
+        });
+
+        it('androidNavigationModeOf: from the insets of the navigation bar', () => {
+            const insets = (bottom: number, left = 0, right = 0) => ({
+                insetsIgnoringVisibility: { top: 0, left, bottom, right },
+            });
+            const mode = (navigationBars: any, tappableElement: any) => {
+                return ScreenFacts.androidNavigationModeOf(
+                    androidSnapshot({ insetsPx: { types: { navigationBars, tappableElement } } }),
+                );
+            };
+            // gesture navigation: the handle area is a navigation bar, but no tappable element
+            expect(ScreenFacts.androidNavigationModeOf(androidSnapshot())).toBe('gesture');
+            expect(mode(insets(63), insets(0))).toBe('gesture');
+            // 3-button navigation: at the bottom, or at a side in landscape
+            expect(mode(insets(126), insets(126))).toBe('buttons');
+            expect(mode(insets(0, 126), insets(0, 126))).toBe('buttons');
+            expect(mode(insets(0, 0, 126), insets(0, 0, 126))).toBe('buttons');
+            // no navigation bar, no insets, another platform
+            expect(mode(insets(0), insets(0))).toBeUndefined();
+            expect(mode(undefined, undefined)).toBeUndefined();
+            expect(mode({ insetsIgnoringVisibility: null }, null)).toBeUndefined();
+            expect(ScreenFacts.androidNavigationModeOf(androidSnapshot({ insetsPx: null }))).toBeUndefined();
+            expect(ScreenFacts.androidNavigationModeOf(iosSnapshot())).toBeUndefined();
+            expect(ScreenFacts.androidNavigationModeOf(undefined)).toBeUndefined();
         });
 
         it('verticalBarEdgeOf: the decision of the native rule, from the raw trait value', () => {

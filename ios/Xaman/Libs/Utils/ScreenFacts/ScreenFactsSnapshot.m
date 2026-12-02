@@ -14,6 +14,13 @@
 
 // API that came with iOS 26 and iOS 27 is called by name: the file then builds with an older SDK too, and a field
 // is NSNull on an OS that does not have the API. Every name here is public API (UIKit headers of the iOS 27.2 SDK).
+// Before each such call the method is checked: it exists, with the return type and the argument types of the header
+// (ScreenFactsReader target:hasMethod:returning:arguments:).
+
+static BOOL Has(id target, SEL selector, const char *returnType, const char *arguments)
+{
+  return [ScreenFactsReader target:target hasMethod:selector returning:returnType arguments:arguments];
+}
 
 #define SFNull [NSNull null]
 
@@ -34,11 +41,8 @@ static id LayoutRegion(NSString *factory, NSUInteger argument)
 {
   Class cls = NSClassFromString(@"UIViewLayoutRegion");
   SEL selector = NSSelectorFromString(factory);
-  if (cls == Nil || ![cls respondsToSelector:selector]) {
-    return nil;
-  }
-  NSMethodSignature *signature = [cls methodSignatureForSelector:selector];
-  if (signature == nil || signature.numberOfArguments != 3 || signature.methodReturnType[0] != '@') {
+  // UIViewLayoutRegionAdaptivityAxis and UIRectEdge: NSInteger / NSUInteger
+  if (cls == Nil || !(Has(cls, selector, "@", "q") || Has(cls, selector, "@", "Q"))) {
     return nil;
   }
   @try {
@@ -52,13 +56,10 @@ static id LayoutRegion(NSString *factory, NSUInteger argument)
 static id InsetsForRegion(UIView *view, id region)
 {
   SEL selector = NSSelectorFromString(@"edgeInsetsForLayoutRegion:");
-  if (view == nil || region == nil || ![view respondsToSelector:selector]) {
+  if (view == nil || region == nil || !Has(view, selector, @encode(UIEdgeInsets), "@")) {
     return SFNull;
   }
   NSMethodSignature *signature = [view methodSignatureForSelector:selector];
-  if (signature == nil || signature.numberOfArguments != 3 || strcmp(signature.methodReturnType, @encode(UIEdgeInsets)) != 0) {
-    return SFNull;
-  }
   @try {
     NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
     invocation.selector = selector;
@@ -124,7 +125,11 @@ static id ReservedRegions(UIView *view, NSString *kindFactory)
   Class kindClass = NSClassFromString(@"UIViewReservedRegionKind");
   SEL kindSelector = NSSelectorFromString(kindFactory);
   SEL selector = NSSelectorFromString(@"reservedRegionsOfKind:options:");
-  if (view == nil || kindClass == Nil || ![kindClass respondsToSelector:kindSelector] || ![view respondsToSelector:selector]) {
+  // + (UIViewReservedRegionKind *)occlusionRegionKind;
+  // - (NSArray<UIViewReservedRegion *> *)reservedRegionsOfKind:(UIViewReservedRegionKind *)kind
+  //                                                      options:(UIViewReservedRegionQueryOptions)options;
+  if (view == nil || kindClass == Nil || !Has(kindClass, kindSelector, "@", "") ||
+      !(Has(view, selector, "@", "@Q") || Has(view, selector, "@", "@q"))) {
     return SFNull;
   }
   @try {
@@ -157,11 +162,8 @@ static id ReservedRegions(UIView *view, NSString *kindFactory)
 static id CornerRadii(UIView *view)
 {
   SEL selector = NSSelectorFromString(@"effectiveRadiusForCorner:");
-  if (view == nil || ![view respondsToSelector:selector]) {
-    return SFNull;
-  }
-  NSMethodSignature *signature = [view methodSignatureForSelector:selector];
-  if (signature == nil || signature.numberOfArguments != 3 || strcmp(signature.methodReturnType, @encode(CGFloat)) != 0) {
+  // - (CGFloat)effectiveRadiusForCorner:(UIRectCorner)corner;
+  if (view == nil || !Has(view, selector, @encode(CGFloat), "Q")) {
     return SFNull;
   }
   NSDictionary<NSString *, NSNumber *> *corners = @{
@@ -202,15 +204,27 @@ static UITabBarController *FindTabBarController(UIViewController *controller, in
   return nil;
 }
 
+// The rectangle of a view (its bounds) in the coordinates of the screen of its window. NSNull without a window.
+static id FrameOnScreen(UIView *view)
+{
+  UIWindow *window = [view isKindOfClass:[UIWindow class]] ? (UIWindow *)view : view.window;
+  UIScreen *screen = window.windowScene.screen ?: window.screen;
+  if (window == nil || screen == nil) {
+    return SFNull;
+  }
+  return [ScreenFactsReader rect:[view convertRect:view.bounds toCoordinateSpace:screen.coordinateSpace]];
+}
+
 static NSDictionary *ViewFacts(UIView *view)
 {
   if (view == nil) {
-    return @{ @"frame" : SFNull, @"frameInWindow" : SFNull, @"safeAreaInsets" : SFNull };
+    return @{ @"frame" : SFNull, @"frameInWindow" : SFNull, @"frameOnScreen" : SFNull, @"safeAreaInsets" : SFNull };
   }
   return @{
     @"frame" : [ScreenFactsReader rect:view.frame],
     // nil = the coordinates of the window
     @"frameInWindow" : view.window != nil ? [ScreenFactsReader rect:[view convertRect:view.bounds toView:nil]] : SFNull,
+    @"frameOnScreen" : FrameOnScreen(view),
     @"safeAreaInsets" : [ScreenFactsReader insets:view.safeAreaInsets],
   };
 }
@@ -298,8 +312,6 @@ static id SceneFacts(UIWindowScene *scene, UIWindow *window)
   // iOS has no safe area for a scene: the safe area is that of a view (see window.safeAreaInsets)
   facts[@"bounds"] = [ScreenFactsReader rect:scene.coordinateSpace.bounds];
   facts[@"interfaceOrientation"] = @(scene.interfaceOrientation);
-  // Mac Catalyst only in the SDK; NSNull where the OS does not answer
-  facts[@"isFullScreen"] = Reader(@"isFullScreen", scene);
 
   facts[@"effectiveGeometry"] = SFNull;
   facts[@"windowingBehaviors"] = SFNull;
@@ -308,9 +320,13 @@ static id SceneFacts(UIWindowScene *scene, UIWindow *window)
     if (geometry != nil) {
       id space = nil;
       SEL spaceSelector = NSSelectorFromString(@"coordinateSpace");
-      if ([geometry respondsToSelector:spaceSelector]) {
-        // iOS 26
-        space = ((id (*)(id, SEL))objc_msgSend)(geometry, spaceSelector);
+      // iOS 26: @property (readonly) id<UICoordinateSpace> coordinateSpace;
+      if (Has(geometry, spaceSelector, "@", "")) {
+        @try {
+          space = ((id (*)(id, SEL))objc_msgSend)(geometry, spaceSelector);
+        } @catch (NSException *exception) {
+          space = nil;
+        }
       }
       facts[@"effectiveGeometry"] = @{
         @"interfaceOrientation" : @(geometry.interfaceOrientation),
@@ -333,7 +349,6 @@ static id SceneFacts(UIWindowScene *scene, UIWindow *window)
   facts[@"sizeRestrictions"] = restrictions == nil ? SFNull : @{
     @"minimumSize" : [ScreenFactsReader size:restrictions.minimumSize],
     @"maximumSize" : [ScreenFactsReader size:restrictions.maximumSize],
-    @"allowsFullScreen" : Reader(@"allowsFullScreen", restrictions),
   };
 
   return facts;
@@ -344,13 +359,15 @@ static NSDictionary *ScreenFacts(UIScreen *screen)
   UIScreenMode *mode = screen.currentMode;
   return @{
     @"bounds" : [ScreenFactsReader rect:screen.bounds],
-    @"nativeBounds" : [ScreenFactsReader rect:screen.nativeBounds],
+    // pixels
+    @"nativeBoundsPx" : [ScreenFactsReader rect:screen.nativeBounds],
     @"scale" : [ScreenFactsReader number:screen.scale],
     @"nativeScale" : [ScreenFactsReader number:screen.nativeScale],
     @"maximumFramesPerSecond" : @(screen.maximumFramesPerSecond),
     @"fixedBounds" : [ScreenFactsReader rect:screen.fixedCoordinateSpace.bounds],
     @"currentMode" : mode == nil ? SFNull : @{
-      @"size" : [ScreenFactsReader size:mode.size],
+      // pixels
+      @"sizePx" : [ScreenFactsReader size:mode.size],
       @"pixelAspectRatio" : [ScreenFactsReader number:mode.pixelAspectRatio],
     },
     @"referenceDisplayModeStatus" : Reader(@"referenceDisplayModeStatus", screen),
@@ -512,7 +529,8 @@ static NSDictionary *VerticalBarFacts(UIWindow *window, UIWindowScene *scene, UI
   id affecting = SFNull;
   id affectingCount = SFNull;
   SEL selector = NSSelectorFromString(@"systemTraitsAffectingVerticalBarEdge");
-  if ([UITraitCollection respondsToSelector:selector]) {
+  // iOS 27.1: @property (class, readonly) NSArray<UITrait> *systemTraitsAffectingVerticalBarEdge;
+  if (Has([UITraitCollection class], selector, "@", "")) {
     @try {
       id traits = ((id (*)(Class, SEL))objc_msgSend)([UITraitCollection class], selector);
       affecting = TraitNames(traits);
@@ -538,12 +556,13 @@ static id HingeFacts(id hinge)
   if (hinge == nil) {
     return SFNull;
   }
+  // UIHinge.angle is in radians; the snapshot has degrees on both platforms
+  id radians = Reader(@"angle", hinge);
   return @{
     // UIHingeStatus: 0 unknown, 1 closed, 2 partially open, 3 fully open
     @"status" : Reader(@"status", hinge),
-    // radians
-    @"angle" : Reader(@"angle", hinge),
-    @"unit" : @"rad",
+    @"angleDegrees" : [radians isKindOfClass:[NSNumber class]]
+        ? [ScreenFactsReader number:[(NSNumber *)radians doubleValue] * 180.0 / M_PI] : SFNull,
   };
 }
 
@@ -615,6 +634,8 @@ static NSDictionary *LayoutRulesFacts(void)
     windowFacts = @{
       @"bounds" : [ScreenFactsReader rect:window.bounds],
       @"frame" : [ScreenFactsReader rect:window.frame],
+      // the window in the coordinates of its screen
+      @"frameOnScreen" : FrameOnScreen(window),
       @"safeAreaInsets" : [ScreenFactsReader insets:window.safeAreaInsets],
       @"layoutMargins" : [ScreenFactsReader insets:window.layoutMargins],
       @"isKeyWindow" : @(window.isKeyWindow),
@@ -658,15 +679,15 @@ static NSDictionary *LayoutRulesFacts(void)
 
 + (NSArray<NSString *> *)roots
 {
+  // only objects of the screen, the window, the scene, the traits and the views
   return @[
     @"screen", @"screenMode", @"window", @"keyWindow", @"windowScene", @"sceneGeometry", @"sizeRestrictions",
     @"windowingBehaviors", @"statusBarManager", @"traitCollection", @"sceneTraitCollection", @"screenTraitCollection",
-    @"rootViewController", @"rootView", @"tabBarController", @"tabBar", @"hinge", @"device", @"processInfo",
-    @"application",
+    @"rootView", @"tabBar",
   ];
 }
 
-+ (id)objectForRoot:(id)root hinge:(id)hinge known:(BOOL *)known
++ (id)objectForRoot:(id)root known:(BOOL *)known
 {
   *known = [root isKindOfClass:[NSString class]] && [[self roots] containsObject:root];
   if (!*known) {
@@ -694,29 +715,26 @@ static NSDictionary *LayoutRulesFacts(void)
   if ([name isEqualToString:@"traitCollection"]) return window.traitCollection;
   if ([name isEqualToString:@"sceneTraitCollection"]) return scene.traitCollection;
   if ([name isEqualToString:@"screenTraitCollection"]) return screen.traitCollection;
-  if ([name isEqualToString:@"rootViewController"]) return window.rootViewController;
   if ([name isEqualToString:@"rootView"]) return window.rootViewController.viewIfLoaded;
-  if ([name isEqualToString:@"tabBarController"]) return FindTabBarController(window.rootViewController, 0);
   if ([name isEqualToString:@"tabBar"]) return FindTabBarController(window.rootViewController, 0).tabBar;
-  if ([name isEqualToString:@"hinge"]) return hinge;
-  if ([name isEqualToString:@"device"]) return UIDevice.currentDevice;
-  if ([name isEqualToString:@"processInfo"]) return NSProcessInfo.processInfo;
-  if ([name isEqualToString:@"application"]) return UIApplication.sharedApplication;
   return nil;
 }
 
-+ (NSDictionary *)comparable:(NSDictionary *)snapshot
++ (NSDictionary *)measure:(UIView *)view
 {
-  NSMutableDictionary *comparable = [snapshot mutableCopy];
-  [comparable removeObjectForKey:@"seq"];
-  NSDictionary *hinge = [snapshot[@"hinge"] isKindOfClass:[NSDictionary class]] ? snapshot[@"hinge"] : nil;
-  if ([hinge[@"angle"] isKindOfClass:[NSNumber class]]) {
-    NSMutableDictionary *stepped = [hinge mutableCopy];
-    double degrees = [hinge[@"angle"] doubleValue] * 180.0 / M_PI;
-    stepped[@"angle"] = @(floor(degrees / 10.0));
-    comparable[@"hinge"] = stepped;
+  if (view == nil) {
+    return @{ @"found" : @NO };
   }
-  return comparable;
+  UIWindow *window = view.window;
+  return @{
+    @"found" : @YES,
+    @"attached" : window != nil ? @YES : @NO,
+    @"frameInWindow" : window != nil ? [ScreenFactsReader rect:[view convertRect:view.bounds toView:nil]] : SFNull,
+    @"frameOnScreen" : FrameOnScreen(view),
+    // the part of the view on each side that the safe area of the window covers
+    @"safeAreaInsets" : [ScreenFactsReader insets:view.safeAreaInsets],
+    @"windowBounds" : window != nil ? [ScreenFactsReader rect:window.bounds] : SFNull,
+  };
 }
 
 @end
