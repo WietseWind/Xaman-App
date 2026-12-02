@@ -145,9 +145,10 @@ describe('App start, datastore of a newer version of the app', () => {
         launch();
         await flush();
 
-        // the one screen, registered by itself, with the versions
-        expect(Navigation.registerComponent).toHaveBeenCalledTimes(1);
-        expect((Navigation.registerComponent as jest.Mock).mock.calls[0][0]).toBe('app.global.UpdateRequired');
+        // the one screen, registered by itself (after the empty place for its name), with the versions
+        const registered = (Navigation.registerComponent as jest.Mock).mock.calls;
+        expect(registered.map(([name]) => name)).toEqual(['app.global.UpdateRequired', 'app.global.UpdateRequired']);
+        expect(registered[1][1]()).toEqual({ screenName: 'app.global.UpdateRequired' });
         expect(Navigator.startUpdateRequired).toHaveBeenCalledWith({ fileSchemaVersion: 24, codeSchemaVersion: 23 });
 
         // the language of the device and the colours of the system: the saved choices are in the datastore
@@ -221,6 +222,21 @@ describe('App start, datastore of a newer version of the app', () => {
         expect(buttons).toBeUndefined();
         expect(mockedServices.UpdateService.onUpdateRequired).toHaveBeenCalledTimes(1);
         expect(mockWipe).not.toHaveBeenCalled();
+    });
+});
+
+describe('App start, the name of the update-needed screen', () => {
+    // Android starts the old root screen again after a restart into an update
+    it('is known at once in every start, with nothing to show', () => {
+        Application.run();
+
+        // before the launch event, so before the datastore and before any other screen
+        const registered = (Navigation.registerComponent as jest.Mock).mock.calls;
+        expect(registered).toHaveLength(1);
+        expect(registered[0][0]).toBe('app.global.UpdateRequired');
+        const Empty = registered[0][1]();
+        expect(Empty()).toBeNull();
+        expect(mockInitialize).not.toHaveBeenCalled();
     });
 });
 

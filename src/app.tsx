@@ -10,7 +10,7 @@ import messaging from '@react-native-firebase/messaging';
 import { Navigation } from 'react-native-navigation';
 
 // constants
-import { ErrorMessages } from '@common/constants';
+import { AppScreens, ErrorMessages } from '@common/constants';
 
 // helpers
 import { Prompt } from '@common/helpers/interface';
@@ -64,6 +64,13 @@ class Application {
     }
 
     run() {
+        // The name of the update-needed screen is known from the first moment of every start, with nothing to
+        // show. After the app restarts itself into a new update from that screen (Updates.reloadAsync), Android
+        // starts the root screen that was up once more in the new JS context, before the app has registered a
+        // screen: a name that is not known there stops the app. The screen itself is registered when it is
+        // needed (showUpdateRequired).
+        Navigation.registerComponent(AppScreens.Global.UpdateRequired, () => () => null);
+
         // Listen for app launched event
         Navigation.events().registerAppLaunchedListener(() => {
             // start the app

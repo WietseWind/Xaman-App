@@ -152,6 +152,10 @@ takes that update again on this device. Launches of the bundle of the store buil
 - The app restarts by itself only into an update that is new on the device: one restart per update at most. An
   update that comes and still can not open the datastore shows the screen again and does not restart again.
 - A rollback directive is taken as always (it applies on the next start), but it never restarts the app.
+- The restart is `Updates.reloadAsync`. It is not a launch for the watchdog (that counts process starts). On Android
+  the navigation library starts the root screen that was up once more in the new JS context, before the app has
+  registered a screen, so the name of the update-needed screen is registered (empty) at the first moment of every
+  start (`Application.run`).
 - The watchdog can cause the state: an update that raised the schema version and then did not get healthy is
   reverted on that device, and the device then needs another update (the reverted one is refused there). This is
   the reason for rule 2.
