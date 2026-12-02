@@ -13,12 +13,13 @@
 
 static NSString *const kNFCTransportEvent = @"NFCTransportEvent";
 
-@implementation NFCTransportModule {
+@implementation XamanNFCTransportModule {
   BOOL _hasListeners;
   BOOL _attached;
 }
 
-RCT_EXPORT_MODULE();
+// The JS name. The class name has the prefix of the app: `NFC` is the prefix of Core NFC.
+RCT_EXPORT_MODULE(NFCTransportModule);
 
 + (BOOL)requiresMainQueueSetup {
   return NO;
@@ -40,7 +41,7 @@ RCT_EXPORT_MODULE();
   // a reload: end the session of this module instance. Do not make the transport object for it.
   if (_attached) {
     _attached = NO;
-    [[NFCTransport shared] detach];
+    [[XamanNFCTransport shared] detachWithOwner:self];
   }
   [super invalidate];
 }
@@ -62,13 +63,13 @@ RCT_EXPORT_MODULE();
   return [bridge moduleForName:@"RNTangemSdk" lazilyLoadIfNecessary:NO] ?: [NSNull null];
 }
 
-- (NFCTransport *)transport {
-  NFCTransport *transport = [NFCTransport shared];
+- (XamanNFCTransport *)transport {
+  XamanNFCTransport *transport = [XamanNFCTransport shared];
   if (!_attached) {
     _attached = YES;
-    __weak NFCTransportModule *weakSelf = self;
-    [transport attachWithEventSink:^(NSDictionary<NSString *, id> *event) {
-      NFCTransportModule *strongSelf = weakSelf;
+    __weak XamanNFCTransportModule *weakSelf = self;
+    [transport attachWithOwner:self eventSink:^(NSDictionary<NSString *, id> *event) {
+      XamanNFCTransportModule *strongSelf = weakSelf;
       if (strongSelf != nil && strongSelf->_hasListeners) {
         [strongSelf sendEventWithName:kNFCTransportEvent body:event];
       }

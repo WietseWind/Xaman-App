@@ -82,6 +82,25 @@ public final class NFCTransportApdu {
         return null;
     }
 
+    /**
+     * The rules for one NDEF record, the same in JS (checkedRecords) and on iOS (NFCTransportNdef):
+     * type name format 0 to 5 (6 "unchanged" is for a chunk and 7 is reserved: not a record of its own);
+     * format 0 (empty) has no type, id or payload; format 5 (unknown) has no type; type and id have 255
+     * bytes at most.
+     */
+    public static boolean isNdefRecord(int tnf, int typeLength, int idLength, int payloadLength) {
+        if (tnf < 0 || tnf > 5 || typeLength > 255 || idLength > 255) {
+            return false;
+        }
+        if (tnf == 0) {
+            return typeLength == 0 && idLength == 0 && payloadLength == 0;
+        }
+        if (tnf == 5) {
+            return typeLength == 0;
+        }
+        return true;
+    }
+
     /** Bytes of a hex string (upper or lower case, no separators); null when the text is not hex. */
     @Nullable
     public static byte[] fromHex(@Nullable String hex) {

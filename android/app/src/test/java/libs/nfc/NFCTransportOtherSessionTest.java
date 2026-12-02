@@ -6,11 +6,14 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+
 /**
  * JVM tests (no device): ./gradlew :app:testDebugUnitTest --tests 'libs.nfc.*'
  * The objects here have the field of the real RNTangemSdkModule (a private Kotlin `var sessionStarted`
- * is a private boolean field). That the real class in a Release build has it is checked on a device:
- * docs/nfc-transport.md.
+ * is a private boolean field); theRealTangemModuleHasTheField checks the real class of this build.
+ * That the look reads the field in a Release (R8) build is checked with a probe: docs/nfc-transport.md.
  */
 public class NFCTransportOtherSessionTest {
     private static class TangemLike {
@@ -79,10 +82,44 @@ public class NFCTransportOtherSessionTest {
         assertFalse(otherType.isTangem());
     }
 
+    /**
+     * The real module class of this build (tangem-sdk-react-native, with the patch of this repository):
+     * a rename of the class or of the field fails here. An object of the class needs a React context,
+     * so the field is checked on the class.
+     */
     @Test
-    public void theNamesOfTheRealModule() {
+    public void theRealTangemModuleHasTheField() throws Exception {
+        Class<?> module = Class.forName(NFCTransportOtherSession.TANGEM_MODULE_CLASS);
+        Field field = module.getDeclaredField(NFCTransportOtherSession.TANGEM_MODULE_FIELD);
+        assertEquals(boolean.class, field.getType());
+        assertFalse(Modifier.isStatic(field.getModifiers()));
+
+        // the name that React Native knows the module by: getName() of the class returns this text
+        boolean found = false;
+        for (java.lang.reflect.Method method : module.getDeclaredMethods()) {
+            if (method.getName().equals("getName") && method.getParameterTypes().length == 0) {
+                found = true;
+            }
+        }
+        assertTrue(found);
         assertEquals("RNTangemSdk", NFCTransportOtherSession.TANGEM_MODULE_NAME);
-        assertEquals("com.tangem.RNTangemSdk.RNTangemSdkModule", NFCTransportOtherSession.TANGEM_MODULE_CLASS);
-        assertEquals("sessionStarted", NFCTransportOtherSession.TANGEM_MODULE_FIELD);
+    }
+
+    /** The look is done before every exchange: it must cost nothing that counts. */
+    @Test
+    public void theLookIsCheap() {
+        TangemLike module = new TangemLike(true);
+        long started = System.nanoTime();
+        int tangem = 0;
+        for (int i = 0; i < 100000; i++) {
+            if (NFCTransportOtherSession.of(module).isTangem()) {
+                tangem++;
+            }
+        }
+        long micros = (System.nanoTime() - started) / 1000;
+        assertEquals(100000, tangem);
+        System.out.println("NFCTransportOtherSession.of: 100000 looks in " + micros + " microseconds");
+        // 100000 looks in less than 2 seconds: less than 20 microseconds for one
+        assertTrue("100000 looks took " + micros + " microseconds", micros < 2000000);
     }
 }

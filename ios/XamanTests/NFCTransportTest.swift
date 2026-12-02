@@ -262,6 +262,17 @@ class NFCTransportTest: XCTestCase {
     XCTAssertNil(NFCTransportNdef.payloads(["text"]))
     XCTAssertNil(NFCTransportNdef.payloads([["type": "55", "payload": "00"]]))
     XCTAssertNil(NFCTransportNdef.payloads([["tnf": 7, "type": "", "id": "", "payload": ""]]))
+    // "unchanged" is for a chunk, not for a record of its own
+    XCTAssertNil(NFCTransportNdef.payloads([["tnf": 6, "type": "", "id": "", "payload": "00"]]))
+    // an empty record has no type, id or payload
+    XCTAssertNil(NFCTransportNdef.payloads([["tnf": 0, "type": "", "id": "", "payload": "00"]]))
+    XCTAssertNil(NFCTransportNdef.payloads([["tnf": 0, "type": "55", "id": "", "payload": ""]]))
+    // a record of unknown type has no type
+    XCTAssertNil(NFCTransportNdef.payloads([["tnf": 5, "type": "55", "id": "", "payload": "00"]]))
+    // a value that is not text
+    XCTAssertNil(NFCTransportNdef.payloads([["tnf": 1, "type": 55, "id": "", "payload": ""]]))
+    XCTAssertNil(NFCTransportNdef.payloads([["tnf": 1, "type": "55", "id": "", "payload": ["00"]]]))
+    XCTAssertNil(NFCTransportNdef.payloads([["tnf": "1", "type": "55", "id": "", "payload": ""]]))
     XCTAssertNil(NFCTransportNdef.payloads([["tnf": -1, "type": "", "id": "", "payload": ""]]))
     XCTAssertNil(NFCTransportNdef.payloads([["tnf": 1.5, "type": "55", "id": "", "payload": ""]]))
     XCTAssertNil(NFCTransportNdef.payloads([["tnf": 1, "type": "5", "id": "", "payload": ""]]))
@@ -272,6 +283,31 @@ class NFCTransportTest: XCTestCase {
       ["tnf": 1, "type": "55", "id": "", "payload": "00"],
       ["tnf": 1, "type": "55", "id": "", "payload": "0"],
     ]))
+  }
+
+  /// The same answers as Android (NFCTransportApduTest.ndefRecordRules) and JS (nfcTransport.test.ts).
+  func testNdefRecordRules() {
+    // no key and null are "empty"
+    XCTAssertEqual(NFCTransportNdef.payloads([["tnf": 0]])?.count, 1)
+    XCTAssertEqual(NFCTransportNdef.payloads([["tnf": 0, "type": NSNull(), "id": NSNull(), "payload": NSNull()]])?.count, 1)
+    XCTAssertEqual(NFCTransportNdef.payloads([["tnf": 1, "type": "55", "id": NSNull(), "payload": "00"]])?.count, 1)
+    XCTAssertEqual(NFCTransportNdef.payloads([["tnf": 5, "payload": "00"]])?.first?.typeNameFormat, .unknown)
+    XCTAssertEqual(NFCTransportNdef.payloads([["tnf": 5, "id": "01", "payload": "00"]])?.count, 1)
+    for tnf in 1...4 {
+      XCTAssertEqual(NFCTransportNdef.payloads([["tnf": tnf, "type": "55", "id": "01", "payload": "00"]])?.count, 1, "\(tnf)")
+      XCTAssertEqual(NFCTransportNdef.payloads([["tnf": tnf]])?.count, 1, "\(tnf)")
+    }
+
+    XCTAssertTrue(NFCTransportNdef.isRecord(tnf: 0, typeLength: 0, idLength: 0, payloadLength: 0))
+    XCTAssertFalse(NFCTransportNdef.isRecord(tnf: 0, typeLength: 0, idLength: 1, payloadLength: 0))
+    XCTAssertTrue(NFCTransportNdef.isRecord(tnf: 1, typeLength: 255, idLength: 255, payloadLength: 70000))
+    XCTAssertFalse(NFCTransportNdef.isRecord(tnf: 1, typeLength: 256, idLength: 0, payloadLength: 0))
+    XCTAssertFalse(NFCTransportNdef.isRecord(tnf: 1, typeLength: 0, idLength: 256, payloadLength: 0))
+    XCTAssertTrue(NFCTransportNdef.isRecord(tnf: 5, typeLength: 0, idLength: 3, payloadLength: 9))
+    XCTAssertFalse(NFCTransportNdef.isRecord(tnf: 5, typeLength: 1, idLength: 0, payloadLength: 0))
+    XCTAssertFalse(NFCTransportNdef.isRecord(tnf: 6, typeLength: 0, idLength: 0, payloadLength: 0))
+    XCTAssertFalse(NFCTransportNdef.isRecord(tnf: 7, typeLength: 0, idLength: 0, payloadLength: 0))
+    XCTAssertFalse(NFCTransportNdef.isRecord(tnf: -1, typeLength: 0, idLength: 0, payloadLength: 0))
   }
 
   func testNdefStatusNames() {
@@ -445,11 +481,46 @@ class NFCTransportTest: XCTestCase {
     XCTAssertEqual(after.detail, "noCardSession")
   }
 
+  // MARK: - Names and owner
+
+  /// The Objective-C class names start with the name of the app (`NFC` is the prefix of Core NFC); the JS
+  /// name of the module stays NFCTransportModule.
+  func testTheObjectiveCNames() throws {
+    XCTAssertNotNil(NSClassFromString("XamanNFCTransport"))
+    XCTAssertNil(NSClassFromString("NFCTransport"))
+    XCTAssertNil(NSClassFromString("NFCTransportModule"))
+    let moduleClass = try XCTUnwrap(NSClassFromString("XamanNFCTransportModule") as? NSObject.Type)
+    let name = moduleClass.perform(NSSelectorFromString("moduleName"))?.takeUnretainedValue() as? String
+    XCTAssertEqual(name, "NFCTransportModule")
+  }
+
+  /// A module object that goes away after a newer one was attached (a reload) does not take the events and
+  /// the Tangem look away from the newer one.
+  func testOnlyTheAttachedOwnerCanDetach() {
+    let transport = XamanNFCTransport.shared
+    let older = NSObject()
+    let newer = NSObject()
+    let module = LikeTangemModule()
+    let session = LikeCardSession()
+    session.state = .active
+    module.makeSdk().set(session)
+
+    transport.attach(owner: older, eventSink: { _ in }, tangemModuleProvider: { return nil })
+    transport.attach(owner: newer, eventSink: { _ in }, tangemModuleProvider: { return module })
+
+    XCTAssertFalse(transport.detach(owner: older))
+    XCTAssertEqual(run("getStatus") { transport.getStatus($0) }.result?["otherSessionDetail"] as? String, "active")
+
+    XCTAssertTrue(transport.detach(owner: newer))
+    XCTAssertEqual(run("getStatus") { transport.getStatus($0) }.result?["otherSessionDetail"] as? String, "moduleNotReadable")
+    XCTAssertFalse(transport.detach(owner: newer))
+  }
+
   // MARK: - The module on a device that cannot read tags (the simulator)
 
   private typealias Outcome = (result: [String: Any]?, code: String?, facts: [String: Any]?)
 
-  private func run(_ name: String, _ call: (@escaping NFCTransport.Completion) -> Void) -> Outcome {
+  private func run(_ name: String, _ call: (@escaping XamanNFCTransport.Completion) -> Void) -> Outcome {
     let done = expectation(description: name)
     var outcome: Outcome = (nil, nil, nil)
     call { result, code, _, facts in
@@ -462,8 +533,8 @@ class NFCTransportTest: XCTestCase {
 
   func testTheModuleWithoutAReader() throws {
     try XCTSkipIf(NFCTagReaderSession.readingAvailable, "this device can read tags")
-    let transport = NFCTransport.shared
-    transport.attach(eventSink: { _ in }, tangemModuleProvider: { return nil })
+    let transport = XamanNFCTransport.shared
+    transport.attach(owner: self, eventSink: { _ in }, tangemModuleProvider: { return nil })
 
     let status = run("getStatus") { transport.getStatus($0) }
     XCTAssertEqual(status.result?["supported"] as? Bool, false)
@@ -503,16 +574,16 @@ class NFCTransportTest: XCTestCase {
     let end = run("endSession") { transport.endSession([:], completion: $0) }
     XCTAssertEqual(end.result?["ended"] as? Bool, false)
 
-    transport.detach()
+    transport.detach(owner: self)
   }
 
   func testTheModuleRefusesWhenTheTangemSdkHasASession() throws {
-    let transport = NFCTransport.shared
+    let transport = XamanNFCTransport.shared
     let module = LikeTangemModule()
     let session = LikeCardSession()
     session.state = .active
     module.makeSdk().set(session)
-    transport.attach(eventSink: { _ in }, tangemModuleProvider: { return module })
+    transport.attach(owner: self, eventSink: { _ in }, tangemModuleProvider: { return module })
 
     let status = run("getStatus") { transport.getStatus($0) }
     XCTAssertEqual(status.result?["otherSession"] as? String, "tangem")
@@ -534,15 +605,15 @@ class NFCTransportTest: XCTestCase {
       _ = run("endSession") { transport.endSession([:], completion: $0) }
     }
 
-    transport.detach()
+    transport.detach(owner: self)
   }
 
   func testPollValuesThatThisBuildCannotUse() throws {
     try XCTSkipIf(NFCTagReaderSession.readingAvailable, "this device can read tags")
     // on the simulator "not supported" comes first; the poll check itself is in testPollingOptions
-    let transport = NFCTransport.shared
-    transport.attach(eventSink: { _ in }, tangemModuleProvider: { return nil })
+    let transport = XamanNFCTransport.shared
+    transport.attach(owner: self, eventSink: { _ in }, tangemModuleProvider: { return nil })
     XCTAssertEqual(run("startSession") { transport.startSession(["poll": ["iso18092"]], completion: $0) }.code, "NOT_SUPPORTED")
-    transport.detach()
+    transport.detach(owner: self)
   }
 }

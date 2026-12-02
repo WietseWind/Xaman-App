@@ -9,6 +9,7 @@ import android.nfc.tech.IsoDep;
 import android.nfc.tech.Ndef;
 import android.nfc.tech.NdefFormatable;
 import android.nfc.tech.NfcA;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -26,6 +27,7 @@ import com.facebook.react.bridge.ReadableType;
 import com.facebook.react.bridge.UiThreadUtil;
 import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
+import com.facebook.react.common.LifecycleState;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
 
 import java.lang.ref.WeakReference;
@@ -33,6 +35,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * NFC for JS: one reader mode session, command APDUs (ISO 7816-4, IsoDep) and NDEF.
@@ -48,11 +52,15 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
 
     private static final String EVENT = "NFCTransportEvent";
     private static final int DEFAULT_TIMEOUT_MS = 10000;
+    private static final int MAX_TIMEOUT_MS = 600000;
+    // the blocking call holds the JS thread: its time limit is short
+    private static final int DEFAULT_SYNC_TIMEOUT_MS = 3000;
+    private static final int MAX_SYNC_TIMEOUT_MS = 10000;
 
     // state
     private final Object lock = new Object();
     // one exchange with the tag at a time
-    private final Object ioLock = new Object();
+    private final ReentrantLock ioLock = new ReentrantLock();
 
     private int sessionCounter = 0;
     private int sessionId = 0;
@@ -60,6 +68,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
     private WeakReference<Activity> sessionActivity = new WeakReference<>(null);
     private int readerFlags = 0;
     private int timeoutMs = DEFAULT_TIMEOUT_MS;
+    private int syncTimeoutMs = DEFAULT_SYNC_TIMEOUT_MS;
     @Nullable
     private Tag tag;
     @Nullable
@@ -81,7 +90,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
 
     @Override
     public void invalidate() {
-        endSession("app", null);
+        endSession(NFCTransportSessionEnd.APP, null);
         synchronized (lock) {
             if (io != null) {
                 io.shutdown();
@@ -106,6 +115,11 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
     public void getStatus(Promise promise) {
         NfcAdapter adapter = NfcAdapter.getDefaultAdapter(getReactApplicationContext());
         NFCTransportOtherSession other = otherSession();
+        // the Tangem SDK took the reader: this is where JS, which asks for the status while it waits for a
+        // tag, gets the sessionEnded event
+        if (other.isTangem()) {
+            endSession(NFCTransportSessionEnd.OTHER_SESSION, null);
+        }
 
         WritableMap status = Arguments.createMap();
         status.putBoolean("supported", adapter != null);
@@ -118,7 +132,9 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
                 status.putNull("sessionId");
             }
             status.putBoolean("tagConnected", tag != null);
-            status.putBoolean("tagAvailable", isoDep != null && isoDep.isConnected());
+            // false: the connection to the tag is closed (IsoDep). A tag that left the field is known after
+            // the next exchange only.
+            status.putBoolean("tagAvailable", tag != null && (isoDep == null || isoDep.isConnected()));
             if (tagInfo != null) {
                 status.putMap("tag", toWritable(tagInfo));
             } else {
@@ -127,6 +143,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         }
         status.putString("otherSession", other.state);
         status.putString("otherSessionDetail", other.detail);
+        status.putString("lifecycle", getReactApplicationContext().getLifecycleState().name());
         promise.resolve(status);
     }
 
@@ -228,7 +245,11 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
 
         int timeout = DEFAULT_TIMEOUT_MS;
         if (options != null && options.hasKey("timeoutMs") && options.getType("timeoutMs") == ReadableType.Number) {
-            timeout = Math.max(100, Math.min(600000, (int) options.getDouble("timeoutMs")));
+            timeout = Math.max(100, Math.min(MAX_TIMEOUT_MS, (int) options.getDouble("timeoutMs")));
+        }
+        int syncTimeout = DEFAULT_SYNC_TIMEOUT_MS;
+        if (options != null && options.hasKey("syncTimeoutMs") && options.getType("syncTimeoutMs") == ReadableType.Number) {
+            syncTimeout = Math.max(100, Math.min(MAX_SYNC_TIMEOUT_MS, (int) options.getDouble("syncTimeoutMs")));
         }
 
         final int started;
@@ -244,6 +265,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
             sessionActivity = new WeakReference<>(activity);
             readerFlags = flags;
             timeoutMs = timeout;
+            syncTimeoutMs = syncTimeout;
             tag = null;
             isoDep = null;
             tagInfo = null;
@@ -253,25 +275,53 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         }
 
         final int readerModeFlags = flags;
+        // Reader mode and the lifecycle listener are switched on and off on the UI thread only, so that a
+        // start and an end that come close together are done in the order of the calls.
         UiThreadUtil.runOnUiThread(() -> {
+            // endSession came before this ran: start nothing
+            if (!isCurrentSession(started)) {
+                reject(promise, NFCTransportFailure.of("NO_SESSION", "The session ended before it started", "start"));
+                return;
+            }
+            // reader mode works only while the activity is in front, and a pause that came before this ran
+            // was not seen by this module
+            LifecycleState lifecycle = getReactApplicationContext().getLifecycleState();
+            if (lifecycle != LifecycleState.RESUMED) {
+                cancelStart(started);
+                reject(promise, NFCTransportFailure.of("NO_ACTIVITY", "The app is not in front", "start")
+                        .with("lifecycle", lifecycle.name()));
+                return;
+            }
             try {
                 adapter.enableReaderMode(activity, this, readerModeFlags, null);
             } catch (Exception e) {
-                synchronized (lock) {
-                    if (sessionActive && sessionId == started) {
-                        sessionActive = false;
-                    }
-                }
+                cancelStart(started);
                 reject(promise, NFCTransportFailure.of(e, "start"));
                 return;
             }
-            // reader mode works only while the activity is in front: the session ends when it is not
+            // the session ends when the activity leaves the front
             getReactApplicationContext().addLifecycleEventListener(this);
 
             WritableMap result = Arguments.createMap();
             result.putInt("sessionId", started);
             promise.resolve(result);
         });
+    }
+
+    private boolean isCurrentSession(int id) {
+        synchronized (lock) {
+            return sessionActive && sessionId == id;
+        }
+    }
+
+    /** A start that did not get as far as reader mode: no session, no event. */
+    private void cancelStart(int id) {
+        synchronized (lock) {
+            if (sessionActive && sessionId == id) {
+                sessionActive = false;
+                sessionActivity = new WeakReference<>(null);
+            }
+        }
     }
 
     private static boolean flag(@Nullable ReadableMap options, String key) {
@@ -289,6 +339,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
     public void restartPolling(Promise promise) {
         final Activity activity;
         final int flags;
+        final int polling;
         synchronized (lock) {
             if (!sessionActive) {
                 reject(promise, NFCTransportFailure.of("NO_SESSION", "No session", "restartPolling"));
@@ -296,6 +347,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
             }
             activity = sessionActivity.get();
             flags = readerFlags;
+            polling = sessionId;
         }
         if (preempted()) {
             reject(promise, NFCTransportFailure.of("OTHER_SESSION_ACTIVE", "The Tangem SDK has the NFC reader", "restartPolling"));
@@ -305,11 +357,20 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
 
         final NfcAdapter adapter = NfcAdapter.getDefaultAdapter(getReactApplicationContext());
         if (adapter == null || activity == null) {
-            endSession("background", null);
+            endSession(NFCTransportSessionEnd.BACKGROUND, null);
             reject(promise, NFCTransportFailure.of("NO_SESSION", "No session", "restartPolling"));
             return;
         }
         UiThreadUtil.runOnUiThread(() -> {
+            // the session ended, or the Tangem SDK took the reader, before this ran: leave reader mode as it is
+            if (!isCurrentSession(polling)) {
+                reject(promise, NFCTransportFailure.of("NO_SESSION", "No session", "restartPolling"));
+                return;
+            }
+            if (preempted()) {
+                reject(promise, NFCTransportFailure.of("OTHER_SESSION_ACTIVE", "The Tangem SDK has the NFC reader", "restartPolling"));
+                return;
+            }
             try {
                 // a tag that is still in the field is found again
                 adapter.disableReaderMode(activity);
@@ -324,18 +385,20 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
     @ReactMethod
     public void endSession(ReadableMap options, Promise promise) {
         WritableMap result = Arguments.createMap();
-        result.putBoolean("ended", endSession("app", null));
+        result.putBoolean("ended", endSession(NFCTransportSessionEnd.APP, null));
         promise.resolve(result);
     }
 
     /**
-     * The one place where a session stops to exist for this module.
+     * The one place where a session stops to exist for this module, for every cause.
      *
-     * @param cause app (endSession), background (the activity left the front), otherSession (the
-     *              Tangem SDK took the reader: its reader mode is then left as it is)
+     * Reader mode is switched off only when the Tangem SDK does not have the reader (NFCTransportSessionEnd):
+     * Android has one reader mode for each activity, and the Tangem prompt would not find its card.
+     *
+     * @param requested app (endSession, reload), background (the activity left the front) or otherSession
      * @return false when there was no session
      */
-    private boolean endSession(String cause, @Nullable NFCTransportFailure failure) {
+    private boolean endSession(String requested, @Nullable NFCTransportFailure failure) {
         final int ended;
         final Activity activity;
         synchronized (lock) {
@@ -348,10 +411,18 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
             sessionActivity = new WeakReference<>(null);
         }
         releaseTag();
-        getReactApplicationContext().removeLifecycleEventListener(this);
 
-        if (!"otherSession".equals(cause) && activity != null) {
-            UiThreadUtil.runOnUiThread(() -> {
+        final NFCTransportSessionEnd end = NFCTransportSessionEnd.of(requested, otherSession());
+        // on the UI thread, as the start: after a start that is still waiting there
+        UiThreadUtil.runOnUiThread(() -> {
+            // a new session of this module can be there by now: its listener and its reader mode stay
+            if (isAnySessionActive()) {
+                return;
+            }
+            getReactApplicationContext().removeLifecycleEventListener(this);
+            // asked again at the moment of the action
+            if (end.disableReaderMode && activity != null
+                    && NFCTransportSessionEnd.of(requested, otherSession()).disableReaderMode) {
                 try {
                     NfcAdapter adapter = NfcAdapter.getDefaultAdapter(getReactApplicationContext());
                     if (adapter != null) {
@@ -360,12 +431,12 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
                 } catch (Exception e) {
                     // the activity is gone: reader mode went with it
                 }
-            });
-        }
+            }
+        });
 
         WritableMap event = Arguments.createMap();
         event.putInt("sessionId", ended);
-        event.putString("cause", cause);
+        event.putString("cause", end.cause);
         if (failure != null) {
             event.putMap("error", toWritable(failure));
         } else {
@@ -373,6 +444,12 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         }
         emit("sessionEnded", event);
         return true;
+    }
+
+    private boolean isAnySessionActive() {
+        synchronized (lock) {
+            return sessionActive;
+        }
     }
 
     /**
@@ -384,7 +461,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         if (!other.isTangem()) {
             return false;
         }
-        endSession("otherSession", null);
+        endSession(NFCTransportSessionEnd.OTHER_SESSION, null);
         return true;
     }
 
@@ -417,12 +494,12 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
 
     @Override
     public void onHostPause() {
-        endSession("background", null);
+        endSession(NFCTransportSessionEnd.BACKGROUND, null);
     }
 
     @Override
     public void onHostDestroy() {
-        endSession("background", null);
+        endSession(NFCTransportSessionEnd.BACKGROUND, null);
     }
 
     /* NfcAdapter.ReaderCallback (binder thread) ==================================================== */
@@ -443,9 +520,12 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         IsoDep iso = IsoDep.get(found);
         if (iso != null) {
             try {
-                synchronized (ioLock) {
+                ioLock.lock();
+                try {
                     iso.connect();
                     iso.setTimeout(timeout);
+                } finally {
+                    ioLock.unlock();
                 }
             } catch (Exception e) {
                 WritableMap event = Arguments.createMap();
@@ -525,7 +605,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
     @ReactMethod
     public void transceive(final String apdu, final Promise promise) {
         final Runnable work = () -> {
-            Object result = exchange(apdu);
+            Object result = exchange(apdu, false);
             if (result instanceof NFCTransportFailure) {
                 reject(promise, (NFCTransportFailure) result);
             } else {
@@ -553,11 +633,12 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
 
     /**
      * Blocking form of transceive: runs on the JS thread, which waits for the tag.
-     * For protocol code written for a synchronous transport.
+     * For protocol code written for a synchronous transport. Its time limit is syncTimeoutMs (10 seconds
+     * at most), for the wait for another exchange and for the exchange itself.
      */
     @ReactMethod(isBlockingSynchronousMethod = true)
     public WritableMap transceiveSync(String apdu) {
-        Object result = exchange(apdu);
+        Object result = exchange(apdu, true);
         WritableMap map = Arguments.createMap();
         if (result instanceof NFCTransportFailure) {
             map.putMap("error", toWritable((NFCTransportFailure) result));
@@ -568,16 +649,17 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
     }
 
     /**
+     * @param blocking the call holds the JS thread: the short time limit
      * @return the response (data + SW1 SW2) as upper case hex, or an NFCTransportFailure
      */
-    private Object exchange(@Nullable String apduHex) {
+    private Object exchange(@Nullable String apduHex, boolean blocking) {
         byte[] apdu = NFCTransportApdu.fromHex(apduHex);
         if (apdu == null || NFCTransportApdu.parse(apdu) == null) {
             return NFCTransportFailure.of("INVALID_APDU", "Not an ISO 7816-4 command APDU", "transceive");
         }
 
         final IsoDep iso;
-        final int timeout;
+        final int limit;
         synchronized (lock) {
             if (!sessionActive) {
                 return NFCTransportFailure.of("NO_SESSION", "No session", "transceive");
@@ -589,35 +671,59 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
                 return NFCTransportFailure.of("TAG_NOT_SUPPORTED", "The tag has no ISO 7816 commands", "transceive");
             }
             iso = isoDep;
-            timeout = timeoutMs;
+            limit = blocking ? Math.min(timeoutMs, syncTimeoutMs) : timeoutMs;
         }
+        // a look-up in a map and one field read: no cost that counts next to an exchange
         if (preempted()) {
             return NFCTransportFailure.of("OTHER_SESSION_ACTIVE", "The Tangem SDK has the NFC reader", "transceive");
         }
 
-        synchronized (ioLock) {
+        final long started = SystemClock.elapsedRealtime();
+        if (blocking) {
+            // another exchange (an NDEF call, an asynchronous transceive) can be going: do not wait for it
+            // longer than the limit
+            boolean locked = false;
             try {
-                if (!iso.isConnected()) {
-                    // after an NDEF call
-                    iso.connect();
-                    iso.setTimeout(timeout);
-                }
-                int max = iso.getMaxTransceiveLength();
-                if (apdu.length > max) {
-                    return NFCTransportFailure.of("APDU_TOO_LONG", "The command is longer than this phone can send", "transceive")
-                            .with("length", apdu.length)
-                            .with("maxTransceiveLength", max)
-                            .with("extendedLengthSupported", iso.isExtendedLengthApduSupported());
-                }
-                byte[] response = iso.transceive(apdu);
-                if (response == null || response.length < 2) {
-                    return NFCTransportFailure.of(NFCTransportFailure.NATIVE_ERROR, "The tag gave no status word", "transceive")
-                            .with("responseLength", response == null ? 0 : response.length);
-                }
-                return NFCTransportApdu.toHex(response);
-            } catch (Exception e) {
-                return NFCTransportFailure.of(e, "transceive");
+                locked = ioLock.tryLock(limit, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
+            if (!locked) {
+                return NFCTransportFailure.of("SYNC_TIMEOUT", "Another exchange is going", "transceive")
+                        .with("elapsedMs", (int) (SystemClock.elapsedRealtime() - started))
+                        .with("timeoutMs", limit);
+            }
+        } else {
+            ioLock.lock();
+        }
+        try {
+            if (!iso.isConnected()) {
+                // after an NDEF call
+                iso.connect();
+            }
+            iso.setTimeout(limit);
+            int max = iso.getMaxTransceiveLength();
+            if (apdu.length > max) {
+                return NFCTransportFailure.of("APDU_TOO_LONG", "The command is longer than this phone can send", "transceive")
+                        .with("length", apdu.length)
+                        .with("maxTransceiveLength", max)
+                        .with("extendedLengthSupported", iso.isExtendedLengthApduSupported());
+            }
+            byte[] response = iso.transceive(apdu);
+            if (response == null || response.length < 2) {
+                return NFCTransportFailure.of(NFCTransportFailure.NATIVE_ERROR, "The tag gave no status word", "transceive")
+                        .with("responseLength", response == null ? 0 : response.length);
+            }
+            return NFCTransportApdu.toHex(response);
+        } catch (Exception e) {
+            // Android reports "no answer in time" and "the tag left the field" with the same exceptions:
+            // the time the exchange took, next to its limit, lets JS tell them apart
+            return NFCTransportFailure.of(e, "transceive")
+                    .with("elapsedMs", (int) (SystemClock.elapsedRealtime() - started))
+                    .with("timeoutMs", limit)
+                    .with("blocking", blocking);
+        } finally {
+            ioLock.unlock();
         }
     }
 
@@ -682,7 +788,8 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
             if (current == null) {
                 return;
             }
-            synchronized (ioLock) {
+            ioLock.lock();
+            try {
                 closeIsoDepForNdef();
 
                 WritableMap result = Arguments.createMap();
@@ -726,6 +833,8 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
                         // already closed
                     }
                 }
+            } finally {
+                ioLock.unlock();
             }
         });
     }
@@ -747,7 +856,8 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
             if (current == null) {
                 return;
             }
-            synchronized (ioLock) {
+            ioLock.lock();
+            try {
                 closeIsoDepForNdef();
 
                 Ndef ndef = Ndef.get(current);
@@ -797,6 +907,8 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
                         // already closed
                     }
                 }
+            } finally {
+                ioLock.unlock();
             }
         });
     }
@@ -807,18 +919,36 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         }
         NdefRecord[] out = new NdefRecord[records.size()];
         for (int i = 0; i < out.length; i++) {
+            if (records.getType(i) != ReadableType.Map) {
+                throw new IllegalArgumentException("record " + i);
+            }
             ReadableMap record = records.getMap(i);
+            if (!record.hasKey("tnf") || record.getType("tnf") != ReadableType.Number) {
+                throw new IllegalArgumentException("record " + i);
+            }
             double tnf = record.getDouble("tnf");
-            byte[] type = NFCTransportApdu.fromHex(record.hasKey("type") ? record.getString("type") : "");
-            byte[] id = NFCTransportApdu.fromHex(record.hasKey("id") ? record.getString("id") : "");
-            byte[] payload = NFCTransportApdu.fromHex(record.hasKey("payload") ? record.getString("payload") : "");
-            if (tnf != Math.rint(tnf) || tnf < 0 || tnf > 7 || type == null || id == null || payload == null
-                    || type.length > 255 || id.length > 255) {
+            byte[] type = hexValue(record, "type");
+            byte[] id = hexValue(record, "id");
+            byte[] payload = hexValue(record, "payload");
+            if (tnf != Math.rint(tnf) || type == null || id == null || payload == null
+                    || !NFCTransportApdu.isNdefRecord((int) tnf, type.length, id.length, payload.length)) {
                 throw new IllegalArgumentException("record " + i);
             }
             out[i] = new NdefRecord((short) tnf, type, id, payload);
         }
         return new NdefMessage(out);
+    }
+
+    /** No key or null: empty. Text: its bytes, null when it is not hex. Any other value: null. */
+    @Nullable
+    private static byte[] hexValue(ReadableMap record, String key) {
+        if (!record.hasKey(key) || record.isNull(key)) {
+            return new byte[0];
+        }
+        if (record.getType(key) != ReadableType.String) {
+            return null;
+        }
+        return NFCTransportApdu.fromHex(record.getString(key));
     }
 
     /* Results ==================================================================== */

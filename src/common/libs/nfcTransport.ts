@@ -14,7 +14,7 @@
  *
  * Nothing here runs at start-up. The native module is looked up at the first call, not at import.
  */
-import { NativeEventEmitter, NativeModules } from 'react-native';
+import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import { Buffer } from 'buffer';
 
 /* Const ==================================================================== */
@@ -27,8 +27,16 @@ const POLL_VALUES = ['iso14443', 'iso15693', 'iso18092'];
 const HEX = /^(?:[0-9a-fA-F]{2})*$/;
 
 const APDU_MAX_BYTES = 4 + 3 + 65535 + 2;
-// type name formats 0 to 6; 7 is reserved (Core NFC has no value for it)
-const NDEF_TNF_MAX = 6;
+// type name formats 0 to 5. 6 ("unchanged") is for a chunk and 7 is reserved: not a record of its own.
+const NDEF_TNF_MAX = 5;
+const NDEF_TNF_EMPTY = 0;
+const NDEF_TNF_UNKNOWN = 5;
+
+// waitForTag: the pause before polling starts again after "more than one tag" or a failed connection
+const RESTART_POLLING_MS = 500;
+// waitForTag on Android: how often the status is asked for (the native module ends the session and sends
+// sessionEnded when it sees there that the Tangem SDK took the reader)
+const STATUS_POLL_MS = 1000;
 
 /* Types ==================================================================== */
 export enum NfcTransportErrors {
@@ -126,6 +134,8 @@ export interface NfcSessionOptions {
     ndef?: boolean;
     // Android: time limit of one exchange. iOS: the OS has its own limit. Default 10000.
     timeoutMs?: number;
+    // time limit of the blocking call (transceiveSync), 100 to 10000. Default 3000.
+    syncTimeoutMs?: number;
     // Android: false = no system sound when a tag is found. Default false.
     platformSounds?: boolean;
 }
@@ -151,9 +161,14 @@ export interface NfcStatus {
     sessionActive: boolean;
     sessionId: number | null;
     tagConnected: boolean;
+    // false: the OS knows that the connected tag is gone (iOS), or its connection is closed (Android).
+    // true does not say that the tag is still in the field: that is known after the next exchange.
+    tagAvailable: boolean;
     tag: NfcTagInfo | null;
     // 'tangem': a Tangem SDK session has the reader. 'unknown': the module could not read the Tangem state.
     otherSession: 'none' | 'tangem' | 'unknown';
+    // where the answer comes from; for 'unknown': what the module could not read
+    otherSessionDetail: string | null;
 }
 
 export interface NfcApduResponse {
@@ -166,7 +181,7 @@ export interface NfcApduResponse {
 }
 
 export interface NfcNdefRecord {
-    // type name format, 0 to 6 (NFC Forum NDEF)
+    // type name format, 0 to 5 (NFC Forum NDEF). 0 (empty): no type, id, payload. 5 (unknown): no type.
     tnf: number;
     type: HexString;
     id: HexString;
@@ -213,7 +228,8 @@ type Handler = (payload: any) => void;
 const listeners: { [name: string]: Set<Handler> } = {};
 let nativeSubscription: { remove: () => void } | undefined;
 // the session this wrapper started and what was asked for it
-let current: { sessionId: number; ndef: boolean; tagPresent: boolean } | undefined;
+// tagLost: an exchange failed because the tag is gone; the native side keeps that tag until restartPolling
+let current: { sessionId: number; ndef: boolean; tagPresent: boolean; tagLost: boolean } | undefined;
 
 /* Helpers ==================================================================== */
 const getNativeModule = (): any => {
@@ -350,6 +366,18 @@ const valueForFacts = (facts: NfcNativeFacts): NfcTransportErrors => {
         }
     }
 
+    // Android reports "no answer in time" and "the tag left the field" with the same exceptions. The native
+    // module gives the time that the exchange took and its limit.
+    if (
+        facts.stage === 'transceive' &&
+        (facts.exception === 'android.nfc.TagLostException' || facts.exception === 'java.io.IOException') &&
+        typeof facts.elapsedMs === 'number' &&
+        typeof facts.timeoutMs === 'number' &&
+        facts.elapsedMs >= facts.timeoutMs * 0.95
+    ) {
+        return NfcTransportErrors.TIMEOUT;
+    }
+
     switch (facts.exception) {
         case 'android.nfc.TagLostException':
             return NfcTransportErrors.TAG_LOST;
@@ -452,6 +480,7 @@ const onNativeEvent = (event: any) => {
         case 'tagFound':
             if (current && current.sessionId === sessionId) {
                 current.tagPresent = true;
+                current.tagLost = false;
             }
             emit('tagFound', { sessionId, tag: event.tag });
             break;
@@ -493,6 +522,7 @@ const exchangeError = (nativeError: any): NfcTransportError => {
         const wasPresent = !current || current.tagPresent;
         if (current) {
             current.tagPresent = false;
+            current.tagLost = true;
         }
         if (wasPresent) {
             emit('tagLost', { sessionId: current ? current.sessionId : null, error });
@@ -522,23 +552,28 @@ const checkedRecords = (records: any): NfcNdefRecord[] => {
     if (!Array.isArray(records) || records.length === 0) {
         throw new NfcTransportError(NfcTransportErrors.INVALID_NDEF, 'An NDEF message has one record or more');
     }
+    // The native modules use the same rules (ios NFCTransportNdef.isRecord, android NFCTransportApdu.isNdefRecord)
     return records.map((record, index) => {
+        // no value and null are "empty"
         const type = toHex(record?.type ?? '');
         const id = toHex(record?.id ?? '');
         const payload = toHex(record?.payload ?? '');
+        const tnf = record?.tnf;
         if (
-            !Number.isInteger(record?.tnf) ||
-            record.tnf < 0 ||
-            record.tnf > NDEF_TNF_MAX ||
+            !Number.isInteger(tnf) ||
+            tnf < 0 ||
+            tnf > NDEF_TNF_MAX ||
             type === undefined ||
             id === undefined ||
             payload === undefined ||
             type.length > 510 ||
-            id.length > 510
+            id.length > 510 ||
+            (tnf === NDEF_TNF_EMPTY && (type.length > 0 || id.length > 0 || payload.length > 0)) ||
+            (tnf === NDEF_TNF_UNKNOWN && type.length > 0)
         ) {
             throw new NfcTransportError(NfcTransportErrors.INVALID_NDEF, `NDEF record ${index} is not valid`);
         }
-        return { tnf: record.tnf, type, id, payload };
+        return { tnf, type, id, payload };
     });
 };
 
@@ -573,6 +608,12 @@ const checkedOptions = (options: NfcSessionOptions): NfcSessionOptions => {
             throw invalid('timeoutMs is a whole number from 100 to 600000');
         }
         out.timeoutMs = options.timeoutMs;
+    }
+    if (options.syncTimeoutMs !== undefined) {
+        if (!Number.isInteger(options.syncTimeoutMs) || options.syncTimeoutMs < 100 || options.syncTimeoutMs > 10000) {
+            throw invalid('syncTimeoutMs is a whole number from 100 to 10000');
+        }
+        out.syncTimeoutMs = options.syncTimeoutMs;
     }
     if (options.platformSounds !== undefined) {
         if (typeof options.platformSounds !== 'boolean') throw invalid('platformSounds is not a boolean');
@@ -634,11 +675,13 @@ const NfcTransport = {
                 sessionActive: status.sessionActive === true,
                 sessionId: typeof status.sessionId === 'number' ? status.sessionId : null,
                 tagConnected: status.tagConnected === true,
+                tagAvailable: status.tagAvailable === true,
                 tag: status.tag || null,
                 otherSession:
                     status.otherSession === 'tangem' || status.otherSession === 'none'
                         ? status.otherSession
                         : 'unknown',
+                otherSessionDetail: typeof status.otherSessionDetail === 'string' ? status.otherSessionDetail : null,
             };
         } catch (error) {
             throw toError(error);
@@ -657,7 +700,7 @@ const NfcTransport = {
         subscribeNative(module);
         try {
             const { sessionId } = await module.startSession(checked);
-            current = { sessionId, ndef: checked.ndef === true, tagPresent: false };
+            current = { sessionId, ndef: checked.ndef === true, tagPresent: false, tagLost: false };
             return { sessionId };
         } catch (error) {
             if (!current) {
@@ -670,35 +713,58 @@ const NfcTransport = {
     /**
      * The connected tag, or the next tag the session finds. Rejects when the session ends first, or after
      * timeoutMs (the session stays open then).
+     *
+     * While it waits it does what the native side leaves to JS:
+     * - a tag that was lost (an exchange gave TAG_LOST) is not given again: polling starts again first;
+     * - after "more than one tag" and after a failed connection polling starts again (restart: false = not);
+     * - Android: it asks for the status one time each second. When the Tangem SDK took the reader, the native
+     *   module ends the session there and this call rejects with OTHER_SESSION_ACTIVE.
      */
-    waitForTag: (options: { timeoutMs?: number } = {}): Promise<NfcTagInfo> => {
+    waitForTag: (options: { timeoutMs?: number; restart?: boolean } = {}): Promise<NfcTagInfo> => {
         const module = requireNativeModule();
+        const restart = options.restart !== false;
 
         return new Promise<NfcTagInfo>((resolve, reject) => {
             let done = false;
             let timer: ReturnType<typeof setTimeout> | undefined;
-            let offFound = () => {};
-            let offEnded = () => {};
+            let restartTimer: ReturnType<typeof setTimeout> | undefined;
+            let poll: ReturnType<typeof setInterval> | undefined;
+            const offs: Array<() => void> = [];
 
             const finish = (action: () => void) => {
                 if (done) return;
                 done = true;
                 if (timer) clearTimeout(timer);
-                offFound();
-                offEnded();
+                if (restartTimer) clearTimeout(restartTimer);
+                if (poll) clearInterval(poll);
+                offs.forEach((off) => off());
                 action();
             };
 
-            offFound = NfcTransport.addListener('tagFound', ({ tag }) => finish(() => resolve(tag)));
-            offEnded = NfcTransport.addListener('sessionEnded', ({ reason, error }) =>
-                finish(() => {
-                    let code = NfcTransportErrors.SESSION_ENDED;
-                    if (reason === 'userCancelled') code = NfcTransportErrors.USER_CANCELLED;
-                    if (reason === 'timeout') code = NfcTransportErrors.SESSION_TIMEOUT;
-                    if (reason === 'systemBusy') code = NfcTransportErrors.SYSTEM_BUSY;
-                    if (reason === 'otherSession') code = NfcTransportErrors.OTHER_SESSION_ACTIVE;
-                    reject(new NfcTransportError(code, error?.message, error?.native, error?.nativeCode));
-                }),
+            const restartSoon = () => {
+                if (!restart || done || restartTimer) return;
+                restartTimer = setTimeout(() => {
+                    restartTimer = undefined;
+                    if (done) return;
+                    // a failure here is not the answer of this call: the session end, or the time limit, is
+                    NfcTransport.restartPolling().catch(() => {});
+                }, RESTART_POLLING_MS);
+            };
+
+            offs.push(NfcTransport.addListener('tagFound', ({ tag }) => finish(() => resolve(tag))));
+            offs.push(NfcTransport.addListener('multipleTags', restartSoon));
+            offs.push(NfcTransport.addListener('tagConnectFailed', restartSoon));
+            offs.push(
+                NfcTransport.addListener('sessionEnded', ({ reason, error }) =>
+                    finish(() => {
+                        let code = NfcTransportErrors.SESSION_ENDED;
+                        if (reason === 'userCancelled') code = NfcTransportErrors.USER_CANCELLED;
+                        if (reason === 'timeout') code = NfcTransportErrors.SESSION_TIMEOUT;
+                        if (reason === 'systemBusy') code = NfcTransportErrors.SYSTEM_BUSY;
+                        if (reason === 'otherSession') code = NfcTransportErrors.OTHER_SESSION_ACTIVE;
+                        reject(new NfcTransportError(code, error?.message, error?.native, error?.nativeCode));
+                    }),
+                ),
             );
 
             if (options.timeoutMs !== undefined) {
@@ -708,20 +774,39 @@ const NfcTransport = {
                 );
             }
 
-            // a tag that was found before this call
-            module
-                .getStatus()
-                .then((status: any) => {
-                    if (status.sessionActive !== true) {
-                        finish(() => reject(new NfcTransportError(NfcTransportErrors.NO_SESSION)));
-                    } else if (status.tagConnected === true && status.tag) {
-                        if (current && current.sessionId === status.sessionId) {
-                            current.tagPresent = true;
+            // the status: a tag that was found before this call; no session
+            const look = (first: boolean) =>
+                module
+                    .getStatus()
+                    .then((status: any) => {
+                        if (done) return;
+                        if (status.sessionActive !== true) {
+                            // a session that ended tells it with its event; without an event: there was none
+                            if (first || !current) {
+                                finish(() => reject(new NfcTransportError(NfcTransportErrors.NO_SESSION)));
+                            }
+                            return;
                         }
-                        finish(() => resolve(status.tag));
-                    }
-                })
-                .catch((error: any) => finish(() => reject(toError(error))));
+                        if (!first) return;
+                        const lost = !!current && current.sessionId === status.sessionId && current.tagLost;
+                        if (lost) {
+                            // the native side still has the tag that is gone: look again
+                            if (restart) NfcTransport.restartPolling().catch(() => {});
+                        } else if (status.tagConnected === true && status.tagAvailable !== false && status.tag) {
+                            if (current && current.sessionId === status.sessionId) {
+                                current.tagPresent = true;
+                            }
+                            finish(() => resolve(status.tag));
+                        }
+                    })
+                    .catch((error: any) => {
+                        if (first) finish(() => reject(toError(error)));
+                    });
+
+            look(true);
+            if (Platform.OS === 'android') {
+                poll = setInterval(() => look(false), STATUS_POLL_MS);
+            }
         });
     },
 
@@ -798,6 +883,7 @@ const NfcTransport = {
             await module.restartPolling();
             if (current) {
                 current.tagPresent = false;
+                current.tagLost = false;
             }
         } catch (error) {
             throw toError(error);

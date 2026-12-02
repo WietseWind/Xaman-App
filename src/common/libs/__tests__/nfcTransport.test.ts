@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import { DeviceEventEmitter, NativeModules } from 'react-native';
+import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 
 import NfcTransport, { NfcCardConnection, NfcTransportError, NfcTransportErrors } from '../nfcTransport';
 
@@ -67,6 +67,13 @@ const nativeEvent = (event: any) => DeviceEventEmitter.emit(NATIVE_EVENT, event)
 // DeviceEventEmitter and does not call addListener / removeListeners of the native module. So "does the wrapper
 // listen to the native module" is the number of listeners here.
 const nativeListeners = () => DeviceEventEmitter.listenerCount(NATIVE_EVENT);
+
+const flush = async () => {
+    for (let i = 0; i < 20; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.resolve();
+    }
+};
 
 const expectCode = async (promise: Promise<any>, code: NfcTransportErrors) => {
     const error = await promise.then(
@@ -144,8 +151,14 @@ describe('NfcTransport', () => {
             walk(root);
             expect(users).toEqual([]);
 
-            const index = fs.readFileSync(path.resolve(root, '../index.js'), 'utf8');
-            expect(index).not.toMatch(/nfcTransport/i);
+            // the files next to src/ that the bundle starts from
+            const top = path.resolve(root, '..');
+            const starters = fs.readdirSync(top).filter((name: string) => /\.(js|ts|tsx)$/.test(name));
+            expect(starters).toEqual(expect.arrayContaining(['index.js', 'global.ts']));
+            starters.forEach((name: string) => {
+                const source = fs.readFileSync(path.join(top, name), 'utf8');
+                expect(`${name}: ${/nfcTransport|NFCTransportModule/i.test(source)}`).toBe(`${name}: false`);
+            });
         });
     });
 
@@ -193,8 +206,11 @@ describe('NfcTransport', () => {
                 sessionActive: true,
                 sessionId: 4,
                 tagConnected: true,
+                tagAvailable: true,
                 tag: TAG,
                 otherSession: 'tangem',
+                otherSessionDetail: 'sessionStarted',
+                lifecycle: 'RESUMED',
             } as any);
             expect(await NfcTransport.getStatus()).toEqual({
                 supported: true,
@@ -202,9 +218,20 @@ describe('NfcTransport', () => {
                 sessionActive: true,
                 sessionId: 4,
                 tagConnected: true,
+                tagAvailable: true,
                 tag: TAG,
                 otherSession: 'tangem',
+                otherSessionDetail: 'sessionStarted',
             });
+
+            // why the state is unknown comes with it
+            native.getStatus.mockResolvedValue({
+                otherSession: 'unknown',
+                otherSessionDetail: 'moduleNotReadable: java.lang.AssertionError: x',
+            } as any);
+            const unknown = await NfcTransport.getStatus();
+            expect(unknown.otherSession).toBe('unknown');
+            expect(unknown.otherSessionDetail).toBe('moduleNotReadable: java.lang.AssertionError: x');
 
             native.getStatus.mockResolvedValue({} as any);
             expect(await NfcTransport.getStatus()).toEqual({
@@ -213,8 +240,10 @@ describe('NfcTransport', () => {
                 sessionActive: false,
                 sessionId: null,
                 tagConnected: false,
+                tagAvailable: false,
                 tag: null,
                 otherSession: 'unknown',
+                otherSessionDetail: null,
             });
         });
     });
@@ -302,6 +331,9 @@ describe('NfcTransport', () => {
                 { timeoutMs: 50 },
                 { timeoutMs: 1.5 },
                 { timeoutMs: 700000 },
+                { syncTimeoutMs: 50 },
+                { syncTimeoutMs: 10001 },
+                { syncTimeoutMs: 2.5 },
                 { platformSounds: 1 },
             ];
             for (const options of bad) {
@@ -318,6 +350,7 @@ describe('NfcTransport', () => {
                 poll: ['iso14443', 'iso15693', 'iso14443'],
                 ndef: true,
                 timeoutMs: 5000,
+                syncTimeoutMs: 2000,
                 platformSounds: false,
                 // @ts-expect-error
                 other: 'dropped',
@@ -328,6 +361,7 @@ describe('NfcTransport', () => {
                 poll: ['iso14443', 'iso15693'],
                 ndef: true,
                 timeoutMs: 5000,
+                syncTimeoutMs: 2000,
                 platformSounds: false,
             });
         });
@@ -568,6 +602,195 @@ describe('NfcTransport', () => {
             }
         });
 
+        it('does not give a tag that was lost: it looks again and gives the next tag', async () => {
+            // the native side keeps the tag that is gone until polling starts again
+            native.getStatus.mockResolvedValue({ ...activeStatus(TAG), tagAvailable: true } as any);
+            await NfcTransport.startSession();
+            nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
+            native.transceive.mockRejectedValueOnce(rejection('NATIVE_ERROR', iosFacts(100)));
+            await expectCode(NfcTransport.transceive('00A40400'), NfcTransportErrors.TAG_LOST);
+
+            let given: any;
+            const waiting = NfcTransport.waitForTag().then((tag) => {
+                given = tag;
+            });
+            await flush();
+            expect(given).toBeUndefined();
+            expect(native.restartPolling).toHaveBeenCalledTimes(1);
+
+            const next = { ...TAG, uid: '04FFFFFFFFFFFF' };
+            nativeEvent({ type: 'tagFound', sessionId: 1, tag: next });
+            await waiting;
+            expect(given).toEqual(next);
+
+            // found again: the next call gives the connected tag at once
+            native.getStatus.mockResolvedValue({ ...activeStatus(next), tagAvailable: true } as any);
+            expect(await NfcTransport.waitForTag()).toEqual(next);
+            expect(native.restartPolling).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not give a tag whose connection the OS reports as gone', async () => {
+            native.getStatus.mockResolvedValue({ ...activeStatus(TAG), tagAvailable: false } as any);
+            await NfcTransport.startSession();
+            let given: any;
+            const waiting = NfcTransport.waitForTag().then((tag) => {
+                given = tag;
+            });
+            await flush();
+            expect(given).toBeUndefined();
+            nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
+            await waiting;
+            expect(given).toEqual(TAG);
+        });
+
+        it.each([
+            [{ type: 'multipleTags', sessionId: 1, count: 2 }],
+            [
+                {
+                    type: 'tagConnectFailed',
+                    sessionId: 1,
+                    error: { code: 'NATIVE_ERROR', userInfo: iosFacts(100, 'connect') },
+                },
+            ],
+        ])('%#: starts polling again when no tag could be connected', async (event) => {
+            jest.useFakeTimers();
+            try {
+                native.getStatus.mockResolvedValue(activeStatus(null) as any);
+                await NfcTransport.startSession();
+                const waiting = NfcTransport.waitForTag();
+                await flush();
+
+                nativeEvent(event);
+                // two events close together give one restart
+                nativeEvent(event);
+                expect(native.restartPolling).not.toHaveBeenCalled();
+                jest.advanceTimersByTime(500);
+                await flush();
+                expect(native.restartPolling).toHaveBeenCalledTimes(1);
+
+                // a restart that fails is not the answer of the call
+                native.restartPolling.mockRejectedValueOnce(rejection('NO_SESSION'));
+                nativeEvent(event);
+                jest.advanceTimersByTime(500);
+                await flush();
+                expect(native.restartPolling).toHaveBeenCalledTimes(2);
+
+                nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
+                expect(await waiting).toEqual(TAG);
+
+                // after the call ended nothing restarts
+                nativeEvent(event);
+                jest.advanceTimersByTime(2000);
+                await flush();
+                expect(native.restartPolling).toHaveBeenCalledTimes(2);
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        it('restart: false leaves polling to the caller', async () => {
+            jest.useFakeTimers();
+            try {
+                native.getStatus.mockResolvedValue(activeStatus(null) as any);
+                await NfcTransport.startSession();
+                const waiting = NfcTransport.waitForTag({ restart: false });
+                await flush();
+                nativeEvent({ type: 'multipleTags', sessionId: 1, count: 2 });
+                jest.advanceTimersByTime(2000);
+                await flush();
+                expect(native.restartPolling).not.toHaveBeenCalled();
+                nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
+                await waiting;
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        describe('Android', () => {
+            const os = Platform.OS;
+
+            beforeEach(() => {
+                Platform.OS = 'android';
+            });
+
+            afterEach(() => {
+                Platform.OS = os;
+            });
+
+            it('asks for the status while it waits, and rejects when the Tangem SDK took the reader', async () => {
+                jest.useFakeTimers();
+                try {
+                    native.getStatus.mockResolvedValue(activeStatus(null) as any);
+                    await NfcTransport.startSession();
+                    const waiting = expectCode(NfcTransport.waitForTag(), NfcTransportErrors.OTHER_SESSION_ACTIVE);
+                    await flush();
+                    expect(native.getStatus).toHaveBeenCalledTimes(1);
+
+                    jest.advanceTimersByTime(1000);
+                    await flush();
+                    jest.advanceTimersByTime(1000);
+                    await flush();
+                    expect(native.getStatus).toHaveBeenCalledTimes(3);
+
+                    // the Tangem flow starts. At the next status call the native module sees it, ends the
+                    // session of this module (reader mode stays with the Tangem SDK) and sends the event.
+                    native.getStatus.mockImplementation(() => {
+                        nativeEvent({ type: 'sessionEnded', sessionId: 1, cause: 'otherSession', error: null });
+                        return Promise.resolve({
+                            ...activeStatus(null),
+                            sessionActive: false,
+                            sessionId: null,
+                            otherSession: 'tangem',
+                        });
+                    });
+                    jest.advanceTimersByTime(1000);
+                    await waiting;
+
+                    // the call ended: no more status calls
+                    const calls = native.getStatus.mock.calls.length;
+                    jest.advanceTimersByTime(5000);
+                    await flush();
+                    expect(native.getStatus).toHaveBeenCalledTimes(calls);
+                } finally {
+                    jest.useRealTimers();
+                }
+            });
+
+            it('a status call that fails while it waits is not the answer of the call', async () => {
+                jest.useFakeTimers();
+                try {
+                    native.getStatus.mockResolvedValue(activeStatus(null) as any);
+                    await NfcTransport.startSession();
+                    const waiting = NfcTransport.waitForTag();
+                    await flush();
+                    native.getStatus.mockRejectedValueOnce(new Error('boom'));
+                    jest.advanceTimersByTime(1000);
+                    await flush();
+                    nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
+                    expect(await waiting).toEqual(TAG);
+                } finally {
+                    jest.useRealTimers();
+                }
+            });
+        });
+
+        it('iOS: does not ask for the status again while it waits', async () => {
+            jest.useFakeTimers();
+            try {
+                native.getStatus.mockResolvedValue(activeStatus(null) as any);
+                await NfcTransport.startSession();
+                const waiting = NfcTransport.waitForTag();
+                await flush();
+                jest.advanceTimersByTime(5000);
+                await flush();
+                expect(native.getStatus).toHaveBeenCalledTimes(1);
+                nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
+                await waiting;
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
         it('connect gives session and tag, and ends the session when no tag comes', async () => {
             native.getStatus.mockResolvedValue(activeStatus(TAG) as any);
             expect(await NfcTransport.connect({ message: 'Hold your card' })).toEqual({ sessionId: 1, tag: TAG });
@@ -695,6 +918,37 @@ describe('NfcTransport', () => {
             ['NATIVE_ERROR', androidFacts('java.lang.SecurityException', 'start'), NfcTransportErrors.FAILED],
             ['NATIVE_ERROR', androidFacts('android.nfc.FormatException', 'ndefRead'), NfcTransportErrors.INVALID_NDEF],
             ['NATIVE_ERROR', androidFacts('java.lang.IllegalStateException'), NfcTransportErrors.FAILED],
+            // Android: the exchange took as long as its limit = no answer in time, not a lost tag
+            [
+                'NATIVE_ERROR',
+                { ...androidFacts('android.nfc.TagLostException'), elapsedMs: 10003, timeoutMs: 10000 },
+                NfcTransportErrors.TIMEOUT,
+            ],
+            [
+                'NATIVE_ERROR',
+                { ...androidFacts('java.io.IOException'), elapsedMs: 2990, timeoutMs: 3000, blocking: true },
+                NfcTransportErrors.TIMEOUT,
+            ],
+            [
+                'NATIVE_ERROR',
+                { ...androidFacts('android.nfc.TagLostException'), elapsedMs: 180, timeoutMs: 10000 },
+                NfcTransportErrors.TAG_LOST,
+            ],
+            [
+                'NATIVE_ERROR',
+                { ...androidFacts('java.io.IOException'), elapsedMs: 40, timeoutMs: 3000 },
+                NfcTransportErrors.TAG_LOST,
+            ],
+            [
+                'NATIVE_ERROR',
+                { ...androidFacts('java.io.IOException', 'ndefWrite'), elapsedMs: 9000, timeoutMs: 3000 },
+                NfcTransportErrors.FAILED,
+            ],
+            [
+                'SYNC_TIMEOUT',
+                { platform: 'ios', stage: 'transceive', elapsedMs: 3000, timeoutMs: 3000 },
+                NfcTransportErrors.TIMEOUT,
+            ],
             ['NATIVE_ERROR', undefined, NfcTransportErrors.FAILED],
             [undefined, undefined, NfcTransportErrors.FAILED],
         ])(
@@ -771,6 +1025,17 @@ describe('NfcTransport', () => {
             nativeEvent({ type: 'tagFound', sessionId: 1, tag: TAG });
             native.transceive.mockRejectedValue(rejection('NO_TAG'));
             await expectCode(NfcTransport.transceive('00A40400'), NfcTransportErrors.NO_TAG);
+            expect(lost).toHaveBeenCalledTimes(2);
+
+            // no answer in time is not "tag lost" either: the tag can still be there
+            native.transceive.mockRejectedValue(
+                rejection('NATIVE_ERROR', {
+                    ...androidFacts('android.nfc.TagLostException'),
+                    elapsedMs: 5000,
+                    timeoutMs: 5000,
+                }),
+            );
+            await expectCode(NfcTransport.transceive('00A40400'), NfcTransportErrors.TIMEOUT);
             expect(lost).toHaveBeenCalledTimes(2);
             off();
         });
@@ -861,6 +1126,24 @@ describe('NfcTransport', () => {
 
             await NfcTransport.ndefWrite([{ tnf: 0 } as any]);
             expect(native.ndefWrite).toHaveBeenLastCalledWith([{ tnf: 0, type: '', id: '', payload: '' }]);
+
+            // no value and null are "empty", for each type name format that can be written
+            await NfcTransport.ndefWrite([
+                { tnf: 0, type: null, id: null, payload: null } as any,
+                { tnf: 1, type: '55', id: null, payload: '00' } as any,
+                { tnf: 2, type: '746578742F706C61696E', payload: '00' } as any,
+                { tnf: 3, type: '68747470733A2F2F78616D616E2E617070' } as any,
+                { tnf: 4, type: '78616D616E2E6170703A74' } as any,
+                { tnf: 5, id: '01', payload: 'CAFE' } as any,
+            ]);
+            expect(native.ndefWrite).toHaveBeenLastCalledWith([
+                { tnf: 0, type: '', id: '', payload: '' },
+                { tnf: 1, type: '55', id: '', payload: '00' },
+                { tnf: 2, type: '746578742F706C61696E', id: '', payload: '00' },
+                { tnf: 3, type: '68747470733A2F2F78616D616E2E617070', id: '', payload: '' },
+                { tnf: 4, type: '78616D616E2E6170703A74', id: '', payload: '' },
+                { tnf: 5, type: '', id: '01', payload: 'CAFE' },
+            ]);
         });
 
         it('does not send records that are not valid', async () => {
@@ -872,6 +1155,16 @@ describe('NfcTransport', () => {
                 [null],
                 [{ type: '55', payload: '00' }],
                 [{ tnf: 7, type: '', id: '', payload: '' }],
+                // "unchanged" is for a chunk, not for a record of its own
+                [{ tnf: 6, type: '', id: '', payload: '00' }],
+                // an empty record has no type, id or payload
+                [{ tnf: 0, type: '', id: '', payload: '00' }],
+                [{ tnf: 0, type: '55', id: '', payload: '' }],
+                [{ tnf: 0, type: '', id: '01', payload: '' }],
+                // a record of unknown type has no type
+                [{ tnf: 5, type: '55', id: '', payload: '00' }],
+                [{ tnf: '1', type: '55', id: '', payload: '' }],
+                [{ tnf: 1, type: 55, id: '', payload: '' }],
                 [{ tnf: -1, type: '', id: '', payload: '' }],
                 [{ tnf: 1.5, type: '55', id: '', payload: '' }],
                 [{ tnf: 1, type: '5', id: '', payload: '' }],

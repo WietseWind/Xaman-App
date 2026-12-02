@@ -117,4 +117,26 @@ public class NFCTransportApduTest {
         assertFalse(hex.contains("g"));
         assertArrayEquals(response, NFCTransportApdu.fromHex(hex));
     }
+
+    /** The same answers as iOS (NFCTransportTest.testNdefRecordRules) and JS (nfcTransport.test.ts). */
+    @Test
+    public void ndefRecordRules() {
+        assertTrue(NFCTransportApdu.isNdefRecord(0, 0, 0, 0));
+        assertFalse(NFCTransportApdu.isNdefRecord(0, 0, 1, 0));
+        assertFalse(NFCTransportApdu.isNdefRecord(0, 1, 0, 0));
+        assertFalse(NFCTransportApdu.isNdefRecord(0, 0, 0, 1));
+        for (int tnf = 1; tnf <= 4; tnf++) {
+            assertTrue(NFCTransportApdu.isNdefRecord(tnf, 0, 0, 0));
+            assertTrue(NFCTransportApdu.isNdefRecord(tnf, 255, 255, 70000));
+            assertFalse(NFCTransportApdu.isNdefRecord(tnf, 256, 0, 0));
+            assertFalse(NFCTransportApdu.isNdefRecord(tnf, 0, 256, 0));
+        }
+        assertTrue(NFCTransportApdu.isNdefRecord(5, 0, 3, 9));
+        assertFalse(NFCTransportApdu.isNdefRecord(5, 1, 0, 0));
+        // "unchanged" is for a chunk, 7 is reserved: not a record of its own
+        assertFalse(NFCTransportApdu.isNdefRecord(6, 0, 0, 0));
+        assertFalse(NFCTransportApdu.isNdefRecord(7, 0, 0, 0));
+        assertFalse(NFCTransportApdu.isNdefRecord(-1, 0, 0, 0));
+        assertFalse(NFCTransportApdu.isNdefRecord(8, 0, 0, 0));
+    }
 }

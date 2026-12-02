@@ -184,6 +184,24 @@ enum NFCTransportNdef {
     ]
   }
 
+  /// The rules for one NDEF record, the same in JS (checkedRecords) and on Android (NFCTransportApdu.isNdefRecord):
+  /// type name format 0 to 5 (6 "unchanged" is for a chunk and 7 is reserved: not a record of its own);
+  /// format 0 (empty) has no type, id or payload; format 5 (unknown) has no type; type and id have 255 bytes
+  /// at most. (NFCTypeNameFormat(rawValue:) itself takes any number.)
+  static func isRecord(tnf: Int, typeLength: Int, idLength: Int, payloadLength: Int) -> Bool {
+    guard tnf >= 0, tnf <= 5, typeLength <= 255, idLength <= 255 else { return false }
+    if tnf == 0 { return typeLength == 0 && idLength == 0 && payloadLength == 0 }
+    if tnf == 5 { return typeLength == 0 }
+    return true
+  }
+
+  /// No key or null: empty. Text: its bytes, nil when it is not hex. Any other value: nil.
+  static func hexValue(_ value: Any?) -> Data? {
+    guard let value = value, !(value is NSNull) else { return Data() }
+    guard let text = value as? String else { return nil }
+    return NFCTransportHex.data(text)
+  }
+
   /// nil when a record is not valid.
   static func payloads(_ records: [Any]) -> [NFCNDEFPayload]? {
     guard !records.isEmpty else { return nil }
@@ -192,13 +210,11 @@ enum NFCTransportNdef {
       guard let record = item as? [String: Any],
             let tnf = record["tnf"] as? NSNumber,
             tnf.doubleValue == Double(tnf.intValue),
-            // 0 to 6; 7 is reserved (NFCTypeNameFormat(rawValue:) takes any number)
-            tnf.intValue >= 0, tnf.intValue <= 6,
-            let format = NFCTypeNameFormat(rawValue: UInt8(tnf.intValue)),
-            let type = NFCTransportHex.data(record["type"] as? String ?? ""),
-            let identifier = NFCTransportHex.data(record["id"] as? String ?? ""),
-            let payload = NFCTransportHex.data(record["payload"] as? String ?? ""),
-            type.count <= 255, identifier.count <= 255
+            let type = hexValue(record["type"]),
+            let identifier = hexValue(record["id"]),
+            let payload = hexValue(record["payload"]),
+            isRecord(tnf: tnf.intValue, typeLength: type.count, idLength: identifier.count, payloadLength: payload.count),
+            let format = NFCTypeNameFormat(rawValue: UInt8(tnf.intValue))
       else {
         return nil
       }

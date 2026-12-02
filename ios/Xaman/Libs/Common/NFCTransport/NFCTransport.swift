@@ -11,15 +11,19 @@
 import CoreNFC
 import Foundation
 
-@objc(NFCTransport)
-final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
+/// The Objective-C names of this module start with the name of the app, not with `NFC`: that is the prefix of
+/// Core NFC, and a later class of the OS with the same name would be a second class with one name.
+@objc(XamanNFCTransport)
+final class XamanNFCTransport: NSObject, NFCTagReaderSessionDelegate {
   /// result, or (code, message, facts) of a failure
   typealias Completion = (_ result: [String: Any]?, _ code: String?, _ message: String?, _ facts: [String: Any]?) -> Void
 
-  @objc static let shared = NFCTransport()
+  @objc static let shared = XamanNFCTransport()
 
-  /// A blocking call gives up after this time (the OS has its own, shorter limit for one exchange).
-  static let syncWaitSeconds = 30.0
+  /// The blocking call holds the JS thread: it gives up after syncTimeoutMs of the session (3 seconds when not
+  /// given, 10 seconds at most). The exchange itself goes on until the OS ends it.
+  static let defaultSyncTimeoutMs = 3000
+  static let maxSyncTimeoutMs = 10000
   /// endSession resolves after this time when the OS did not report the end of the session.
   static let endWaitSeconds = 2.0
 
@@ -27,8 +31,10 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
 
   // the connection to the React Native module of this moment (a reload makes a new one)
   private let attachLock = NSLock()
+  private weak var owner: AnyObject?
   private var eventSink: (([String: Any]) -> Void)?
   private var tangemModuleProvider: (() -> Any?)?
+  private var syncTimeoutMs = XamanNFCTransport.defaultSyncTimeoutMs
 
   // state, only on `queue`
   private var session: NFCTagReaderSession?
@@ -47,20 +53,35 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
 
   // MARK: - Module connection
 
-  @objc func attach(eventSink: @escaping ([String: Any]) -> Void, tangemModuleProvider: @escaping () -> Any?) {
+  /// `owner`: the React Native module object that the events go to from now on.
+  @objc func attach(owner: AnyObject, eventSink: @escaping ([String: Any]) -> Void, tangemModuleProvider: @escaping () -> Any?) {
     attachLock.lock()
+    self.owner = owner
     self.eventSink = eventSink
     self.tangemModuleProvider = tangemModuleProvider
     attachLock.unlock()
   }
 
-  /// The React Native module goes away (reload): end the session, send nothing more.
-  @objc func detach() {
+  /// A React Native module object goes away (reload). Only the object that is attached now ends the session
+  /// and stops the events: after a reload the new object can be attached before the old one goes away.
+  /// Returns false when another object is attached (nothing is done then).
+  @discardableResult
+  @objc func detach(owner: AnyObject) -> Bool {
     attachLock.lock()
+    guard self.owner === owner else {
+      attachLock.unlock()
+      return false
+    }
+    self.owner = nil
     eventSink = nil
     tangemModuleProvider = nil
     attachLock.unlock()
 
+    endForDetach()
+    return true
+  }
+
+  private func endForDetach() {
     queue.async {
       guard let session = self.session else { return }
       self.endedByApp = true
@@ -120,31 +141,39 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
   @objc func startSession(_ options: [String: Any], completion: @escaping Completion) {
     otherSession { state, detail in
       if self.session != nil {
-        return NFCTransport.fail(completion, NFCTransportFailure("SESSION_ACTIVE", "This module has a session", stage: "start"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("SESSION_ACTIVE", "This module has a session", stage: "start"))
       }
       if state == "tangem" {
-        return NFCTransport.fail(completion, NFCTransportFailure(
+        return XamanNFCTransport.fail(completion, NFCTransportFailure(
           "OTHER_SESSION_ACTIVE", "The Tangem SDK has a card session", stage: "start", facts: ["otherSessionDetail": detail]))
       }
       guard NFCTagReaderSession.readingAvailable else {
-        return NFCTransport.fail(completion, NFCTransportFailure("NOT_SUPPORTED", "NFC tag reading is not available", stage: "start"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("NOT_SUPPORTED", "NFC tag reading is not available", stage: "start"))
       }
 
       let polling = NFCTransportOptions.polling(options["poll"])
       guard let pollingOption = polling.option else {
         if polling.refused == "poll" {
-          return NFCTransport.fail(completion, NFCTransportFailure("INVALID_OPTIONS", "poll is not valid", stage: "start"))
+          return XamanNFCTransport.fail(completion, NFCTransportFailure("INVALID_OPTIONS", "poll is not valid", stage: "start"))
         }
-        return NFCTransport.fail(completion, NFCTransportFailure(
+        return XamanNFCTransport.fail(completion, NFCTransportFailure(
           "NOT_SUPPORTED", "This build cannot poll for \(polling.refused ?? "")", stage: "start", facts: ["poll": polling.refused ?? ""]))
       }
 
       guard let session = NFCTagReaderSession(pollingOption: pollingOption, delegate: self, queue: self.queue) else {
-        return NFCTransport.fail(completion, NFCTransportFailure("NOT_SUPPORTED", "No NFC tag reader session", stage: "start"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("NOT_SUPPORTED", "No NFC tag reader session", stage: "start"))
       }
       if let message = options["message"] as? String, !message.isEmpty {
         session.alertMessage = message
       }
+
+      var syncTimeout = XamanNFCTransport.defaultSyncTimeoutMs
+      if let value = options["syncTimeoutMs"] as? NSNumber {
+        syncTimeout = max(100, min(XamanNFCTransport.maxSyncTimeoutMs, value.intValue))
+      }
+      self.attachLock.lock()
+      self.syncTimeoutMs = syncTimeout
+      self.attachLock.unlock()
 
       self.sessionCounter += 1
       self.sessionId = self.sessionCounter
@@ -161,7 +190,7 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
   @objc func setMessage(_ text: String, completion: @escaping Completion) {
     queue.async {
       guard let session = self.session else {
-        return NFCTransport.fail(completion, NFCTransportFailure("NO_SESSION", "No session", stage: "setMessage"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("NO_SESSION", "No session", stage: "setMessage"))
       }
       session.alertMessage = text
       completion(["applied": true], nil, nil, nil)
@@ -171,7 +200,7 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
   @objc func restartPolling(_ completion: @escaping Completion) {
     queue.async {
       guard let session = self.session, self.active else {
-        return NFCTransport.fail(completion, NFCTransportFailure("NO_SESSION", "No session", stage: "restartPolling"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("NO_SESSION", "No session", stage: "restartPolling"))
       }
       self.tag = nil
       self.tagInfo = nil
@@ -196,7 +225,7 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
       }
 
       // the OS reports the end to the delegate; do not let JS wait for ever when it does not
-      self.queue.asyncAfter(deadline: .now() + NFCTransport.endWaitSeconds) {
+      self.queue.asyncAfter(deadline: .now() + XamanNFCTransport.endWaitSeconds) {
         if self.session === session, self.sessionId == ending {
           self.sessionDidEnd(error: nil)
         }
@@ -221,9 +250,9 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
     if let start = startCompletion {
       startCompletion = nil
       if let failure = failure, !byApp {
-        NFCTransport.fail(start, failure)
+        XamanNFCTransport.fail(start, failure)
       } else {
-        NFCTransport.fail(start, NFCTransportFailure("NO_SESSION", "The session ended before it started", stage: "start"))
+        XamanNFCTransport.fail(start, NFCTransportFailure("NO_SESSION", "The session ended before it started", stage: "start"))
       }
     }
 
@@ -276,7 +305,7 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
         ])
         return
       }
-      let info = NFCTransport.info(first)
+      let info = XamanNFCTransport.info(first)
       self.tag = first
       self.tagInfo = info
       self.emit("tagFound", ["sessionId": found, "tag": info])
@@ -289,19 +318,21 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
     queue.async {
       // the same order of checks as on Android: the command, the session, the tag
       guard let bytes = NFCTransportHex.data(apduHex), let parsed = NFCTransportApdu.parse(bytes) else {
-        return NFCTransport.fail(completion, NFCTransportFailure("INVALID_APDU", "Not an ISO 7816-4 command APDU", stage: "transceive"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("INVALID_APDU", "Not an ISO 7816-4 command APDU", stage: "transceive"))
       }
       let apdu = parsed.coreNfcApdu
       guard self.session != nil, self.active else {
-        return NFCTransport.fail(completion, NFCTransportFailure("NO_SESSION", "No session", stage: "transceive"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("NO_SESSION", "No session", stage: "transceive"))
       }
       guard let tag = self.tag else {
-        return NFCTransport.fail(completion, NFCTransportFailure("NO_TAG", "No connected tag", stage: "transceive"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("NO_TAG", "No connected tag", stage: "transceive"))
       }
 
+      let started = DispatchTime.now()
       let answer: (Data, UInt8, UInt8, Error?) -> Void = { data, sw1, sw2, error in
         if let error = error {
-          return NFCTransport.fail(completion, NFCTransportFailure(error: error, stage: "transceive"))
+          let elapsed = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
+          return XamanNFCTransport.fail(completion, NFCTransportFailure(error: error, stage: "transceive", extra: ["elapsedMs": elapsed]))
         }
         completion(["response": NFCTransportApdu.response(data: data, sw1: sw1, sw2: sw2)], nil, nil, nil)
       }
@@ -310,10 +341,14 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
       case .iso7816(let iso7816):
         iso7816.sendCommand(apdu: apdu, completionHandler: answer)
       case .miFare(let miFare):
+        // MIFARE Ultralight has no ISO 7816 commands (the same answer as Android for a tag without ISO-DEP)
+        if miFare.mifareFamily == .ultralight {
+          return XamanNFCTransport.fail(completion, NFCTransportFailure("TAG_NOT_SUPPORTED", "The tag has no ISO 7816 commands", stage: "transceive"))
+        }
         // an ISO 14443-4 Type A tag that selected no application of the identifier list comes as a MIFARE tag
         miFare.sendMiFareISO7816Command(apdu, completionHandler: answer)
       default:
-        NFCTransport.fail(completion, NFCTransportFailure("TAG_NOT_SUPPORTED", "The tag has no ISO 7816 commands", stage: "transceive"))
+        XamanNFCTransport.fail(completion, NFCTransportFailure("TAG_NOT_SUPPORTED", "The tag has no ISO 7816 commands", stage: "transceive"))
       }
     }
   }
@@ -332,8 +367,12 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
       done.signal()
     }
 
-    if done.wait(timeout: .now() + NFCTransport.syncWaitSeconds) == .timedOut {
-      return ["error": NFCTransportFailure("SYNC_TIMEOUT", "No answer in time", stage: "transceive").dictionary]
+    attachLock.lock()
+    let limit = syncTimeoutMs
+    attachLock.unlock()
+    if done.wait(timeout: .now() + .milliseconds(limit)) == .timedOut {
+      return ["error": NFCTransportFailure(
+        "SYNC_TIMEOUT", "No answer in time", stage: "transceive", facts: ["elapsedMs": limit, "timeoutMs": limit, "blocking": true]).dictionary]
     }
     return out ?? ["error": NFCTransportFailure("NATIVE_ERROR", "No result", stage: "transceive").dictionary]
   }
@@ -342,11 +381,11 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
 
   private func ndefTag(_ completion: Completion, stage: String) -> NFCNDEFTag? {
     guard session != nil, active else {
-      NFCTransport.fail(completion, NFCTransportFailure("NO_SESSION", "No session", stage: stage))
+      XamanNFCTransport.fail(completion, NFCTransportFailure("NO_SESSION", "No session", stage: stage))
       return nil
     }
     guard let tag = tag else {
-      NFCTransport.fail(completion, NFCTransportFailure("NO_TAG", "No connected tag", stage: stage))
+      XamanNFCTransport.fail(completion, NFCTransportFailure("NO_TAG", "No connected tag", stage: stage))
       return nil
     }
     switch tag {
@@ -355,7 +394,7 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
     case .iso15693(let ndef): return ndef
     case .feliCa(let ndef): return ndef
     @unknown default:
-      NFCTransport.fail(completion, NFCTransportFailure("TAG_NOT_SUPPORTED", "The tag has no NDEF", stage: stage))
+      XamanNFCTransport.fail(completion, NFCTransportFailure("TAG_NOT_SUPPORTED", "The tag has no NDEF", stage: stage))
       return nil
     }
   }
@@ -366,7 +405,7 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
 
       ndef.queryNDEFStatus { status, capacity, error in
         if let error = error {
-          return NFCTransport.fail(completion, NFCTransportFailure(error: error, stage: "ndefQuery"))
+          return XamanNFCTransport.fail(completion, NFCTransportFailure(error: error, stage: "ndefQuery"))
         }
         let statusName = NFCTransportNdef.statusName(status)
         if status == .notSupported {
@@ -375,7 +414,7 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
 
         ndef.readNDEF { message, error in
           if let error = error {
-            return NFCTransport.fail(completion, NFCTransportFailure(
+            return XamanNFCTransport.fail(completion, NFCTransportFailure(
               error: error, stage: "ndefRead", extra: ["ndefStatus": statusName, "capacity": capacity]))
           }
           completion([
@@ -391,13 +430,13 @@ final class NFCTransport: NSObject, NFCTagReaderSessionDelegate {
   @objc func ndefWrite(_ records: [Any], completion: @escaping Completion) {
     queue.async {
       guard let payloads = NFCTransportNdef.payloads(records) else {
-        return NFCTransport.fail(completion, NFCTransportFailure("INVALID_NDEF", "The NDEF records are not valid", stage: "ndefWrite"))
+        return XamanNFCTransport.fail(completion, NFCTransportFailure("INVALID_NDEF", "The NDEF records are not valid", stage: "ndefWrite"))
       }
       guard let ndef = self.ndefTag(completion, stage: "ndefWrite") else { return }
 
       ndef.writeNDEF(NFCNDEFMessage(records: payloads)) { error in
         if let error = error {
-          return NFCTransport.fail(completion, NFCTransportFailure(error: error, stage: "ndefWrite"))
+          return XamanNFCTransport.fail(completion, NFCTransportFailure(error: error, stage: "ndefWrite"))
         }
         completion([:], nil, nil, nil)
       }

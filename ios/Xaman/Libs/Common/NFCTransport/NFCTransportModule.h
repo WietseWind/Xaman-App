@@ -6,5 +6,5 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTEventEmitter.h>
 
-@interface NFCTransportModule : RCTEventEmitter <RCTBridgeModule>
+@interface XamanNFCTransportModule : RCTEventEmitter <RCTBridgeModule>
 @end
