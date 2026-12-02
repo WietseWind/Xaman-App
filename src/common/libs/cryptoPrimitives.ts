@@ -104,11 +104,17 @@ export type CryptoCapabilities = {
         gcmIvMaxBytes: number;
         kdfMaxOutputBytes: number;
         pbkdf2MaxIterations: number;
+        // iterations x output blocks (a block = one hash length of output)
+        pbkdf2MaxWork: number;
         scryptMaxMemoryBytes: number;
         scryptMaxP: number;
+        // N x r x p
+        scryptMaxWork: number;
         argon2MaxMemoryKiB: number;
         argon2MaxIterations: number;
         argon2MaxParallelism: number;
+        // iterations x memoryKiB
+        argon2MaxWork: number;
     };
 };
 
@@ -177,7 +183,8 @@ const nativeFacts = (operation: string, error: any): CryptoNativeError => {
 };
 
 /* Native call ==================================================================== */
-const call = async <T>(operation: string, params?: object): Promise<T> => {
+// `args` is empty for a function without parameters (getCapabilities) and holds the params object for all others
+const call = async <T>(operation: string, ...args: [] | [unknown]): Promise<T> => {
     // looked up at the time of the call, not at import; the typed interface of the module (typings/react-native)
     // has the functions that the app uses today, the primitives are reached by name
     const CryptoModule = NativeModules.CryptoModule as unknown as Record<string, any> | undefined;
@@ -189,11 +196,15 @@ const call = async <T>(operation: string, params?: object): Promise<T> => {
             { operation },
         );
     }
-    if (params !== undefined && (params === null || typeof params !== 'object' || Array.isArray(params))) {
+    const [params] = args;
+    // a call without the params object (undefined) must not reach the bridge: the native method would get
+    // fewer arguments than it has
+    const isObject = params !== undefined && params !== null && typeof params === 'object' && !Array.isArray(params);
+    if (args.length === 1 && !isObject) {
         throw new CryptoPrimitiveError('INVALID_INPUT', operation, 'params: an object is required', { operation });
     }
     try {
-        return await (params === undefined ? CryptoModule[operation]() : CryptoModule[operation](params));
+        return await (args.length === 0 ? CryptoModule[operation]() : CryptoModule[operation](params));
     } catch (error: any) {
         const native = nativeFacts(operation, error);
         const message = typeof error?.message === 'string' ? error.message : `${operation}: failed`;
@@ -225,7 +236,10 @@ const CryptoPrimitives = {
     /** The clear data. Rejects with DECRYPT_FAILED when the tag (gcm) or the padding (cbc) is not correct. */
     aesDecrypt: (params: AesGcmDecryptParams | AesCbcDecryptParams): Promise<string> => call('aesDecrypt', params),
 
-    /** PBKDF2-HMAC-SHA256 / SHA512. Runs off the JS thread and off the native modules thread. */
+    /**
+     * PBKDF2-HMAC-SHA256 / SHA512. Runs off the JS thread and off the native modules thread.
+     * iterations x output blocks (a block = one hash length) must not be above pbkdf2MaxWork of getCapabilities().
+     */
     pbkdf2: (
         params: WithEncoding & { hash: CryptoHash; password: string; salt: string; iterations: number; length: number },
     ): Promise<string> => call('pbkdf2', params),
@@ -235,14 +249,18 @@ const CryptoPrimitives = {
         params: WithEncoding & { hash: CryptoHash; ikm: string; salt?: string; info?: string; length: number },
     ): Promise<string> => call('hkdf', params),
 
-    /** scrypt (RFC 7914). 128 * N * r must not be above the memory limit of getCapabilities() (64 MiB). */
+    /**
+     * scrypt (RFC 7914). 128 * N * r must not be above the memory limit of getCapabilities() (64 MiB), p not
+     * above scryptMaxP (16), N * r * p not above scryptMaxWork; with r = 1, N is below 65536.
+     */
     scrypt: (
         params: WithEncoding & { password: string; salt: string; N: number; r: number; p: number; length: number },
     ): Promise<string> => call('scrypt', params),
 
     /**
      * Argon2id, version 1.3 (RFC 9106). salt: 8 bytes or more; memoryKiB: 8 * parallelism to the limit of
-     * getCapabilities() (64 MiB); secret and associatedData are optional.
+     * getCapabilities() (64 MiB); iterations * memoryKiB not above argon2MaxWork; secret and associatedData
+     * are optional.
      */
     argon2id: (
         params: WithEncoding & {

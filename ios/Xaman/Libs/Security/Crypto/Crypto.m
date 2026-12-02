@@ -110,6 +110,14 @@ static dispatch_queue_t XamanCryptoHeavyQueue(void) {
 
 static void XamanCryptoPerform(NSString *operation, NSDictionary *params,
                                RCTPromiseResolveBlock resolve, RCTPromiseRejectBlock reject) {
+  // A call from JS with an argument missing (the JS layer refuses that; a direct call of the native method can
+  // do it) arrives with shifted arguments: the blocks can be nil and params can be a block. Nothing to answer.
+  if (resolve == nil || reject == nil) {
+    return;
+  }
+  if (params != nil && ![params isKindOfClass:[NSDictionary class]]) {
+    params = nil;
+  }
   dispatch_block_t work = ^{
     NSError *error = nil;
     id result = [CryptoPrimitives perform:operation params:params error:&error];
@@ -129,6 +137,9 @@ static void XamanCryptoPerform(NSString *operation, NSDictionary *params,
 
 RCT_EXPORT_METHOD(getCapabilities:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject) {
+  if (resolve == nil) {
+    return;
+  }
   resolve([CryptoPrimitives capabilities]);
 }
 

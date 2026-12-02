@@ -110,9 +110,9 @@ class CryptoPrimitivesTest: XCTestCase {
         outcomes[name] = outcome
 
         if code == CryptoPrimitives.notSupported {
-          // before iOS 26: ML-KEM and ML-DSA
+          // accepted only for the primitives that this OS does not have: ML-KEM and ML-DSA before iOS 26
           let known = fileName.contains("pq") && !CryptoPrimitives.hasPostQuantum
-          if !known, expect != "invalid" {
+          if !known {
             problems.append("\(name): NOT_SUPPORTED")
           }
           continue
@@ -404,17 +404,33 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["iterations": 10_000_001]) { $1 }), input)
     XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["length": 1025]) { $1 }), input)
     XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["password": ""]) { $1 }), input)
+    // total work: iterations x output blocks
+    XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["iterations": 10_000_000, "length": 33]) { $1 }), input)
+    XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["hash": "sha512", "iterations": 5_000_001, "length": 65]) { $1 }), input)
+    XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["iterations": 312_501, "length": 1024]) { $1 }), input)
+    XCTAssertNoThrow(try perform("pbkdf2", pbkdf2.merging(["iterations": 312_500, "length": 1024]) { $1 }))
     XCTAssertEqual(failure("hkdf", ["hash": "sha256", "ikm": "", "length": 32]), input)
     XCTAssertEqual(failure("hkdf", ["hash": "sha256", "ikm": "00", "length": 0]), input)
     let scrypt: [String: Any] = ["password": "70", "salt": "00", "N": 16, "r": 8, "p": 1, "length": 32]
     XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 3]) { $1 }), input)
     XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 1_048_576]) { $1 }), input)
     XCTAssertEqual(failure("scrypt", scrypt.merging(["r": 0]) { $1 }), input)
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["p": 17]) { $1 }), input)
+    // RFC 7914: N is less than 2^(128 * r / 8)
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 65536, "r": 1]) { $1 }), input)
+    XCTAssertNoThrow(try perform("scrypt", scrypt.merging(["N": 32768, "r": 1]) { $1 }))
+    // total work: N x r x p
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 65536, "r": 8, "p": 16]) { $1 }), input)
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 524_288, "r": 1, "p": 16]) { $1 }), input)
     let argon2id: [String: Any] = ["password": "70", "salt": "0001020304050607", "iterations": 1, "memoryKiB": 64, "parallelism": 1, "length": 32]
     XCTAssertEqual(failure("argon2id", argon2id.merging(["salt": "00010203040506"]) { $1 }), input)
     XCTAssertEqual(failure("argon2id", argon2id.merging(["memoryKiB": 7]) { $1 }), input)
     XCTAssertEqual(failure("argon2id", argon2id.merging(["memoryKiB": 65537]) { $1 }), input)
     XCTAssertEqual(failure("argon2id", argon2id.merging(["iterations": 65]) { $1 }), input)
+    // total work: iterations x memoryKiB
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["iterations": 17, "memoryKiB": 65536]) { $1 }), input)
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["iterations": 64, "memoryKiB": 16385]) { $1 }), input)
+    XCTAssertNoThrow(try perform("argon2id", argon2id.merging(["iterations": 64, "memoryKiB": 64]) { $1 }))
     XCTAssertEqual(failure("argon2id", argon2id.merging(["parallelism": 0]) { $1 }), input)
     XCTAssertEqual(failure("argon2id", argon2id.merging(["length": 1025]) { $1 }), input)
     XCTAssertEqual(failure("argon2id", argon2id.merging(["secret": "zz"]) { $1 }), input)
@@ -438,6 +454,16 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(CryptoPrimitives.scrub("key 000102030405060708090A0B0C0D0E0F101112131415161718191a1b1c1d1e1f refused"), "key [hex] refused")
     XCTAssertEqual(CryptoPrimitives.scrub("value QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9w"), "value [data]")
     XCTAssertEqual(CryptoPrimitives.scrub("authenticationFailure"), "authenticationFailure")
+    // the description of NSData / Data, a hex dump, a list of byte values
+    let bytes = Data((0..<24).map { UInt8($0 * 7 + 3) })
+    XCTAssertEqual(CryptoPrimitives.scrub("key \((bytes as NSData).description) refused"), "key {length = 24, bytes = [hex]} refused")
+    XCTAssertEqual(CryptoPrimitives.scrub("key <030a1118 1f262d34 3b424950 575e656c> refused"), "key <[hex]> refused")
+    XCTAssertEqual(CryptoPrimitives.scrub("key 0x030a1118 1f262d34 3b424950 575e656c refused"), "key [hex] refused")
+    XCTAssertEqual(CryptoPrimitives.scrub("key 0x030a11181f262d343b424950575e656c refused"), "key [hex] refused")
+    XCTAssertEqual(CryptoPrimitives.scrub("key 03:0a:11:18:1f:26:2d:34 refused"), "key [hex] refused")
+    XCTAssertEqual(CryptoPrimitives.scrub("key \(Array(bytes)) refused"), "key [[bytes]] refused")
+    XCTAssertEqual(CryptoPrimitives.scrub("key [3, -10, 17, 24, 31, 38, 45, 52] refused"), "key [[bytes]] refused")
+    XCTAssertEqual(CryptoPrimitives.scrub("error -25300, status 12"), "error -25300, status 12")
     XCTAssertNil(CryptoPrimitives.scrub(nil))
     XCTAssertEqual(CryptoPrimitives.scrub(String(repeating: "word ", count: 100))?.count, 300)
 
@@ -474,6 +500,10 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(capabilities["signature"] as? [String],
                    ["ed25519", "p256", "secp256k1"] + (postQuantum ? ["mldsa65", "mldsa87"] : []))
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["maxDataBytes"] as? Int, 8 * 1024 * 1024)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["pbkdf2MaxWork"] as? Int, 10_000_000)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxP"] as? Int, 16)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxWork"] as? Int, 4_194_304)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["argon2MaxWork"] as? Int, 1_048_576)
     XCTAssertTrue(JSONSerialization.isValidJSONObject(capabilities))
     // every algorithm that the capabilities name works
     for algorithm in capabilities["keyPair"] as! [String] {

@@ -104,27 +104,41 @@ public class CryptoModule extends ReactContextBaseJavaModule {
     /* Crypto primitives (docs/crypto-module.md) ================================================= */
     // Nothing below runs until JS calls one of these methods. The work is in CryptoPrimitives (pure Java).
 
-    // One thread for the key derivation functions: they can take seconds, and the thread of the native
-    // modules is shared by all modules. Made at the first call, ends after 30 seconds without work.
+    // Two threads of this module, so that no call does its work on the thread that all native modules share:
+    // one for the key derivation functions (they can take seconds), one for all other primitives (an input of
+    // megabytes takes milliseconds). Each is made at the first call and ends after 30 seconds without work.
     private static ThreadPoolExecutor heavyExecutor;
+    private static ThreadPoolExecutor quickExecutor;
 
-    private static synchronized ThreadPoolExecutor heavyExecutor() {
-        if (heavyExecutor == null) {
-            heavyExecutor = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
-                    runnable -> {
-                        Thread thread = new Thread(runnable, "xaman-crypto-kdf");
-                        thread.setDaemon(true);
-                        return thread;
-                    });
-            heavyExecutor.allowCoreThreadTimeOut(true);
+    private static ThreadPoolExecutor newExecutor(String threadName) {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+                runnable -> {
+                    Thread thread = new Thread(runnable, threadName);
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
+    private static synchronized ThreadPoolExecutor executorFor(String operation) {
+        if (CryptoPrimitives.isHeavy(operation)) {
+            if (heavyExecutor == null) {
+                heavyExecutor = newExecutor("xaman-crypto-kdf");
+            }
+            return heavyExecutor;
         }
-        return heavyExecutor;
+        if (quickExecutor == null) {
+            quickExecutor = newExecutor("xaman-crypto");
+        }
+        return quickExecutor;
     }
 
     private void primitive(String operation, ReadableMap params, Promise promise) {
-        final HashMap<String, Object> values = params == null ? null : params.toHashMap();
         Runnable work = () -> {
             try {
+                // the copy of the params (megabytes of text for a large input) is part of the work
+                final HashMap<String, Object> values = params == null ? null : params.toHashMap();
                 Object result = CryptoPrimitives.perform(operation, values);
                 promise.resolve(result instanceof Map ? Arguments.makeNativeMap(asMap(result)) : result);
             } catch (CryptoPrimitives.Failure failure) {
@@ -134,10 +148,11 @@ public class CryptoModule extends ReactContextBaseJavaModule {
                         error.getClass().getName(), CryptoPrimitives.scrub(error.getMessage()));
             }
         };
-        if (CryptoPrimitives.isHeavy(operation)) {
-            heavyExecutor().execute(work);
-        } else {
-            work.run();
+        try {
+            executorFor(operation).execute(work);
+        } catch (Throwable error) {
+            rejectPrimitive(promise, operation, CryptoPrimitives.OPERATION_FAILED, operation + ": failed",
+                    error.getClass().getName(), CryptoPrimitives.scrub(error.getMessage()));
         }
     }
 

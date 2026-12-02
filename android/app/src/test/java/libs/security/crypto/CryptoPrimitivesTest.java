@@ -421,7 +421,7 @@ public class CryptoPrimitivesTest {
     /* Refusals ==================================================================== */
 
     @Test
-    public void refusals() {
+    public void refusals() throws Exception {
         String key32 = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
         String in = CryptoPrimitives.INVALID_INPUT;
         assertEquals(CryptoPrimitives.NOT_SUPPORTED, failure("noSuchOperation"));
@@ -447,15 +447,34 @@ public class CryptoPrimitivesTest {
         assertEquals(in, failure("pbkdf2", "hash", "sha256", "password", "70", "salt", "00", "iterations", 10000001.0, "length", 32.0));
         assertEquals(in, failure("pbkdf2", "hash", "sha256", "password", "70", "salt", "00", "iterations", 1.0, "length", 1025.0));
         assertEquals(in, failure("pbkdf2", "hash", "sha256", "password", "", "salt", "00", "iterations", 1.0, "length", 32.0));
+        // total work: iterations x output blocks
+        assertEquals(in, failure("pbkdf2", "hash", "sha256", "password", "70", "salt", "00", "iterations", 10000000.0, "length", 33.0));
+        assertEquals(in, failure("pbkdf2", "hash", "sha512", "password", "70", "salt", "00", "iterations", 5000001.0, "length", 65.0));
+        assertEquals(in, failure("pbkdf2", "hash", "sha256", "password", "70", "salt", "00", "iterations", 312501.0, "length", 1024.0));
+        assertEquals(2048, ((String) CryptoPrimitives.perform("pbkdf2", params("hash", "sha256", "password", "70", "salt", "00",
+                "iterations", 312500.0, "length", 1024.0))).length());
         assertEquals(in, failure("hkdf", "hash", "sha256", "ikm", "", "length", 32.0));
         assertEquals(in, failure("hkdf", "hash", "sha256", "ikm", "00", "length", 0.0));
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 3.0, "r", 8.0, "p", 1.0, "length", 32.0));
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 1048576.0, "r", 8.0, "p", 1.0, "length", 32.0));
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 16.0, "r", 0.0, "p", 1.0, "length", 32.0));
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 16.0, "r", 8.0, "p", 17.0, "length", 32.0));
+        // RFC 7914: N is less than 2^(128 * r / 8); BouncyCastle throws for it, the module refuses it first
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 65536.0, "r", 1.0, "p", 1.0, "length", 32.0));
+        assertEquals(64, ((String) CryptoPrimitives.perform("scrypt", params("password", "70", "salt", "00",
+                "N", 32768.0, "r", 1.0, "p", 1.0, "length", 32.0))).length());
+        // total work: N x r x p
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 65536.0, "r", 8.0, "p", 16.0, "length", 32.0));
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 524288.0, "r", 1.0, "p", 16.0, "length", 32.0));
         assertEquals(in, failure("argon2id", "password", "70", "salt", "00010203040506", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 32.0));
         assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 7.0, "parallelism", 1.0, "length", 32.0));
         assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 65537.0, "parallelism", 1.0, "length", 32.0));
         assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 65.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 32.0));
+        // total work: iterations x memoryKiB
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 17.0, "memoryKiB", 65536.0, "parallelism", 1.0, "length", 32.0));
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 64.0, "memoryKiB", 16385.0, "parallelism", 1.0, "length", 32.0));
+        assertEquals(64, ((String) CryptoPrimitives.perform("argon2id", params("password", "70", "salt", "0001020304050607",
+                "iterations", 64.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 32.0))).length());
         assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 0.0, "length", 32.0));
         assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 1025.0));
         assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 32.0, "secret", "zz"));
@@ -490,6 +509,15 @@ public class CryptoPrimitivesTest {
         assertEquals("key [hex] refused", CryptoPrimitives.scrub("key 000102030405060708090A0B0C0D0E0F101112131415161718191a1b1c1d1e1f refused"));
         assertEquals("value [data]", CryptoPrimitives.scrub("value QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9w"));
         assertEquals("mac check in GCM failed", CryptoPrimitives.scrub("mac check in GCM failed"));
+        // a hex dump and the text of Arrays.toString(byte[])
+        assertEquals("key [hex] refused", CryptoPrimitives.scrub("key 0x030a1118 1f262d34 3b424950 575e656c refused"));
+        assertEquals("key <[hex]> refused", CryptoPrimitives.scrub("key <030a1118 1f262d34 3b424950 575e656c> refused"));
+        assertEquals("key [hex] refused", CryptoPrimitives.scrub("key 0x030a11181f262d343b424950575e656c refused"));
+        assertEquals("key [hex] refused", CryptoPrimitives.scrub("key 03:0a:11:18:1f:26:2d:34 refused"));
+        assertEquals("key [[bytes]] refused", CryptoPrimitives.scrub("key " + Arrays.toString(new byte[] {3, -10, 17, 24, 31, 38, 45, 52, 59}) + " refused"));
+        assertEquals("error -25300, status 12", CryptoPrimitives.scrub("error -25300, status 12"));
+        assertEquals("error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT",
+                CryptoPrimitives.scrub("error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT"));
         assertEquals("javax.crypto.AEADBadTagException", CryptoPrimitives.scrub("javax.crypto.AEADBadTagException"));
         assertEquals(null, CryptoPrimitives.scrub(null));
         // a long text is cut
@@ -539,6 +567,10 @@ public class CryptoPrimitivesTest {
             }
         }
         assertEquals(65536, limits.get("argon2MaxMemoryKiB"));
+        assertEquals(10000000.0, limits.get("pbkdf2MaxWork"));
+        assertEquals(16, limits.get("scryptMaxP"));
+        assertEquals(4194304.0, limits.get("scryptMaxWork"));
+        assertEquals(1048576.0, limits.get("argon2MaxWork"));
         // the memory-hard functions work at their largest memory setting (64 MiB)
         try {
             assertEquals(64, ((String) perform("scrypt", "password", "70", "salt", "00", "N", 65536.0, "r", 8.0, "p", 1.0, "length", 32.0)).length());

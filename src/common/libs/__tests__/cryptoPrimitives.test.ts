@@ -85,12 +85,36 @@ describe('CryptoPrimitives', () => {
     it('refuses params that are not an object, without a native call', async () => {
         const native = jest.fn(() => Promise.resolve('aa'));
         install({ digest: native });
-        for (const params of [null, 'text', 5, ['a']]) {
+        for (const params of [null, undefined, 'text', 5, ['a']]) {
             // eslint-disable-next-line no-await-in-loop
             const error = await rejection(CryptoPrimitives.digest(params as any));
             expect(error.code).toBe('INVALID_INPUT');
         }
         expect(native).not.toHaveBeenCalled();
+    });
+
+    it('refuses a call without the params object for every function that has params', async () => {
+        const names = Object.keys(CryptoPrimitives).filter((name) => name !== 'getCapabilities');
+        expect(names.length).toBeGreaterThan(10);
+        const mocks: Record<string, jest.Mock> = {};
+        names.forEach((name) => {
+            mocks[name] = jest.fn(() => Promise.resolve('aa'));
+        });
+        install(mocks);
+        for (const name of names) {
+            // eslint-disable-next-line no-await-in-loop
+            const error = await rejection((CryptoPrimitives as any)[name]());
+            expect(error.code).toBe('INVALID_INPUT');
+            expect(error.operation).toBe(name);
+            expect(mocks[name]).not.toHaveBeenCalled();
+        }
+    });
+
+    it('calls a function without params with no argument', async () => {
+        const native = jest.fn(() => Promise.resolve({ version: 1 }));
+        install({ getCapabilities: native });
+        await CryptoPrimitives.getCapabilities();
+        expect(native).toHaveBeenCalledWith();
     });
 
     it('gives the stable value and the native facts of an iOS error', async () => {

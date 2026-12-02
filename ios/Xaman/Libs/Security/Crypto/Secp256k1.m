@@ -76,14 +76,43 @@
   return [NSData dataWithBytes:output length:length];
 }
 
+// value mod n for a 32-byte big-endian value: it is below 2n, so one subtraction of n is enough
++ (void)reduceModOrder:(const unsigned char *)value into:(unsigned char *)output {
+  static const unsigned char order[32] = {
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+    0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x41,
+  };
+  // difference = value - n, with the borrow of the last byte: no borrow = value is n or above
+  unsigned char difference[32];
+  int borrow = 0;
+  for (int i = 31; i >= 0; i--) {
+    int d = (int)value[i] - (int)order[i] - borrow;
+    borrow = d < 0 ? 1 : 0;
+    difference[i] = (unsigned char)(d & 0xFF);
+  }
+  // constant time choice: the digest of a signature is not always public
+  unsigned char mask = (unsigned char)(borrow - 1);  // 0xFF when value >= n, 0x00 when below
+  for (int i = 0; i < 32; i++) {
+    output[i] = (unsigned char)((difference[i] & mask) | (value[i] & (unsigned char)~mask));
+  }
+  memset_s(difference, sizeof(difference), 0, sizeof(difference));
+}
+
 + (nullable NSData *)signDigest:(NSData *)digest privateKey:(NSData *)privateKey {
   if (digest.length != 32 || ![self isValidPrivateKey:privateKey]) {
     return nil;
   }
   const secp256k1_context *context = [self context];
+  // RFC 6979 makes the nonce from the digest reduced mod n (bits2octets). The nonce function of the library
+  // takes the 32 bytes as they are, so a digest of n or above is reduced here: the signature is for the same
+  // number, and its bytes are then the same as those of the other RFC 6979 implementations.
+  unsigned char message[32];
+  [XamanSecp256k1 reduceModOrder:digest.bytes into:message];
   secp256k1_ecdsa_signature signature;
   // nonce function NULL = RFC 6979 (HMAC-SHA256); the result always has low S
-  if (secp256k1_ecdsa_sign(context, &signature, digest.bytes, privateKey.bytes, NULL, NULL) != 1) {
+  int signedOk = secp256k1_ecdsa_sign(context, &signature, message, privateKey.bytes, NULL, NULL);
+  memset_s(message, sizeof(message), 0, sizeof(message));
+  if (signedOk != 1) {
     return nil;
   }
   unsigned char output[64];

@@ -85,11 +85,17 @@ public final class CryptoPrimitives {
     public static final int GCM_TAG_BYTES = 16;
     public static final int KDF_MAX_OUTPUT = 1024;
     public static final int PBKDF2_MAX_ITERATIONS = 10_000_000;
+    // the total work of one call: iterations x output blocks (a block = one hash length of output)
+    public static final long PBKDF2_MAX_WORK = 10_000_000;
     public static final long SCRYPT_MAX_MEMORY = 64L * 1024 * 1024;
-    public static final int SCRYPT_MAX_P = 1024;
+    public static final int SCRYPT_MAX_P = 16;
+    // the total work of one call: N x r x p
+    public static final long SCRYPT_MAX_WORK = 4_194_304;
     public static final int ARGON2_MAX_MEMORY_KIB = 64 * 1024;
     public static final int ARGON2_MAX_ITERATIONS = 64;
     public static final int ARGON2_MAX_PARALLELISM = 16;
+    // the total work of one call: iterations x memoryKiB
+    public static final long ARGON2_MAX_WORK = 1_048_576;
 
     public static final List<String> OPERATIONS = Arrays.asList(
             "digest", "hmac", "aesEncrypt", "aesDecrypt", "pbkdf2", "hkdf", "scrypt", "argon2id",
@@ -114,16 +120,24 @@ public final class CryptoPrimitives {
         }
     }
 
-    private static final Pattern HEX_RUN = Pattern.compile("[0-9a-fA-F]{16,}");
+    private static final Pattern HEX_GROUPS = Pattern.compile("(?:0x)?[0-9a-fA-F]{2,}(?:[ :][0-9a-fA-F]{2,}){3,}");
+    private static final Pattern BYTE_LIST = Pattern.compile("(?:-?\\d{1,3}\\s*,\\s*){7,}-?\\d{1,3}");
+    private static final Pattern HEX_RUN = Pattern.compile("(?:0x)?[0-9a-fA-F]{16,}");
     private static final Pattern TOKEN_RUN = Pattern.compile("[A-Za-z0-9+/=_-]{40,}");
     private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/]*={0,2}");
 
-    /** Takes long hex and base64 runs out of a native error text: such a text must never carry key material. */
+    /**
+     * Takes binary values out of a native error text: such a text must never carry key material. Covered:
+     * hex in groups with a space or colon between them (a hex dump), a list of decimal byte values (the text
+     * of Arrays.toString), a hex run of 16 or more characters, a base64 / base64url run of 40 or more.
+     */
     public static String scrub(String text) {
         if (text == null) {
             return null;
         }
-        String clean = HEX_RUN.matcher(text).replaceAll("[hex]");
+        String clean = HEX_GROUPS.matcher(text).replaceAll("[hex]");
+        clean = BYTE_LIST.matcher(clean).replaceAll("[bytes]");
+        clean = HEX_RUN.matcher(clean).replaceAll("[hex]");
         clean = TOKEN_RUN.matcher(clean).replaceAll("[data]");
         return clean.length() > 300 ? clean.substring(0, 300) : clean;
     }
@@ -157,11 +171,14 @@ public final class CryptoPrimitives {
         limits.put("gcmIvMaxBytes", GCM_IV_MAX);
         limits.put("kdfMaxOutputBytes", KDF_MAX_OUTPUT);
         limits.put("pbkdf2MaxIterations", PBKDF2_MAX_ITERATIONS);
+        limits.put("pbkdf2MaxWork", (double) PBKDF2_MAX_WORK);
         limits.put("scryptMaxMemoryBytes", (double) SCRYPT_MAX_MEMORY);
         limits.put("scryptMaxP", SCRYPT_MAX_P);
+        limits.put("scryptMaxWork", (double) SCRYPT_MAX_WORK);
         limits.put("argon2MaxMemoryKiB", ARGON2_MAX_MEMORY_KIB);
         limits.put("argon2MaxIterations", ARGON2_MAX_ITERATIONS);
         limits.put("argon2MaxParallelism", ARGON2_MAX_PARALLELISM);
+        limits.put("argon2MaxWork", (double) ARGON2_MAX_WORK);
         result.put("limits", limits);
         return result;
     }
@@ -453,6 +470,10 @@ public final class CryptoPrimitives {
         byte[] salt = in.bytes("salt");
         int iterations = in.integer("iterations", 1, PBKDF2_MAX_ITERATIONS);
         int length = in.integer("length", 1, KDF_MAX_OUTPUT);
+        int hashLength = "sha256".equals(hash) ? 32 : 64;
+        if ((long) iterations * ((length + hashLength - 1) / hashLength) > PBKDF2_MAX_WORK) {
+            throw new Failure(INVALID_INPUT, "iterations, length: more work than the limit");
+        }
         PKCS5S2ParametersGenerator generator = new PKCS5S2ParametersGenerator(bouncyDigest(hash));
         generator.init(password, salt, iterations);
         return in.out(((KeyParameter) generator.generateDerivedParameters(length * 8)).getKey());
@@ -483,8 +504,15 @@ public final class CryptoPrimitives {
         if (Integer.bitCount(n) != 1) {
             throw new Failure(INVALID_INPUT, "N: a power of 2 is required");
         }
+        // RFC 7914: N is less than 2^(128 * r / 8); only r = 1 can break this rule below the memory limit
+        if (r == 1 && n >= 65536) {
+            throw new Failure(INVALID_INPUT, "N, r: N is too large for r = 1");
+        }
         if (128L * n * r > SCRYPT_MAX_MEMORY || 128L * r * p > SCRYPT_MAX_MEMORY) {
             throw new Failure(INVALID_INPUT, "N, r, p: more memory than the limit");
+        }
+        if ((long) n * r * p > SCRYPT_MAX_WORK) {
+            throw new Failure(INVALID_INPUT, "N, r, p: more work than the limit");
         }
         return in.out(SCrypt.generate(password, salt, n, r, p, length));
     }
@@ -499,6 +527,9 @@ public final class CryptoPrimitives {
         int parallelism = in.integer("parallelism", 1, ARGON2_MAX_PARALLELISM);
         int memoryKiB = in.integer("memoryKiB", 8L * parallelism, ARGON2_MAX_MEMORY_KIB);
         int length = in.integer("length", 4, KDF_MAX_OUTPUT);
+        if ((long) iterations * memoryKiB > ARGON2_MAX_WORK) {
+            throw new Failure(INVALID_INPUT, "iterations, memoryKiB: more work than the limit");
+        }
         Argon2Parameters.Builder builder = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
                 .withVersion(Argon2Parameters.ARGON2_VERSION_13)
                 .withSalt(salt)
