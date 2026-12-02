@@ -126,9 +126,14 @@ the bundle a device goes back to.
   of the device. There is no alert, and no way to reset or wipe the app from this state. The rest of the app does
   not start (no service, no other screen), so the screen does what it needs from them itself: on Android it takes
   the launch image away.
-- The screen asks the update server for the newest GA update at once, and again when the user taps "Try again" or
-  starts the app again. When a new update comes, the app downloads it and restarts into it. A version with the
-  schema version of the file (or a higher one) opens the datastore with all its data.
+- The screen asks the update server for the newest GA update at once, and again when the user taps "Try again",
+  when the app comes back from the background, and when the app starts again. When a new update comes, the app
+  downloads it and restarts into it. A version with the schema version of the file (or a higher one) opens the
+  datastore with all its data.
+- Each of these requests carries two more parameters, `ota-schema-file` and `ota-schema-code` (the schema version
+  of the datastore file and the highest one of the bundle). So the server can see devices in this state; the
+  healthy mark alone would hide them. No other request has them.
+- An automated test run (Detox) that gets to this screen does not ask the server, as on a normal start.
 - Without a network, or when there is no update yet, the screen stays and says so.
 - A build without over-the-air updates (a debug build) only tells the user to install the newest version.
 
@@ -146,16 +151,25 @@ The native safety net (`XamanOta`, `OtaRecoveryModule`) counts the launches of a
 `markHealthy`; at three, the next launch wipes the downloaded updates, runs the bundle of the store build and never
 takes that update again on this device. Launches of the bundle of the store build are never counted.
 
-- The "Update needed" screen marks the launch as healthy at once (`UpdateService.onUpdateRequired`): the bundle works,
-  it is the datastore that it can not open. Without this, a downloaded update that shows the screen would be reverted
+- The "Update needed" screen marks the launch as healthy when it is drawn (`UpdateService.onUpdateRequired`, called
+  by the screen): the bundle works, it is the datastore that it can not open. Without this, a downloaded update that shows the screen would be reverted
   and refused for good after three launches, while the store bundle behind it can not open the datastore either.
-- The app restarts by itself only into an update that is new on the device: one restart per update at most. An
-  update that comes and still can not open the datastore shows the screen again and does not restart again.
+- One restart per update. expo-updates reports an update as new each time a fetch ends with one that is newer than
+  the bundle that runs, also when it is on the device already. So the device keeps the id of the update it
+  restarted for (preferences, it survives the restart) and never restarts for that id again: when the restart does
+  not start the update (its launch failed before, a damaged file), the screen stays, says that there is no update
+  yet, and the update is left for the next start of the app. Without this the same bundle would find the update
+  again and restart without end.
+- An update that comes and still can not open the datastore shows the screen again and does not restart again.
 - A rollback directive is taken as always (it applies on the next start), but it never restarts the app.
-- The restart is `Updates.reloadAsync`. It is not a launch for the watchdog (that counts process starts). On Android
-  the navigation library starts the root screen that was up once more in the new JS context, before the app has
-  registered a screen, so the name of the update-needed screen is registered (empty) at the first moment of every
-  start (`Application.run`).
+- The restart is `Updates.reloadAsync`. On iOS it is not a launch for the watchdog (the count is made at process
+  start). On Android it is: the count is made for every new JS context, so the update that the app restarts into
+  starts with count 1 and is healthy when its first screen is up, as after a new start.
+- On Android the navigation library starts the root screen that was up once more in the new JS context, before the
+  app has registered a screen, so the name of the update-needed screen is registered (empty) at the first moment of
+  every start (`Application.run`).
+- When the screen can not be shown at all, a plain alert stands in for it: it takes the launch image of Android
+  away, marks the launch as healthy, and its one button ends the app. No wipe there either.
 - The watchdog can cause the state: an update that raised the schema version and then did not get healthy is
   reverted on that device, and the device then needs another update (the reverted one is refused there). This is
   the reason for rule 2.

@@ -7,7 +7,8 @@ import { Alert, Appearance } from 'react-native';
 import { Navigation } from 'react-native-navigation';
 
 import { Navigator } from '@common/helpers/navigator';
-import { GetDeviceLocaleSettings } from '@common/helpers/device';
+import { GetDeviceLocaleSettings, HideLaunchSplash } from '@common/helpers/device';
+import { ExitApp } from '@common/helpers/app';
 import Vault from '@common/libs/vault';
 import DataStorage, { DatastoreNewerThanCodeError } from '@store/storage';
 import * as services from '@services';
@@ -32,7 +33,11 @@ jest.mock('react-native-navigation', () => ({
     },
 }));
 jest.mock('@common/helpers/navigator', () => ({
-    Navigator: { startUpdateRequired: jest.fn(), startDefault: jest.fn(), startOnboarding: jest.fn() },
+    Navigator: {
+        startUpdateRequired: jest.fn(() => Promise.resolve()),
+        startDefault: jest.fn(),
+        startOnboarding: jest.fn(),
+    },
 }));
 jest.mock('@common/helpers/interface', () => ({ Prompt: jest.fn() }));
 jest.mock('@common/helpers/sideSafeArea', () => ({ withSideSafeArea: (screen: any) => screen }));
@@ -45,6 +50,7 @@ jest.mock('@common/helpers/device', () => ({
     GetDeviceOSVersion: () => '1',
     IsDeviceJailBroken: jest.fn(() => Promise.resolve(false)),
     IsDeviceRooted: jest.fn(() => Promise.resolve(false)),
+    HideLaunchSplash: jest.fn(),
 }));
 jest.mock('@common/helpers/app', () => ({
     SetFlagSecure: jest.fn(),
@@ -156,8 +162,10 @@ describe('App start, datastore of a newer version of the app', () => {
         expect(Localize.setLocale).toHaveBeenCalledWith('nl', expect.objectContaining({ languageCode: 'nl' }));
         expect(mockedServices.StyleService.setTheme).toHaveBeenCalledWith('dark');
 
-        // a healthy launch for the over-the-air watchdog
-        expect(mockedServices.UpdateService.onUpdateRequired).toHaveBeenCalledTimes(1);
+        // The screen marks the launch as healthy when it is drawn (its own test): the start-up flow does not
+        // do it before that, and it leaves the launch image of Android to the screen.
+        expect(mockedServices.UpdateService.onUpdateRequired).not.toHaveBeenCalled();
+        expect(HideLaunchSplash).not.toHaveBeenCalled();
 
         // no alert (the decryption alert has "Wipe Xaman"), nothing wiped
         expect(alertSpy).not.toHaveBeenCalled();
@@ -206,20 +214,29 @@ describe('App start, datastore of a newer version of the app', () => {
         expect(Navigator.startUpdateRequired).toHaveBeenCalledTimes(1);
     });
 
-    it('when the screen cannot be shown: a plain message, still without a way to wipe', async () => {
-        (Navigator.startUpdateRequired as jest.Mock).mockImplementationOnce(() => {
-            throw new Error('no root');
-        });
+    it.each([
+        ['the root can not be set', () => Promise.reject(new Error('no root'))],
+        ['the navigator throws', () => {
+            throw new Error('no navigator');
+        }],
+    ])('when the screen cannot be shown (%s): a plain message, still without a way to wipe', async (_name, fail) => {
+        (Navigator.startUpdateRequired as jest.Mock).mockImplementationOnce(fail);
 
         Application.handleError(new DatastoreNewerThanCodeError(24, 23));
         await flush();
 
         expect(alertSpy).toHaveBeenCalledTimes(1);
-        const [title, message, buttons] = alertSpy.mock.calls[0];
+        const [title, message, buttons, options] = alertSpy.mock.calls[0];
         expect(title).toBe('Update needed');
         expect(message).toMatch('newer version of the app');
-        // the default single button of an alert: no "Wipe Xaman"
-        expect(buttons).toBeUndefined();
+        // one button, and it ends the app (the next start tries again): no "Wipe Xaman", no way around it
+        expect(buttons.map((button: any) => button.text)).toEqual(['Quit']);
+        expect(options).toEqual({ cancelable: false });
+        buttons[0].onPress();
+        expect(ExitApp).toHaveBeenCalledTimes(1);
+
+        // what the screen does for itself: the launch image of Android goes, the launch is healthy
+        expect(HideLaunchSplash).toHaveBeenCalledTimes(1);
         expect(mockedServices.UpdateService.onUpdateRequired).toHaveBeenCalledTimes(1);
         expect(mockWipe).not.toHaveBeenCalled();
     });

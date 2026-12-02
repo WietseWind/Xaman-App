@@ -23,6 +23,7 @@ import {
     GetDeviceOSVersion,
     IsDeviceJailBroken,
     IsDeviceRooted,
+    HideLaunchSplash,
 } from '@common/helpers/device';
 
 import { SetFlagSecure, ExitApp, GetAppVersionCode, GetAppBuildNumber, IsDebugBuild } from '@common/helpers/app';
@@ -188,20 +189,25 @@ class Application {
             const UpdateRequired = require('@screens/Global/UpdateRequired').default;
             Navigation.registerComponent(UpdateRequired.screenName, () => withSideSafeArea(UpdateRequired));
 
-            Navigator.startUpdateRequired({
+            // The screen marks the launch as healthy for the over-the-air watchdog when it is drawn, and it
+            // asks for the update. Rejects when the screen can not be made the root.
+            await Navigator.startUpdateRequired({
                 fileSchemaVersion: exception.fileSchemaVersion,
                 codeSchemaVersion: exception.codeSchemaVersion,
             });
-
-            // a healthy launch for the over-the-air watchdog; the screen asks for the update
-            services.UpdateService.onUpdateRequired();
         };
 
         show().catch((error) => {
-            // the screen could not be shown: say it in plain text, still with no way to wipe
+            // The screen could not be shown: say it in plain text, still with no way to wipe. The alert does
+            // what the screen does for itself: it takes the launch image of Android away (the alert would
+            // stay over it, and the image alone after it) and marks the launch as healthy. Its one button
+            // ends the app: the next start tries again.
             this.logger.error('showUpdateRequired', error);
+            HideLaunchSplash();
             services.UpdateService.onUpdateRequired();
-            Alert.alert('Update needed', ErrorMessages.storageNewerThanApp);
+            Alert.alert('Update needed', ErrorMessages.storageNewerThanApp, [{ text: 'Quit', onPress: ExitApp }], {
+                cancelable: false,
+            });
         });
     };
 

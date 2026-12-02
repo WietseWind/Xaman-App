@@ -37,7 +37,7 @@ const STATE = {
     automatedTest: false,
 };
 
-const { OtaRecoveryModule, AppUtilsModule } = NativeModules;
+const { OtaRecoveryModule, AppUtilsModule, SharedPreferencesModule } = NativeModules;
 
 /** a fresh UpdateService: the export is a singleton with a queue and start state */
 const load = () => ({ service: new (SingletonUpdateService as any).constructor(), UpdateChannel });
@@ -78,6 +78,9 @@ beforeEach(() => {
         reloadAsync: jest.fn(async () => undefined),
     });
     OtaRecoveryModule.getState.mockImplementation(() => Promise.resolve({ ...STATE }));
+    // the preferences of the device: nothing kept
+    SharedPreferencesModule.get.mockImplementation(() => Promise.resolve(null));
+    SharedPreferencesModule.set.mockImplementation(() => Promise.resolve(true));
     AppUtilsModule.appVersion = '5.4.0';
     AppUtilsModule.buildNumber = '456';
 });
@@ -184,6 +187,9 @@ describe('automatic check (GA only)', () => {
             'ota-blocked': null,
             'ota-reverted': null,
             'ota-healthy': null,
+            // only set by the update-needed screen: cleared on every other request
+            'ota-schema-file': null,
+            'ota-schema-code': null,
         });
     });
 });
@@ -558,12 +564,131 @@ describe('the datastore is of a newer version of the app: the update-needed scre
         expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
     });
 
-    it('an update that is on the device already (not new) does not restart the app again', async () => {
-        running(manifest('ga-14', 14, 'ga'));
+    describe('one restart per update', () => {
+        // the preferences of the device, as they survive a restart
+        let kept: Record<string, string>;
+
+        beforeEach(() => {
+            kept = {};
+            SharedPreferencesModule.get.mockImplementation((key: string) => Promise.resolve(kept[key] ?? null));
+            SharedPreferencesModule.set.mockImplementation((key: string, value: string) => {
+                kept[key] = value;
+                return Promise.resolve(true);
+            });
+            // expo-updates says "new" each time a fetch ends with an update that is newer than the bundle that
+            // runs, also when that update is on the device already
+            mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
+            mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: offered });
+        });
+
+        it('keeps the id of the update before it restarts', async () => {
+            running();
+            mockUpdates.reloadAsync.mockImplementation(async () => {
+                // the note is on the device before the restart starts
+                expect(kept).toEqual({ OTA_REQUIRED_RESTART_ID: 'ga-14' });
+            });
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('restarting');
+            expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(1);
+        });
+
+        it('the restart did not start the update: the same bundle looks again and does not restart again', async () => {
+            running();
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('restarting');
+
+            // after the restart: a new JS context, the same bundle runs, the update is still offered and "new"
+            for (let start = 0; start < 5; start++) {
+                const { service } = load();
+                await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+                // and "Try again" in that start
+                await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+                expect(logged(service)).toMatch('OTA updates: no second restart for update ga-14');
+            }
+
+            expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(1);
+            // each look still asks the server (and takes the files, which can repair a damaged download)
+            expect(mockUpdates.checkForUpdateAsync).toHaveBeenCalledTimes(11);
+        });
+
+        it('another update after that restarts the app again, once', async () => {
+            running();
+            await load().service.fetchRequiredUpdate();
+
+            const next = manifest('ga-15', 15, 'ga');
+            mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: next });
+            mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: next });
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('restarting');
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+
+            expect(kept).toEqual({ OTA_REQUIRED_RESTART_ID: 'ga-15' });
+            expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(2);
+        });
+
+        it('no restart when the note can not be kept or read: the update runs from the next start', async () => {
+            running();
+            SharedPreferencesModule.set.mockImplementation(() => Promise.reject(new Error('no storage')));
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+
+            SharedPreferencesModule.get.mockImplementation(() => Promise.reject(new Error('no storage')));
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+
+            expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+        });
+
+        it('no restart for an update without an id', async () => {
+            running();
+            mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: { extra: offered.extra } });
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+            expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+        });
+
+        it('the automatic check of a normal start is not changed by the note', async () => {
+            running();
+            kept.OTA_REQUIRED_RESTART_ID = 'ga-14';
+            await expect(load().service.checkAutomatically()).resolves.toBe(true);
+            expect(SharedPreferencesModule.get).not.toHaveBeenCalled();
+            expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+        });
+    });
+
+    it('tells the server the schema versions of the file and of the code, on these requests only', async () => {
+        running(manifest('ga-12', 12, 'ga'));
+        const { service } = load();
+
+        await service.fetchRequiredUpdate({ fileSchemaVersion: 24, codeSchemaVersion: 23 });
+        expect(paramsOf(mockUpdates.setExtraParamAsync.mock.calls)).toMatchObject({
+            'ota-schema-file': '24',
+            'ota-schema-code': '23',
+            'ota-install': null,
+            'ota-token': null,
+            'ota-exit': null,
+        });
+
+        // a normal check after it clears them
+        mockUpdates.setExtraParamAsync.mockClear();
+        await service.checkAutomatically();
+        expect(paramsOf(mockUpdates.setExtraParamAsync.mock.calls)).toMatchObject({
+            'ota-schema-file': null,
+            'ota-schema-code': null,
+        });
+
+        // versions that are not known are not sent
+        mockUpdates.setExtraParamAsync.mockClear();
+        await service.fetchRequiredUpdate();
+        expect(paramsOf(mockUpdates.setExtraParamAsync.mock.calls)).toMatchObject({
+            'ota-schema-file': null,
+            'ota-schema-code': null,
+        });
+    });
+
+    it('an automated test run never looks for or downloads an update from this screen', async () => {
+        running();
+        OtaRecoveryModule.getState.mockResolvedValue({ ...STATE, automatedTest: true });
         mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
-        mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: false, manifest: offered });
+        mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: offered });
         const { service } = load();
         await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+        expect(mockUpdates.checkForUpdateAsync).not.toHaveBeenCalled();
+        expect(mockUpdates.fetchUpdateAsync).not.toHaveBeenCalled();
         expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
     });
 

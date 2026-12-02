@@ -9,11 +9,22 @@
  * The datastore is closed while this screen is up: nothing here (or in what it imports) may read settings,
  * accounts or any other repository. There is no way out of this screen but an update, on purpose: no reset, no wipe.
  * The app turns font scaling off for all text when it configures itself; that step does not run in this state,
- * so each text here says it.
+ * so each text here says it. The same goes for what the services do for a screen: this screen takes the launch
+ * image of Android away, marks the launch as healthy and looks again when the app comes back to the foreground.
  */
 
 import React, { Component } from 'react';
-import { Text, ImageBackground, Image, InteractionManager, SafeAreaView, View } from 'react-native';
+import {
+    AppState,
+    AppStateStatus,
+    Text,
+    ImageBackground,
+    Image,
+    InteractionManager,
+    NativeEventSubscription,
+    SafeAreaView,
+    View,
+} from 'react-native';
 
 import StyleService from '@services/StyleService';
 import UpdateService, { RequiredUpdateResult } from '@services/UpdateService';
@@ -47,6 +58,8 @@ class UpdateRequiredView extends Component<Props, State> {
 
     private mounted = false;
     private looking = false;
+    private wasInBackground = false;
+    private appStateListener?: NativeEventSubscription;
 
     static options() {
         return { topBar: { visible: false } };
@@ -71,13 +84,32 @@ class UpdateRequiredView extends Component<Props, State> {
             HideLaunchSplash();
         });
 
+        // The screen is up: a healthy launch for the over-the-air watchdog (not earlier: the bundle has to get
+        // this far).
+        UpdateService.onUpdateRequired();
+
+        // The app can stay in the background for days: look again each time it comes back. The app service
+        // that tells this to the rest of the app does not run in this state.
+        this.appStateListener = AppState.addEventListener('change', this.onAppStateChange);
+
         // the state starts as "looking": no setState is needed for the first look
         this.lookForUpdate();
     }
 
     componentWillUnmount() {
         this.mounted = false;
+        this.appStateListener?.remove();
     }
+
+    onAppStateChange = (nextState: AppStateStatus) => {
+        // "inactive" alone (the control centre, a system alert) is not a return to the app
+        if (nextState === 'background') {
+            this.wasInBackground = true;
+        } else if (nextState === 'active' && this.wasInBackground) {
+            this.wasInBackground = false;
+            this.lookForUpdate();
+        }
+    };
 
     lookForUpdate = async () => {
         // one look at a time
@@ -90,8 +122,10 @@ class UpdateRequiredView extends Component<Props, State> {
             this.setState({ isChecking: true });
         }
 
+        const { fileSchemaVersion, codeSchemaVersion } = this.props;
+
         // never throws
-        const result = await UpdateService.fetchRequiredUpdate();
+        const result = await UpdateService.fetchRequiredUpdate({ fileSchemaVersion, codeSchemaVersion });
 
         this.looking = false;
         if (this.mounted) {

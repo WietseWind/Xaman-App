@@ -5,7 +5,7 @@
 import React from 'react';
 import renderer, { act, ReactTestRenderer } from 'react-test-renderer';
 
-import { InteractionManager } from 'react-native';
+import { AppState, InteractionManager } from 'react-native';
 
 import UpdateService from '@services/UpdateService';
 import { HideLaunchSplash } from '@common/helpers/device';
@@ -14,7 +14,7 @@ import UpdateRequiredView from '../UpdateRequiredView';
 
 jest.mock('@services/UpdateService', () => ({
     __esModule: true,
-    default: { fetchRequiredUpdate: jest.fn(), getAppFullVersion: () => '5.5.0.595' },
+    default: { fetchRequiredUpdate: jest.fn(), onUpdateRequired: jest.fn(), getAppFullVersion: () => '5.5.0.595' },
     RequiredUpdateResult: {
         Restarting: 'restarting',
         NotAvailable: 'notAvailable',
@@ -36,6 +36,9 @@ jest.mock('@components/General/Button', () => ({ Button: 'Button' }));
 jest.mock('@components/General/Footer', () => ({ Footer: 'Footer' }));
 
 const fetchRequiredUpdate = UpdateService.fetchRequiredUpdate as jest.Mock;
+
+// the app state listener of the screen
+let appState: { change?: (state: string) => void; remove: jest.Mock };
 
 /** a look for the update that the test ends by hand */
 const pendingLook = () => {
@@ -73,6 +76,11 @@ beforeEach(() => {
         task();
         return { then: jest.fn(), done: jest.fn(), cancel: jest.fn() } as any;
     });
+    appState = { remove: jest.fn() };
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type: any, handler: any) => {
+        appState.change = handler;
+        return { remove: appState.remove } as any;
+    });
 });
 
 afterEach(() => {
@@ -85,11 +93,49 @@ it('takes the launch image of Android away itself: the navigation service does n
     expect(HideLaunchSplash).toHaveBeenCalledTimes(1);
 });
 
+it('marks the launch as healthy when it is drawn', async () => {
+    fetchRequiredUpdate.mockResolvedValueOnce('notAvailable');
+    expect(UpdateService.onUpdateRequired).not.toHaveBeenCalled();
+    await mount();
+    expect(UpdateService.onUpdateRequired).toHaveBeenCalledTimes(1);
+});
+
+it('looks again when the app comes back from the background, one look at a time', async () => {
+    fetchRequiredUpdate.mockResolvedValue('notAvailable');
+    const tree = await mount();
+    expect(fetchRequiredUpdate).toHaveBeenCalledTimes(1);
+
+    // the control centre or a system alert is not a return to the app
+    await act(async () => appState.change!('inactive'));
+    await act(async () => appState.change!('active'));
+    expect(fetchRequiredUpdate).toHaveBeenCalledTimes(1);
+
+    await act(async () => appState.change!('inactive'));
+    await act(async () => appState.change!('background'));
+    await act(async () => appState.change!('active'));
+    expect(fetchRequiredUpdate).toHaveBeenCalledTimes(2);
+
+    // while a look goes on, a return does not start a second one
+    const finish = pendingLook();
+    await act(async () => appState.change!('background'));
+    await act(async () => appState.change!('active'));
+    await act(async () => appState.change!('background'));
+    await act(async () => appState.change!('active'));
+    expect(fetchRequiredUpdate).toHaveBeenCalledTimes(3);
+    await act(async () => finish('notAvailable'));
+
+    // the listener goes with the screen
+    await act(async () => tree.unmount());
+    expect(appState.remove).toHaveBeenCalledTimes(1);
+});
+
 it('asks for the update at once and says so', async () => {
     const finish = pendingLook();
     const tree = await mount();
 
     expect(fetchRequiredUpdate).toHaveBeenCalledTimes(1);
+    // with the two schema versions, for the server
+    expect(fetchRequiredUpdate).toHaveBeenCalledWith({ fileSchemaVersion: 24, codeSchemaVersion: 23 });
     expect(textOf(tree, 'update-required-title')).toBe('global.updateNeededTitle');
     expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededChecking');
     // the button shows that the app is busy and takes no press

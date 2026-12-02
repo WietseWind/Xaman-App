@@ -176,6 +176,27 @@ describe('Storage', () => {
             expect(fileState()).toEqual(before);
         });
 
+        it('why the check is before the open: the open that Realm refuses still writes to the file', async () => {
+            await makeDatastore();
+            moveToVersion(CODE_VERSION + 1);
+            const before = fileState();
+
+            // reading the schema version, which is all that the code does now: no byte changes
+            expect(Realm.schemaVersion(PATH, KEY)).toBe(CODE_VERSION + 1);
+            expect(fileState()).toEqual(before);
+
+            // what the code did before: open the file with its own, lower version (the configuration of the app)
+            const storage = new DataStorage();
+            const config = await storage.getConfig();
+            await expect(storage.open(config, CODE_VERSION)).rejects.toThrow(
+                `Provided schema version ${CODE_VERSION} is less than last set version ${CODE_VERSION + 1}.`,
+            );
+
+            // the data is not lost (the test above), but the file is not the same any more
+            expect(fileState().size).toBe(before.size);
+            expect(fileState().hash).not.toBe(before.hash);
+        });
+
         it('second storage key: the key that opens the file is found, and the state is still reported', async () => {
             await makeDatastore();
             moveToVersion(CODE_VERSION + 1);
