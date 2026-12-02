@@ -30,6 +30,7 @@ import expo.modules.updates.UpdatesController;
 import libs.security.SecurityPackage;
 import libs.notification.LocalNotificationPackage;
 import libs.common.CommonPackage;
+import libs.nfc.NFCTransportPackage;
 import libs.common.HTTPClientFactory;
 import libs.common.XamanOta;
 import libs.utils.UtilsPackage;
@@ -63,6 +64,7 @@ public class ApplicationLoader extends NavigationApplication {
                     packages.add(new LocalNotificationPackage());
                     packages.add(new CommonPackage());
                     packages.add(new SecurityPackage());
+                    packages.add(new NFCTransportPackage());
                     return packages;
                 }
 

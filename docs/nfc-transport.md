@@ -1,0 +1,328 @@
+# NFC transport
+
+A native NFC transport for JS: command APDUs (ISO 7816-4, short and extended length) and NDEF, on iOS and
+Android, with one JS API. Issue 586.
+
+The module is **dormant**: no screen and no service of the app uses it. It is in the build so that a feature
+can be written in JS later and can change with an OTA update. The Tangem flow of the app (the Tangem SDK and
+its React Native module) does not use this module and is not changed.
+
+| Part | File |
+| --- | --- |
+| JS API | `src/common/libs/nfcTransport.ts` |
+| iOS | `ios/Xaman/Libs/Common/NFCTransport/` (`NFCTransportModule.m`, `NFCTransport.swift`, `NFCTransportCodec.swift`) |
+| Android | `android/app/src/main/java/libs/nfc/` |
+| Tests | `src/common/libs/__tests__/nfcTransport*.test.ts`, `ios/XamanTests/NFCTransportTest.swift`, `android/app/src/test/java/libs/nfc/` |
+
+## What "dormant" means here
+
+- Nothing in `src/` imports `nfcTransport.ts` (a jest test fails when a file does). The JS bundle of the app is
+  the same with and without this change.
+- The wrapper looks the native module up at the first call, not at import.
+- iOS: `NFCTransportModule` has no constants and `requiresMainQueueSetup` is `NO`, so React Native makes the
+  module object when JS first asks for it. The Swift object that holds the session is made at the first call.
+- Android: `NFCTransportPackage` is a `BaseReactPackage` with `needsEagerInit = false`: React Native makes the
+  module object when JS first asks for it, not when the app starts. The module has no `initialize()`. Its
+  lifecycle listener exists only while a session is open.
+- No new permission, entitlement or manifest entry. iOS: the list of application identifiers in `Info.plist`
+  changes (see below).
+
+## JS API
+
+```ts
+import NfcTransport, { NfcCardConnection, NfcTransportError, NfcTransportErrors } from '@common/libs/nfcTransport';
+```
+
+Binary values are **hex strings**. Input: upper or lower case, no separators; a `Uint8Array` or a number array
+is accepted too. Output: upper case.
+
+| Call | Result |
+| --- | --- |
+| `isSupported()` | `boolean`. False on a simulator / emulator, on a device without NFC, in a binary without the module. |
+| `isEnabled()` | `boolean`. Android: NFC is switched on. iOS has no switch: the same as `isSupported()`. |
+| `getStatus()` | `{ supported, enabled, sessionActive, sessionId, tagConnected, tag, otherSession }` |
+| `startSession(options)` | `{ sessionId }` when the reader looks for tags. iOS shows the system sheet. |
+| `waitForTag({ timeoutMs })` | The connected tag, or the next tag (`NfcTagInfo`). |
+| `connect(options)` | `startSession` + `waitForTag`: `{ sessionId, tag }`. Ends the session when no tag comes. |
+| `transceive(apdu)` | `{ response, data, sw1, sw2, sw }`. `response` = data + SW1 SW2. |
+| `transceiveSync(apdu)` | The same, as a blocking call (see "Blocking exchange"). |
+| `setMessage(text)` | iOS: the text of the system sheet. Android: no sheet, resolves `false`. |
+| `restartPolling()` | Lets go of the tag and looks again. A tag that is still there is found again. |
+| `endSession({ errorMessage })` | Ends the session. iOS: with `errorMessage` the sheet closes with that text as an error. |
+| `ndefRead()` | `{ status, capacity, records }` |
+| `ndefWrite(records)` | Writes an NDEF message (it takes the place of the message on the tag). |
+| `addListener(event, handler)` | Returns the function that removes the listener. |
+
+`startSession` options:
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `message` | iOS: text of the system sheet. | the text of the OS |
+| `poll` | `'iso14443'`, `'iso15693'`, `'iso18092'` (list). | `['iso14443']` |
+| `ndef` | `true`: `ndefRead` / `ndefWrite` can be used in this session. | `false` |
+| `timeoutMs` | Android: time limit of one exchange (100 to 600000). | 10000 |
+| `platformSounds` | Android: system sound when a tag is found. | `false` |
+
+`NfcTagInfo`: `type` (`iso7816`, `mifare`, `iso15693`, `felica`, `ndef`, `unknown`), `uid`, `historicalBytes`
+(Type A), `applicationData` (Type B), `selectedAid` (iOS: the identifier of the build's list that the tag
+selected). More facts per platform: Android `techs`, `atqa`, `sak`, `maxTransceiveLength`,
+`extendedLengthSupported`; iOS `family` (MIFARE), `proprietaryApplicationDataCoding`.
+
+NDEF record: `{ tnf, type, id, payload }`, `tnf` 0 to 6 (NFC Forum type name format), the other three hex.
+Text and URI records are made in JS from these.
+
+### Events
+
+| Event | Payload | Note |
+| --- | --- | --- |
+| `tagFound` | `{ sessionId, tag }` | The tag is connected. |
+| `tagLost` | `{ sessionId, error }` | Made by the JS wrapper when an exchange fails because the tag is gone. iOS and Android have no event for a tag that leaves the field. |
+| `multipleTags` | `{ sessionId, count }` | iOS. Nothing is connected: call `restartPolling()`. |
+| `tagConnectFailed` | `{ sessionId, error }` | Call `restartPolling()`. |
+| `sessionEnded` | `{ sessionId, reason, error }` | `reason`: `ended` (endSession), `userCancelled`, `timeout` (iOS: 60 seconds), `systemBusy`, `background` (Android), `otherSession` (Android), `failed`. |
+
+Events come for a session that was started through the wrapper. Which tag to use, when to look again and what
+text to show is for JS to decide: the native side connects to a tag only when exactly one is found, and does
+nothing else on its own.
+
+### Errors
+
+Every failure is an `NfcTransportError` with a stable `code` (`NfcTransportErrors`), and with what the native
+side knows:
+
+```ts
+error.code        // stable value, see the table
+error.nativeCode  // the value the native module gave; NATIVE_ERROR = the stable value was made from the facts
+error.native      // iOS: { platform, stage, domain, code, description, underlyingDomain?, underlyingCode? }
+                  // Android: { platform, stage, exception, message, cause?, causeMessage? }
+```
+
+**The stable value for an OS error is made in JS** (`valueForFacts` in `nfcTransport.ts`), from the error
+domain and code (iOS) or the exception class and the stage (Android). The native modules pass the facts and
+do not interpret them, so that this mapping can change with an OTA update.
+
+| Value | When |
+| --- | --- |
+| `NOT_SUPPORTED` | No NFC reader for the app (device, OS, binary). iOS `NFCError` 1, 2. |
+| `NOT_ENABLED` | Android: NFC is switched off. iOS `NFCError` 6. |
+| `INVALID_OPTIONS`, `INVALID_APDU`, `INVALID_NDEF` | The input is not valid. Nothing was started or sent. |
+| `SESSION_ACTIVE` | This module has a session. |
+| `OTHER_SESSION_ACTIVE` | The Tangem SDK has the NFC reader. |
+| `NO_SESSION`, `NO_TAG` | No session / no connected tag. |
+| `TAG_NOT_SUPPORTED` | The tag has no ISO 7816 commands, or no NDEF. |
+| `TAG_LOST` | The tag left the field or the connection broke. iOS `NFCError` 100, 104. Android `TagLostException`, `IOException` in an exchange, `SecurityException` (tag out of date). |
+| `APDU_TOO_LONG` | Android: the command is longer than `maxTransceiveLength`. iOS `NFCError` 105. |
+| `TIMEOUT` | No tag in time (`waitForTag`), or a blocking exchange without answer. |
+| `USER_CANCELLED`, `SESSION_TIMEOUT`, `SYSTEM_BUSY` | iOS `NFCError` 200, 201, 203. |
+| `SESSION_ENDED` | The session ended (`NFCError` 103, 202; `waitForTag` when the session ends first). |
+| `NDEF_NOT_AVAILABLE` | The session was not started with `ndef: true`, or the tag has no NDEF. |
+| `NDEF_READ_ONLY`, `NDEF_TOO_LARGE` | iOS `NFCError` 400, 402; Android: checked before the write. |
+| `FAILED` | Anything else: see `error.native`. |
+
+### Blocking exchange
+
+`transceiveSync` (and `NfcCardConnection.transmit`) is a blocking native call: the JS thread waits until the
+tag answers. It exists because protocol code written for a PC/SC reader calls its transport without `await`.
+Limits: Android waits at most `timeoutMs`; iOS at most 30 seconds (Core NFC ends an exchange much sooner). It
+does not work with a remote JS debugger (no blocking native calls there). Code that can `await` uses
+`transceive`.
+
+## One NFC session at a time
+
+The phone has one NFC reader. The rules:
+
+| Situation | iOS | Android |
+| --- | --- | --- |
+| This module has a session, `startSession` again | `SESSION_ACTIVE` | `SESSION_ACTIVE` |
+| The Tangem SDK has a session, `startSession` here | `OTHER_SESSION_ACTIVE`, nothing is started | `OTHER_SESSION_ACTIVE`, nothing is started |
+| This module has a session, the Tangem flow starts | The OS allows one session. Apple documents that the second session waits in a queue; developers report `NFCError` 203 for it. The Tangem SDK tries its start again a number of times and then reports its own error (`nfcStuck`, from 203). The session of this module goes on. Not checked on a phone. | The reader mode of the Tangem module takes the place of the reader mode of this module (Android has one reader callback for each activity). At its next call this module ends its session: `sessionEnded` with reason `otherSession`, the call fails with `OTHER_SESSION_ACTIVE`. The reader is left to the Tangem SDK. |
+
+How the module knows about a Tangem session: the Tangem SDK and its React Native module have no API for it,
+and they are not changed. The state is read from their stored properties:
+
+- iOS: `RNTangemSdk.sdk` → `TangemSdk.cardSession` → `CardSession.state` (`active`), with Swift `Mirror`.
+- Android: the field `sessionStarted` of `RNTangemSdkModule` (true from its `startSession` to its
+  `stopSession`), with Java reflection. The R8 rules of the app keep the names of `com.tangem` classes.
+
+When a property is not found (an SDK update that renames it), the answer is `unknown`: the module does not
+refuse, and the OS decides. `getStatus()` gives `otherSession` (`none`, `tangem`, `unknown`).
+
+A feature that uses this module must not start the Tangem flow while its session is open, and must end its
+session before it does.
+
+## Limits of the OS
+
+iOS (Core NFC):
+
+- A session lives for 60 seconds at most, then `sessionEnded` with reason `timeout`.
+- The system sheet is on screen during the session. Its text is `message` / `setMessage`.
+- After a session ends the OS needs a moment (the sheet closes) before the next one can start: a start too
+  soon is reported as `NFCError` 203 (`SYSTEM_BUSY`) or 202 (`SESSION_ENDED`). Wait about 2 seconds and try
+  again.
+- The OS reports "the app ended the session" and "the user tapped Cancel" with the same code (200). The
+  module keeps its own flag: `endSession` gives reason `ended`, Cancel gives `userCancelled`.
+- A tag that answers ISO 7816 commands is given to the app only when it selects an application of the
+  identifier list in `Info.plist` (see below). An ISO 14443-4 **Type A** card that selects none of them comes
+  as type `mifare`: `transceive` works for it too (the command goes through the MIFARE path of Core NFC).
+- Core NFC does not take the bytes of a command: the module gives it the parts (class, instruction, P1, P2,
+  data, Le) and Core NFC writes the bytes that go to the tag. The data and the Le value are those of the
+  command; the form can change (a command in extended form with data of 255 bytes or less and Le of 256 or
+  less can go to the tag in the short form). The module makes the parts with its own parser and not with
+  `NFCISO7816APDU(data:)`: that parser read a short command with data and Le = `00` as "expected length 0"
+  on the iOS 26.5 simulator, where ISO 7816-4 says 256.
+- FeliCa (`iso18092`) needs a list of system codes in `Info.plist`. The build has none: `startSession` with
+  `iso18092` gives `NOT_SUPPORTED` on iOS.
+- The simulator has no Core NFC reader: `isSupported()` is false, `startSession` gives `NOT_SUPPORTED`.
+- `NFCReaderUsageDescription` in `Info.plist` says "Use NFC to read Tangem Cards". A feature for other cards
+  needs another text, and that needs a store build.
+
+Android:
+
+- Reader mode works only while the activity is in front: when the app goes to the background the session ends
+  (`sessionEnded`, reason `background`).
+- No system sheet: the app must show its own UI.
+- One connection to a tag at a time: for an NDEF call the module closes the ISO-DEP connection and opens it
+  again at the next `transceive`. A card can lose its selected application by this.
+- Without `ndef: true` the OS does not look for NDEF on a tag (`FLAG_READER_SKIP_NDEF_CHECK`): no command goes
+  to the card before the app gets it. With `ndef: true` the OS sends its NDEF commands first.
+- A command longer than `maxTransceiveLength` of the phone cannot be sent (`APDU_TOO_LONG`). Responses longer
+  than 256 bytes do not need extended length support of the phone.
+- The emulator has no NFC: `isSupported()` is false.
+
+## iOS: the list of application identifiers
+
+`com.apple.developer.nfc.readersession.iso7816.select-identifiers` in `ios/Xaman/Info.plist` is fixed in the
+build. Core NFC sends a SELECT for the identifiers when it finds an ISO 7816 tag, and gives the tag to the app
+with the identifier that the tag selected. An identifier that is not in the list cannot be added with an OTA
+update.
+
+What Apple documents, and what developers report:
+
+- Core NFC sends the SELECT commands in the order of the list and stops at the first one that the tag
+  accepts. That identifier is `selectedAid` of the tag.
+- The app can send a SELECT for another identifier of the list after that (`transceive`). A SELECT for an
+  identifier that is not in the list can be refused by the OS (`NFCError` 2).
+- Core NFC sends the bytes of the list as they are. If a shorter value (a prefix) selects an application is
+  for the card to decide. An Apple engineer wrote that the identifiers must match exactly; shipped apps list
+  prefixes (Yubico Authenticator: `A000000308`).
+- Payment identifiers are not supported, and identifiers "of restricted nature (payment, identification)"
+  need the approval of Apple. No list of them is published.
+- No maximum number of identifiers is documented.
+
+The list of this change. The first two are the list of before, in the same order: a Tangem card selects the
+first identifier as before, so the Tangem flow sees the same tag. An XCTest fails when they move.
+
+| # | Identifier | Application | Why |
+| --- | --- | --- | --- |
+| 1 | `A000000812010208` | Tangem | The Tangem SDK needs it. First, as before. |
+| 2 | `D2760000850101` | NFC Forum NDEF (Type 4 tag) | Was in the list. NDEF on ISO 7816 tags. |
+| 3 | `A0000006472F0001` | FIDO (CTAP over NFC) | Hardware security keys from JS (the passkey work names them). Source: CTAP 2.1, 11.3.3. |
+| 4 | `A000000308` | PIV (NIST SP 800-73), prefix | Security keys with P-256 / Ed25519 keys; Ed25519 is an XRPL curve. The value Yubico's iOS app lists. |
+| 5 | `D27600012401` | OpenPGP card, prefix | Security keys with secp256k1 and Ed25519 keys (both XRPL curves), open specification. Listed by the iOS app Pass. |
+| 6 | `A00000080400010101` | Keycard | Open source secp256k1 wallet card (BIP 32). The value of the Status iOS app. |
+| 7 | `5361746F43686970` | Satochip | Open source secp256k1 wallet card. The value of the Satochip iOS apps. |
+
+No feature uses 3 to 7 today. They are in the list because a card that is not in the list cannot be made
+usable with an OTA update. Each of them is in the `Info.plist` of an app in the App Store.
+
+The cost of a longer list:
+
+- A card that selects none of the identifiers gets one failed SELECT more for each identifier. A Tangem card
+  selects the first identifier: no change.
+- During a Tangem scan, a card of 3 to 7 is now given to the Tangem SDK as an ISO 7816 tag (as an NDEF Type 4
+  tag is today), where before it came as a MIFARE tag or not at all. The SDK reads it and reports that it is
+  not a Tangem card. Not checked with real cards.
+
+Not in the list, for the owner to decide:
+
+| Identifier | Application | Why not |
+| --- | --- | --- |
+| `F0436F696E6B697465434152447631` | Coinkite TAPSIGNER / SATSCARD | Open protocol, secp256k1. The value is from the protocol document; no iOS app `Info.plist` with it was found. |
+| an own identifier, for example `F058414D414E0101` | A future card applet of the app | A proprietary identifier (first digit `F`) needs no registration, but the value must be chosen one time and then kept. |
+| `A0000002471001` | ICAO passport (eMRTD) | An identification document: Apple may see it as restricted. Only with a real KYC plan. |
+| `415243554C5553010157` | Arculus | Not documented by the vendor, protocol not open. |
+| payment identifiers | EMV | Not supported by Core NFC. |
+
+## The Tangem NFC CLI utility on top of this transport
+
+`https://github.com/WietseWind/Tangem-NFC-CLI-Utility` talks to Tangem cards through a USB reader. Its
+transport is `src/pcsc.ts` (`CardConnection`: `transmit(apdu)`, `present()`, `uid()`, `disconnect()`); its
+protocol code (`session.ts`, `tlv.ts`, `crypto.ts`, `card.ts`, `constants.ts`) calls `conn.transmit(apdu)`
+without `await` and gets the full response with the status word.
+
+`NfcCardConnection` has that form:
+
+```ts
+const conn = await NfcCardConnection.open({ message: 'Hold your card near the phone' });
+const session = new Session(conn, { encryption: 'auto' });   // the Session class of the utility, not changed
+session.uid = conn.uid();
+const response = await session.send(INS.READ, [[TAG.PIN, session.accessCodeHash], [TAG.INTERACTION_MODE, u8(1)]]);
+conn.disconnect();
+```
+
+`src/common/libs/__tests__/nfcTransport.tangem.test.ts` proves it: the five protocol files of the utility are
+in `tests/fixtures/tangem-nfc-cli` without any change (the test compares their SHA-256), and they run on top
+of `NfcCardConnection` with a mock of the native module and a simulated card behind it: READ with plain, fast
+and strong encryption, the step from plain to fast to strong, the security delay, a response above 256
+bytes, a command with extended length, a card that goes away in the middle of a command.
+
+What a port to the app still needs (not in this change): `node:crypto` (AES-256-CBC, PBKDF2, SHA-256) and
+`@noble/curves` 2 for the app's JS engine, and `Bun.sleep`.
+
+## Tests
+
+| Test | What it covers | How to run |
+| --- | --- | --- |
+| jest `nfcTransport.test.ts` | The wrapper: options, APDU structure, error mapping, events, NDEF, `NfcCardConnection`, dormant | `npx jest src/common/libs/__tests__/nfcTransport` |
+| jest `nfcTransport.tangem.test.ts` | The protocol code of the Tangem CLI utility on top of the transport | the same |
+| XCTest `NFCTransportTest` | iOS: hex, APDU structure (and that Core NFC accepts the same commands), NDEF records, error facts, the Core NFC codes the JS mapping uses, the Tangem state look (also on the real `RNTangemSdk` object), the module on a device without a reader | `xcodebuild test … -only-testing:XamanTests/NFCTransportTest` |
+| JVM `libs.nfc.*` | Android: hex, APDU structure, error facts, the Tangem state look | `cd android && ./gradlew :app:testDebugUnitTest --tests 'libs.nfc.*'` |
+
+The APDU test vectors are the same in the three languages.
+
+## Check with a real card (not done yet)
+
+A simulator and an emulator have no NFC reader. What only a real phone and a real card can show:
+
+- a session starts, a Tangem card is found (`type: iso7816`, `selectedAid: A000000812010208` on iOS);
+- READ with plain, fast and strong encryption gives the same card data as the Tangem flow of the app;
+- a response above 256 bytes arrives complete;
+- session end, cancel, and a card that is removed in the middle of a command give the documented values, and
+  the next session starts;
+- the Tangem flow and this module at the same time give the answers of the table above;
+- the existing Tangem flows (scan, sign) work as before on the same build.
+
+**Rules for this check: READ only.** Only these commands go to the card: `OPEN_SESSION` (`FF`) and `READ`
+(`F2`). No command that writes (no `CREATE_WALLET`, `PURGE_WALLET`, `SET_PIN`, `SIGN`, no personalize, no
+back-up command), no key change, nothing after "back-up card ready". Use a card whose access code is known,
+or a card with the default code, and do not try access codes.
+
+Steps (a throwaway build with a temporary hook that is not in the repository; the owner is present and gives
+his OK for the phone):
+
+1. Build a Release app from the commit under test, with a temporary hook in `index.js` that imports the
+   wrapper and runs the steps below from a hidden entry point. Install it as an update (never uninstall the
+   app from the phone).
+2. `getStatus()` → `supported: true`, `enabled: true`, `otherSession: 'none'`. On Android after one normal
+   Tangem scan in the app: `otherSession` follows the Tangem session (`tangem` during, `none` after). A value
+   `unknown` means the look at the Tangem state does not work in this build: stop and report.
+3. `NfcCardConnection.open({ message })`, hold the card: write down the tag info.
+4. READ, no encryption, with the `Session` class of the utility. Compare card ID, firmware, settings with the
+   card details that the app shows for the same card.
+5. The same with `encryption: 'fast'` and `encryption: 'strong'`.
+6. Write down the length of the READ response. When it is below 256 bytes on this card, read the wallet list
+   (READ with interaction mode 3) to get a longer one.
+7. Start a session and tap Cancel (iOS) / send the app to the background (Android): `sessionEnded` with
+   `userCancelled` / `background`. Start again: the session starts.
+8. Start a session, hold the card, take it away during a READ loop: `TAG_LOST`, `tagLost` event. Call
+   `restartPolling()`, hold the card: READ works.
+9. iOS: let a session run for 60 seconds: `sessionEnded` with `timeout`.
+10. Start the Tangem scan of the app while a session of this module is open, and the other way round. Write
+    down what each side reports. No crash on either side.
+11. End: a normal Tangem scan and a sign with the app's own flow on the same build.
+
+## Not proven
+
+See the pull request of issue 586 for the list at the time of the change. In short: everything that needs an
+NFC reader (a real session, a real exchange, NDEF on a real tag, the OS answers for two sessions at the same
+time, the look at the Tangem state while a real Tangem session is open).
