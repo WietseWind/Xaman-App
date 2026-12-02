@@ -1,5 +1,7 @@
 package libs.security.authentication.Passkey;
 
+import java.util.Locale;
+
 /**
  * The error values of the passkey module: the same strings on iOS (Passkey.swift) and in JS
  * (src/common/libs/passkey.ts).
@@ -52,6 +54,23 @@ public final class PasskeyErrors {
             return NOT_SUPPORTED;
         }
         return FAILED;
+    }
+
+    /**
+     * The error value for a Credential Manager exception: its type and its message.
+     *
+     * Google Play services reports a domain that it cannot match with the app in two ways: as a WebAuthn
+     * SecurityError ("The incoming request cannot be validated"), and (seen with Play services 26.45 on a
+     * Samsung with Android 12) as a DataError with the text "RP ID cannot be validated". Only the text tells
+     * that DataError apart from one about the options.
+     */
+    public static String fromError(String type, String message) {
+        if (type != null && message != null
+                && type.contains(DOM_EXCEPTION) && type.endsWith(".TYPE_DATA_ERROR")
+                && message.toLowerCase(Locale.ROOT).contains("rp id cannot be validated")) {
+            return DOMAIN_NOT_ASSOCIATED;
+        }
+        return fromType(type);
     }
 
     private static String fromDomError(String domError) {

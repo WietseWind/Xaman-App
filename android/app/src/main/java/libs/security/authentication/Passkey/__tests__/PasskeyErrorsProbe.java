@@ -9,6 +9,10 @@ public final class PasskeyErrorsProbe {
         System.out.println(type + " -> " + PasskeyErrors.fromType(type));
     }
 
+    private static void printError(String type, String message) {
+        System.out.println(type + " + " + message + " -> " + PasskeyErrors.fromError(type, message));
+    }
+
     public static void main(String[] args) {
         print(null);
         print("");
@@ -38,6 +42,15 @@ public final class PasskeyErrorsProbe {
             print(dom + "androidx.credentials.TYPE_NETWORK_ERROR");
             print(dom + "androidx.credentials.TYPE_UNKNOWN_ERROR");
         }
+        // the message decides for a DataError, and only for a DataError
+        printError(CREATE_DOM + "androidx.credentials.TYPE_DATA_ERROR", "[50152] RP ID cannot be validated.");
+        printError(GET_DOM + "androidx.credentials.TYPE_DATA_ERROR", "RP ID cannot be validated");
+        printError(CREATE_DOM + "androidx.credentials.TYPE_DATA_ERROR", "Invalid JSON for the request");
+        printError(CREATE_DOM + "androidx.credentials.TYPE_DATA_ERROR", null);
+        printError(CREATE_DOM + "androidx.credentials.TYPE_SECURITY_ERROR", "The incoming request cannot be validated");
+        printError(CREATE_DOM + "androidx.credentials.TYPE_NOT_ALLOWED_ERROR", "RP ID cannot be validated");
+        printError("android.credentials.CreateCredentialException.TYPE_USER_CANCELED", "RP ID cannot be validated");
+        printError(null, "RP ID cannot be validated");
         // a type that only looks like a known one
         print("TYPE_USER_CANCELED");
         print("android.credentials.GetCredentialException.TYPE_USER_CANCELED_NOT");

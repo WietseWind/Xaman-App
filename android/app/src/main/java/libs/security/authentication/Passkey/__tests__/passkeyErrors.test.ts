@@ -27,7 +27,7 @@ const domErrors = (prefix: string) => [
 ];
 
 describe('Android passkey error values', () => {
-    it('gives one error value for every Credential Manager exception type', () => {
+    it('gives one error value for every Credential Manager exception type and message', () => {
         const dir = mkdtempSync(join(tmpdir(), 'passkey-errors-'));
         execFileSync('javac', ['-d', dir, source, probe], { encoding: 'utf8' });
         const out = execFileSync('java', ['-cp', dir, 'libs.security.authentication.Passkey.PasskeyErrorsProbe'], {
@@ -51,6 +51,14 @@ describe('Android passkey error values', () => {
             'androidx.credentials.TYPE_GET_CREDENTIAL_UNSUPPORTED_EXCEPTION -> NOT_SUPPORTED',
             ...domErrors(CREATE_DOM),
             ...domErrors(GET_DOM),
+            `${CREATE_DOM}TYPE_DATA_ERROR + [50152] RP ID cannot be validated. -> DOMAIN_NOT_ASSOCIATED`,
+            `${GET_DOM}TYPE_DATA_ERROR + RP ID cannot be validated -> DOMAIN_NOT_ASSOCIATED`,
+            `${CREATE_DOM}TYPE_DATA_ERROR + Invalid JSON for the request -> INVALID_OPTIONS`,
+            `${CREATE_DOM}TYPE_DATA_ERROR + null -> INVALID_OPTIONS`,
+            `${CREATE_DOM}TYPE_SECURITY_ERROR + The incoming request cannot be validated -> DOMAIN_NOT_ASSOCIATED`,
+            `${CREATE_DOM}TYPE_NOT_ALLOWED_ERROR + RP ID cannot be validated -> CANCELLED`,
+            'android.credentials.CreateCredentialException.TYPE_USER_CANCELED + RP ID cannot be validated -> CANCELLED',
+            'null + RP ID cannot be validated -> FAILED',
             'TYPE_USER_CANCELED -> FAILED',
             'android.credentials.GetCredentialException.TYPE_USER_CANCELED_NOT -> FAILED',
         ]);

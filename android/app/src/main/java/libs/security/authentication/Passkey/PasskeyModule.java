@@ -137,7 +137,7 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
                         @Override
                         public void onError(@NonNull CreateCredentialException e) {
                             busy.set(false);
-                            promise.reject(PasskeyErrors.fromType(e.getType()), describe(e.getType(), e));
+                            promise.reject(PasskeyErrors.fromError(e.getType(), e.getMessage()), describe(e.getType(), e));
                         }
                     }
             );
@@ -196,7 +196,7 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
                         @Override
                         public void onError(@NonNull GetCredentialException e) {
                             busy.set(false);
-                            promise.reject(PasskeyErrors.fromType(e.getType()), describe(e.getType(), e));
+                            promise.reject(PasskeyErrors.fromError(e.getType(), e.getMessage()), describe(e.getType(), e));
                         }
                     }
             );

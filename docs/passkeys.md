@@ -82,13 +82,18 @@ How the native errors map:
 | `CANCELLED` | 1001 | `TYPE_USER_CANCELED`, WebAuthn `NotAllowedError`, `AbortError` |
 | `NO_CREDENTIAL` | 1001 with the text "No credentials available" | `TYPE_NO_CREDENTIAL` |
 | `NOT_CONFIGURED` | 1010 (iOS 26) | `TYPE_NO_CREATE_OPTIONS`, provider configuration |
-| `DOMAIN_NOT_ASSOCIATED` | 1004 with the text "not associated with domain" | WebAuthn `SecurityError` |
+| `DOMAIN_NOT_ASSOCIATED` | 1004 with the text "not associated with domain" | WebAuthn `SecurityError`; `DataError` with the text "RP ID cannot be validated" |
 | `CREDENTIAL_EXCLUDED` | 1006 (iOS 18) | WebAuthn `InvalidStateError` |
 | `NOT_SUPPORTED` | below iOS 16 | below Android 9, no provider, `NotSupportedError` |
 
 iOS has no own code for "no passkey" and "domain not associated": the system reports them as 1001 and 1004, and
 only the English text of the error tells them apart. When Apple changes that text, the values become `CANCELLED`
 and `FAILED`.
+
+Android: Google Play services reports a domain it cannot match with the app as a `SecurityError` or as a
+`DataError` with the text "RP ID cannot be validated" (seen on a Samsung with Android 12, Play services 26.45).
+Only the text tells that `DataError` apart from one about the options. When Google changes the text, the value
+becomes `INVALID_OPTIONS`.
 
 ### PRF (a key from a passkey)
 
