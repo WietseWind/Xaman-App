@@ -124,7 +124,8 @@ the bundle a device goes back to.
   wrong one, the state is still reported after the right key is found.
 - The app shows one screen, "Update needed" (`src/screens/Global/UpdateRequired`), in the language and the colours
   of the device. There is no alert, and no way to reset or wipe the app from this state. The rest of the app does
-  not start.
+  not start (no service, no other screen), so the screen does what it needs from them itself: on Android it takes
+  the launch image away.
 - The screen asks the update server for the newest GA update at once, and again when the user taps "Try again" or
   starts the app again. When a new update comes, the app downloads it and restarts into it. A version with the
   schema version of the file (or a higher one) opens the datastore with all its data.

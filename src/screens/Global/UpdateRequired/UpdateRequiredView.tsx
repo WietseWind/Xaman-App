@@ -13,12 +13,13 @@
  */
 
 import React, { Component } from 'react';
-import { Text, ImageBackground, Image, SafeAreaView, View } from 'react-native';
+import { Text, ImageBackground, Image, InteractionManager, SafeAreaView, View } from 'react-native';
 
 import StyleService from '@services/StyleService';
 import UpdateService, { RequiredUpdateResult } from '@services/UpdateService';
 
 import { AppScreens } from '@common/constants';
+import { HideLaunchSplash } from '@common/helpers/device';
 
 import { Button } from '@components/General/Button';
 import { Footer } from '@components/General/Footer';
@@ -62,6 +63,14 @@ class UpdateRequiredView extends Component<Props, State> {
 
     componentDidMount() {
         this.mounted = true;
+
+        // Android keeps its launch image over the app until the navigation service sees the first screen. That
+        // service does not start in this state (it is one of the services that need the datastore), so this
+        // screen takes the image away itself, as that service does: after the first paint.
+        InteractionManager.runAfterInteractions(() => {
+            HideLaunchSplash();
+        });
+
         // the state starts as "looking": no setState is needed for the first look
         this.lookForUpdate();
     }

@@ -5,7 +5,10 @@
 import React from 'react';
 import renderer, { act, ReactTestRenderer } from 'react-test-renderer';
 
+import { InteractionManager } from 'react-native';
+
 import UpdateService from '@services/UpdateService';
+import { HideLaunchSplash } from '@common/helpers/device';
 
 import UpdateRequiredView from '../UpdateRequiredView';
 
@@ -23,6 +26,7 @@ jest.mock('@services/StyleService', () => ({
     __esModule: true,
     default: { create: (styles: any) => styles, getImageIfLightModeIfDarkMode: (light: string) => ({ uri: light }) },
 }));
+jest.mock('@common/helpers/device', () => ({ HideLaunchSplash: jest.fn() }));
 jest.mock('@locale', () => ({ __esModule: true, default: { t: (key: string) => key } }));
 jest.mock('@theme', () => ({
     AppStyles: new Proxy({}, { get: () => ({}) }),
@@ -64,6 +68,21 @@ const mount = async (fileSchemaVersion = 24, codeSchemaVersion = 23) => {
 
 beforeEach(() => {
     jest.clearAllMocks();
+    // run "after interactions" work at once
+    jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation((task: any) => {
+        task();
+        return { then: jest.fn(), done: jest.fn(), cancel: jest.fn() } as any;
+    });
+});
+
+afterEach(() => {
+    jest.restoreAllMocks();
+});
+
+it('takes the launch image of Android away itself: the navigation service does not run in this state', async () => {
+    fetchRequiredUpdate.mockResolvedValueOnce('notAvailable');
+    await mount();
+    expect(HideLaunchSplash).toHaveBeenCalledTimes(1);
 });
 
 it('asks for the update at once and says so', async () => {
