@@ -36,7 +36,11 @@ final class CryptoPrimitives: NSObject {
   static let pbkdf2MaxIterations = 10_000_000
   // the total work of one call: iterations x output blocks (a block = one hash length of output)
   static let pbkdf2MaxWork = 10_000_000
-  static let scryptMaxMemory = 64 * 1024 * 1024
+  // the three buffers of scrypt together: 128 x r x N + 128 x r x p + 256 x r bytes. 65 MiB, so that
+  // N = 65536 with r = 8 (64 MiB for the largest buffer) is inside the limit.
+  static let scryptMaxMemory = 65 * 1024 * 1024
+  // BouncyCastle (Android) fails for r above 512; no parameter set in use has r above 32
+  static let scryptMaxR = 64
   static let scryptMaxP = 16
   // the total work of one call: N x r x p
   static let scryptMaxWork = 4_194_304
@@ -93,7 +97,7 @@ final class CryptoPrimitives: NSObject {
   /// decimal byte values, a hex run of 16 or more characters, a base64 / base64url run of 40 or more.
   @objc static func scrub(_ text: String?) -> String? {
     guard let text = text else { return nil }
-    var clean = text.replacingOccurrences(of: "(?:0x)?[0-9a-fA-F]{2,}(?:[ :][0-9a-fA-F]{2,}){3,}", with: "[hex]",
+    var clean = text.replacingOccurrences(of: "(?<![0-9A-Za-z])(?:0x)?[0-9a-fA-F]{2,}(?:[ :][0-9a-fA-F]{2,}){3,}(?![0-9A-Za-z])", with: "[hex]",
                                           options: .regularExpression)
     clean = clean.replacingOccurrences(of: "(?:-?\\d{1,3}\\s*,\\s*){7,}-?\\d{1,3}", with: "[bytes]", options: .regularExpression)
     clean = clean.replacingOccurrences(of: "(?:0x)?[0-9a-fA-F]{16,}", with: "[hex]", options: .regularExpression)
@@ -146,6 +150,7 @@ final class CryptoPrimitives: NSObject {
         "pbkdf2MaxIterations": pbkdf2MaxIterations,
         "pbkdf2MaxWork": pbkdf2MaxWork,
         "scryptMaxMemoryBytes": scryptMaxMemory,
+        "scryptMaxR": scryptMaxR,
         "scryptMaxP": scryptMaxP,
         "scryptMaxWork": scryptMaxWork,
         "argon2MaxMemoryKiB": argon2MaxMemoryKiB,
@@ -531,7 +536,7 @@ final class CryptoPrimitives: NSObject {
     let password = try input.bytes("password", 1, maxDataBytes)
     let salt = try input.bytes("salt")
     let n = try input.integer("N", 2, 1 << 30)
-    let r = try input.integer("r", 1, 1 << 16)
+    let r = try input.integer("r", 1, scryptMaxR)
     let p = try input.integer("p", 1, scryptMaxP)
     let length = try input.integer("length", 1, kdfMaxOutput)
     guard n & (n - 1) == 0 else {
@@ -541,7 +546,8 @@ final class CryptoPrimitives: NSObject {
     guard r > 1 || n < 65536 else {
       throw Failure(invalidInput, "N, r: N is too large for r = 1")
     }
-    guard 128 * n * r <= scryptMaxMemory, 128 * r * p <= scryptMaxMemory else {
+    // the three buffers that the algorithm needs: V (128 x r x N), B (128 x r x p), XY (256 x r)
+    guard 128 * r * n + 128 * r * p + 256 * r <= scryptMaxMemory else {
       throw Failure(invalidInput, "N, r, p: more memory than the limit")
     }
     guard n * r * p <= scryptMaxWork else {

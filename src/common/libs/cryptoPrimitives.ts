@@ -106,7 +106,9 @@ export type CryptoCapabilities = {
         pbkdf2MaxIterations: number;
         // iterations x output blocks (a block = one hash length of output)
         pbkdf2MaxWork: number;
+        // 128 x r x N + 128 x r x p + 256 x r
         scryptMaxMemoryBytes: number;
+        scryptMaxR: number;
         scryptMaxP: number;
         // N x r x p
         scryptMaxWork: number;
@@ -250,8 +252,9 @@ const CryptoPrimitives = {
     ): Promise<string> => call('hkdf', params),
 
     /**
-     * scrypt (RFC 7914). 128 * N * r must not be above the memory limit of getCapabilities() (64 MiB), p not
-     * above scryptMaxP (16), N * r * p not above scryptMaxWork; with r = 1, N is below 65536.
+     * scrypt (RFC 7914). Limits of getCapabilities(): 128 * r * N + 128 * r * p + 256 * r not above
+     * scryptMaxMemoryBytes (65 MiB), r not above scryptMaxR (64), p not above scryptMaxP (16), N * r * p not
+     * above scryptMaxWork; with r = 1, N is below 65536.
      */
     scrypt: (
         params: WithEncoding & { password: string; salt: string; N: number; r: number; p: number; length: number },

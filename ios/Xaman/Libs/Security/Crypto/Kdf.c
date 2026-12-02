@@ -12,7 +12,17 @@
 #include <CommonCrypto/CommonCryptoError.h>
 #include <CommonCrypto/CommonKeyDerivation.h>
 #include <errno.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+// After the system headers, before the vendored files: the prefix xaman_kdf_ for every global function of the
+// vendored code (see KdfSymbols.h).
+#include "KdfSymbols.h"
 
 #pragma mark - scrypt (Tarsnap reference implementation, BSD 2-clause)
 
@@ -29,7 +39,8 @@
 static _Thread_local int XamanScryptPbkdf2Status;
 
 // The one function that crypto_scrypt-ref.c needs from "sha256.h": PBKDF2-HMAC-SHA256, here from CommonCrypto.
-void PBKDF2_SHA256(const uint8_t *passwd, size_t passwdlen, const uint8_t *salt, size_t saltlen,
+// static: sha256.h is a file of this app, and the function is used in this compilation unit only.
+static void PBKDF2_SHA256(const uint8_t *passwd, size_t passwdlen, const uint8_t *salt, size_t saltlen,
                    uint64_t c, uint8_t *buf, size_t dkLen) {
   static const uint8_t empty = 0;
   int status = CCKeyDerivationPBKDF(kCCPBKDF2, (const char *)passwd, passwdlen,

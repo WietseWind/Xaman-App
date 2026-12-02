@@ -466,6 +466,19 @@ public class CryptoPrimitivesTest {
         // total work: N x r x p
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 65536.0, "r", 8.0, "p", 16.0, "length", 32.0));
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 524288.0, "r", 1.0, "p", 16.0, "length", 32.0));
+        // r: 1 to 64. BouncyCastle throws ArrayIndexOutOfBoundsException for r above 512: refused before the call
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 4.0, "r", 65.0, "p", 1.0, "length", 32.0));
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 8.0, "r", 1024.0, "p", 1.0, "length", 32.0));
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 8.0, "r", 65536.0, "p", 8.0, "length", 32.0));
+        assertEquals(64, ((String) CryptoPrimitives.perform("scrypt", params("password", "70", "salt", "00",
+                "N", 4.0, "r", 64.0, "p", 1.0, "length", 32.0))).length());
+        // memory: the three buffers together, 128 x r x N + 128 x r x p + 256 x r, at most 65 MiB
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 65536.0, "r", 9.0, "p", 1.0, "length", 32.0));
+        assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 16384.0, "r", 64.0, "p", 1.0, "length", 32.0));
+        assertEquals(64, ((String) CryptoPrimitives.perform("scrypt", params("password", "70", "salt", "00",
+                "N", 65536.0, "r", 8.0, "p", 1.0, "length", 32.0))).length());
+        assertEquals(64, ((String) CryptoPrimitives.perform("scrypt", params("password", "70", "salt", "00",
+                "N", 8192.0, "r", 64.0, "p", 1.0, "length", 32.0))).length());
         assertEquals(in, failure("argon2id", "password", "70", "salt", "00010203040506", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 32.0));
         assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 7.0, "parallelism", 1.0, "length", 32.0));
         assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 65537.0, "parallelism", 1.0, "length", 32.0));
@@ -516,6 +529,9 @@ public class CryptoPrimitivesTest {
         assertEquals("key [hex] refused", CryptoPrimitives.scrub("key 03:0a:11:18:1f:26:2d:34 refused"));
         assertEquals("key [[bytes]] refused", CryptoPrimitives.scrub("key " + Arrays.toString(new byte[] {3, -10, 17, 24, 31, 38, 45, 52, 59}) + " refused"));
         assertEquals("error -25300, status 12", CryptoPrimitives.scrub("error -25300, status 12"));
+        // the group rule starts and ends at a word boundary: no part of a word goes
+        assertEquals("padded [hex] blocks", CryptoPrimitives.scrub("padded 16 32 48 64 blocks"));
+        assertEquals("the feed added a bad cafe", CryptoPrimitives.scrub("the feed added a bad cafe"));
         assertEquals("error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT",
                 CryptoPrimitives.scrub("error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT"));
         assertEquals("javax.crypto.AEADBadTagException", CryptoPrimitives.scrub("javax.crypto.AEADBadTagException"));
@@ -569,6 +585,8 @@ public class CryptoPrimitivesTest {
         assertEquals(65536, limits.get("argon2MaxMemoryKiB"));
         assertEquals(10000000.0, limits.get("pbkdf2MaxWork"));
         assertEquals(16, limits.get("scryptMaxP"));
+        assertEquals(64, limits.get("scryptMaxR"));
+        assertEquals(65.0 * 1024 * 1024, limits.get("scryptMaxMemoryBytes"));
         assertEquals(4194304.0, limits.get("scryptMaxWork"));
         assertEquals(1048576.0, limits.get("argon2MaxWork"));
         // the memory-hard functions work at their largest memory setting (64 MiB)

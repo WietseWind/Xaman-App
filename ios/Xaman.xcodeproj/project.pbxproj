@@ -27,7 +27,7 @@
 		A22A152028C61E97001A632E /* Crypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = A22A151F28C61E97001A632E /* Crypto.swift */; };
 		5E589A110000000000C5E002 /* CryptoPrimitives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E589A110000000000C5E001 /* CryptoPrimitives.swift */; };
 		5E589A110000000000C5E005 /* Secp256k1.m in Sources */ = {isa = PBXBuildFile; fileRef = 5E589A110000000000C5E004 /* Secp256k1.m */; };
-		5E589A110000000000C5E00A /* Kdf.c in Sources */ = {isa = PBXBuildFile; fileRef = 5E589A110000000000C5E009 /* Kdf.c */; settings = {COMPILER_FLAGS = "-I$(SRCROOT)/Xaman/Libs/Security/Crypto/vendor/argon2/include"; }; };
+		5E589A110000000000C5E00A /* Kdf.c in Sources */ = {isa = PBXBuildFile; fileRef = 5E589A110000000000C5E009 /* Kdf.c */; settings = {COMPILER_FLAGS = "-I\"$(SRCROOT)/Xaman/Libs/Security/Crypto/vendor/argon2/include\""; }; };
 		A248635D28229379004633C9 /* BiometricModule.m in Sources */ = {isa = PBXBuildFile; fileRef = A248635C28229379004633C9 /* BiometricModule.m */; };
 		A2771FC229828E33008A95E3 /* security.txt in Resources */ = {isa = PBXBuildFile; fileRef = A2771FC129828E33008A95E3 /* security.txt */; };
 		A27996282BB5AFCE00998100 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A27996272BB5AFCE00998100 /* PrivacyInfo.xcprivacy */; };

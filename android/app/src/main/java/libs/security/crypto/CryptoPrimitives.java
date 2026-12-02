@@ -87,7 +87,11 @@ public final class CryptoPrimitives {
     public static final int PBKDF2_MAX_ITERATIONS = 10_000_000;
     // the total work of one call: iterations x output blocks (a block = one hash length of output)
     public static final long PBKDF2_MAX_WORK = 10_000_000;
-    public static final long SCRYPT_MAX_MEMORY = 64L * 1024 * 1024;
+    // the three buffers of scrypt together: 128 x r x N + 128 x r x p + 256 x r bytes. 65 MiB, so that
+    // N = 65536 with r = 8 (64 MiB for the largest buffer) is inside the limit.
+    public static final long SCRYPT_MAX_MEMORY = 65L * 1024 * 1024;
+    // BouncyCastle fails for r above 512 (ArrayIndexOutOfBoundsException); no parameter set in use has r above 32
+    public static final int SCRYPT_MAX_R = 64;
     public static final int SCRYPT_MAX_P = 16;
     // the total work of one call: N x r x p
     public static final long SCRYPT_MAX_WORK = 4_194_304;
@@ -120,7 +124,7 @@ public final class CryptoPrimitives {
         }
     }
 
-    private static final Pattern HEX_GROUPS = Pattern.compile("(?:0x)?[0-9a-fA-F]{2,}(?:[ :][0-9a-fA-F]{2,}){3,}");
+    private static final Pattern HEX_GROUPS = Pattern.compile("(?<![0-9A-Za-z])(?:0x)?[0-9a-fA-F]{2,}(?:[ :][0-9a-fA-F]{2,}){3,}(?![0-9A-Za-z])");
     private static final Pattern BYTE_LIST = Pattern.compile("(?:-?\\d{1,3}\\s*,\\s*){7,}-?\\d{1,3}");
     private static final Pattern HEX_RUN = Pattern.compile("(?:0x)?[0-9a-fA-F]{16,}");
     private static final Pattern TOKEN_RUN = Pattern.compile("[A-Za-z0-9+/=_-]{40,}");
@@ -173,6 +177,7 @@ public final class CryptoPrimitives {
         limits.put("pbkdf2MaxIterations", PBKDF2_MAX_ITERATIONS);
         limits.put("pbkdf2MaxWork", (double) PBKDF2_MAX_WORK);
         limits.put("scryptMaxMemoryBytes", (double) SCRYPT_MAX_MEMORY);
+        limits.put("scryptMaxR", SCRYPT_MAX_R);
         limits.put("scryptMaxP", SCRYPT_MAX_P);
         limits.put("scryptMaxWork", (double) SCRYPT_MAX_WORK);
         limits.put("argon2MaxMemoryKiB", ARGON2_MAX_MEMORY_KIB);
@@ -532,7 +537,7 @@ public final class CryptoPrimitives {
         byte[] password = in.bytes("password", 1, MAX_DATA_BYTES);
         byte[] salt = in.bytes("salt");
         int n = in.integer("N", 2, 1 << 30);
-        int r = in.integer("r", 1, 1 << 16);
+        int r = in.integer("r", 1, SCRYPT_MAX_R);
         int p = in.integer("p", 1, SCRYPT_MAX_P);
         int length = in.integer("length", 1, KDF_MAX_OUTPUT);
         if (Integer.bitCount(n) != 1) {
@@ -542,7 +547,8 @@ public final class CryptoPrimitives {
         if (r == 1 && n >= 65536) {
             throw new Failure(INVALID_INPUT, "N, r: N is too large for r = 1");
         }
-        if (128L * n * r > SCRYPT_MAX_MEMORY || 128L * r * p > SCRYPT_MAX_MEMORY) {
+        // the three buffers that the algorithm needs: V (128 x r x N), B (128 x r x p), XY (256 x r)
+        if (128L * r * n + 128L * r * p + 256L * r > SCRYPT_MAX_MEMORY) {
             throw new Failure(INVALID_INPUT, "N, r, p: more memory than the limit");
         }
         if ((long) n * r * p > SCRYPT_MAX_WORK) {
