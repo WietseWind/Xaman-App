@@ -1,0 +1,267 @@
+/**
+ * App start with a datastore that is of a newer version of the app (issue 608): the start-up flow shows the
+ * update-needed screen and nothing else. No alert with "Wipe Xaman", no service start, no first screen of the
+ * app, and nothing is deleted. Every other start-up error is handled as before.
+ */
+import { Alert, Appearance } from 'react-native';
+import { Navigation } from 'react-native-navigation';
+
+import { Navigator } from '@common/helpers/navigator';
+import { GetDeviceLocaleSettings } from '@common/helpers/device';
+import Vault from '@common/libs/vault';
+import DataStorage, { DatastoreNewerThanCodeError } from '@store/storage';
+import * as services from '@services';
+import Localize from '@locale';
+
+// the callback that react-native-navigation gets for "app launched"
+const mockLaunch: { run: () => void } = { run: () => undefined };
+
+jest.mock('@react-native-firebase/messaging', () => ({
+    __esModule: true,
+    default: () => ({ setBackgroundMessageHandler: jest.fn() }),
+}));
+jest.mock('react-native-navigation', () => ({
+    Navigation: {
+        registerComponent: jest.fn(),
+        setRoot: jest.fn(),
+        events: () => ({
+            registerAppLaunchedListener: (callback: () => void) => {
+                mockLaunch.run = callback;
+            },
+        }),
+    },
+}));
+jest.mock('@common/helpers/navigator', () => ({
+    Navigator: { startUpdateRequired: jest.fn(), startDefault: jest.fn(), startOnboarding: jest.fn() },
+}));
+jest.mock('@common/helpers/interface', () => ({ Prompt: jest.fn() }));
+jest.mock('@common/helpers/sideSafeArea', () => ({ withSideSafeArea: (screen: any) => screen }));
+jest.mock('@common/helpers/device', () => ({
+    GetDeviceTimeZone: jest.fn(() => Promise.resolve('Europe/Amsterdam')),
+    GetDeviceLocaleSettings: jest.fn(() =>
+        Promise.resolve({ languageCode: 'nl', locale: 'nl_NL', separator: ',', delimiter: '.' }),
+    ),
+    GetDeviceBrand: () => 'brand',
+    GetDeviceOSVersion: () => '1',
+    IsDeviceJailBroken: jest.fn(() => Promise.resolve(false)),
+    IsDeviceRooted: jest.fn(() => Promise.resolve(false)),
+}));
+jest.mock('@common/helpers/app', () => ({
+    SetFlagSecure: jest.fn(),
+    ExitApp: jest.fn(),
+    GetAppVersionCode: () => '5.5.0',
+    GetAppBuildNumber: () => '595',
+    IsDebugBuild: () => false,
+}));
+jest.mock('@common/libs/vault', () => ({
+    __esModule: true,
+    default: {
+        isStorageEncryptionKeyExist: jest.fn(() => Promise.resolve(true)),
+        clearStorage: jest.fn(() => Promise.resolve(true)),
+        wipeLocalDatastore: jest.fn(() => Promise.resolve(true)),
+        inspectHealth: jest.fn(() => Promise.resolve()),
+    },
+}));
+jest.mock('@common/libs/vaultInfo', () => ({ getKeychainGroupInfo: jest.fn(() => Promise.resolve()) }));
+jest.mock('@common/libs/crash', () => ({
+    __esModule: true,
+    default: { breadcrumb: jest.fn(), install: jest.fn(), setKeys: jest.fn(), recordError: jest.fn() },
+}));
+jest.mock('@store/repositories', () => ({
+    CoreRepository: { getSettings: jest.fn(), saveSettings: jest.fn(), on: jest.fn() },
+}));
+jest.mock('@store/storage', () => {
+    const actual = jest.requireActual('@store/storage');
+    const initialize = jest.fn();
+    class MockStorage {
+        static mockInitialize = initialize;
+
+        static wipe = jest.fn();
+
+        static isDataStoreFileExist = () => true;
+
+        initialize = initialize;
+    }
+    return { ...actual, __esModule: true, default: MockStorage };
+});
+jest.mock('@services', () => {
+    const service = () => ({ initialize: jest.fn(() => Promise.resolve()), reinstate: jest.fn() });
+    return {
+        LoggerService: {
+            createLogger: () => ({ debug: jest.fn(), warn: jest.fn(), error: jest.fn() }),
+            normalizeError: (error: any) => String(error?.message ?? error ?? ''),
+            logError: jest.fn(),
+        },
+        UpdateService: { ...service(), getOtaUpdateId: () => 0, onAppStarted: jest.fn(), onUpdateRequired: jest.fn() },
+        StyleService: { ...service(), setTheme: jest.fn(), getCurrentTheme: () => 'light' },
+        AuthenticationService: { ...service(), checkLockScreen: jest.fn(() => Promise.resolve()) },
+        AppService: { ...service(), on: jest.fn() },
+        NetworkService: service(),
+    };
+});
+// the screens of the app: none is needed here (registerScreens then registers nothing)
+jest.mock('../screens', () => ({}));
+jest.mock('@screens/Global/UpdateRequired', () => ({
+    __esModule: true,
+    default: { screenName: 'app.global.UpdateRequired' },
+}));
+jest.mock('@locale', () => ({
+    __esModule: true,
+    default: { setLocale: jest.fn(() => 'nl'), t: (key: string) => key },
+}));
+
+const Application = require('../app').default;
+
+const flush = async () => {
+    for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => {
+            setImmediate(resolve);
+        });
+    }
+};
+
+const mockedServices = services as any;
+const { mockInitialize } = DataStorage as unknown as { mockInitialize: jest.Mock };
+const mockWipe = DataStorage.wipe as jest.Mock;
+const launch = () => mockLaunch.run();
+let alertSpy: jest.SpyInstance;
+
+beforeEach(() => {
+    jest.clearAllMocks();
+    alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    jest.spyOn(Appearance, 'getColorScheme').mockReturnValue('dark');
+    Application.initialized = false;
+});
+
+afterEach(() => {
+    jest.restoreAllMocks();
+});
+
+describe('App start, datastore of a newer version of the app', () => {
+    it('shows the update-needed screen and starts nothing else', async () => {
+        mockInitialize.mockRejectedValue(new DatastoreNewerThanCodeError(24, 23));
+
+        Application.run();
+        launch();
+        await flush();
+
+        // the one screen, registered by itself, with the versions
+        expect(Navigation.registerComponent).toHaveBeenCalledTimes(1);
+        expect((Navigation.registerComponent as jest.Mock).mock.calls[0][0]).toBe('app.global.UpdateRequired');
+        expect(Navigator.startUpdateRequired).toHaveBeenCalledWith({ fileSchemaVersion: 24, codeSchemaVersion: 23 });
+
+        // the language of the device and the colours of the system: the saved choices are in the datastore
+        expect(GetDeviceLocaleSettings).toHaveBeenCalled();
+        expect(Localize.setLocale).toHaveBeenCalledWith('nl', expect.objectContaining({ languageCode: 'nl' }));
+        expect(mockedServices.StyleService.setTheme).toHaveBeenCalledWith('dark');
+
+        // a healthy launch for the over-the-air watchdog
+        expect(mockedServices.UpdateService.onUpdateRequired).toHaveBeenCalledTimes(1);
+
+        // no alert (the decryption alert has "Wipe Xaman"), nothing wiped
+        expect(alertSpy).not.toHaveBeenCalled();
+        expect(mockWipe).not.toHaveBeenCalled();
+        expect(Vault.wipeLocalDatastore).not.toHaveBeenCalled();
+        expect(Vault.clearStorage).not.toHaveBeenCalled();
+
+        // the rest of the start-up did not run
+        expect(mockedServices.NetworkService.initialize).not.toHaveBeenCalled();
+        expect(mockedServices.StyleService.initialize).not.toHaveBeenCalled();
+        expect(mockedServices.UpdateService.onAppStarted).not.toHaveBeenCalled();
+        expect(Navigator.startDefault).not.toHaveBeenCalled();
+        expect(Navigator.startOnboarding).not.toHaveBeenCalled();
+        expect(Application.initialized).toBe(false);
+
+        // reported once, with the two versions and nothing else
+        expect(mockedServices.LoggerService.logError).toHaveBeenCalledTimes(1);
+        const [tag, reported] = mockedServices.LoggerService.logError.mock.calls[0];
+        expect(tag).toBe('DATASTORE_NEWER_THAN_CODE');
+        expect(reported.message).toMatch('schema version 24');
+    });
+
+    it('a second launch event (the Android activity was made again) shows the same screen again', async () => {
+        mockInitialize.mockRejectedValue(new DatastoreNewerThanCodeError(24, 23));
+
+        Application.run();
+        launch();
+        await flush();
+        launch();
+        await flush();
+
+        expect(Navigator.startUpdateRequired).toHaveBeenCalledTimes(2);
+        expect(alertSpy).not.toHaveBeenCalled();
+        expect(mockWipe).not.toHaveBeenCalled();
+    });
+
+    it('follows the light theme of the system, and English when the device locale cannot be read', async () => {
+        (Appearance.getColorScheme as jest.Mock).mockReturnValue(null);
+        (GetDeviceLocaleSettings as jest.Mock).mockRejectedValueOnce(new Error('no locale'));
+
+        Application.handleError(new DatastoreNewerThanCodeError(24, 23));
+        await flush();
+
+        expect(mockedServices.StyleService.setTheme).toHaveBeenCalledWith('light');
+        expect(Localize.setLocale).toHaveBeenCalledWith('en');
+        expect(Navigator.startUpdateRequired).toHaveBeenCalledTimes(1);
+    });
+
+    it('when the screen cannot be shown: a plain message, still without a way to wipe', async () => {
+        (Navigator.startUpdateRequired as jest.Mock).mockImplementationOnce(() => {
+            throw new Error('no root');
+        });
+
+        Application.handleError(new DatastoreNewerThanCodeError(24, 23));
+        await flush();
+
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+        const [title, message, buttons] = alertSpy.mock.calls[0];
+        expect(title).toBe('Update needed');
+        expect(message).toMatch('newer version of the app');
+        // the default single button of an alert: no "Wipe Xaman"
+        expect(buttons).toBeUndefined();
+        expect(mockedServices.UpdateService.onUpdateRequired).toHaveBeenCalledTimes(1);
+        expect(mockWipe).not.toHaveBeenCalled();
+    });
+});
+
+describe('App start, the other start-up errors as before', () => {
+    it('a datastore that cannot be decrypted: the alert with "Try again later" and "Wipe Xaman"', async () => {
+        mockInitialize.mockRejectedValue(new Error('Realm file decryption failed'));
+
+        Application.run();
+        launch();
+        await flush();
+
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+        const [title, , buttons] = alertSpy.mock.calls[0];
+        expect(title).toBe('Error');
+        expect(buttons.map((button: any) => button.text)).toEqual(['Try again later', 'Wipe Xaman']);
+        expect(Navigator.startUpdateRequired).not.toHaveBeenCalled();
+        expect(mockedServices.UpdateService.onUpdateRequired).not.toHaveBeenCalled();
+        expect(mockedServices.LoggerService.logError).toHaveBeenCalledWith('APP_STARTUP_ERROR', expect.any(Error));
+    });
+
+    it('any other error: the alert with its message', async () => {
+        Application.handleError(new Error('Something else'));
+        await flush();
+
+        expect(alertSpy).toHaveBeenCalledWith('Error', 'Something else');
+        expect(Navigator.startUpdateRequired).not.toHaveBeenCalled();
+    });
+
+    it('a datastore that opens: the app starts as before', async () => {
+        mockInitialize.mockResolvedValue(undefined);
+        const { CoreRepository } = require('@store/repositories');
+        CoreRepository.getSettings.mockReturnValue({ initialized: false, language: 'en' });
+
+        Application.run();
+        launch();
+        await flush();
+
+        expect(Navigator.startOnboarding).toHaveBeenCalledTimes(1);
+        expect(mockedServices.UpdateService.onAppStarted).toHaveBeenCalledTimes(1);
+        expect(Navigator.startUpdateRequired).not.toHaveBeenCalled();
+        expect(mockedServices.UpdateService.onUpdateRequired).not.toHaveBeenCalled();
+        expect(alertSpy).not.toHaveBeenCalled();
+    });
+});

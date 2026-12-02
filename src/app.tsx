@@ -33,7 +33,7 @@ import CrashReporter from '@common/libs/crash';
 
 // Storage
 import { CoreRepository } from '@store/repositories';
-import DataStorage from '@store/storage';
+import DataStorage, { DatastoreNewerThanCodeError, isDatastoreNewerThanCodeError } from '@store/storage';
 
 // services
 import * as services from '@services';
@@ -115,6 +115,12 @@ class Application {
 
     // handle errors in app startup
     handleError = (exception: Error) => {
+        // The datastore is of a newer version of the app: its own screen, with no way to wipe or reset.
+        if (isDatastoreNewerThanCodeError(exception)) {
+            this.showUpdateRequired(exception);
+            return;
+        }
+
         // normalize error message
         const message = services.LoggerService.normalizeError(exception);
 
@@ -148,6 +154,48 @@ class Application {
         }
 
         services.LoggerService.logError('APP_STARTUP_ERROR', exception);
+    };
+
+    /**
+     * The datastore on this device is of a newer version of the app than this code (an over-the-air update
+     * with a newer datastore is gone, or an older build came over it). Nothing was opened and nothing is
+     * changed. Show the update-needed screen: it asks for the newest update and restarts into it.
+     *
+     * The datastore is closed here: only the device locale and the theme of the system are used, and the
+     * one screen is registered by itself (the other screens and the services need the datastore).
+     */
+    showUpdateRequired = (exception: DatastoreNewerThanCodeError) => {
+        CrashReporter.breadcrumb('boot update required');
+        services.LoggerService.logError('DATASTORE_NEWER_THAN_CODE', exception);
+
+        const show = async () => {
+            // the language and number format of the device (the saved choice is in the datastore)
+            const Localize = require('@locale').default;
+            await GetDeviceLocaleSettings()
+                .then((localeSettings: any) => Localize.setLocale(localeSettings.languageCode, localeSettings))
+                .catch(() => Localize.setLocale('en'));
+
+            // the colours of the system
+            services.StyleService.setTheme(Appearance.getColorScheme() === 'dark' ? 'dark' : 'light');
+
+            const UpdateRequired = require('@screens/Global/UpdateRequired').default;
+            Navigation.registerComponent(UpdateRequired.screenName, () => withSideSafeArea(UpdateRequired));
+
+            Navigator.startUpdateRequired({
+                fileSchemaVersion: exception.fileSchemaVersion,
+                codeSchemaVersion: exception.codeSchemaVersion,
+            });
+
+            // a healthy launch for the over-the-air watchdog; the screen asks for the update
+            services.UpdateService.onUpdateRequired();
+        };
+
+        show().catch((error) => {
+            // the screen could not be shown: say it in plain text, still with no way to wipe
+            this.logger.error('showUpdateRequired', error);
+            services.UpdateService.onUpdateRequired();
+            Alert.alert('Update needed', ErrorMessages.storageNewerThanApp);
+        });
     };
 
     /**

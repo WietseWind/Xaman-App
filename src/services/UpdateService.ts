@@ -15,6 +15,9 @@
  *   "OTA updates:". Install tokens never do.
  * - Going back to the store version never leaves it "newer" than the updates (see exitDeveloperChannel),
  *   so a developer can install the same update again.
+ * - When the datastore is of a newer version of the app than the bundle that runs (an update with a schema
+ *   change went away), the app shows the update-needed screen in place of its first screen. That screen is a
+ *   healthy launch too, and it asks for the newest GA update at once (see onUpdateRequired).
  */
 
 import { NativeModules } from 'react-native';
@@ -62,6 +65,18 @@ interface RecoveryState {
     automatedTest: boolean;
 }
 
+/** What the update-needed screen gets back from a look for the update that opens the datastore again */
+export enum RequiredUpdateResult {
+    /** a new update is on the device: the app restarts into it */
+    Restarting = 'restarting',
+    /** the server has no newer update for this build (yet) */
+    NotAvailable = 'notAvailable',
+    /** the check or the download did not work (no network, server error, refused update) */
+    Failed = 'failed',
+    /** this build takes no over-the-air updates: only a newer build helps */
+    Disabled = 'disabled',
+}
+
 type Manifest = { id?: string; extra?: { xaman?: { otaId?: number; channel?: string } } } | undefined;
 
 // how the session log names each channel
@@ -87,6 +102,7 @@ class UpdateService {
     private logger: LoggerInstance;
     private queue: Promise<unknown>;
     private started: boolean;
+    private updateRequired: boolean;
     private healthyUpdateId: string | null;
     private revertedUpdateId: string | null;
 
@@ -94,6 +110,7 @@ class UpdateService {
         this.logger = LoggerService.createLogger('Update');
         this.queue = Promise.resolve();
         this.started = false;
+        this.updateRequired = false;
         this.healthyUpdateId = null;
         this.revertedUpdateId = null;
     }
@@ -204,6 +221,70 @@ class UpdateService {
     };
 
     /**
+     * The update-needed screen is up in place of the first screen: the datastore is of a newer version of the
+     * app than this bundle (Storage: DatastoreNewerThanCodeError), so nothing else of the app can start.
+     *
+     * The bundle itself works (it started, saw the state and drew the screen), so this launch is healthy for
+     * the native watchdog, and at once: this is a screen that a user closes within seconds. Without it, a
+     * downloaded update that shows this screen would be reverted after a few launches and refused for good on
+     * this device, while the store version behind it can not open the datastore either.
+     * The screen itself asks for the update (fetchRequiredUpdate). Nothing here needs the datastore.
+     */
+    onUpdateRequired = (): void => {
+        if (this.updateRequired) {
+            return;
+        }
+        this.updateRequired = true;
+
+        if (!this.isEnabled()) {
+            this.logger.debug('OTA updates: off in this build');
+            return;
+        }
+
+        const running = this.getRunningUpdate();
+        this.logger.warn(
+            `OTA updates: running ${this.describeRunning(running)}, store build ${running.runtimeVersion}: ` +
+                'the datastore is of a newer version of the app, an update is needed',
+        );
+
+        this.markHealthy();
+    };
+
+    /**
+     * For the update-needed screen: look for the newest GA update, download it, and restart into it.
+     * Only a new update restarts the app, so there is one restart per update at most: no loop when the
+     * update that comes does not open the datastore either. A rollback directive is taken as always (it
+     * applies on the next start), but the store version is never a reason to restart.
+     * Never throws.
+     */
+    fetchRequiredUpdate = async (): Promise<RequiredUpdateResult> => {
+        if (!this.isEnabled()) {
+            return RequiredUpdateResult.Disabled;
+        }
+
+        let outcome: 'none' | 'rollback' | 'update';
+        try {
+            outcome = await this.fetchGeneralUpdate();
+        } catch (error) {
+            this.logger.warn('OTA updates: the look for the needed update failed', error);
+            return RequiredUpdateResult.Failed;
+        }
+
+        if (outcome !== 'update') {
+            return RequiredUpdateResult.NotAvailable;
+        }
+
+        try {
+            await this.reloadNow();
+            return RequiredUpdateResult.Restarting;
+        } catch (error) {
+            // the update is on the device: it runs from the next start
+            this.logger.warn('OTA updates: the restart into the needed update failed', error);
+            return RequiredUpdateResult.Failed;
+        }
+    };
+
+    /**
      * A test update still runs while developer mode is off (it was turned off offline, or the
      * app was killed meanwhile): leave it first. Otherwise the regular GA check.
      */
@@ -222,7 +303,15 @@ class UpdateService {
      * Look for a GA update (or a rollback to the store version) and download it.
      * It runs from the next cold start.
      */
-    checkAutomatically = (): Promise<boolean> => {
+    checkAutomatically = async (): Promise<boolean> => {
+        return (await this.fetchGeneralUpdate()) !== 'none';
+    };
+
+    /**
+     * The automatic check: what was downloaded, if anything ('rollback' = the signed directive to go back
+     * to the store version).
+     */
+    private fetchGeneralUpdate = (): Promise<'none' | 'rollback' | 'update'> => {
         return this.enqueue(async () => {
             await this.setRequestParams({});
             const result = await Updates.checkForUpdateAsync();
@@ -231,32 +320,32 @@ class UpdateService {
                 // a signed directive: back to the store version on the next cold start
                 this.logger.warn('OTA updates: rollback to the store version received; it applies on the next start');
                 await Updates.fetchUpdateAsync();
-                return true;
+                return 'rollback';
             }
 
             if (!result.isAvailable) {
                 this.logger.debug('OTA updates: no new GA update');
-                return false;
+                return 'none';
             }
 
             const offered = result.manifest as Manifest;
             if (this.channelOf(offered) !== UpdateChannel.General) {
                 this.logger.warn(`OTA updates: ignoring ${this.describeManifest(offered)}: not a GA update`);
-                return false;
+                return 'none';
             }
 
             // reverted on this device before (also when re-issued under a new id): never again,
             // whatever the server says
             if (await this.isBlocked(offered)) {
                 this.logger.warn(`OTA updates: ignoring ${this.describeManifest(offered)}: reverted on this device before`);
-                return false;
+                return 'none';
             }
 
             this.logger.debug(`OTA updates: downloading ${this.describeManifest(offered)}`);
             const fetched = await Updates.fetchUpdateAsync();
             await this.guard(fetched, [UpdateChannel.General]);
             this.logFetched(fetched);
-            return fetched.isNew;
+            return fetched.isNew ? 'update' : 'none';
         });
     };
 

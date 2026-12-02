@@ -432,3 +432,158 @@ describe('going back to the store version, and installing the same update again'
         expect(warned).toMatch('OTA updates: downloaded updates are cleared at the next start (nothing blocked)');
     });
 });
+
+describe('the datastore is of a newer version of the app: the update-needed screen', () => {
+    const offered = manifest('ga-14', 14, 'ga');
+
+    const logged = (service: any): string =>
+        ['debug', 'warn', 'error']
+            .flatMap((level) => service.logger[level].mock.calls)
+            .map((call: any[]) => call.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '))
+            .join('\n');
+
+    it('the screen is a healthy launch at once, for the store version and for an update', async () => {
+        running();
+        load().service.onUpdateRequired();
+        expect(OtaRecoveryModule.markHealthy).toHaveBeenCalledTimes(1);
+
+        jest.clearAllMocks();
+        running(manifest('ga-12', 12, 'ga'));
+        const { service } = load();
+        service.onUpdateRequired();
+        // a second call (the start-up runs again) changes nothing
+        service.onUpdateRequired();
+        expect(OtaRecoveryModule.markHealthy).toHaveBeenCalledTimes(1);
+        // nothing is reverted, blocked or asked from the server by this
+        expect(OtaRecoveryModule.scheduleRevert).not.toHaveBeenCalled();
+        expect(mockUpdates.checkForUpdateAsync).not.toHaveBeenCalled();
+        expect(logged(service)).toMatch(
+            'OTA updates: running update 12 (GA, ga-12), store build 5.4.0.456: ' +
+                'the datastore is of a newer version of the app, an update is needed',
+        );
+    });
+
+    it('the next request tells the server that the running update is healthy', async () => {
+        running(manifest('ga-12', 12, 'ga'));
+        const { service } = load();
+        service.onUpdateRequired();
+        await service.fetchRequiredUpdate();
+        expect(paramsOf(mockUpdates.setExtraParamAsync.mock.calls)['ota-healthy']).toBe('ga-12');
+    });
+
+    it('a build without over-the-air updates asks nothing', async () => {
+        const { service } = load();
+        service.onUpdateRequired();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('disabled');
+        expect(OtaRecoveryModule.markHealthy).not.toHaveBeenCalled();
+        expect(mockUpdates.checkForUpdateAsync).not.toHaveBeenCalled();
+        expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+    });
+
+    it('a new GA update is downloaded and the app restarts into it', async () => {
+        running();
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
+        mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: offered });
+        const { service } = load();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('restarting');
+        expect(mockUpdates.fetchUpdateAsync).toHaveBeenCalledTimes(1);
+        expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(1);
+        expect(OtaRecoveryModule.scheduleRevert).not.toHaveBeenCalled();
+    });
+
+    it('no update on the server: no restart, and the next look asks the server again', async () => {
+        running();
+        const { service } = load();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+        expect(mockUpdates.checkForUpdateAsync).toHaveBeenCalledTimes(2);
+        expect(mockUpdates.fetchUpdateAsync).not.toHaveBeenCalled();
+        expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+    });
+
+    it('no network: no restart, nothing thrown, and a later look works', async () => {
+        running();
+        mockUpdates.checkForUpdateAsync.mockRejectedValueOnce(new Error('The request timed out.'));
+        const { service } = load();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('failed');
+        expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
+        mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: offered });
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('restarting');
+        expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it('a download that fails: no restart, nothing thrown', async () => {
+        running();
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
+        mockUpdates.fetchUpdateAsync.mockRejectedValue(new Error('Failed to download new update'));
+        const { service } = load();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('failed');
+        expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+    });
+
+    it('the same rules as the automatic check: no test update, nothing that was reverted on this device', async () => {
+        running();
+        const { service } = load();
+
+        const test = manifest('dev-13', 13, 'dev');
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: test });
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+
+        OtaRecoveryModule.getState.mockResolvedValue({ ...STATE, blockedUpdateIds: ['ga-14'], blockedOtaIds: [14] });
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+
+        expect(mockUpdates.fetchUpdateAsync).not.toHaveBeenCalled();
+        expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+    });
+
+    it('something else than what was checked is wiped, and the app does not restart', async () => {
+        running();
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
+        mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: manifest('dev-13', 13, 'dev') });
+        const { service } = load();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('failed');
+        expect(OtaRecoveryModule.scheduleRevert).toHaveBeenCalledWith('dev-13', 13);
+        expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+    });
+
+    it('a rollback directive is taken as always, but is no reason to restart', async () => {
+        running(manifest('ga-12', 12, 'ga'));
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: false, isRollBackToEmbedded: true });
+        const { service } = load();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+        expect(mockUpdates.fetchUpdateAsync).toHaveBeenCalledTimes(1);
+        expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+    });
+
+    it('an update that is on the device already (not new) does not restart the app again', async () => {
+        running(manifest('ga-14', 14, 'ga'));
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
+        mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: false, manifest: offered });
+        const { service } = load();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+        expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+    });
+
+    it('a restart that fails is reported, not thrown', async () => {
+        running();
+        mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
+        mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: offered });
+        mockUpdates.reloadAsync.mockRejectedValue(new Error('reload failed'));
+        const { service } = load();
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('failed');
+    });
+
+    it('never reads the datastore', async () => {
+        // the repository mock of this file has isDeveloperModeEnabled only: any other read would throw
+        running(manifest('dev-13', 13, 'dev'));
+        const spy = jest.spyOn(jest.requireMock('@store/repositories/core').default, 'isDeveloperModeEnabled');
+        const { service } = load();
+        service.onUpdateRequired();
+        await service.fetchRequiredUpdate();
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+    });
+});

@@ -403,6 +403,33 @@ const Navigator = {
     },
 
     /**
+     * The update-needed screen as the only screen of the app. The datastore is closed in this state
+     * (see app.tsx, showUpdateRequired): nothing here may read it.
+     */
+    startUpdateRequired(passProps: { fileSchemaVersion: number; codeSchemaVersion: number }): void {
+        const defaultOptions = getDefaultOptions();
+        Navigation.setDefaultOptions(defaultOptions);
+
+        InteractionManager.runAfterInteractions(() => {
+            Navigation.setRoot({
+                root: {
+                    stack: {
+                        id: AppScreens.Global.UpdateRequired,
+                        children: [
+                            {
+                                component: {
+                                    name: AppScreens.Global.UpdateRequired,
+                                    passProps,
+                                },
+                            },
+                        ],
+                    },
+                },
+            });
+        });
+    },
+
+    /**
      * Pushes a new screen to the navigation stack.
      *
      * @template P - Props type
