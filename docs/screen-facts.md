@@ -78,6 +78,11 @@ one it sent to this JS instance: there is no event without a change.
   module object has sent nothing yet).
 - `seq` goes up each time the facts differ from the snapshot before, for `getSnapshot` and for the event. Two
   snapshots with the same `seq` have the same facts. `seq` is kept for the life of the process.
+- The signals are those of the OS (table below). A change that the app itself makes has no signal of the OS: a new
+  root screen (`Navigation.setRoot`), another tab, a modal, a screen that hides the status bar. The facts under
+  `rootViewController` (and `statusBar.hidden` on a phone where the safe area stays the same) are right in each
+  snapshot, but no event comes for such a change alone: seen in a walk from the set-up screens to the home screen,
+  where the tab bar came without an event. JS knows when it makes such a change: call `getSnapshot()` after it.
 - The angle of a hinge changes all the time while a fold phone opens. It is compared in steps of 10 degrees; the
   status of the hinge (iOS) is compared as it is.
 
@@ -228,7 +233,8 @@ decision from `windowEdge`.
 | `tabBarController.tabBarMinimizeBehavior` | `UITabBarController` | 26 |
 | `tabBarController.tabBar.frame`, `.frameInWindow`, `.safeAreaInsets`, `.hidden`, `.alpha`, `.translucent`, `.itemCount`, `.itemPositioning` | `UITabBar`: where the system draws the tab bar, and how large | all |
 
-Changes: turn, resize, fold / unfold, another tab, a modal.
+Changes: turn, resize, fold / unfold (with an event); a new root screen, another tab, a modal (no event of their
+own: see "The change event").
 
 **`hinge`**: `null` until the OS tells a hinge (a phone without one; iOS before 27.1). The OS tells it a moment
 after the module starts to look: the first snapshot of a JS instance has `null` on a fold phone too, and a change
