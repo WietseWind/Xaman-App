@@ -17,15 +17,26 @@ with an OTA update. Transaction signing stays in JS. The functions that the app 
 
 - Binary values go in and come out as strings: lower case hex (default) or standard base64 with padding
   (`encoding: 'base64'`). The encoding applies to all binary values of the call. Hex input can be upper or lower case.
-- No function writes a log line. No error text holds a parameter value: native error texts go through a filter that
-  removes hex runs of 16 characters and more and base64-like runs of 40 characters and more.
+- No function writes a log line. No error text of the module holds a parameter value. The text of a native error
+  goes through a filter that removes: hex in groups with a space or colon between them (the description of `NSData`,
+  a hex dump), a list of 8 or more decimal byte values (the text of `Arrays.toString`), a hex run of 16 characters
+  or more, and a base64 / base64url run of 40 characters or more. A binary value in another form (for example
+  octal, or shorter than these lengths) is not covered; no error path of the module makes such a text.
 - No code runs before JS calls a function. The first secp256k1 call makes the libsecp256k1 context (iOS); the first
   key derivation call makes the worker thread / queue.
 - Keys that go through this API are in JS memory. For a key that must not leave the hardware, use the hardware-bound
   keys of the vault store ([vault-store.md](vault-store.md)).
 - Key derivation (`pbkdf2`, `scrypt`, `argon2id`) runs on its own serial thread (Android) / queue (iOS), one call at
-  a time. The other functions take microseconds to milliseconds and run on the thread of the native call (not the UI
-  thread).
+  a time; a call cannot be cancelled, so a running call holds up the key derivation calls after it. The limits on the
+  total work of one call ("Limits") keep that time to seconds.
+- The other functions run one at a time on a second thread of the module (Android) / the method queue of the module
+  (iOS). They take from microseconds (a small input) to tens of milliseconds (an input of megabytes: the hex or
+  base64 conversion of 8 MiB is most of that time). No function does its work on the UI thread or on the thread
+  that all native modules share.
+- AES-CBC has no authentication. `aesDecrypt` with `mode: 'cbc'` tells a correct padding (success) from an incorrect
+  one (`DECRYPT_FAILED`): where an attacker can send ciphertexts and can see that difference, this is a padding
+  oracle. Use `mode: 'gcm'` for new data; use CBC only to read data of an existing format, and authenticate the
+  ciphertext (for example with `hmac`) before the decrypt.
 
 ## API
 
@@ -41,9 +52,9 @@ promise.
 | `aesEncrypt` | `mode: 'cbc'`, `key` (32 bytes), `iv` (16 bytes), `data` | `{ ciphertext }` (PKCS#7 padding) |
 | `aesDecrypt` | `mode: 'gcm'`, `key`, `iv`, `data`, `tag` (16 bytes), `aad?` | The clear data |
 | `aesDecrypt` | `mode: 'cbc'`, `key`, `iv`, `data` | The clear data |
-| `pbkdf2` | `hash`, `password` (1 byte or more), `salt`, `iterations` (1 to 10,000,000), `length` (1 to 1024) | The key |
+| `pbkdf2` | `hash`, `password` (1 byte or more), `salt`, `iterations` (1 to 10,000,000), `length` (1 to 1024); see "Limits" for the total work | The key |
 | `hkdf` | `hash`, `ikm` (1 byte or more), `salt?`, `info?`, `length` (1 to 255 × hash length) | The key (RFC 5869) |
-| `scrypt` | `password` (1 byte or more), `salt`, `N` (power of 2), `r`, `p` (1 to 1024), `length` (1 to 1024) | The key (RFC 7914) |
+| `scrypt` | `password` (1 byte or more), `salt`, `N` (power of 2), `r`, `p` (1 to 16), `length` (1 to 1024); see "Limits" | The key (RFC 7914) |
 | `argon2id` | `password` (1 byte or more), `salt` (8 bytes or more), `iterations` (1 to 64), `memoryKiB` (8 × `parallelism` to 65536), `parallelism` (1 to 16), `length` (4 to 1024), `secret?`, `associatedData?` | The key (Argon2id version 1.3, RFC 9106) |
 | `generateKeyPair` | `algorithm`, `compressed?` | `{ privateKey, publicKey }` |
 | `getPublicKey` | `algorithm`, `privateKey`, `compressed?` | The public key |
@@ -77,6 +88,8 @@ promise.
   - `format: 'raw'` (default) is `r | s`, 64 bytes. `format: 'der'` is the ASN.1 form; only strict DER is accepted.
   - `secp256k1`: the nonce is the one of RFC 6979 and the signature always has low S, so the same key and digest give
     the same signature on both platforms (and the same bytes as `ripple-keypairs` / `elliptic` with `canonical`).
+    This is also true for a digest of n or above with `hash: 'none'`: RFC 6979 reduces the digest mod n before it
+    makes the nonce, and the iOS code does that before it calls libsecp256k1 (which does not).
     `verify` accepts only signatures with low S.
   - `p256`: the system libraries make a new random nonce for each signature.
 - `mldsa65`, `mldsa87`: `data` is the message, `context` the optional context string (at most 255 bytes). Signatures
@@ -154,8 +167,9 @@ When the native module does not have a function (a JS bundle on an older native 
   keyPair: [...], signature: [...], keyAgreement: ['x25519', 'p256', 'secp256k1'], kem: [...],
   deterministicSignature: [...],
   limits: { maxDataBytes: 8388608, gcmIvMinBytes: 12, gcmIvMaxBytes: 64, kdfMaxOutputBytes: 1024,
-            pbkdf2MaxIterations: 10000000, scryptMaxMemoryBytes: 67108864, scryptMaxP: 1024,
-            argon2MaxMemoryKiB: 65536, argon2MaxIterations: 64, argon2MaxParallelism: 16 },
+            pbkdf2MaxIterations: 10000000, pbkdf2MaxWork: 10000000,
+            scryptMaxMemoryBytes: 67108864, scryptMaxP: 16, scryptMaxWork: 4194304,
+            argon2MaxMemoryKiB: 65536, argon2MaxIterations: 64, argon2MaxParallelism: 16, argon2MaxWork: 1048576 },
 }
 ```
 
@@ -179,11 +193,16 @@ with `NOT_SUPPORTED`.
 | AES key | 32 bytes (AES-256 only) |
 | AES-GCM `iv` | 12 to 64 bytes; `tag` 16 bytes |
 | AES-CBC `iv` | 16 bytes |
-| `pbkdf2` | `iterations` 1 to 10,000,000; `length` 1 to 1024 |
+| `pbkdf2` | `iterations` 1 to 10,000,000; `length` 1 to 1024; total work: `iterations` × output blocks at most 10,000,000 (`pbkdf2MaxWork`; a block is 32 bytes of output for SHA-256, 64 for SHA-512) |
 | `hkdf` | `length` 1 to 255 × hash length (RFC 5869) |
-| `scrypt` | `N` a power of 2; `128 × N × r` and `128 × r × p` at most 64 MiB; `p` at most 1024; `length` 1 to 1024 |
-| `argon2id` | `memoryKiB` from 8 × `parallelism` to 65536 (64 MiB); `iterations` 1 to 64; `parallelism` 1 to 16; `salt` 8 bytes or more; `length` 4 to 1024 |
+| `scrypt` | `N` a power of 2; with `r = 1`, `N` below 65536 (RFC 7914: `N` is less than 2^(128 × r / 8)); `128 × N × r` and `128 × r × p` at most 64 MiB; `p` 1 to 16 (`scryptMaxP`); total work: `N × r × p` at most 4,194,304 (`scryptMaxWork`); `length` 1 to 1024 |
+| `argon2id` | `memoryKiB` from 8 × `parallelism` to 65536 (64 MiB); `iterations` 1 to 64; `parallelism` 1 to 16; total work: `iterations × memoryKiB` at most 1,048,576 (`argon2MaxWork`: 16 passes at 64 MiB); `salt` 8 bytes or more; `length` 4 to 1024 |
 | ML-DSA `context` | 255 bytes |
+
+A call above a limit rejects with `INVALID_INPUT` before any work starts. The work limits are there because a key
+derivation call cannot be cancelled and the calls run one at a time: the largest PBKDF2 call is 10,000,000 HMAC
+chains, the largest scrypt call is 8 times the work of `N = 65536, r = 8, p = 1`, the largest Argon2id call is 16
+passes over 64 MiB.
 
 scrypt: `N = 16384, r = 8` uses 16 MiB; `N = 65536, r = 8` is the largest setting (64 MiB). The memory limit of
 scrypt and Argon2id keeps a call inside the heap of an Android app. Argon2id `parallelism` is a parameter of the
@@ -211,7 +230,7 @@ Libraries:
 | Library | Licence | Where it comes from | Effect on the app |
 |---|---|---|---|
 | libsecp256k1 (Bitcoin Core) | MIT | Compiled as part of the vendored Tangem SDK pod (`vendor/tangem/ios`); `Secp256k1.m` calls its C API | None: the code was already linked |
-| BouncyCastle `bcprov-jdk18on` 1.76 | MIT | Already in the APK through expo-updates; `android/app/build.gradle` now names it as a direct dependency | None: pure Java, no native library (16 KB page size not affected). Only the lightweight API is used; no security provider is registered |
+| BouncyCastle `bcprov-jdk18on` 1.76 | MIT | Already in the APK through expo-updates; `android/app/build.gradle` now names it as a direct dependency | No new library: pure Java, no native library (16 KB page size not affected). The APK grows by about 128 KiB, because R8 now keeps the BouncyCastle classes that the primitives use. Only the lightweight API is used; no security provider is registered |
 | scrypt reference implementation (Colin Percival / Tarsnap) | BSD 2-clause | **New, iOS only.** 3 source files of https://github.com/Tarsnap/scrypt at a fixed commit, unchanged, in `ios/Xaman/Libs/Security/Crypto/vendor/scrypt` | About 300 lines of C in the app binary. No pod, no framework |
 | Argon2 reference implementation (PHC winner) | CC0 1.0 or Apache 2.0 | **New, iOS only.** 13 source files of https://github.com/P-H-C/phc-winner-argon2 at a fixed commit, unchanged, in `.../vendor/argon2` | About 3,000 lines of C in the app binary. No pod, no framework |
 
@@ -225,7 +244,7 @@ verification has no secret value, and the answer is then the same on every Andro
 
 | Test | Where | What |
 |---|---|---|
-| Known-answer vectors | `scripts/crypto-vectors/` ([README](../scripts/crypto-vectors/README.md)) | 3,993 cases from Wycheproof, the RFCs, NIST documents and the Argon2 reference implementation |
+| Known-answer vectors | `scripts/crypto-vectors/` ([README](../scripts/crypto-vectors/README.md)) | 4,017 cases from Wycheproof, the RFCs, NIST documents and the Argon2 reference implementation |
 | iOS | `ios/XamanTests/CryptoPrimitivesTest.swift` | The vectors, round trips with new keys, refusals, error facts, capabilities, signature forms |
 | Android (JVM) | `android/app/src/test/java/libs/security/crypto/CryptoPrimitivesTest.java` | The same |
 | Vector files against Node | `src/common/libs/__tests__/cryptoVectors.test.ts` | The expected values agree with OpenSSL |

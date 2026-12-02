@@ -332,15 +332,25 @@ add(groups, 'RFC 5869', 'hkdf', { hash: 'sha256' }, [
 ]);
 
 add(groups, 'RFC 7914 section 11', 'pbkdf2', { hash: 'sha256' }, [
+    { id: 'pbkdf2-work-over-limit', p: { password: utf8('passwd'), salt: utf8('salt'), iterations: 5000001, length: 64 }, x: 'invalid', n: 'iterations x output blocks above the work limit of the module' },
+    { id: 'pbkdf2-work-over-limit-many-blocks', p: { password: utf8('passwd'), salt: utf8('salt'), iterations: 312501, length: 1024 }, x: 'invalid', n: 'iterations x output blocks above the work limit of the module' },
     { id: 'rfc7914-pbkdf2-1', p: { password: utf8('passwd'), salt: utf8('salt'), iterations: 1, length: 64 }, x: 'valid', r: '55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783' },
     { id: 'rfc7914-pbkdf2-2', p: { password: utf8('Password'), salt: utf8('NaCl'), iterations: 80000, length: 64 }, x: 'valid', r: '4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56a1d425a1225833549adb841b51c9b3176a272bdebba1d078478f62b397f33c8d' },
 ]);
 
+// the value of Node / OpenSSL for the cases at a limit of the module (the RFC has no such case)
+const nodeScrypt = (password, salt, N, r, p, length) =>
+    crypto.scryptSync(Buffer.from(password), Buffer.from(salt), length, { N, r, p, maxmem: 256 * 1024 * 1024 }).toString('hex');
 add(groups, 'RFC 7914 section 12', 'scrypt', {}, [
     { id: 'rfc7914-scrypt-2', p: { password: utf8('password'), salt: utf8('NaCl'), N: 1024, r: 8, p: 16, length: 64 }, x: 'valid', r: 'fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b3731622eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640' },
     { id: 'rfc7914-scrypt-3', p: { password: utf8('pleaseletmein'), salt: utf8('SodiumChloride'), N: 16384, r: 8, p: 1, length: 64 }, x: 'valid', r: '7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6545da1f2d5432955613f0fcf62d49705242a9af9e61e85dc0d651e40dfcf017b45575887' },
     { id: 'rfc7914-scrypt-4-over-limit', p: { password: utf8('pleaseletmein'), salt: utf8('SodiumChloride'), N: 1048576, r: 8, p: 1, length: 64 }, x: 'invalid', n: '1 GiB of memory: above the limit of the module' },
     { id: 'scrypt-n-not-power-of-2', p: { password: utf8('password'), salt: utf8('NaCl'), N: 1000, r: 8, p: 1, length: 32 }, x: 'invalid' },
+    { id: 'scrypt-r1-n-65536', p: { password: utf8('password'), salt: utf8('NaCl'), N: 65536, r: 1, p: 1, length: 32 }, x: 'invalid', n: 'RFC 7914: N is less than 2^(128 * r / 8)' },
+    { id: 'scrypt-r1-n-32768', p: { password: utf8('password'), salt: utf8('NaCl'), N: 32768, r: 1, p: 1, length: 32 }, x: 'valid', r: nodeScrypt('password', 'NaCl', 32768, 1, 1, 32) },
+    { id: 'scrypt-p-17', p: { password: utf8('password'), salt: utf8('NaCl'), N: 16, r: 8, p: 17, length: 32 }, x: 'invalid', n: 'p above the limit of the module' },
+    { id: 'scrypt-work-at-limit', p: { password: utf8('password'), salt: utf8('NaCl'), N: 32768, r: 8, p: 16, length: 32 }, x: 'valid', r: nodeScrypt('password', 'NaCl', 32768, 8, 16, 32), n: 'N x r x p = the work limit of the module' },
+    { id: 'scrypt-work-over-limit', p: { password: utf8('password'), salt: utf8('NaCl'), N: 65536, r: 8, p: 16, length: 32 }, x: 'invalid', n: 'N x r x p above the work limit of the module' },
     { id: 'scrypt-empty-password', p: { password: '', salt: '', N: 16, r: 1, p: 1, length: 64 }, x: 'invalid', n: 'RFC 7914 case 1 has an empty password: outside the limits of the module' },
 ]);
 
@@ -396,6 +406,7 @@ add(groups, 'RFC 7914 section 12', 'scrypt', {}, [
         { id: 'iterations-0', p: { ...base, iterations: 0 }, x: 'invalid' },
         { id: 'parallelism-17', p: { ...base, parallelism: 17, memoryKiB: 1024 }, x: 'invalid', n: 'above the limit of the module' },
         { id: 'length-3', p: { ...base, length: 3 }, x: 'invalid' },
+        { id: 'work-over-limit', p: { ...base, iterations: 17, memoryKiB: 65536 }, x: 'invalid', n: 'iterations x memoryKiB above the work limit of the module' },
         { id: 'empty-password', p: { ...base, password: '' }, x: 'invalid', n: 'an empty password is outside the limits of the module' },
     );
     add(groups, 'RFC 9106 section 5.3 and the Argon2 reference implementation', 'argon2id', {}, cases);
@@ -531,6 +542,24 @@ add(groups, 'RFC 7748 section 6.1', 'getPublicKey', { algorithm: 'x25519' }, [
     invalidKeys.forEach(([name, privateKey]) => {
         publicCases.push({ id: `secp256k1-key-${name}`, p: { privateKey }, x: 'invalid' });
         signCases.push({ id: `secp256k1-sign-key-${name}`, p: { privateKey, data: rep('11', 32), format: 'der' }, x: 'invalid' });
+    });
+    // A digest of n or above (the caller gives the digest with hash none). RFC 6979 reduces it mod n before it
+    // makes the nonce; an implementation that does not reduce gives another, also valid, signature.
+    [
+        ['all-ff', rep('ff', 32)],
+        ['n', 'fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141'],
+        ['n-plus-1', 'fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364142'],
+        ['n-minus-1', 'fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140'],
+    ].forEach(([name, digest]) => {
+        [2, 4].forEach((keyIndex) => {
+            const pair = curve.keyFromPrivate(keys[keyIndex], 'hex');
+            const signature = pair.sign(digest, { canonical: true });
+            const raw = signature.r.toString('hex', 64) + signature.s.toString('hex', 64);
+            const compressed = pair.getPublic(true, 'hex');
+            const id = `secp256k1-key${keyIndex}-digest-${name}`;
+            signCases.push({ id: `${id}-raw`, p: { privateKey: keys[keyIndex], data: digest, format: 'raw' }, x: 'valid', r: raw, det: true, pub: compressed });
+            verifyCases.push({ id: `${id}-raw`, p: { publicKey: compressed, data: digest, signature: raw, format: 'raw' }, x: 'valid', r: true });
+        });
     });
     signCases.push({ id: 'secp256k1-sign-digest-31', p: { privateKey: keys[2], data: rep('11', 31), format: 'der' }, x: 'invalid', n: 'hash none: the data must be a 32-byte digest' });
     add(groups, 'elliptic (reference of the JS signing code)', 'getPublicKey', { algorithm: 'secp256k1' }, publicCases);

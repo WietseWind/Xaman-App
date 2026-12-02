@@ -34,11 +34,17 @@ final class CryptoPrimitives: NSObject {
   static let gcmTagBytes = 16
   static let kdfMaxOutput = 1024
   static let pbkdf2MaxIterations = 10_000_000
+  // the total work of one call: iterations x output blocks (a block = one hash length of output)
+  static let pbkdf2MaxWork = 10_000_000
   static let scryptMaxMemory = 64 * 1024 * 1024
-  static let scryptMaxP = 1024
+  static let scryptMaxP = 16
+  // the total work of one call: N x r x p
+  static let scryptMaxWork = 4_194_304
   static let argon2MaxMemoryKiB = 64 * 1024
   static let argon2MaxIterations = 64
   static let argon2MaxParallelism = 16
+  // the total work of one call: iterations x memoryKiB
+  static let argon2MaxWork = 1_048_576
 
   @objc static let errorDomain = "XamanCrypto"
 
@@ -82,10 +88,15 @@ final class CryptoPrimitives: NSObject {
     }
   }
 
-  /// Takes long hex and base64 runs out of a native error text: such a text must never carry key material.
+  /// Takes binary values out of a native error text: such a text must never carry key material. Covered:
+  /// hex in groups with a space or colon between them (the description of NSData, a hex dump), a list of
+  /// decimal byte values, a hex run of 16 or more characters, a base64 / base64url run of 40 or more.
   @objc static func scrub(_ text: String?) -> String? {
     guard let text = text else { return nil }
-    var clean = text.replacingOccurrences(of: "[0-9a-fA-F]{16,}", with: "[hex]", options: .regularExpression)
+    var clean = text.replacingOccurrences(of: "(?:0x)?[0-9a-fA-F]{2,}(?:[ :][0-9a-fA-F]{2,}){3,}", with: "[hex]",
+                                          options: .regularExpression)
+    clean = clean.replacingOccurrences(of: "(?:-?\\d{1,3}\\s*,\\s*){7,}-?\\d{1,3}", with: "[bytes]", options: .regularExpression)
+    clean = clean.replacingOccurrences(of: "(?:0x)?[0-9a-fA-F]{16,}", with: "[hex]", options: .regularExpression)
     clean = clean.replacingOccurrences(of: "[A-Za-z0-9+/=_-]{40,}", with: "[data]", options: .regularExpression)
     return clean.count > 300 ? String(clean.prefix(300)) : clean
   }
@@ -133,11 +144,14 @@ final class CryptoPrimitives: NSObject {
         "gcmIvMaxBytes": gcmIvMax,
         "kdfMaxOutputBytes": kdfMaxOutput,
         "pbkdf2MaxIterations": pbkdf2MaxIterations,
+        "pbkdf2MaxWork": pbkdf2MaxWork,
         "scryptMaxMemoryBytes": scryptMaxMemory,
         "scryptMaxP": scryptMaxP,
+        "scryptMaxWork": scryptMaxWork,
         "argon2MaxMemoryKiB": argon2MaxMemoryKiB,
         "argon2MaxIterations": argon2MaxIterations,
         "argon2MaxParallelism": argon2MaxParallelism,
+        "argon2MaxWork": argon2MaxWork,
       ] as [String: Any],
     ]
     return result as NSDictionary
@@ -474,6 +488,10 @@ final class CryptoPrimitives: NSObject {
     let salt = try input.bytes("salt")
     let iterations = try input.integer("iterations", 1, pbkdf2MaxIterations)
     let length = try input.integer("length", 1, kdfMaxOutput)
+    let hashLength = hash == "sha256" ? 32 : 64
+    guard iterations * ((length + hashLength - 1) / hashLength) <= pbkdf2MaxWork else {
+      throw Failure(invalidInput, "iterations, length: more work than the limit")
+    }
     return input.out(try pbkdf2(hash, password: password, salt: salt, iterations: iterations, length: length))
   }
 
@@ -519,8 +537,15 @@ final class CryptoPrimitives: NSObject {
     guard n & (n - 1) == 0 else {
       throw Failure(invalidInput, "N: a power of 2 is required")
     }
+    // RFC 7914: N is less than 2^(128 * r / 8); only r = 1 can break this rule below the memory limit
+    guard r > 1 || n < 65536 else {
+      throw Failure(invalidInput, "N, r: N is too large for r = 1")
+    }
     guard 128 * n * r <= scryptMaxMemory, 128 * r * p <= scryptMaxMemory else {
       throw Failure(invalidInput, "N, r, p: more memory than the limit")
+    }
+    guard n * r * p <= scryptMaxWork else {
+      throw Failure(invalidInput, "N, r, p: more work than the limit")
     }
     var output = [UInt8](repeating: 0, count: length)
     let status = password.withUnsafeBytes { passwordBytes in
@@ -547,6 +572,9 @@ final class CryptoPrimitives: NSObject {
     let parallelism = try input.integer("parallelism", 1, argon2MaxParallelism)
     let memoryKiB = try input.integer("memoryKiB", 8 * parallelism, argon2MaxMemoryKiB)
     let length = try input.integer("length", 4, kdfMaxOutput)
+    guard iterations * memoryKiB <= argon2MaxWork else {
+      throw Failure(invalidInput, "iterations, memoryKiB: more work than the limit")
+    }
     var output = [UInt8](repeating: 0, count: length)
     let status = password.withUnsafeBytes { passwordBytes in
       salt.withUnsafeBytes { saltBytes in
