@@ -1147,7 +1147,7 @@ index 1f637c1..50c2fa4 100644
  #if !TARGET_OS_OSX
  @property (nonatomic, assign) WKDataDetectorTypes dataDetectorTypes;
 diff --git a/node_modules/react-native-webview/apple/RNCWebViewImpl.m b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
-index 3890426..f371a7c 100644
+index 3890426..9319395 100644
 --- a/node_modules/react-native-webview/apple/RNCWebViewImpl.m
 +++ b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
 @@ -6,6 +6,7 @@
@@ -1413,12 +1413,13 @@ index 3890426..f371a7c 100644
  }
  
  #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 150000 /* iOS 15 */
-@@ -1308,6 +1399,12 @@ - (void)                         webView:(WKWebView *)webView
+@@ -1308,6 +1399,13 @@ - (void)                         webView:(WKWebView *)webView
                          initiatedByFrame:(WKFrameInfo *)frame
                                      type:(WKMediaCaptureType)type
                           decisionHandler:(void (^)(WKPermissionDecision decision))decisionHandler {
-+  // xaman-no-microphone: the app has no NSMicrophoneUsageDescription. Only a request for the
-+  // camera alone goes on; a request that includes the microphone is refused, without a prompt.
++  // xaman-no-microphone: a page cannot get the microphone. Only a request for the camera alone
++  // goes on; a request that includes the microphone is refused, without a prompt. The purpose
++  // string in the Info.plist is for the video recorder of iOS in a file upload, not for pages.
 +  if (type != WKMediaCaptureTypeCamera) {
 +    decisionHandler(WKPermissionDecisionDeny);
 +    return;
@@ -1426,7 +1427,7 @@ index 3890426..f371a7c 100644
    if (_mediaCapturePermissionGrantType == RNCWebViewPermissionGrantType_GrantIfSameHost_ElsePrompt || _mediaCapturePermissionGrantType == RNCWebViewPermissionGrantType_GrantIfSameHost_ElseDeny) {
      if ([origin.host isEqualToString:webView.URL.host]) {
        decisionHandler(WKPermissionDecisionGrant);
-@@ -1875,6 +1972,18 @@ - (void)resetupScripts:(WKWebViewConfiguration *)wkWebViewConfig {
+@@ -1875,6 +1973,18 @@ - (void)resetupScripts:(WKWebViewConfiguration *)wkWebViewConfig {
    ];
    WKUserScript *userScript = [[WKUserScript alloc] initWithSource:html5HistoryAPIShimSource injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
    [wkWebViewConfig.userContentController addUserScript:userScript];

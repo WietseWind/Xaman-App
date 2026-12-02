@@ -55,10 +55,14 @@ const ANDROID_DECLARED = [
 ];
 
 // The purpose strings of the iOS app. A new one must be added here on purpose.
+// NSMicrophoneUsageDescription stays for one case only: the video recorder of iOS, which the user starts from a
+// file upload field of a page ("Take Photo or Video"). iOS ends the app when that recorder runs without the string.
+// A page itself cannot get the microphone: see the WebView tests below.
 const IOS_PURPOSE_STRINGS = [
     'NFCReaderUsageDescription',
     'NSCameraUsageDescription',
     'NSFaceIDUsageDescription',
+    'NSMicrophoneUsageDescription',
     'NSPhotoLibraryAddUsageDescription',
     'NSPhotoLibraryUsageDescription',
 ];
@@ -124,8 +128,12 @@ describe('native permissions (issue 591)', () => {
     describe('iOS Info.plist', () => {
         const plist = read('ios/Xaman/Info.plist');
 
-        it('has no microphone purpose string', () => {
-            expect(plist).not.toContain('NSMicrophoneUsageDescription');
+        it('has a microphone purpose string for a video upload only', () => {
+            const text = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]*)<\/string>/.exec(plist);
+            expect(text).not.toBeNull();
+            expect(text[1]).toMatch(/record a video/);
+            expect(text[1]).toMatch(/upload/);
+            expect(text[1]).not.toMatch(/identification/i);
         });
 
         it('has the known purpose strings only', () => {
