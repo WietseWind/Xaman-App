@@ -422,6 +422,16 @@ class CryptoPrimitivesTest: XCTestCase {
     // total work: N x r x p
     XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 65536, "r": 8, "p": 16]) { $1 }), input)
     XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 524_288, "r": 1, "p": 16]) { $1 }), input)
+    // r: 1 to 64 (BouncyCastle on Android fails above 512; the limit is the same on both platforms)
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 4, "r": 65]) { $1 }), input)
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 8, "r": 1024]) { $1 }), input)
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 8, "r": 65536, "p": 8]) { $1 }), input)
+    XCTAssertNoThrow(try perform("scrypt", scrypt.merging(["N": 4, "r": 64]) { $1 }))
+    // memory: the three buffers together, 128 x r x N + 128 x r x p + 256 x r, at most 65 MiB
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 65536, "r": 9]) { $1 }), input)
+    XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 16384, "r": 64]) { $1 }), input)
+    XCTAssertNoThrow(try perform("scrypt", scrypt.merging(["N": 65536, "r": 8]) { $1 }))
+    XCTAssertNoThrow(try perform("scrypt", scrypt.merging(["N": 8192, "r": 64]) { $1 }))
     let argon2id: [String: Any] = ["password": "70", "salt": "0001020304050607", "iterations": 1, "memoryKiB": 64, "parallelism": 1, "length": 32]
     XCTAssertEqual(failure("argon2id", argon2id.merging(["salt": "00010203040506"]) { $1 }), input)
     XCTAssertEqual(failure("argon2id", argon2id.merging(["memoryKiB": 7]) { $1 }), input)
@@ -449,6 +459,35 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(failure("keyAgreement", ["algorithm": "x25519", "privateKey": key32, "publicKey": String(repeating: "0", count: 64)]), "INVALID_KEY")
   }
 
+  /// The vendored C code (scrypt, Argon2, BLAKE2b) is in the app binary with the prefix xaman_kdf_ only: no
+  /// global function with a short, common name that a pod could also have (KdfSymbols.h).
+  func testVendoredCodeHasPrefixedSymbols() {
+    let all = UnsafeMutableRawPointer(bitPattern: -2)  // RTLD_DEFAULT
+    // the test can see a global function of the app binary
+    XCTAssertNotNil(dlsym(all, "XamanScrypt"))
+    XCTAssertNotNil(dlsym(all, "xaman_kdf_argon2id_ctx"))
+    XCTAssertNotNil(dlsym(all, "xaman_kdf_crypto_scrypt"))
+    XCTAssertNotNil(dlsym(all, "xaman_kdf_blake2b"))
+    let plain = [
+      "FLAG_clear_internal_memory", "PBKDF2_SHA256", "allocate_memory", "argon2_ctx", "argon2_encodedlen", "argon2_error_message",
+      "argon2_hash", "argon2_type2string", "argon2_verify", "argon2_verify_ctx", "argon2d_ctx", "argon2d_hash_encoded",
+      "argon2d_hash_raw", "argon2d_verify", "argon2d_verify_ctx", "argon2i_ctx", "argon2i_hash_encoded", "argon2i_hash_raw",
+      "argon2i_verify", "argon2i_verify_ctx", "argon2id_ctx", "argon2id_hash_encoded", "argon2id_hash_raw", "argon2id_verify",
+      "argon2id_verify_ctx", "b64len", "blake2b", "blake2b_final", "blake2b_init", "blake2b_init_key", "blake2b_init_param",
+      "blake2b_long", "blake2b_update", "clear_internal_memory", "copy_block", "crypto_scrypt", "decode_string", "encode_string",
+      "fill_first_blocks", "fill_memory_blocks", "fill_segment", "finalize", "free_memory", "index_alpha", "init_block_value",
+      "initial_hash", "initialize", "numlen", "secure_wipe_memory", "validate_inputs", "xor_block",
+    ]
+    // dladdr tells which image a symbol is in: a system library can have a function with one of these names
+    for name in plain {
+      guard let address = dlsym(all, name) else { continue }
+      var info = Dl_info()
+      XCTAssertNotEqual(dladdr(address, &info), 0, name)
+      let image = info.dli_fname.map { String(cString: $0) } ?? "?"
+      XCTAssertFalse(image.hasSuffix("/Xaman") || image.contains("Xaman.debug.dylib"), "\(name) is a global symbol of the app binary (\(image))")
+    }
+  }
+
   func testErrorTextHasNoKeyMaterial() {
     XCTAssertEqual(CryptoPrimitives.scrub("key 000102030405060708090a0b0c0d0e0f refused"), "key [hex] refused")
     XCTAssertEqual(CryptoPrimitives.scrub("key 000102030405060708090A0B0C0D0E0F101112131415161718191a1b1c1d1e1f refused"), "key [hex] refused")
@@ -464,6 +503,9 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(CryptoPrimitives.scrub("key \(Array(bytes)) refused"), "key [[bytes]] refused")
     XCTAssertEqual(CryptoPrimitives.scrub("key [3, -10, 17, 24, 31, 38, 45, 52] refused"), "key [[bytes]] refused")
     XCTAssertEqual(CryptoPrimitives.scrub("error -25300, status 12"), "error -25300, status 12")
+    // the group rule starts and ends at a word boundary: no part of a word goes
+    XCTAssertEqual(CryptoPrimitives.scrub("padded 16 32 48 64 blocks"), "padded [hex] blocks")
+    XCTAssertEqual(CryptoPrimitives.scrub("the feed added a bad cafe"), "the feed added a bad cafe")
     XCTAssertNil(CryptoPrimitives.scrub(nil))
     XCTAssertEqual(CryptoPrimitives.scrub(String(repeating: "word ", count: 100))?.count, 300)
 
@@ -502,6 +544,8 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["maxDataBytes"] as? Int, 8 * 1024 * 1024)
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["pbkdf2MaxWork"] as? Int, 10_000_000)
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxP"] as? Int, 16)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxR"] as? Int, 64)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxMemoryBytes"] as? Int, 65 * 1024 * 1024)
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxWork"] as? Int, 4_194_304)
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["argon2MaxWork"] as? Int, 1_048_576)
     XCTAssertTrue(JSONSerialization.isValidJSONObject(capabilities))

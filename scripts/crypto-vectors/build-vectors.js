@@ -332,6 +332,7 @@ add(groups, 'RFC 5869', 'hkdf', { hash: 'sha256' }, [
 ]);
 
 add(groups, 'RFC 7914 section 11', 'pbkdf2', { hash: 'sha256' }, [
+    { id: 'pbkdf2-empty-salt', p: { password: utf8('passwd'), salt: '', iterations: 1000, length: 64 }, x: 'valid', r: crypto.pbkdf2Sync(Buffer.from('passwd'), Buffer.alloc(0), 1000, 64, 'sha256').toString('hex') },
     { id: 'pbkdf2-work-over-limit', p: { password: utf8('passwd'), salt: utf8('salt'), iterations: 5000001, length: 64 }, x: 'invalid', n: 'iterations x output blocks above the work limit of the module' },
     { id: 'pbkdf2-work-over-limit-many-blocks', p: { password: utf8('passwd'), salt: utf8('salt'), iterations: 312501, length: 1024 }, x: 'invalid', n: 'iterations x output blocks above the work limit of the module' },
     { id: 'rfc7914-pbkdf2-1', p: { password: utf8('passwd'), salt: utf8('salt'), iterations: 1, length: 64 }, x: 'valid', r: '55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783' },
@@ -351,6 +352,14 @@ add(groups, 'RFC 7914 section 12', 'scrypt', {}, [
     { id: 'scrypt-p-17', p: { password: utf8('password'), salt: utf8('NaCl'), N: 16, r: 8, p: 17, length: 32 }, x: 'invalid', n: 'p above the limit of the module' },
     { id: 'scrypt-work-at-limit', p: { password: utf8('password'), salt: utf8('NaCl'), N: 32768, r: 8, p: 16, length: 32 }, x: 'valid', r: nodeScrypt('password', 'NaCl', 32768, 8, 16, 32), n: 'N x r x p = the work limit of the module' },
     { id: 'scrypt-work-over-limit', p: { password: utf8('password'), salt: utf8('NaCl'), N: 65536, r: 8, p: 16, length: 32 }, x: 'invalid', n: 'N x r x p above the work limit of the module' },
+    { id: 'scrypt-r-64', p: { password: utf8('pass'), salt: utf8('salt'), N: 4, r: 64, p: 1, length: 32 }, x: 'valid', r: nodeScrypt('pass', 'salt', 4, 64, 1, 32), n: 'r = the limit of the module' },
+    { id: 'scrypt-r-65', p: { password: utf8('pass'), salt: utf8('salt'), N: 4, r: 65, p: 1, length: 32 }, x: 'invalid', n: 'r above the limit of the module' },
+    { id: 'scrypt-r-1024', p: { password: utf8('pass'), salt: utf8('salt'), N: 8, r: 1024, p: 1, length: 32 }, x: 'invalid', n: 'r above the limit of the module (BouncyCastle fails for r above 512)' },
+    { id: 'scrypt-memory-at-limit', p: { password: utf8('pass'), salt: utf8('salt'), N: 65536, r: 8, p: 1, length: 32 }, x: 'valid', r: nodeScrypt('pass', 'salt', 65536, 8, 1, 32), n: '128 x r x N + 128 x r x p + 256 x r = 64 MiB + 3 KiB: inside the 65 MiB of the module' },
+    { id: 'scrypt-memory-r-64', p: { password: utf8('pass'), salt: utf8('salt'), N: 8192, r: 64, p: 1, length: 32 }, x: 'valid', r: nodeScrypt('pass', 'salt', 8192, 64, 1, 32), n: 'the largest N for r = 64' },
+    { id: 'scrypt-memory-over-limit-r-9', p: { password: utf8('pass'), salt: utf8('salt'), N: 65536, r: 9, p: 1, length: 32 }, x: 'invalid', n: '72 MiB: above the memory limit of the module' },
+    { id: 'scrypt-memory-over-limit-r-64', p: { password: utf8('pass'), salt: utf8('salt'), N: 16384, r: 64, p: 1, length: 32 }, x: 'invalid', n: '128 MiB: above the memory limit of the module' },
+    { id: 'scrypt-empty-salt', p: { password: utf8('pass'), salt: '', N: 16, r: 8, p: 1, length: 64 }, x: 'valid', r: nodeScrypt('pass', '', 16, 8, 1, 64) },
     { id: 'scrypt-empty-password', p: { password: '', salt: '', N: 16, r: 1, p: 1, length: 64 }, x: 'invalid', n: 'RFC 7914 case 1 has an empty password: outside the limits of the module' },
 ]);
 
@@ -409,6 +418,25 @@ add(groups, 'RFC 7914 section 12', 'scrypt', {}, [
         { id: 'work-over-limit', p: { ...base, iterations: 17, memoryKiB: 65536 }, x: 'invalid', n: 'iterations x memoryKiB above the work limit of the module' },
         { id: 'empty-password', p: { ...base, password: '' }, x: 'invalid', n: 'an empty password is outside the limits of the module' },
     );
+    // Output lengths other than 32: up to 64 bytes the tag is one BLAKE2b call, above it the tag is a chain of
+    // calls. No published vector has such a length: the values are those of the Argon2 of Node 24 (OpenSSL), a
+    // third implementation.
+    if (typeof crypto.argon2Sync !== 'function') {
+        throw new Error('this Node has no crypto.argon2Sync (Node 24 is required to make the Argon2id length cases)');
+    }
+    for (const length of [4, 64, 65, 96, 128, 1023, 1024]) {
+        const tag = crypto
+            .argon2Sync('argon2id', {
+                message: Buffer.from('password'),
+                nonce: Buffer.from('somesalt'),
+                parallelism: 1,
+                tagLength: length,
+                memory: 256,
+                passes: 2,
+            })
+            .toString('hex');
+        cases.push({ id: `node-t2-m256-p1-length-${length}`, p: { ...base, length }, x: 'valid', r: tag });
+    }
     add(groups, 'RFC 9106 section 5.3 and the Argon2 reference implementation', 'argon2id', {}, cases);
 }
 

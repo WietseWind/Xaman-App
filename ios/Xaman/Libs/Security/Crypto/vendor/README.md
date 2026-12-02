@@ -15,7 +15,7 @@ files, update this list and run the tests (`CryptoPrimitivesTest`: RFC 7914, RFC
 | Origin | https://github.com/Tarsnap/scrypt, commit `cbdef576b8d4640e86b208fa3f063d4ec449110a` |
 | Licence | BSD 2-clause (`scrypt/COPYRIGHT`, and the header of each file) |
 | Upstream files | `crypto_scrypt-ref.c` (from `lib/crypto/`: the portable reference implementation), `crypto_scrypt.h` (from `lib-platform/crypto/`), `sysendian.h` (from `libcperciva/util/`), `COPYRIGHT` |
-| Written for Xaman (NOT upstream) | `sha256.h`: only the declaration of `PBKDF2_SHA256`, which `Kdf.c` implements with CommonCrypto (the distribution has its own SHA-256 code for it, not taken). `insecure_memzero.h`: `memset_s` (the distribution uses a volatile function pointer in a `.c` file, not taken). |
+| Written for Xaman (NOT upstream) | `sha256.h`: only the declaration of `PBKDF2_SHA256` (static), which `Kdf.c` implements with CommonCrypto (the distribution has its own SHA-256 code for it, not taken). `insecure_memzero.h`: `memset_s` (the distribution uses a volatile function pointer in a `.c` file, not taken). |
 
 ## Argon2
 
