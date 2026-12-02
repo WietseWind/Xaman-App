@@ -105,8 +105,10 @@ without them). The module ends that with the last listener.
 
 `getSnapshotSync()` gives the snapshot as the answer of the call: for code that runs while the bundle loads (sizes
 that are made at import, as `src/theme/sizes.ts` does today with the constants of `DeviceUtilsModule`). The JS
-thread waits for the UI thread of the app during the call. Android waits one second at most and gives `undefined`
-after that. With a remote JS debugger the call is not possible: `undefined`.
+thread waits for the UI thread of the app during the call (5 to 45 ms on the simulators). Android waits one second
+at most and gives `undefined` after that: seen once, at the first start of the app on a loaded machine, where
+`getSnapshot()` then answered. With a remote JS debugger the call is not possible: `undefined`. Code that uses this
+form needs a path for `undefined`.
 
 ## The snapshot
 
@@ -228,7 +230,9 @@ decision from `windowEdge`.
 
 Changes: turn, resize, fold / unfold, another tab, a modal.
 
-**`hinge`**: `null` until the OS tells a hinge (a phone without one; iOS before 27.1).
+**`hinge`**: `null` until the OS tells a hinge (a phone without one; iOS before 27.1). The OS tells it a moment
+after the module starts to look: the first snapshot of a JS instance has `null` on a fold phone too, and a change
+event with the hinge follows for a listener.
 
 | Field | Source | iOS |
 | --- | --- | --- |
