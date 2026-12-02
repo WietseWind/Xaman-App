@@ -3737,6 +3737,23 @@
 {"id":"scrypt-n-not-power-of-2","p":{"password":"70617373776f7264","salt":"4e61436c","N":1000,"r":8,"p":1,"length":32},"x":"invalid"},
 {"id":"scrypt-empty-password","p":{"password":"","salt":"","N":16,"r":1,"p":1,"length":64},"x":"invalid","n":"RFC 7914 case 1 has an empty password: outside the limits of the module"}
 ]},
+{"source": "RFC 9106 section 5.3 and the Argon2 reference implementation", "op": "argon2id", "common": {}, "cases": [
+{"id":"rfc9106-5.3","p":{"password":"0101010101010101010101010101010101010101010101010101010101010101","salt":"02020202020202020202020202020202","secret":"0303030303030303","associatedData":"040404040404040404040404","iterations":3,"memoryKiB":32,"parallelism":4,"length":32},"x":"valid","r":"0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"},
+{"id":"ref-t2-m65536-p1","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":2,"memoryKiB":65536,"parallelism":1,"length":32},"x":"valid","r":"09316115d5cf24ed5a15a31a3ba326e5cf32edc24702987c02b6566f61913cf7"},
+{"id":"ref-t2-m256-p1","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":2,"memoryKiB":256,"parallelism":1,"length":32},"x":"valid","r":"9dfeb910e80bad0311fee20f9c0e2b12c17987b4cac90c2ef54d5b3021c68bfe"},
+{"id":"ref-t2-m256-p2","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":2,"memoryKiB":256,"parallelism":2,"length":32},"x":"valid","r":"6d093c501fd5999645e0ea3bf620d7b8be7fd2db59c20d9fff9539da2bf57037"},
+{"id":"ref-t1-m65536-p1","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":1,"memoryKiB":65536,"parallelism":1,"length":32},"x":"valid","r":"f6a5adc1ba723dddef9b5ac1d464e180fcd9dffc9d1cbf76cca2fed795d9ca98"},
+{"id":"ref-t4-m65536-p1","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":4,"memoryKiB":65536,"parallelism":1,"length":32},"x":"valid","r":"9025d48e68ef7395cca9079da4c4ec3affb3c8911fe4f86d1a2520856f63172c"},
+{"id":"ref-other-password","p":{"password":"646966666572656e7470617373776f7264","salt":"736f6d6573616c74","iterations":2,"memoryKiB":65536,"parallelism":1,"length":32},"x":"valid","r":"0b84d652cf6b0c4beaef0dfe278ba6a80df6696281d7e0d2891b817d8c458fde"},
+{"id":"ref-other-salt","p":{"password":"70617373776f7264","salt":"6469666673616c74","iterations":2,"memoryKiB":65536,"parallelism":1,"length":32},"x":"valid","r":"bdf32b05ccc42eb15d58fd19b1f856b113da1e9a5874fdcc544308565aa8141c"},
+{"id":"ref-t2-m262144-over-limit","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":2,"memoryKiB":262144,"parallelism":1,"length":32},"x":"invalid","n":"256 MiB of memory: above the limit of the module"},
+{"id":"salt-7-bytes","p":{"password":"70617373776f7264","salt":"02020202020202","iterations":2,"memoryKiB":256,"parallelism":1,"length":32},"x":"invalid"},
+{"id":"memory-below-8-per-lane","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":2,"memoryKiB":15,"parallelism":2,"length":32},"x":"invalid"},
+{"id":"iterations-0","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":0,"memoryKiB":256,"parallelism":1,"length":32},"x":"invalid"},
+{"id":"parallelism-17","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":2,"memoryKiB":1024,"parallelism":17,"length":32},"x":"invalid","n":"above the limit of the module"},
+{"id":"length-3","p":{"password":"70617373776f7264","salt":"736f6d6573616c74","iterations":2,"memoryKiB":256,"parallelism":1,"length":3},"x":"invalid"},
+{"id":"empty-password","p":{"password":"","salt":"736f6d6573616c74","iterations":2,"memoryKiB":256,"parallelism":1,"length":32},"x":"invalid","n":"an empty password is outside the limits of the module"}
+]},
 {"source": "NIST GCM specification, test case 16", "op": "aesEncrypt", "common": {"mode":"gcm"}, "cases": [
 {"id":"gcm-spec-16","p":{"key":"feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308","iv":"cafebabefacedbaddecaf888","data":"d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39","aad":"feedfacedeadbeeffeedfacedeadbeefabaddad2"},"x":"valid","r":{"ciphertext":"522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662","tag":"76fc6ece0f4e1768cddf8853bb2d551b"}}
 ]},

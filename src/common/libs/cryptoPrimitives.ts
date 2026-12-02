@@ -2,7 +2,7 @@
  * Crypto primitives of the native crypto module (docs/crypto-module.md).
  *
  * A thin, typed layer over NativeModules.CryptoModule: AES-256-GCM / CBC, SHA-2, HMAC, PBKDF2, HKDF, scrypt,
- * X25519, Ed25519, P-256, secp256k1 and, where the OS has them, ML-KEM and ML-DSA.
+ * Argon2id, X25519, Ed25519, P-256, secp256k1 and, where the OS has them, ML-KEM and ML-DSA.
  * The same calls give the same results on iOS and Android; `getCapabilities()` tells what a device can do.
  *
  * Nothing in the app imports this file yet. Transaction signing stays in JS.
@@ -106,6 +106,9 @@ export type CryptoCapabilities = {
         pbkdf2MaxIterations: number;
         scryptMaxMemoryBytes: number;
         scryptMaxP: number;
+        argon2MaxMemoryKiB: number;
+        argon2MaxIterations: number;
+        argon2MaxParallelism: number;
     };
 };
 
@@ -232,10 +235,27 @@ const CryptoPrimitives = {
         params: WithEncoding & { hash: CryptoHash; ikm: string; salt?: string; info?: string; length: number },
     ): Promise<string> => call('hkdf', params),
 
-    /** scrypt (RFC 7914). Check `getCapabilities().scrypt` first. 128 * N * r must not be above the memory limit. */
+    /** scrypt (RFC 7914). 128 * N * r must not be above the memory limit of getCapabilities() (64 MiB). */
     scrypt: (
         params: WithEncoding & { password: string; salt: string; N: number; r: number; p: number; length: number },
     ): Promise<string> => call('scrypt', params),
+
+    /**
+     * Argon2id, version 1.3 (RFC 9106). salt: 8 bytes or more; memoryKiB: 8 * parallelism to the limit of
+     * getCapabilities() (64 MiB); secret and associatedData are optional.
+     */
+    argon2id: (
+        params: WithEncoding & {
+            password: string;
+            salt: string;
+            iterations: number;
+            memoryKiB: number;
+            parallelism: number;
+            length: number;
+            secret?: string;
+            associatedData?: string;
+        },
+    ): Promise<string> => call('argon2id', params),
 
     /** A new key pair. secp256k1: `compressed: false` gives the 65-byte public key. */
     generateKeyPair: (

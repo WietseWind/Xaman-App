@@ -4,7 +4,8 @@ The native crypto module (`CryptoModule`) exports a set of crypto primitives to 
 limits, the same results and the same error values on iOS and Android.
 
 - JS: [`src/common/libs/cryptoPrimitives.ts`](../src/common/libs/cryptoPrimitives.ts)
-- iOS: `ios/Xaman/Libs/Security/Crypto/` (`CryptoPrimitives.swift`, `Secp256k1.m`, the methods in `Crypto.m`)
+- iOS: `ios/Xaman/Libs/Security/Crypto/` (`CryptoPrimitives.swift`, `Secp256k1.m`, `Kdf.c` + `vendor/`, the
+  methods in `Crypto.m`)
 - Android: `android/app/src/main/java/libs/security/crypto/` (`CryptoPrimitives.java`, `EcdsaSignature.java`, the
   methods in `CryptoModule.java`)
 
@@ -22,8 +23,9 @@ with an OTA update. Transaction signing stays in JS. The functions that the app 
   key derivation call makes the worker thread / queue.
 - Keys that go through this API are in JS memory. For a key that must not leave the hardware, use the hardware-bound
   keys of the vault store ([vault-store.md](vault-store.md)).
-- Key derivation (`pbkdf2`, `scrypt`) runs on its own serial thread (Android) / queue (iOS), one call at a time. The
-  other functions take microseconds to milliseconds and run on the thread of the native call (not the UI thread).
+- Key derivation (`pbkdf2`, `scrypt`, `argon2id`) runs on its own serial thread (Android) / queue (iOS), one call at
+  a time. The other functions take microseconds to milliseconds and run on the thread of the native call (not the UI
+  thread).
 
 ## API
 
@@ -42,6 +44,7 @@ promise.
 | `pbkdf2` | `hash`, `password` (1 byte or more), `salt`, `iterations` (1 to 10,000,000), `length` (1 to 1024) | The key |
 | `hkdf` | `hash`, `ikm` (1 byte or more), `salt?`, `info?`, `length` (1 to 255 × hash length) | The key (RFC 5869) |
 | `scrypt` | `password` (1 byte or more), `salt`, `N` (power of 2), `r`, `p` (1 to 1024), `length` (1 to 1024) | The key (RFC 7914) |
+| `argon2id` | `password` (1 byte or more), `salt` (8 bytes or more), `iterations` (1 to 64), `memoryKiB` (8 × `parallelism` to 65536), `parallelism` (1 to 16), `length` (4 to 1024), `secret?`, `associatedData?` | The key (Argon2id version 1.3, RFC 9106) |
 | `generateKeyPair` | `algorithm`, `compressed?` | `{ privateKey, publicKey }` |
 | `getPublicKey` | `algorithm`, `privateKey`, `compressed?` | The public key |
 | `sign` | `algorithm`, `privateKey`, `data`, `hash?`, `format?`, `context?` | The signature |
@@ -147,11 +150,12 @@ When the native module does not have a function (a JS bundle on an older native 
   digest: ['sha256', 'sha512'], hmac: ['sha256', 'sha512'],
   aes: ['gcm', 'cbc'],
   pbkdf2: ['sha256', 'sha512'], hkdf: ['sha256', 'sha512'],
-  scrypt: boolean, argon2id: false,
+  scrypt: true, argon2id: true,
   keyPair: [...], signature: [...], keyAgreement: ['x25519', 'p256', 'secp256k1'], kem: [...],
   deterministicSignature: [...],
   limits: { maxDataBytes: 8388608, gcmIvMinBytes: 12, gcmIvMaxBytes: 64, kdfMaxOutputBytes: 1024,
-            pbkdf2MaxIterations: 10000000, scryptMaxMemoryBytes: 67108864, scryptMaxP: 1024 },
+            pbkdf2MaxIterations: 10000000, scryptMaxMemoryBytes: 67108864, scryptMaxP: 1024,
+            argon2MaxMemoryKiB: 65536, argon2MaxIterations: 64, argon2MaxParallelism: 16 },
 }
 ```
 
@@ -159,8 +163,6 @@ What depends on the platform and OS version:
 
 | | iOS 15 to 18 | iOS 26 and later | Android 8 to 16 (API 26 to 36) |
 |---|---|---|---|
-| `scrypt` | `false` | `false` | `true` |
-| `argon2id` | `false` | `false` | `false` |
 | `keyPair` | the 4 curves | the 4 curves + `mlkem768`, `mlkem1024`, `mldsa65`, `mldsa87` | the 4 curves |
 | `signature` | `ed25519`, `p256`, `secp256k1` | + `mldsa65`, `mldsa87` | `ed25519`, `p256`, `secp256k1` |
 | `kem` | `[]` | `mlkem768`, `mlkem1024` | `[]` |
@@ -180,10 +182,12 @@ with `NOT_SUPPORTED`.
 | `pbkdf2` | `iterations` 1 to 10,000,000; `length` 1 to 1024 |
 | `hkdf` | `length` 1 to 255 × hash length (RFC 5869) |
 | `scrypt` | `N` a power of 2; `128 × N × r` and `128 × r × p` at most 64 MiB; `p` at most 1024; `length` 1 to 1024 |
+| `argon2id` | `memoryKiB` from 8 × `parallelism` to 65536 (64 MiB); `iterations` 1 to 64; `parallelism` 1 to 16; `salt` 8 bytes or more; `length` 4 to 1024 |
 | ML-DSA `context` | 255 bytes |
 
-`N = 16384, r = 8` uses 16 MiB; `N = 65536, r = 8` is the largest setting (64 MiB). The memory limit keeps a call
-inside the heap of an Android app.
+scrypt: `N = 16384, r = 8` uses 16 MiB; `N = 65536, r = 8` is the largest setting (64 MiB). The memory limit of
+scrypt and Argon2id keeps a call inside the heap of an Android app. Argon2id `parallelism` is a parameter of the
+result only: both platforms compute the lanes one after the other, so more lanes do not make a call faster.
 
 ## What does the work
 
@@ -194,19 +198,25 @@ inside the heap of an Android app.
 | AES-CBC | CommonCrypto; the PKCS#7 check is in the module | Platform provider (`Cipher`) |
 | PBKDF2 | CommonCrypto | BouncyCastle |
 | HKDF | CryptoKit | BouncyCastle |
-| scrypt | not available (iOS has no system implementation) | BouncyCastle |
+| scrypt | The Tarsnap reference implementation (`vendor/scrypt`), with PBKDF2 from CommonCrypto | BouncyCastle |
+| Argon2id | The Argon2 reference implementation (`vendor/argon2`) | BouncyCastle |
 | X25519, Ed25519 | CryptoKit | BouncyCastle |
 | P-256 | CryptoKit (keys, key agreement), Security (`SecKey`: sign, verify) | Platform provider (sign, key agreement), BouncyCastle (public key, verify) |
 | secp256k1 | libsecp256k1 | BouncyCastle |
 | ML-KEM, ML-DSA | CryptoKit (iOS 26 and later) | not available |
 | ECDSA signature forms (raw / strict DER) | the module | the module |
 
-Libraries (no library was added to the app for this):
+Libraries:
 
 | Library | Licence | Where it comes from | Effect on the app |
 |---|---|---|---|
 | libsecp256k1 (Bitcoin Core) | MIT | Compiled as part of the vendored Tangem SDK pod (`vendor/tangem/ios`); `Secp256k1.m` calls its C API | None: the code was already linked |
 | BouncyCastle `bcprov-jdk18on` 1.76 | MIT | Already in the APK through expo-updates; `android/app/build.gradle` now names it as a direct dependency | None: pure Java, no native library (16 KB page size not affected). Only the lightweight API is used; no security provider is registered |
+| scrypt reference implementation (Colin Percival / Tarsnap) | BSD 2-clause | **New, iOS only.** 3 source files of https://github.com/Tarsnap/scrypt at a fixed commit, unchanged, in `ios/Xaman/Libs/Security/Crypto/vendor/scrypt` | About 300 lines of C in the app binary. No pod, no framework |
+| Argon2 reference implementation (PHC winner) | CC0 1.0 or Apache 2.0 | **New, iOS only.** 13 source files of https://github.com/P-H-C/phc-winner-argon2 at a fixed commit, unchanged, in `.../vendor/argon2` | About 3,000 lines of C in the app binary. No pod, no framework |
+
+`ios/Xaman/Libs/Security/Crypto/vendor/README.md` has the commits, the licences, the SHA-256 of every vendored file
+and the two small headers that were written for the app. Android needs no new code for scrypt and Argon2id.
 
 On Android the ECDSA verification of both curves is done by BouncyCastle and not by the platform provider: a
 verification has no secret value, and the answer is then the same on every Android version.
@@ -215,7 +225,7 @@ verification has no secret value, and the answer is then the same on every Andro
 
 | Test | Where | What |
 |---|---|---|
-| Known-answer vectors | `scripts/crypto-vectors/` ([README](../scripts/crypto-vectors/README.md)) | 3,978 cases from Wycheproof, the RFCs and NIST documents |
+| Known-answer vectors | `scripts/crypto-vectors/` ([README](../scripts/crypto-vectors/README.md)) | 3,993 cases from Wycheproof, the RFCs, NIST documents and the Argon2 reference implementation |
 | iOS | `ios/XamanTests/CryptoPrimitivesTest.swift` | The vectors, round trips with new keys, refusals, error facts, capabilities, signature forms |
 | Android (JVM) | `android/app/src/test/java/libs/security/crypto/CryptoPrimitivesTest.java` | The same |
 | Vector files against Node | `src/common/libs/__tests__/cryptoVectors.test.ts` | The expected values agree with OpenSSL |

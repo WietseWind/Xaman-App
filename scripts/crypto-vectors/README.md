@@ -5,7 +5,7 @@ directory is part of the app.
 
 | File | Content |
 |---|---|
-| `vectors.json` | 3,876 cases: AES-256-GCM / CBC, SHA-2, HMAC, HKDF, PBKDF2, scrypt, X25519, Ed25519, P-256, secp256k1 |
+| `vectors.json` | 3,891 cases: AES-256-GCM / CBC, SHA-2, HMAC, HKDF, PBKDF2, scrypt, Argon2id, X25519, Ed25519, P-256, secp256k1 |
 | `vectors-pq.json` | 102 cases: ML-KEM-768 / 1024 and ML-DSA-65 / 87 (a sample of the Wycheproof files, which are several MB each) |
 | `build-vectors.js` | Makes the two files from the Wycheproof files and the hand-written RFC / NIST cases |
 | `compare-outcomes.js` | Compares the outcome files of an iOS run and an Android run |
@@ -44,7 +44,8 @@ order). `det: true` + `pub` on a
 | Source | Licence | Used for |
 |---|---|---|
 | [C2SP/wycheproof](https://github.com/C2SP/wycheproof) `testvectors_v1`, commit `c0cfeee0654850a5f407628a00381e6e685227cd` | Apache-2.0 | All groups with a source that starts with `wycheproof` |
-| RFC 4231, 5869, 6979 (A.2.5), 7748, 7914, 8032 | IETF Trust (code components: Revised BSD) | The groups named after the RFC |
+| RFC 4231, 5869, 6979 (A.2.5), 7748, 7914, 8032, 9106 (5.3) | IETF Trust (code components: Revised BSD) | The groups named after the RFC |
+| Argon2 reference implementation, `src/test.c` (commit `f57e61e1`) | CC0 1.0 / Apache 2.0 | 7 Argon2id values; `build-vectors.js` also checks them against the Argon2 of Node 24 |
 | FIPS 180-4, NIST SP 800-38A (F.2.5 / F.2.6), the GCM specification (test case 16) | Public domain (US government work) | The groups named after the document |
 | `elliptic` 6.x (the library under `ripple-keypairs`, through `xrpl-accountlib`) | MIT | secp256k1: deterministic signatures (RFC 6979, low S), public keys and ECDH of 5 fixed keys |
 

@@ -452,6 +452,13 @@ public class CryptoPrimitivesTest {
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 3.0, "r", 8.0, "p", 1.0, "length", 32.0));
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 1048576.0, "r", 8.0, "p", 1.0, "length", 32.0));
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 16.0, "r", 0.0, "p", 1.0, "length", 32.0));
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "00010203040506", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 32.0));
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 7.0, "parallelism", 1.0, "length", 32.0));
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 65537.0, "parallelism", 1.0, "length", 32.0));
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 65.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 32.0));
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 0.0, "length", 32.0));
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 1025.0));
+        assertEquals(in, failure("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0, "memoryKiB", 64.0, "parallelism", 1.0, "length", 32.0, "secret", "zz"));
         // keys
         assertEquals(in, failure("getPublicKey", "algorithm", "rsa", "privateKey", key32));
         assertEquals(in, failure("getPublicKey", "algorithm", "ed25519", "privateKey", "00"));
@@ -516,7 +523,7 @@ public class CryptoPrimitivesTest {
         assertEquals(Arrays.asList("hex", "base64"), capabilities.get("encodings"));
         assertEquals(Arrays.asList("gcm", "cbc"), capabilities.get("aes"));
         assertEquals(Boolean.TRUE, capabilities.get("scrypt"));
-        assertEquals(Boolean.FALSE, capabilities.get("argon2id"));
+        assertEquals(Boolean.TRUE, capabilities.get("argon2id"));
         assertEquals(Arrays.asList("x25519", "ed25519", "p256", "secp256k1"), capabilities.get("keyPair"));
         assertEquals(Arrays.asList("ed25519", "p256", "secp256k1"), capabilities.get("signature"));
         assertEquals(Arrays.asList("x25519", "p256", "secp256k1"), capabilities.get("keyAgreement"));
@@ -531,6 +538,16 @@ public class CryptoPrimitivesTest {
                 fail(algorithm + ": " + failure.code);
             }
         }
+        assertEquals(65536, limits.get("argon2MaxMemoryKiB"));
+        // the memory-hard functions work at their largest memory setting (64 MiB)
+        try {
+            assertEquals(64, ((String) perform("scrypt", "password", "70", "salt", "00", "N", 65536.0, "r", 8.0, "p", 1.0, "length", 32.0)).length());
+            assertEquals(128, ((String) perform("argon2id", "password", "70", "salt", "0001020304050607", "iterations", 1.0,
+                    "memoryKiB", 65536.0, "parallelism", 4.0, "length", 64.0)).length());
+        } catch (CryptoPrimitives.Failure failure) {
+            fail("memory-hard function: " + failure.code);
+        }
+        assertTrue(CryptoPrimitives.isHeavy("argon2id"));
         assertTrue(CryptoPrimitives.isHeavy("scrypt"));
         assertTrue(CryptoPrimitives.isHeavy("pbkdf2"));
         assertFalse(CryptoPrimitives.isHeavy("sign"));

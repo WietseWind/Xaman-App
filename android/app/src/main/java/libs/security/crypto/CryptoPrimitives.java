@@ -6,9 +6,11 @@ import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.digests.SHA512Digest;
 import org.bouncycastle.crypto.ec.CustomNamedCurves;
 import org.bouncycastle.crypto.agreement.X25519Agreement;
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator;
 import org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator;
 import org.bouncycastle.crypto.generators.SCrypt;
+import org.bouncycastle.crypto.params.Argon2Parameters;
 import org.bouncycastle.crypto.params.ECDomainParameters;
 import org.bouncycastle.crypto.params.ECPrivateKeyParameters;
 import org.bouncycastle.crypto.params.ECPublicKeyParameters;
@@ -61,7 +63,7 @@ import javax.crypto.spec.SecretKeySpec;
  *
  * AES, HMAC, SHA-2 and the P-256 private-key operations (sign, key agreement) use the platform providers.
  * X25519, Ed25519, secp256k1, the ECDSA verification, HKDF, PBKDF2 and scrypt use the BouncyCastle lightweight
- * API (the library is already part of the app; no provider is registered).
+ * API (the library is already part of the app; no provider is registered). Argon2id uses BouncyCastle too.
  *
  * Nothing here writes a log line, and no error text holds a parameter value.
  */
@@ -85,9 +87,12 @@ public final class CryptoPrimitives {
     public static final int PBKDF2_MAX_ITERATIONS = 10_000_000;
     public static final long SCRYPT_MAX_MEMORY = 64L * 1024 * 1024;
     public static final int SCRYPT_MAX_P = 1024;
+    public static final int ARGON2_MAX_MEMORY_KIB = 64 * 1024;
+    public static final int ARGON2_MAX_ITERATIONS = 64;
+    public static final int ARGON2_MAX_PARALLELISM = 16;
 
     public static final List<String> OPERATIONS = Arrays.asList(
-            "digest", "hmac", "aesEncrypt", "aesDecrypt", "pbkdf2", "hkdf", "scrypt",
+            "digest", "hmac", "aesEncrypt", "aesDecrypt", "pbkdf2", "hkdf", "scrypt", "argon2id",
             "generateKeyPair", "getPublicKey", "sign", "verify", "keyAgreement",
             "kemEncapsulate", "kemDecapsulate");
 
@@ -139,7 +144,7 @@ public final class CryptoPrimitives {
         result.put("pbkdf2", Arrays.asList("sha256", "sha512"));
         result.put("hkdf", Arrays.asList("sha256", "sha512"));
         result.put("scrypt", true);
-        result.put("argon2id", false);
+        result.put("argon2id", true);
         result.put("keyPair", Arrays.asList("x25519", "ed25519", "p256", "secp256k1"));
         result.put("signature", Arrays.asList("ed25519", "p256", "secp256k1"));
         result.put("keyAgreement", Arrays.asList("x25519", "p256", "secp256k1"));
@@ -154,13 +159,16 @@ public final class CryptoPrimitives {
         limits.put("pbkdf2MaxIterations", PBKDF2_MAX_ITERATIONS);
         limits.put("scryptMaxMemoryBytes", (double) SCRYPT_MAX_MEMORY);
         limits.put("scryptMaxP", SCRYPT_MAX_P);
+        limits.put("argon2MaxMemoryKiB", ARGON2_MAX_MEMORY_KIB);
+        limits.put("argon2MaxIterations", ARGON2_MAX_ITERATIONS);
+        limits.put("argon2MaxParallelism", ARGON2_MAX_PARALLELISM);
         result.put("limits", limits);
         return result;
     }
 
     /** True for the operations that can take long: the module runs them on its own thread. */
     public static boolean isHeavy(String operation) {
-        return "pbkdf2".equals(operation) || "scrypt".equals(operation);
+        return "pbkdf2".equals(operation) || "scrypt".equals(operation) || "argon2id".equals(operation);
     }
 
     /* Entry point ==================================================================== */
@@ -189,6 +197,8 @@ public final class CryptoPrimitives {
                     return hkdf(in);
                 case "scrypt":
                     return scrypt(in);
+                case "argon2id":
+                    return argon2id(in);
                 case "generateKeyPair":
                     return generateKeyPair(in);
                 case "getPublicKey":
@@ -477,6 +487,35 @@ public final class CryptoPrimitives {
             throw new Failure(INVALID_INPUT, "N, r, p: more memory than the limit");
         }
         return in.out(SCrypt.generate(password, salt, n, r, p, length));
+    }
+
+    /** Argon2id, version 1.3 (RFC 9106). */
+    private static Object argon2id(Input in) throws Exception {
+        byte[] password = in.bytes("password", 1, MAX_DATA_BYTES);
+        byte[] salt = in.bytes("salt", 8, MAX_DATA_BYTES);
+        byte[] secret = in.optionalBytes("secret", MAX_DATA_BYTES);
+        byte[] associatedData = in.optionalBytes("associatedData", MAX_DATA_BYTES);
+        int iterations = in.integer("iterations", 1, ARGON2_MAX_ITERATIONS);
+        int parallelism = in.integer("parallelism", 1, ARGON2_MAX_PARALLELISM);
+        int memoryKiB = in.integer("memoryKiB", 8L * parallelism, ARGON2_MAX_MEMORY_KIB);
+        int length = in.integer("length", 4, KDF_MAX_OUTPUT);
+        Argon2Parameters.Builder builder = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+                .withVersion(Argon2Parameters.ARGON2_VERSION_13)
+                .withSalt(salt)
+                .withIterations(iterations)
+                .withMemoryAsKB(memoryKiB)
+                .withParallelism(parallelism);
+        if (secret.length > 0) {
+            builder.withSecret(secret);
+        }
+        if (associatedData.length > 0) {
+            builder.withAdditional(associatedData);
+        }
+        Argon2BytesGenerator generator = new Argon2BytesGenerator();
+        generator.init(builder.build());
+        byte[] out = new byte[length];
+        generator.generateBytes(password, out);
+        return in.out(out);
     }
 
     /* Curves ==================================================================== */
