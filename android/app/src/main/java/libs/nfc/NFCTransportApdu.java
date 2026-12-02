@@ -101,6 +101,35 @@ public final class NFCTransportApdu {
         return true;
     }
 
+    /**
+     * The `type` of a tag for JS, from the technologies Android found. One list of values on both
+     * platforms: iso7816, mifare, iso15693, felica, unknown.
+     * iso7816: the tag has ISO-DEP. (iOS gives `mifare` for a Type A ISO-DEP card that selected no
+     * application of its identifier list; Android has no such list.)
+     */
+    public static String tagType(@Nullable String[] techList) {
+        if (has(techList, "IsoDep")) return "iso7816";
+        if (has(techList, "MifareClassic") || has(techList, "MifareUltralight")) return "mifare";
+        if (has(techList, "NfcV")) return "iso15693";
+        if (has(techList, "NfcF")) return "felica";
+        return "unknown";
+    }
+
+    /** For a tag of type mifare: ultralight or classic (iOS: ultralight, plus, desfire, unknown). */
+    @Nullable
+    public static String mifareFamily(@Nullable String[] techList) {
+        if (!"mifare".equals(tagType(techList))) return null;
+        return has(techList, "MifareUltralight") ? "ultralight" : "classic";
+    }
+
+    private static boolean has(@Nullable String[] techList, String name) {
+        if (techList == null) return false;
+        for (String tech : techList) {
+            if (tech != null && (tech.equals(name) || tech.endsWith("." + name))) return true;
+        }
+        return false;
+    }
+
     /** Bytes of a hex string (upper or lower case, no separators); null when the text is not hex. */
     @Nullable
     public static byte[] fromHex(@Nullable String hex) {

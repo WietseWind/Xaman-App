@@ -256,11 +256,9 @@ final class XamanNFCTransport: NSObject, NFCTagReaderSessionDelegate {
       }
     }
 
-    let waiting = endCompletions
-    endCompletions = []
-    waiting.forEach { $0(["ended": true], nil, nil, nil) }
-
-    // a session that never started has told its failure through startSession
+    // The event first, then the answer of endSession (the same order as Android): JS that does
+    // `await endSession()` and then `startSession()` has the end of the old session before the new start.
+    // A session that never started has told its failure through startSession.
     if wasActive {
       emit("sessionEnded", [
         "sessionId": ended,
@@ -268,6 +266,10 @@ final class XamanNFCTransport: NSObject, NFCTagReaderSessionDelegate {
         "error": byApp ? NSNull() : (failure?.dictionary ?? NSNull()),
       ])
     }
+
+    let waiting = endCompletions
+    endCompletions = []
+    waiting.forEach { $0(["ended": true], nil, nil, nil) }
   }
 
   // MARK: - NFCTagReaderSessionDelegate (on `queue`)

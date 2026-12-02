@@ -532,6 +532,93 @@ describe('NfcTransport', () => {
         });
     });
 
+    describe('the end of one session and the start of the next', () => {
+        const activeStatus = (sessionId: number) => ({
+            supported: true,
+            enabled: true,
+            sessionActive: true,
+            sessionId,
+            tagConnected: false,
+            tag: null,
+            otherSession: 'none',
+        });
+
+        it('an end event that comes while the next start waits does not take its listener away', async () => {
+            await NfcTransport.startSession();
+            // the answer of endSession before the end event (the order of the first iOS module)
+            await NfcTransport.endSession();
+
+            let answer: (value: any) => void = () => {};
+            native.startSession.mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        answer = resolve;
+                    }),
+            );
+            const starting = NfcTransport.startSession();
+            await flush();
+
+            // the end of session 1 comes now
+            nativeEvent({ type: 'sessionEnded', sessionId: 1, cause: 'app', error: null });
+            expect(nativeListeners()).toBe(1);
+
+            answer({ sessionId: 2 });
+            expect(await starting).toEqual({ sessionId: 2 });
+            expect(nativeListeners()).toBe(1);
+
+            // the new session gets its events
+            const found = jest.fn();
+            const ended = jest.fn();
+            const offs = [NfcTransport.addListener('tagFound', found), NfcTransport.addListener('sessionEnded', ended)];
+            nativeEvent({ type: 'tagFound', sessionId: 2, tag: TAG });
+            expect(found).toHaveBeenCalledTimes(1);
+            nativeEvent({ type: 'sessionEnded', sessionId: 2, cause: 'app', error: null });
+            expect(ended).toHaveBeenCalledTimes(1);
+            expect(nativeListeners()).toBe(0);
+            offs.forEach((off) => off());
+        });
+
+        it('an end event of the session before does not end the new session or its waitForTag', async () => {
+            await NfcTransport.startSession();
+            await NfcTransport.endSession();
+            expect(await NfcTransport.startSession()).toEqual({ sessionId: 2 });
+            native.getStatus.mockResolvedValue(activeStatus(2) as any);
+
+            let given: any;
+            let failed: any;
+            const waiting = NfcTransport.waitForTag().then(
+                (tag) => {
+                    given = tag;
+                },
+                (error) => {
+                    failed = error;
+                },
+            );
+            await flush();
+
+            // late events of session 1
+            nativeEvent({ type: 'sessionEnded', sessionId: 1, cause: 'app', error: null });
+            nativeEvent({ type: 'tagFound', sessionId: 1, tag: { ...TAG, uid: '01020304' } });
+            await flush();
+            expect(given).toBeUndefined();
+            expect(failed).toBeUndefined();
+            expect(nativeListeners()).toBe(1);
+
+            nativeEvent({ type: 'tagFound', sessionId: 2, tag: TAG });
+            await waiting;
+            expect(given).toEqual(TAG);
+        });
+
+        it('a start that fails while the session before still has its listener leaves that listener', async () => {
+            await NfcTransport.startSession();
+            native.startSession.mockRejectedValueOnce(rejection('SESSION_ACTIVE'));
+            await expectCode(NfcTransport.startSession(), NfcTransportErrors.SESSION_ACTIVE);
+            expect(nativeListeners()).toBe(1);
+            nativeEvent({ type: 'sessionEnded', sessionId: 1, cause: 'app', error: null });
+            expect(nativeListeners()).toBe(0);
+        });
+    });
+
     describe('waitForTag and connect', () => {
         const activeStatus = (tag: any) => ({
             supported: true,

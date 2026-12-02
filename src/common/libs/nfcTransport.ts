@@ -141,9 +141,11 @@ export interface NfcSessionOptions {
 }
 
 export interface NfcTagInfo {
-    // iso7816: answers ISO 7816-4 commands. mifare (iOS): an ISO 14443 Type A tag that selected no application of
-    // the build's identifier list; commands go through the MIFARE path.
-    type: 'iso7816' | 'mifare' | 'iso15693' | 'felica' | 'ndef' | 'unknown';
+    // One list of values on both platforms.
+    // iso7816: answers ISO 7816-4 commands (Android: the tag has ISO-DEP).
+    // mifare: a MIFARE tag. On iOS also an ISO 14443-4 Type A tag that selected no application of the build's
+    // identifier list (commands go through the MIFARE path); Android gives iso7816 for that card.
+    type: 'iso7816' | 'mifare' | 'iso15693' | 'felica' | 'unknown';
     uid: HexString | null;
     // Type A: historical bytes of the ATS
     historicalBytes: HexString | null;
@@ -151,7 +153,8 @@ export interface NfcTagInfo {
     applicationData: HexString | null;
     // iOS: the application identifier of the build's list that the tag selected
     selectedAid: HexString | null;
-    // more facts per platform (Android: techs, atqa, sak, maxTransceiveLength, extendedLengthSupported; iOS: family)
+    // more facts per platform (Android: techs, atqa, sak, maxTransceiveLength, extendedLengthSupported; `family` for
+    // a mifare tag: ultralight, classic (Android), plus, desfire, unknown (iOS))
     [key: string]: any;
 }
 
@@ -230,6 +233,8 @@ let nativeSubscription: { remove: () => void } | undefined;
 // the session this wrapper started and what was asked for it
 // tagLost: an exchange failed because the tag is gone; the native side keeps that tag until restartPolling
 let current: { sessionId: number; ndef: boolean; tagPresent: boolean; tagLost: boolean } | undefined;
+// startSession calls that wait for their answer: the native listener stays while one is open
+let pendingStarts = 0;
 
 /* Helpers ==================================================================== */
 const getNativeModule = (): any => {
@@ -494,9 +499,13 @@ const onNativeEvent = (event: any) => {
             emit('tagConnectFailed', { sessionId, error: toError(event.error) });
             break;
         case 'sessionEnded':
+            // the end of another session (an older one, whose event comes late) changes nothing here
             if (current && current.sessionId === sessionId) {
                 current = undefined;
-                unsubscribeNative();
+                // a new start can be on its way already: it needs the listener
+                if (pendingStarts === 0) {
+                    unsubscribeNative();
+                }
             }
             emit('sessionEnded', {
                 sessionId,
@@ -701,15 +710,20 @@ const NfcTransport = {
 
         // before the native call: the first event can come before the promise resolves
         subscribeNative(module);
+        pendingStarts += 1;
         try {
             const { sessionId } = await module.startSession(checked);
             current = { sessionId, ndef: checked.ndef === true, tagPresent: false, tagLost: false };
+            // the end event of the session before this one can have come while this start waited
+            subscribeNative(module);
             return { sessionId };
         } catch (error) {
-            if (!current) {
+            throw toError(error);
+        } finally {
+            pendingStarts -= 1;
+            if (!current && pendingStarts === 0) {
                 unsubscribeNative();
             }
-            throw toError(error);
         }
     },
 
@@ -726,6 +740,10 @@ const NfcTransport = {
     waitForTag: (options: { timeoutMs?: number; restart?: boolean } = {}): Promise<NfcTagInfo> => {
         const module = requireNativeModule();
         const restart = options.restart !== false;
+
+        // the session of this call: events of another session (an older one, whose end comes late) are not for it
+        const waitingFor = current ? current.sessionId : undefined;
+        const mine = (sessionId: number) => waitingFor === undefined || sessionId === waitingFor;
 
         return new Promise<NfcTagInfo>((resolve, reject) => {
             let done = false;
@@ -754,11 +772,24 @@ const NfcTransport = {
                 }, RESTART_POLLING_MS);
             };
 
-            offs.push(NfcTransport.addListener('tagFound', ({ tag }) => finish(() => resolve(tag))));
-            offs.push(NfcTransport.addListener('multipleTags', restartSoon));
-            offs.push(NfcTransport.addListener('tagConnectFailed', restartSoon));
             offs.push(
-                NfcTransport.addListener('sessionEnded', ({ reason, error }) =>
+                NfcTransport.addListener('tagFound', ({ sessionId, tag }) => {
+                    if (mine(sessionId)) finish(() => resolve(tag));
+                }),
+            );
+            offs.push(
+                NfcTransport.addListener('multipleTags', ({ sessionId }) => {
+                    if (mine(sessionId)) restartSoon();
+                }),
+            );
+            offs.push(
+                NfcTransport.addListener('tagConnectFailed', ({ sessionId }) => {
+                    if (mine(sessionId)) restartSoon();
+                }),
+            );
+            offs.push(
+                NfcTransport.addListener('sessionEnded', ({ sessionId, reason, error }) => {
+                    if (!mine(sessionId)) return;
                     finish(() => {
                         let code = NfcTransportErrors.SESSION_ENDED;
                         if (reason === 'userCancelled') code = NfcTransportErrors.USER_CANCELLED;
@@ -766,8 +797,8 @@ const NfcTransport = {
                         if (reason === 'systemBusy') code = NfcTransportErrors.SYSTEM_BUSY;
                         if (reason === 'otherSession') code = NfcTransportErrors.OTHER_SESSION_ACTIVE;
                         reject(new NfcTransportError(code, error?.message, error?.native, error?.nativeCode));
-                    }),
-                ),
+                    });
+                }),
             );
 
             if (options.timeoutMs !== undefined) {

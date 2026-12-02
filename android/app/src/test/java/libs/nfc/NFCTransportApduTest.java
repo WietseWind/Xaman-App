@@ -139,4 +139,25 @@ public class NFCTransportApduTest {
         assertFalse(NFCTransportApdu.isNdefRecord(-1, 0, 0, 0));
         assertFalse(NFCTransportApdu.isNdefRecord(8, 0, 0, 0));
     }
+
+    /** The same list of values as iOS: iso7816, mifare, iso15693, felica, unknown. */
+    @Test
+    public void tagTypeFromTheTechnologies() {
+        String p = "android.nfc.tech.";
+        assertEquals("iso7816", NFCTransportApdu.tagType(new String[]{p + "IsoDep", p + "NfcA"}));
+        assertEquals("iso7816", NFCTransportApdu.tagType(new String[]{p + "NfcB", p + "IsoDep", p + "Ndef"}));
+        // a MIFARE DESFire card has ISO-DEP
+        assertEquals("iso7816", NFCTransportApdu.tagType(new String[]{p + "IsoDep", p + "NfcA", p + "NdefFormatable"}));
+        assertEquals("mifare", NFCTransportApdu.tagType(new String[]{p + "NfcA", p + "MifareUltralight", p + "Ndef"}));
+        assertEquals("mifare", NFCTransportApdu.tagType(new String[]{p + "NfcA", p + "MifareClassic"}));
+        assertEquals("iso15693", NFCTransportApdu.tagType(new String[]{p + "NfcV", p + "Ndef"}));
+        assertEquals("felica", NFCTransportApdu.tagType(new String[]{p + "NfcF"}));
+        assertEquals("unknown", NFCTransportApdu.tagType(new String[]{p + "NfcA", p + "Ndef"}));
+        assertEquals("unknown", NFCTransportApdu.tagType(new String[]{}));
+        assertEquals("unknown", NFCTransportApdu.tagType(null));
+
+        assertEquals("ultralight", NFCTransportApdu.mifareFamily(new String[]{p + "NfcA", p + "MifareUltralight"}));
+        assertEquals("classic", NFCTransportApdu.mifareFamily(new String[]{p + "NfcA", p + "MifareClassic"}));
+        assertNull(NFCTransportApdu.mifareFamily(new String[]{p + "IsoDep", p + "NfcA"}));
+    }
 }
