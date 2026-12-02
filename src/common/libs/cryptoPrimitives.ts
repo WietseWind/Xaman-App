@@ -103,6 +103,8 @@ export type CryptoCapabilities = {
         gcmIvMinBytes: number;
         gcmIvMaxBytes: number;
         kdfMaxOutputBytes: number;
+        // output blocks x length of the salt (pbkdf2, scrypt: 4 x r x p blocks) or of the info (hkdf)
+        kdfMaxHashedBytes: number;
         pbkdf2MaxIterations: number;
         // iterations x output blocks (a block = one hash length of output)
         pbkdf2MaxWork: number;

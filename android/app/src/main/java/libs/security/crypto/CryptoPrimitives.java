@@ -84,6 +84,9 @@ public final class CryptoPrimitives {
     public static final int GCM_IV_MAX = 64;
     public static final int GCM_TAG_BYTES = 16;
     public static final int KDF_MAX_OUTPUT = 1024;
+    // The salt (pbkdf2, scrypt) or the info (hkdf) is hashed again for each block of output. The bytes of it
+    // that one call hashes in total: output blocks x length of the salt / info. 64 MiB.
+    public static final long KDF_MAX_HASHED_BYTES = 64L * 1024 * 1024;
     public static final int PBKDF2_MAX_ITERATIONS = 10_000_000;
     // the total work of one call: iterations x output blocks (a block = one hash length of output)
     public static final long PBKDF2_MAX_WORK = 10_000_000;
@@ -174,6 +177,7 @@ public final class CryptoPrimitives {
         limits.put("gcmIvMinBytes", GCM_IV_MIN);
         limits.put("gcmIvMaxBytes", GCM_IV_MAX);
         limits.put("kdfMaxOutputBytes", KDF_MAX_OUTPUT);
+        limits.put("kdfMaxHashedBytes", (double) KDF_MAX_HASHED_BYTES);
         limits.put("pbkdf2MaxIterations", PBKDF2_MAX_ITERATIONS);
         limits.put("pbkdf2MaxWork", (double) PBKDF2_MAX_WORK);
         limits.put("scryptMaxMemoryBytes", (double) SCRYPT_MAX_MEMORY);
@@ -476,8 +480,13 @@ public final class CryptoPrimitives {
         int iterations = in.integer("iterations", 1, PBKDF2_MAX_ITERATIONS);
         int length = in.integer("length", 1, KDF_MAX_OUTPUT);
         int hashLength = "sha256".equals(hash) ? 32 : 64;
-        if ((long) iterations * ((length + hashLength - 1) / hashLength) > PBKDF2_MAX_WORK) {
+        int blocks = (length + hashLength - 1) / hashLength;
+        if ((long) iterations * blocks > PBKDF2_MAX_WORK) {
             throw new Failure(INVALID_INPUT, "iterations, length: more work than the limit");
+        }
+        // each block of output hashes the whole salt once
+        if ((long) blocks * salt.length > KDF_MAX_HASHED_BYTES) {
+            throw new Failure(INVALID_INPUT, "salt, length: more bytes to hash than the limit");
         }
         PKCS5S2ParametersGenerator generator = new PKCS5S2ParametersGenerator(bouncyDigest(hash));
         generator.init(password, salt, iterations);
@@ -492,6 +501,10 @@ public final class CryptoPrimitives {
         int hashLength = "sha256".equals(hash) ? 32 : 64;
         // the limit of RFC 5869
         int length = in.integer("length", 1, 255 * hashLength);
+        // each block of output hashes the whole info once
+        if ((long) ((length + hashLength - 1) / hashLength) * info.length > KDF_MAX_HASHED_BYTES) {
+            throw new Failure(INVALID_INPUT, "info, length: more bytes to hash than the limit");
+        }
         HKDFBytesGenerator generator = new HKDFBytesGenerator(bouncyDigest(hash));
         generator.init(new HKDFParameters(ikm, salt, info));
         byte[] out = new byte[length];
@@ -519,6 +532,10 @@ public final class CryptoPrimitives {
         }
         if ((long) n * r * p > SCRYPT_MAX_WORK) {
             throw new Failure(INVALID_INPUT, "N, r, p: more work than the limit");
+        }
+        // the first step of scrypt is PBKDF2 with 128 x r x p bytes of output: 4 x r x p blocks, each hashes the salt
+        if (4L * r * p * salt.length > KDF_MAX_HASHED_BYTES) {
+            throw new Failure(INVALID_INPUT, "salt, r, p: more bytes to hash than the limit");
         }
         return in.out(SCrypt.generate(password, salt, n, r, p, length));
     }

@@ -8,6 +8,8 @@
 //
 //  Kdf.c includes this file before the vendored files, so that every one of those functions gets the prefix
 //  xaman_kdf_ in the app binary. The vendored files are not changed.
+//  The three argon2_thread_ functions are compiled out today (ARGON2_NO_THREADS); they are here so that a build
+//  with threads would have the prefix too.
 //  When a vendored file gets a new global function: add it here. XamanTests (CryptoPrimitivesTest,
 //  testVendoredCodeHasPrefixedSymbols) and scripts/crypto-vectors/check-kdf-symbols.sh check the result.
 //
@@ -21,6 +23,9 @@
 #define argon2_encodedlen          xaman_kdf_argon2_encodedlen
 #define argon2_error_message       xaman_kdf_argon2_error_message
 #define argon2_hash                xaman_kdf_argon2_hash
+#define argon2_thread_create       xaman_kdf_argon2_thread_create
+#define argon2_thread_exit         xaman_kdf_argon2_thread_exit
+#define argon2_thread_join         xaman_kdf_argon2_thread_join
 #define argon2_type2string         xaman_kdf_argon2_type2string
 #define argon2_verify              xaman_kdf_argon2_verify
 #define argon2_verify_ctx          xaman_kdf_argon2_verify_ctx

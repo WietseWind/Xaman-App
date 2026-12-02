@@ -5,7 +5,7 @@ directory is part of the app.
 
 | File | Content |
 |---|---|
-| `vectors.json` | 3,931 cases: AES-256-GCM / CBC, SHA-2, HMAC, HKDF, PBKDF2, scrypt, Argon2id, X25519, Ed25519, P-256, secp256k1 |
+| `vectors.json` | 3,948 cases: AES-256-GCM / CBC, SHA-2, HMAC, HKDF, PBKDF2, scrypt, Argon2id, X25519, Ed25519, P-256, secp256k1 |
 | `vectors-pq.json` | 102 cases: ML-KEM-768 / 1024 and ML-DSA-65 / 87 (a sample of the Wycheproof files, which are several MB each) |
 | `build-vectors.js` | Makes the two files from the Wycheproof files and the hand-written RFC / NIST cases |
 | `compare-outcomes.js` | Compares the outcome files of an iOS run and an Android run |
@@ -32,7 +32,7 @@ The call is `op(common + p)`, all binary values in lower case hex.
 | `x` | Meaning |
 |---|---|
 | `valid` | The call succeeds and gives `r` (`verify`: `true`) |
-| `invalid` | The call fails with an error (`verify`: `false` or an error) |
+| `invalid` | The call fails with an error (`verify`: `false` or an error). The error is never `OPERATION_FAILED`; with `e` in the case, it is that value (the key derivation cases: `INVALID_INPUT`) |
 | `either` | Both are accepted (Wycheproof "acceptable"); a result must be `r` |
 
 `n` is set when the expectation is a rule of this module and not of the algorithm (IV length limits, low S for
