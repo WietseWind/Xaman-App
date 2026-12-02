@@ -344,6 +344,63 @@ add(groups, 'RFC 7914 section 12', 'scrypt', {}, [
     { id: 'scrypt-empty-password', p: { password: '', salt: '', N: 16, r: 1, p: 1, length: 64 }, x: 'invalid', n: 'RFC 7914 case 1 has an empty password: outside the limits of the module' },
 ]);
 
+{
+    // Argon2id, version 1.3. RFC 9106 section 5.3 (with a secret and associated data) and the test values of the
+    // reference implementation (phc-winner-argon2, src/test.c): password "password", salt "somesalt", 32 bytes.
+    const ref = (id, password, salt, iterations, memoryKiB, parallelism, result) => ({
+        id,
+        p: { password: utf8(password), salt: utf8(salt), iterations, memoryKiB, parallelism, length: 32 },
+        x: 'valid',
+        r: result,
+    });
+    const cases = [
+        {
+            id: 'rfc9106-5.3',
+            p: { password: rep('01', 32), salt: rep('02', 16), secret: rep('03', 8), associatedData: rep('04', 12), iterations: 3, memoryKiB: 32, parallelism: 4, length: 32 },
+            x: 'valid',
+            r: '0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659',
+        },
+        ref('ref-t2-m65536-p1', 'password', 'somesalt', 2, 65536, 1, '09316115d5cf24ed5a15a31a3ba326e5cf32edc24702987c02b6566f61913cf7'),
+        ref('ref-t2-m256-p1', 'password', 'somesalt', 2, 256, 1, '9dfeb910e80bad0311fee20f9c0e2b12c17987b4cac90c2ef54d5b3021c68bfe'),
+        ref('ref-t2-m256-p2', 'password', 'somesalt', 2, 256, 2, '6d093c501fd5999645e0ea3bf620d7b8be7fd2db59c20d9fff9539da2bf57037'),
+        ref('ref-t1-m65536-p1', 'password', 'somesalt', 1, 65536, 1, 'f6a5adc1ba723dddef9b5ac1d464e180fcd9dffc9d1cbf76cca2fed795d9ca98'),
+        ref('ref-t4-m65536-p1', 'password', 'somesalt', 4, 65536, 1, '9025d48e68ef7395cca9079da4c4ec3affb3c8911fe4f86d1a2520856f63172c'),
+        ref('ref-other-password', 'differentpassword', 'somesalt', 2, 65536, 1, '0b84d652cf6b0c4beaef0dfe278ba6a80df6696281d7e0d2891b817d8c458fde'),
+        ref('ref-other-salt', 'password', 'diffsalt', 2, 65536, 1, 'bdf32b05ccc42eb15d58fd19b1f856b113da1e9a5874fdcc544308565aa8141c'),
+    ];
+    // every value above against the Argon2 of Node (OpenSSL), when this Node has it
+    if (typeof crypto.argon2Sync === 'function') {
+        for (const entry of cases) {
+            const { p } = entry;
+            const tag = crypto
+                .argon2Sync('argon2id', {
+                    message: Buffer.from(p.password, 'hex'),
+                    nonce: Buffer.from(p.salt, 'hex'),
+                    parallelism: p.parallelism,
+                    tagLength: p.length,
+                    memory: p.memoryKiB,
+                    passes: p.iterations,
+                    ...(p.secret ? { secret: Buffer.from(p.secret, 'hex') } : {}),
+                    ...(p.associatedData ? { associatedData: Buffer.from(p.associatedData, 'hex') } : {}),
+                })
+                .toString('hex');
+            if (tag !== entry.r) throw new Error(`argon2id ${entry.id} does not match Node`);
+        }
+        counters['argon2id cases checked against Node'] = cases.length;
+    }
+    const base = { password: utf8('password'), salt: utf8('somesalt'), iterations: 2, memoryKiB: 256, parallelism: 1, length: 32 };
+    cases.push(
+        { id: 'ref-t2-m262144-over-limit', p: { ...base, memoryKiB: 262144 }, x: 'invalid', n: '256 MiB of memory: above the limit of the module' },
+        { id: 'salt-7-bytes', p: { ...base, salt: rep('02', 7) }, x: 'invalid' },
+        { id: 'memory-below-8-per-lane', p: { ...base, memoryKiB: 15, parallelism: 2 }, x: 'invalid' },
+        { id: 'iterations-0', p: { ...base, iterations: 0 }, x: 'invalid' },
+        { id: 'parallelism-17', p: { ...base, parallelism: 17, memoryKiB: 1024 }, x: 'invalid', n: 'above the limit of the module' },
+        { id: 'length-3', p: { ...base, length: 3 }, x: 'invalid' },
+        { id: 'empty-password', p: { ...base, password: '' }, x: 'invalid', n: 'an empty password is outside the limits of the module' },
+    );
+    add(groups, 'RFC 9106 section 5.3 and the Argon2 reference implementation', 'argon2id', {}, cases);
+}
+
 add(groups, 'NIST GCM specification, test case 16', 'aesEncrypt', { mode: 'gcm' }, [
     {
         id: 'gcm-spec-16',

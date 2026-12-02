@@ -9,7 +9,8 @@
  * test proves that the expected values in the file are correct, apart from the cases that Node cannot do:
  *   - cases with a note (`n`): a rule of this module (limits, low S, no compressed P-256 point),
  *   - ECDSA with `hash: none` (Node has no call that signs or verifies a given digest),
- *   - ML-KEM and ML-DSA (not in the Node version of the test runs).
+ *   - ML-KEM and ML-DSA, and Argon2id (not in the Node version of the test runs; build-vectors.js checks the
+ *     Argon2id values against Node 24 when it makes the files).
  */
 
 import crypto from 'crypto';
@@ -90,6 +91,21 @@ const reference = (op: string, p: Record<string, any>): any => {
             return crypto
                 .scryptSync(hex(p.password), hex(p.salt), p.length, { N: p.N, r: p.r, p: p.p, maxmem: 128 * 1024 * 1024 })
                 .toString('hex');
+        case 'argon2id': {
+            // Node has Argon2 from version 24.7
+            const { argon2Sync } = crypto as any;
+            if (typeof argon2Sync !== 'function') return SKIP;
+            return argon2Sync('argon2id', {
+                message: hex(p.password),
+                nonce: hex(p.salt),
+                parallelism: p.parallelism,
+                tagLength: p.length,
+                memory: p.memoryKiB,
+                passes: p.iterations,
+                ...(p.secret ? { secret: hex(p.secret) } : {}),
+                ...(p.associatedData ? { associatedData: hex(p.associatedData) } : {}),
+            }).toString('hex');
+        }
         case 'getPublicKey': {
             if (p.algorithm === 'x25519' || p.algorithm === 'ed25519') {
                 const key = privateKey(p.algorithm === 'x25519' ? DER.x25519Private : DER.ed25519Private, p.privateKey);
@@ -168,6 +184,7 @@ describe('crypto vector files', () => {
         expect(count(groups, 'pbkdf2')).toBeGreaterThanOrEqual(100);
         expect(count(groups, 'hkdf')).toBeGreaterThanOrEqual(160);
         expect(count(groups, 'scrypt')).toBeGreaterThanOrEqual(5);
+        expect(count(groups, 'argon2id')).toBeGreaterThanOrEqual(15);
         expect(count(groups, 'keyAgreement', algorithm('x25519'))).toBeGreaterThanOrEqual(500);
         expect(count(groups, 'keyAgreement', algorithm('p256'))).toBeGreaterThanOrEqual(350);
         expect(count(groups, 'keyAgreement', algorithm('secp256k1'))).toBeGreaterThanOrEqual(500);

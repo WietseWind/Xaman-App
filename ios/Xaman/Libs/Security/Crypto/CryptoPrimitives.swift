@@ -9,7 +9,7 @@
 //  exist on Android (android/app/src/main/java/libs/security/crypto/CryptoPrimitives.java).
 //
 //  CryptoKit, CommonCrypto and Security do the work; secp256k1 uses the libsecp256k1 copy of the Tangem SDK pod
-//  (Secp256k1.m). Nothing here writes a log line, and no error text holds a parameter value.
+//  (Secp256k1.m); scrypt and Argon2id use the reference implementations in vendor/ (Kdf.c). Nothing here writes a log line, and no error text holds a parameter value.
 //  The vault cipher code (Crypto.swift, Vault/Cipher) is not used and not changed by this file.
 //
 
@@ -36,6 +36,9 @@ final class CryptoPrimitives: NSObject {
   static let pbkdf2MaxIterations = 10_000_000
   static let scryptMaxMemory = 64 * 1024 * 1024
   static let scryptMaxP = 1024
+  static let argon2MaxMemoryKiB = 64 * 1024
+  static let argon2MaxIterations = 64
+  static let argon2MaxParallelism = 16
 
   @objc static let errorDomain = "XamanCrypto"
 
@@ -115,8 +118,8 @@ final class CryptoPrimitives: NSObject {
       "aes": ["gcm", "cbc"],
       "pbkdf2": ["sha256", "sha512"],
       "hkdf": ["sha256", "sha512"],
-      "scrypt": Scrypt.isAvailable,
-      "argon2id": false,
+      "scrypt": true,
+      "argon2id": true,
       "keyPair": keyPair,
       "signature": signature,
       "keyAgreement": ["x25519", "p256", "secp256k1"],
@@ -132,6 +135,9 @@ final class CryptoPrimitives: NSObject {
         "pbkdf2MaxIterations": pbkdf2MaxIterations,
         "scryptMaxMemoryBytes": scryptMaxMemory,
         "scryptMaxP": scryptMaxP,
+        "argon2MaxMemoryKiB": argon2MaxMemoryKiB,
+        "argon2MaxIterations": argon2MaxIterations,
+        "argon2MaxParallelism": argon2MaxParallelism,
       ] as [String: Any],
     ]
     return result as NSDictionary
@@ -139,7 +145,7 @@ final class CryptoPrimitives: NSObject {
 
   /// True for the operations that can take long: the module runs them on its own queue.
   @objc static func isHeavy(_ operation: String) -> Bool {
-    return operation == "pbkdf2" || operation == "scrypt"
+    return operation == "pbkdf2" || operation == "scrypt" || operation == "argon2id"
   }
 
   /* Entry point ==================================================================== */
@@ -187,6 +193,8 @@ final class CryptoPrimitives: NSObject {
         return try hkdf(input)
       case "scrypt":
         return try scrypt(input)
+      case "argon2id":
+        return try argon2id(input)
       case "generateKeyPair":
         return try generateKeyPair(input)
       case "getPublicKey":
@@ -514,10 +522,50 @@ final class CryptoPrimitives: NSObject {
     guard 128 * n * r <= scryptMaxMemory, 128 * r * p <= scryptMaxMemory else {
       throw Failure(invalidInput, "N, r, p: more memory than the limit")
     }
-    guard Scrypt.isAvailable else {
-      throw Failure(notSupported, "scrypt: not supported on this device")
+    var output = [UInt8](repeating: 0, count: length)
+    let status = password.withUnsafeBytes { passwordBytes in
+      salt.withUnsafeBytes { saltBytes in
+        XamanScrypt(passwordBytes.bindMemory(to: UInt8.self).baseAddress, password.count,
+                    saltBytes.bindMemory(to: UInt8.self).baseAddress, salt.count,
+                    UInt64(n), UInt32(r), UInt32(p), &output, length)
+      }
     }
-    return input.out(try Scrypt.derive(password: password, salt: salt, n: n, r: r, p: p, length: length))
+    guard status == 0 else {
+      // the errno value of the reference code (12 = no memory)
+      throw Failure(operationFailed, "scrypt: failed", osStatus: status)
+    }
+    return input.out(Data(output))
+  }
+
+  /// Argon2id, version 1.3 (RFC 9106).
+  private static func argon2id(_ input: Input) throws -> Any {
+    let password = try input.bytes("password", 1, maxDataBytes)
+    let salt = try input.bytes("salt", 8, maxDataBytes)
+    let secret = try input.optionalBytes("secret", maxDataBytes)
+    let associatedData = try input.optionalBytes("associatedData", maxDataBytes)
+    let iterations = try input.integer("iterations", 1, argon2MaxIterations)
+    let parallelism = try input.integer("parallelism", 1, argon2MaxParallelism)
+    let memoryKiB = try input.integer("memoryKiB", 8 * parallelism, argon2MaxMemoryKiB)
+    let length = try input.integer("length", 4, kdfMaxOutput)
+    var output = [UInt8](repeating: 0, count: length)
+    let status = password.withUnsafeBytes { passwordBytes in
+      salt.withUnsafeBytes { saltBytes in
+        secret.withUnsafeBytes { secretBytes in
+          associatedData.withUnsafeBytes { dataBytes in
+            XamanArgon2id(passwordBytes.bindMemory(to: UInt8.self).baseAddress, password.count,
+                          saltBytes.bindMemory(to: UInt8.self).baseAddress, salt.count,
+                          secretBytes.bindMemory(to: UInt8.self).baseAddress, secret.count,
+                          dataBytes.bindMemory(to: UInt8.self).baseAddress, associatedData.count,
+                          UInt32(iterations), UInt32(memoryKiB), UInt32(parallelism), &output, length)
+          }
+        }
+      }
+    }
+    guard status == 0 else {
+      // the error value of the reference code (vendor/argon2/include/argon2.h; -22 = no memory)
+      throw Failure(operationFailed, "argon2id: failed", osStatus: status)
+    }
+    return input.out(Data(output))
   }
 
   /* Keys ==================================================================== */
@@ -886,17 +934,6 @@ enum Ed25519SmallOrder {
     guard key.count == 32 else { return false }
     key[31] &= 0x7f
     return encodings.contains(key)
-  }
-}
-
-/* scrypt ==================================================================== */
-
-/// scrypt (RFC 7914). iOS has no system implementation: not available in this build.
-enum Scrypt {
-  static let isAvailable = false
-
-  static func derive(password: Data, salt: Data, n: Int, r: Int, p: Int, length: Int) throws -> Data {
-    throw CryptoPrimitives.Failure(CryptoPrimitives.notSupported, "scrypt: not supported on this device")
   }
 }
 

@@ -110,8 +110,8 @@ class CryptoPrimitivesTest: XCTestCase {
         outcomes[name] = outcome
 
         if code == CryptoPrimitives.notSupported {
-          // scrypt (not in this build) and, before iOS 26, ML-KEM and ML-DSA
-          let known = operation == "scrypt" || (fileName.contains("pq") && !CryptoPrimitives.hasPostQuantum)
+          // before iOS 26: ML-KEM and ML-DSA
+          let known = fileName.contains("pq") && !CryptoPrimitives.hasPostQuantum
           if !known, expect != "invalid" {
             problems.append("\(name): NOT_SUPPORTED")
           }
@@ -410,6 +410,14 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 3]) { $1 }), input)
     XCTAssertEqual(failure("scrypt", scrypt.merging(["N": 1_048_576]) { $1 }), input)
     XCTAssertEqual(failure("scrypt", scrypt.merging(["r": 0]) { $1 }), input)
+    let argon2id: [String: Any] = ["password": "70", "salt": "0001020304050607", "iterations": 1, "memoryKiB": 64, "parallelism": 1, "length": 32]
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["salt": "00010203040506"]) { $1 }), input)
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["memoryKiB": 7]) { $1 }), input)
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["memoryKiB": 65537]) { $1 }), input)
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["iterations": 65]) { $1 }), input)
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["parallelism": 0]) { $1 }), input)
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["length": 1025]) { $1 }), input)
+    XCTAssertEqual(failure("argon2id", argon2id.merging(["secret": "zz"]) { $1 }), input)
     // keys
     XCTAssertEqual(failure("getPublicKey", ["algorithm": "rsa", "privateKey": key32]), input)
     XCTAssertEqual(failure("getPublicKey", ["algorithm": "ed25519", "privateKey": "00"]), input)
@@ -456,7 +464,8 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertNotNil(capabilities["osVersion"] as? String)
     XCTAssertEqual(capabilities["encodings"] as? [String], ["hex", "base64"])
     XCTAssertEqual(capabilities["aes"] as? [String], ["gcm", "cbc"])
-    XCTAssertEqual(capabilities["argon2id"] as? Bool, false)
+    XCTAssertEqual(capabilities["argon2id"] as? Bool, true)
+    XCTAssertEqual(capabilities["scrypt"] as? Bool, true)
     XCTAssertEqual(capabilities["keyAgreement"] as? [String], ["x25519", "p256", "secp256k1"])
     XCTAssertEqual(capabilities["deterministicSignature"] as? [String], ["secp256k1"])
     let postQuantum: Bool
@@ -470,14 +479,14 @@ class CryptoPrimitivesTest: XCTestCase {
     for algorithm in capabilities["keyPair"] as! [String] {
       XCTAssertNotNil(try perform("generateKeyPair", ["algorithm": algorithm]), algorithm)
     }
-    // scrypt: the answer of the capabilities and of the call agree
-    let scrypt: [String: Any] = ["password": "70", "salt": "00", "N": 16, "r": 1, "p": 1, "length": 32]
-    if capabilities["scrypt"] as? Bool == true {
-      XCTAssertEqual((try perform("scrypt", scrypt) as? String)?.count, 64)
-    } else {
-      XCTAssertEqual(failure("scrypt", scrypt), "NOT_SUPPORTED")
-    }
+    // the memory-hard functions work at their largest memory setting (64 MiB)
+    let scrypt: [String: Any] = ["password": "70", "salt": "00", "N": 65536, "r": 8, "p": 1, "length": 32]
+    XCTAssertEqual((try perform("scrypt", scrypt) as? String)?.count, 64)
+    let argon2id: [String: Any] = ["password": "70", "salt": "0001020304050607", "iterations": 1, "memoryKiB": 65536, "parallelism": 4, "length": 64]
+    XCTAssertEqual((try perform("argon2id", argon2id) as? String)?.count, 128)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["argon2MaxMemoryKiB"] as? Int, 65536)
     XCTAssertTrue(CryptoPrimitives.isHeavy("scrypt"))
+    XCTAssertTrue(CryptoPrimitives.isHeavy("argon2id"))
     XCTAssertTrue(CryptoPrimitives.isHeavy("pbkdf2"))
     XCTAssertFalse(CryptoPrimitives.isHeavy("sign"))
   }

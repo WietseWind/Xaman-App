@@ -208,6 +208,11 @@ public class CryptoModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
+    public void argon2id(ReadableMap params, Promise promise) {
+        primitive("argon2id", params, promise);
+    }
+
+    @ReactMethod
     public void generateKeyPair(ReadableMap params, Promise promise) {
         primitive("generateKeyPair", params, promise);
     }

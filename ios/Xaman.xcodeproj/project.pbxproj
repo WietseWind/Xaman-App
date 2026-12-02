@@ -27,6 +27,7 @@
 		A22A152028C61E97001A632E /* Crypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = A22A151F28C61E97001A632E /* Crypto.swift */; };
 		5E589A110000000000C5E002 /* CryptoPrimitives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E589A110000000000C5E001 /* CryptoPrimitives.swift */; };
 		5E589A110000000000C5E005 /* Secp256k1.m in Sources */ = {isa = PBXBuildFile; fileRef = 5E589A110000000000C5E004 /* Secp256k1.m */; };
+		5E589A110000000000C5E00A /* Kdf.c in Sources */ = {isa = PBXBuildFile; fileRef = 5E589A110000000000C5E009 /* Kdf.c */; settings = {COMPILER_FLAGS = "-I$(SRCROOT)/Xaman/Libs/Security/Crypto/vendor/argon2/include"; }; };
 		A248635D28229379004633C9 /* BiometricModule.m in Sources */ = {isa = PBXBuildFile; fileRef = A248635C28229379004633C9 /* BiometricModule.m */; };
 		A2771FC229828E33008A95E3 /* security.txt in Resources */ = {isa = PBXBuildFile; fileRef = A2771FC129828E33008A95E3 /* security.txt */; };
 		A27996282BB5AFCE00998100 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A27996272BB5AFCE00998100 /* PrivacyInfo.xcprivacy */; };
@@ -128,6 +129,9 @@
 		5E589A110000000000C5E001 /* CryptoPrimitives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoPrimitives.swift; sourceTree = "<group>"; };
 		5E589A110000000000C5E003 /* Secp256k1.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Secp256k1.h; sourceTree = "<group>"; };
 		5E589A110000000000C5E004 /* Secp256k1.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Secp256k1.m; sourceTree = "<group>"; };
+		5E589A110000000000C5E008 /* Kdf.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Kdf.h; sourceTree = "<group>"; };
+		5E589A110000000000C5E009 /* Kdf.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Kdf.c; sourceTree = "<group>"; };
+		5E589A110000000000C5E00B /* vendor */ = {isa = PBXFileReference; lastKnownFileType = folder; path = vendor; sourceTree = "<group>"; };
 		A248635C28229379004633C9 /* BiometricModule.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = BiometricModule.m; sourceTree = "<group>"; };
 		A248635E2822939E004633C9 /* BiometricModule.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BiometricModule.h; sourceTree = "<group>"; };
 		A2771FC129828E33008A95E3 /* security.txt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = security.txt; sourceTree = "<group>"; };
@@ -543,6 +547,9 @@
 				5E589A110000000000C5E001 /* CryptoPrimitives.swift */,
 				5E589A110000000000C5E003 /* Secp256k1.h */,
 				5E589A110000000000C5E004 /* Secp256k1.m */,
+				5E589A110000000000C5E008 /* Kdf.h */,
+				5E589A110000000000C5E009 /* Kdf.c */,
+				5E589A110000000000C5E00B /* vendor */,
 			);
 			path = Crypto;
 			sourceTree = "<group>";
@@ -1101,6 +1108,7 @@
 				A22A152028C61E97001A632E /* Crypto.swift in Sources */,
 				5E589A110000000000C5E002 /* CryptoPrimitives.swift in Sources */,
 				5E589A110000000000C5E005 /* Secp256k1.m in Sources */,
+				5E589A110000000000C5E00A /* Kdf.c in Sources */,
 				A2AFF142243E79C30007005E /* Crypto.m in Sources */,
 				A2A9F32D28AA460D009AE778 /* VaultManager.m in Sources */,
 				5E588A110000000000C5E002 /* VaultStore.swift in Sources */,

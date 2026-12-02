@@ -4,6 +4,8 @@
 
 // secp256k1 for the crypto primitives (CryptoPrimitives.swift)
 #import "Xaman/Libs/Security/Crypto/Secp256k1.h"
+// scrypt and Argon2id for the crypto primitives
+#import "Xaman/Libs/Security/Crypto/Kdf.h"
 
 // the access group of the vault items, for the vault store (VaultStore.swift)
 #import "Xaman/Libs/Security/Vault/Storage/Keychain.h"

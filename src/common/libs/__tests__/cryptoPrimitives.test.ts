@@ -15,6 +15,7 @@ const OPERATIONS = [
     'pbkdf2',
     'hkdf',
     'scrypt',
+    'argon2id',
     'generateKeyPair',
     'getPublicKey',
     'sign',
