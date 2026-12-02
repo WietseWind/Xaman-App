@@ -1,7 +1,7 @@
 /**
  * Passkey
- * Platform passkeys through the native PasskeyModule (docs/passkeys.md):
- * iOS AuthenticationServices, Android Credential Manager.
+ * Passkeys through the native PasskeyModule (docs/passkeys.md): iOS AuthenticationServices, Android Credential
+ * Manager. In the passkey provider of the device (the default) or on a FIDO2 security key.
  *
  * WebAuthn JSON in and out: the options and the results have the form of the WebAuthn level 3 JSON types
  * (PublicKeyCredentialCreationOptionsJSON, RegistrationResponseJSON, ...), with binary values as base64url.
@@ -23,32 +23,56 @@ export enum PasskeyErrors {
     CANCELLED = 'CANCELLED',
     // get: there is no passkey for this request
     NO_CREDENTIAL = 'NO_CREDENTIAL',
-    // this OS version, this device or this app binary has no passkeys, or the request asks what a platform
-    // passkey cannot do
+    // this OS version, this device or this app binary has no passkeys, or the request asks what the asked kind
+    // of authenticator cannot do
     NOT_SUPPORTED = 'NOT_SUPPORTED',
     // the device can have passkeys but is not set up for them (no screen lock, no passkey provider)
     NOT_CONFIGURED = 'NOT_CONFIGURED',
     // the OS found no association between this app and the domain
     DOMAIN_NOT_ASSOCIATED = 'DOMAIN_NOT_ASSOCIATED',
+    // the OS has not checked the association yet (iOS, just after an install): try again in a few seconds
+    DOMAIN_CHECK_PENDING = 'DOMAIN_CHECK_PENDING',
     // the options are not valid; no sheet was shown
     INVALID_OPTIONS = 'INVALID_OPTIONS',
     // create: a passkey of excludeCredentials is on this device
     CREDENTIAL_EXCLUDED = 'CREDENTIAL_EXCLUDED',
     // the options ask for the PRF extension and this OS version does not have it; no sheet was shown
     PRF_NOT_SUPPORTED = 'PRF_NOT_SUPPORTED',
+    // the same for the largeBlob extension
+    LARGE_BLOB_NOT_SUPPORTED = 'LARGE_BLOB_NOT_SUPPORTED',
     // another create or get is open
     IN_PROGRESS = 'IN_PROGRESS',
     // anything else; the message has the native detail
     FAILED = 'FAILED',
 }
 
+// The raw values of the error the OS gave, as the native module passes them on. They let JS correct the error
+// value (errorCodeFromNative) without a new app binary.
+export interface PasskeyNativeError {
+    platform?: 'ios' | 'android';
+    // iOS: NSError
+    domain?: string;
+    code?: number;
+    description?: string;
+    failureReason?: string;
+    underlying?: { domain?: string; code?: number; description?: string; failureReason?: string };
+    // Android: the type of the Credential Manager exception, and its message
+    type?: string;
+    message?: string;
+}
+
 export class PasskeyError extends Error {
     code: PasskeyErrors;
+    // only when the OS gave the error
+    native?: PasskeyNativeError;
 
-    constructor(code: PasskeyErrors, message?: string) {
+    constructor(code: PasskeyErrors, message?: string, native?: PasskeyNativeError) {
         super(message || code);
         this.name = 'PasskeyError';
         this.code = code;
+        if (native) {
+            this.native = native;
+        }
     }
 }
 
@@ -73,9 +97,30 @@ export interface PasskeyPrfInput {
     evalByCredential?: Record<Base64UrlString, PasskeyPrfValues>;
 }
 
+export interface PasskeyLargeBlobInput {
+    // create: the passkey must ('required') or may ('preferred', the default) be able to hold a blob
+    support?: 'required' | 'preferred';
+    // get: read the blob
+    read?: boolean;
+    // get: write this blob (base64url); needs allowCredentials with one credential
+    write?: Base64UrlString;
+}
+
 export interface PasskeyExtensionsInput {
     prf?: PasskeyPrfInput;
+    largeBlob?: PasskeyLargeBlobInput;
     [extension: string]: unknown;
+}
+
+// Which kind of authenticator:
+//   'platform'      a passkey in the passkey provider of this device (the default)
+//   'security-key'  a FIDO2 security key (NFC, USB, Bluetooth)
+//   'any'           both in one sheet
+export type PasskeyAuthenticators = 'platform' | 'security-key' | 'any';
+
+export interface PasskeyCreateSettings {
+    // Without it: 'security-key' when the options have authenticatorAttachment 'cross-platform', else 'platform'
+    authenticators?: PasskeyAuthenticators;
 }
 
 // PublicKeyCredentialCreationOptionsJSON
@@ -108,8 +153,10 @@ export interface PasskeyRequestOptions {
 
 export interface PasskeyGetSettings {
     // Do not offer a passkey on another device (QR code): when this device has no passkey for the request, end
-    // with NO_CREDENTIAL and show no sheet.
+    // with NO_CREDENTIAL and show no sheet. Platform passkeys only.
     preferImmediatelyAvailableCredentials?: boolean;
+    // iOS: which kind to ask (default 'platform'). Android: the sheet of the provider offers what it has.
+    authenticators?: PasskeyAuthenticators;
 }
 
 export interface PasskeyExtensionsOutput {
@@ -118,6 +165,14 @@ export interface PasskeyExtensionsOutput {
         enabled?: boolean;
         // the PRF outputs for eval / evalByCredential (32 bytes each)
         results?: PasskeyPrfValues;
+    };
+    largeBlob?: {
+        // create: the new passkey can hold a blob
+        supported?: boolean;
+        // get with read: the blob (base64url); not there when the passkey has none
+        blob?: Base64UrlString;
+        // get with write: the blob was written
+        written?: boolean;
     };
     [extension: string]: unknown;
 }
@@ -270,6 +325,51 @@ const validatePrfValues = (value: unknown, name: string) => {
     }
 };
 
+const isGiven = (value: unknown): boolean => {
+    return value !== undefined && value !== null;
+};
+
+// allowedCredentials: the ids of allowCredentials in get; undefined in create
+const validateLargeBlob = (value: unknown, allowedCredentials: string[] | undefined) => {
+    if (!isGiven(value)) {
+        return;
+    }
+    if (!isObject(value)) {
+        throw invalid('extensions.largeBlob is not an object');
+    }
+    if (allowedCredentials === undefined) {
+        if (isGiven(value.read) || isGiven(value.write)) {
+            throw invalid('extensions.largeBlob.read and .write are not allowed in create');
+        }
+        if (isGiven(value.support) && value.support !== 'required' && value.support !== 'preferred') {
+            throw invalid('extensions.largeBlob.support is not required or preferred');
+        }
+        return;
+    }
+    if (isGiven(value.support)) {
+        throw invalid('extensions.largeBlob.support is not allowed in get');
+    }
+    if (isGiven(value.read) && typeof value.read !== 'boolean') {
+        throw invalid('extensions.largeBlob.read is not true or false');
+    }
+    if (isGiven(value.write)) {
+        if (value.read === true) {
+            throw invalid('extensions.largeBlob has read and write');
+        }
+        if (typeof value.write !== 'string') {
+            throw invalid('extensions.largeBlob.write is not base64url');
+        }
+        try {
+            base64UrlToBytes(value.write);
+        } catch {
+            throw invalid('extensions.largeBlob.write is not base64url');
+        }
+        if (allowedCredentials.length !== 1) {
+            throw invalid('extensions.largeBlob.write needs allowCredentials with one credential');
+        }
+    }
+};
+
 const validateExtensions = (value: unknown, allowedCredentials: string[] | undefined) => {
     if (value === undefined || value === null) {
         return;
@@ -277,6 +377,7 @@ const validateExtensions = (value: unknown, allowedCredentials: string[] | undef
     if (!isObject(value)) {
         throw invalid('extensions is not an object');
     }
+    validateLargeBlob(value.largeBlob, allowedCredentials);
     const { prf } = value;
     if (prf === undefined || prf === null) {
         return;
@@ -307,11 +408,35 @@ const validateExtensions = (value: unknown, allowedCredentials: string[] | undef
     }
 };
 
+const AUTHENTICATORS: PasskeyAuthenticators[] = ['platform', 'security-key', 'any'];
+
+/**
+ * Which kind of authenticator a create asks for: the setting when given; else 'security-key' for
+ * authenticatorAttachment 'cross-platform'; else 'platform'.
+ */
+export const creationAuthenticators = (
+    options: PasskeyCreationOptions,
+    settings?: PasskeyCreateSettings | null,
+): PasskeyAuthenticators => {
+    if (isGiven(settings?.authenticators)) {
+        if (!AUTHENTICATORS.includes(settings!.authenticators!)) {
+            throw invalid('authenticators is not platform, security-key or any');
+        }
+        return settings!.authenticators!;
+    }
+    const selection = isObject(options) ? options.authenticatorSelection : undefined;
+    return isObject(selection) && selection.authenticatorAttachment === 'cross-platform' ? 'security-key' : 'platform';
+};
+
 /**
  * Throws a PasskeyError when the options cannot give a passkey on both platforms:
- * INVALID_OPTIONS for options that are not well formed, NOT_SUPPORTED for what a platform passkey cannot do.
+ * INVALID_OPTIONS for options that are not well formed, NOT_SUPPORTED for what the asked kind of authenticator
+ * cannot do.
  */
-export const validateCreationOptions = (options: PasskeyCreationOptions) => {
+export const validateCreationOptions = (
+    options: PasskeyCreationOptions,
+    authenticators: PasskeyAuthenticators = 'platform',
+) => {
     if (!isObject(options)) {
         throw invalid('The options are not an object');
     }
@@ -338,24 +463,21 @@ export const validateCreationOptions = (options: PasskeyCreationOptions) => {
     if (!Array.isArray(options.pubKeyCredParams) || options.pubKeyCredParams.length === 0) {
         throw invalid('pubKeyCredParams is missing');
     }
-    // Apple platform passkeys are ES256 only
-    const hasEs256 = options.pubKeyCredParams.some((param) => {
-        return isObject(param) && param.type === 'public-key' && param.alg === ES256;
-    });
-    if (!hasEs256) {
-        throw new PasskeyError(PasskeyErrors.NOT_SUPPORTED, 'pubKeyCredParams has no ES256 (-7)');
+    // Apple platform passkeys are ES256 only. A security key takes the algorithms of the list.
+    const algorithms = options.pubKeyCredParams
+        .filter((param) => isObject(param) && param.type === 'public-key' && typeof param.alg === 'number')
+        .map((param) => param.alg);
+    if (authenticators === 'platform' ? !algorithms.includes(ES256) : algorithms.length === 0) {
+        throw new PasskeyError(
+            PasskeyErrors.NOT_SUPPORTED,
+            authenticators === 'platform'
+                ? 'pubKeyCredParams has no ES256 (-7)'
+                : 'pubKeyCredParams has no public-key algorithm',
+        );
     }
 
-    if (options.authenticatorSelection !== undefined && options.authenticatorSelection !== null) {
-        if (!isObject(options.authenticatorSelection)) {
-            throw invalid('authenticatorSelection is not an object');
-        }
-        if (options.authenticatorSelection.authenticatorAttachment === 'cross-platform') {
-            throw new PasskeyError(
-                PasskeyErrors.NOT_SUPPORTED,
-                'authenticatorAttachment cross-platform: only platform passkeys',
-            );
-        }
+    if (isGiven(options.authenticatorSelection) && !isObject(options.authenticatorSelection)) {
+        throw invalid('authenticatorSelection is not an object');
     }
 
     validateDescriptors(options.excludeCredentials, 'excludeCredentials');
@@ -382,12 +504,97 @@ const getNativeModule = (): any => {
     return NativeModules.PasskeyModule;
 };
 
-const normalizeError = (error: any): PasskeyError => {
+const IOS_AUTHORIZATION_ERROR = 'com.apple.AuthenticationServices.AuthorizationError';
+
+const nativeText = (native: PasskeyNativeError): string => {
+    return [
+        native.description,
+        native.failureReason,
+        native.underlying?.description,
+        native.underlying?.failureReason,
+        native.message,
+    ]
+        .filter((part) => typeof part === 'string')
+        .join(' ')
+        .toLowerCase();
+};
+
+/**
+ * The error value for an error of the OS. The native module gives a value (nativeCode) and the raw values it made
+ * that value from. This function has the last word: a rule here corrects the native value, so that a mapping
+ * that the OS changes (the text of an error, a new code) can be put right with an over-the-air update.
+ * Without a rule that fits, the native value stays.
+ */
+export const errorCodeFromNative = (
+    nativeCode: PasskeyErrors,
+    native?: PasskeyNativeError | null,
+    operation?: 'create' | 'get',
+): PasskeyErrors => {
+    if (!isObject(native)) {
+        return nativeCode;
+    }
+    const text = nativeText(native);
+
+    if (native.platform === 'ios' && native.domain === IOS_AUTHORIZATION_ERROR) {
+        // iOS has no own code for these: canceled (1001) and failed (1004).
+        // "No passkey" (a get) is 1001 with a failure reason, in the language of the device ("Geen inloggegevens
+        // beschikbaar." in Dutch); a user who closes the sheet gives 1001 without one. So: the failure reason,
+        // not its text.
+        if (native.code === 1001) {
+            const hasReason = typeof native.failureReason === 'string' && native.failureReason.length > 0;
+            if ((operation === 'get' && hasReason) || text.includes('no credentials available')) {
+                return PasskeyErrors.NO_CREDENTIAL;
+            }
+        }
+        if (native.code === 1004 && text.includes('unable to verify webcredentials association')) {
+            return PasskeyErrors.DOMAIN_CHECK_PENDING;
+        }
+        if (native.code === 1004 && text.includes('not associated with domain')) {
+            return PasskeyErrors.DOMAIN_NOT_ASSOCIATED;
+        }
+    }
+
+    if (native.platform === 'android' && typeof native.type === 'string') {
+        // Google Play services: a domain it cannot match with the app, as a DataError
+        if (native.type.endsWith('.TYPE_DATA_ERROR') && text.includes('rp id cannot be validated')) {
+            return PasskeyErrors.DOMAIN_NOT_ASSOCIATED;
+        }
+    }
+
+    return nativeCode;
+};
+
+const nativeValues = (error: any): PasskeyNativeError | undefined => {
+    const values = error?.userInfo;
+    if (!isObject(values) || (values.platform !== 'ios' && values.platform !== 'android')) {
+        return undefined;
+    }
+    return values as PasskeyNativeError;
+};
+
+const normalizeError = (error: any, operation: 'create' | 'get'): PasskeyError => {
     if (error instanceof PasskeyError) {
         return error;
     }
-    const code = Object.values(PasskeyErrors).includes(error?.code) ? error.code : PasskeyErrors.FAILED;
-    return new PasskeyError(code, typeof error?.message === 'string' ? error.message : undefined);
+    const native = nativeValues(error);
+    const nativeCode = Object.values(PasskeyErrors).includes(error?.code) ? error.code : PasskeyErrors.FAILED;
+    return new PasskeyError(
+        errorCodeFromNative(nativeCode, native, operation),
+        typeof error?.message === 'string' ? error.message : undefined,
+        native,
+    );
+};
+
+// The request as the native modules get it. Android reads the kind of authenticator from
+// authenticatorSelection.authenticatorAttachment (iOS from the settings): set it to what was asked.
+const creationRequest = (options: PasskeyCreationOptions, authenticators: PasskeyAuthenticators): string => {
+    const selection: Record<string, unknown> = { ...(options.authenticatorSelection ?? {}) };
+    if (authenticators === 'any') {
+        delete selection.authenticatorAttachment;
+    } else {
+        selection.authenticatorAttachment = authenticators === 'platform' ? 'platform' : 'cross-platform';
+    }
+    return JSON.stringify({ ...options, authenticatorSelection: selection });
 };
 
 const isText = (value: unknown): boolean => {
@@ -457,10 +664,47 @@ export const Passkey = {
     },
 
     /**
+     * The largeBlob extension (data kept with the passkey) can be asked for: iOS 17 and later. On Android the
+     * passkey provider decides, so true there means "ask".
+     * Never rejects.
+     */
+    isLargeBlobSupported: async (): Promise<boolean> => {
+        try {
+            const nativeModule = getNativeModule();
+            if (!nativeModule || typeof nativeModule.isLargeBlobSupported !== 'function') {
+                return false;
+            }
+            return (await nativeModule.isLargeBlobSupported()) === true;
+        } catch {
+            return false;
+        }
+    },
+
+    /**
+     * Close the system sheet of an open create or get. That call then rejects with CANCELLED.
+     * No effect when nothing is open. Never rejects.
+     * Android: while the sheet is open React Native runs no JS timers, so call this from an event, not a timer.
+     */
+    cancel: async (): Promise<void> => {
+        try {
+            const nativeModule = getNativeModule();
+            if (nativeModule && typeof nativeModule.cancel === 'function') {
+                await nativeModule.cancel();
+            }
+        } catch {
+            // ignore
+        }
+    },
+
+    /**
      * Make a passkey. Shows the system sheet. Rejects with a PasskeyError.
      */
-    create: async (options: PasskeyCreationOptions): Promise<PasskeyRegistrationResponse> => {
-        validateCreationOptions(options);
+    create: async (
+        options: PasskeyCreationOptions,
+        settings: PasskeyCreateSettings = {},
+    ): Promise<PasskeyRegistrationResponse> => {
+        const authenticators = creationAuthenticators(options, settings);
+        validateCreationOptions(options, authenticators);
 
         const nativeModule = getNativeModule();
         if (!nativeModule) {
@@ -469,9 +713,9 @@ export const Passkey = {
 
         let result;
         try {
-            result = await nativeModule.create(JSON.stringify(options));
+            result = await nativeModule.create(creationRequest(options, authenticators), { authenticators });
         } catch (error) {
-            throw normalizeError(error);
+            throw normalizeError(error, 'create');
         }
         return parseResponse(result, ['clientDataJSON', 'attestationObject']);
     },
@@ -484,6 +728,10 @@ export const Passkey = {
         settings: PasskeyGetSettings = {},
     ): Promise<PasskeyAuthenticationResponse> => {
         validateRequestOptions(options);
+        const authenticators = settings?.authenticators ?? 'platform';
+        if (!AUTHENTICATORS.includes(authenticators)) {
+            throw invalid('authenticators is not platform, security-key or any');
+        }
 
         const nativeModule = getNativeModule();
         if (!nativeModule) {
@@ -492,12 +740,12 @@ export const Passkey = {
 
         let result;
         try {
-            result = await nativeModule.get(
-                JSON.stringify(options),
-                settings?.preferImmediatelyAvailableCredentials === true,
-            );
+            result = await nativeModule.get(JSON.stringify(options), {
+                authenticators,
+                preferImmediatelyAvailable: settings?.preferImmediatelyAvailableCredentials === true,
+            });
         } catch (error) {
-            throw normalizeError(error);
+            throw normalizeError(error, 'get');
         }
         return parseResponse(result, ['clientDataJSON', 'authenticatorData', 'signature']);
     },

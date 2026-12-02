@@ -85,10 +85,14 @@ class PasskeyTest: XCTestCase {
     XCTAssertEqual("rTest", options.userName)
     XCTAssertEqual("Test account", options.displayName)
     XCTAssertEqual(Data((0 ..< 16).map { UInt8($0) }), options.challenge)
+    XCTAssertEqual([-7, -257], options.algorithms)
     XCTAssertNil(options.userVerification)
+    XCTAssertNil(options.residentKey)
+    XCTAssertNil(options.attestation)
     XCTAssertEqual([], options.excludeCredentials)
     XCTAssertFalse(options.prfRequested)
     XCTAssertNil(options.prfEval)
+    XCTAssertNil(options.largeBlobSupport)
   }
 
   func testCreationOptionsWithAllParts() throws {
@@ -106,9 +110,72 @@ class PasskeyTest: XCTestCase {
       $0["attestation"] = "none"
     })
     XCTAssertEqual("required", options.userVerification)
-    XCTAssertEqual([Data([1, 2, 3]), Data([4, 5, 6])], options.excludeCredentials)
+    XCTAssertEqual("required", options.residentKey)
+    XCTAssertEqual("none", options.attestation)
+    XCTAssertEqual(
+      [
+        PasskeyDescriptor(id: Data([1, 2, 3]), transports: []),
+        PasskeyDescriptor(id: Data([4, 5, 6]), transports: ["internal"]),
+      ],
+      options.excludeCredentials
+    )
     XCTAssertTrue(options.prfRequested)
     XCTAssertEqual(PasskeyPrfValues(first: Data([1]), second: Data([2])), options.prfEval)
+  }
+
+  func testCreationAlgorithmsResidentKeyAndAttestation() throws {
+    // the algorithms of the public-key entries, in order; another type and a value that is not a number are left out
+    let algorithms = try PasskeyOptionsParser.creation(json: creationJson {
+      $0["pubKeyCredParams"] = [
+        ["type": "public-key", "alg": -8], ["type": "other", "alg": -7], ["type": "public-key", "alg": true],
+        ["type": "public-key", "alg": -7],
+      ]
+    }).algorithms
+    XCTAssertEqual([-8, -7], algorithms)
+    XCTAssertEqual([], try PasskeyOptionsParser.creation(json: creationJson {
+      $0["pubKeyCredParams"] = [["type": "public-key", "alg": true]]
+    }).algorithms)
+
+    // the older field requireResidentKey; residentKey wins when both are there
+    XCTAssertEqual("required", try PasskeyOptionsParser.creation(json: creationJson {
+      $0["authenticatorSelection"] = ["requireResidentKey": true]
+    }).residentKey)
+    XCTAssertNil(try PasskeyOptionsParser.creation(json: creationJson {
+      $0["authenticatorSelection"] = ["requireResidentKey": false]
+    }).residentKey)
+    XCTAssertEqual("discouraged", try PasskeyOptionsParser.creation(json: creationJson {
+      $0["authenticatorSelection"] = ["requireResidentKey": true, "residentKey": "discouraged"]
+    }).residentKey)
+
+    // values that are not known count as not given
+    let unknown = try PasskeyOptionsParser.creation(json: creationJson {
+      $0["attestation"] = "full"
+      $0["authenticatorSelection"] = ["residentKey": "always", "authenticatorAttachment": "cross-platform"]
+    })
+    XCTAssertNil(unknown.attestation)
+    XCTAssertNil(unknown.residentKey)
+    XCTAssertEqual("enterprise", try PasskeyOptionsParser.creation(json: creationJson { $0["attestation"] = "enterprise" }).attestation)
+  }
+
+  func testCreationLargeBlob() throws {
+    func support(_ largeBlob: Any) throws -> String? {
+      return try PasskeyOptionsParser.creation(json: creationJson { $0["extensions"] = ["largeBlob": largeBlob] }).largeBlobSupport
+    }
+    XCTAssertEqual("required", try support(["support": "required"]))
+    XCTAssertEqual("preferred", try support(["support": "preferred"]))
+    XCTAssertEqual("preferred", try support([:] as [String: Any]))
+    XCTAssertNil(try PasskeyOptionsParser.creation(json: creationJson { $0["extensions"] = ["prf": [:] as [String: Any]] }).largeBlobSupport)
+
+    let invalid: [(String, Any)] = [
+      ("a text", "required"),
+      ("support another value", ["support": "always"]),
+      ("support a number", ["support": 1]),
+      ("read in create", ["read": true]),
+      ("write in create", ["write": "AAEC"]),
+    ]
+    for (name, largeBlob) in invalid {
+      XCTAssertEqual(PasskeyErrorCode.invalidOptions, failure { try support(largeBlob) as Any }?.code, name)
+    }
   }
 
   func testCreationPrfSupportCheckOnly() throws {
@@ -166,33 +233,163 @@ class PasskeyTest: XCTestCase {
     }
   }
 
-  func testCreationNotSupported() {
-    let noEs256 = failure {
-      try PasskeyOptionsParser.creation(json: self.creationJson {
-        $0["pubKeyCredParams"] = [["type": "public-key", "alg": -257]]
-      })
-    }
-    XCTAssertEqual(PasskeyErrorCode.notSupported, noEs256?.code)
-
-    // true is not the number -7, and 1 is not either
-    let booleanAlg = failure {
-      try PasskeyOptionsParser.creation(json: self.creationJson {
-        $0["pubKeyCredParams"] = [["type": "public-key", "alg": true]]
-      })
-    }
-    XCTAssertEqual(PasskeyErrorCode.notSupported, booleanAlg?.code)
-
-    let crossPlatform = failure {
-      try PasskeyOptionsParser.creation(json: self.creationJson {
-        $0["authenticatorSelection"] = ["authenticatorAttachment": "cross-platform"]
-      })
-    }
-    XCTAssertEqual(PasskeyErrorCode.notSupported, crossPlatform?.code)
+  func testCreationWithoutPubKeyCredParamsIsEs256() throws {
+    XCTAssertEqual([-7], try PasskeyOptionsParser.creation(json: creationJson { $0["pubKeyCredParams"] = nil }).algorithms)
+    XCTAssertEqual([-7], try PasskeyOptionsParser.creation(json: creationJson { $0["pubKeyCredParams"] = [Any]() }).algorithms)
   }
 
-  func testCreationWithoutPubKeyCredParamsIsEs256() throws {
-    XCTAssertNoThrow(try PasskeyOptionsParser.creation(json: creationJson { $0["pubKeyCredParams"] = nil }))
-    XCTAssertNoThrow(try PasskeyOptionsParser.creation(json: creationJson { $0["pubKeyCredParams"] = [Any]() }))
+  /* which authenticator, and what it can do ==================================================================== */
+  func testAuthenticatorsSetting() {
+    XCTAssertEqual(PasskeyAuthenticators.platform, PasskeyAuthenticators.from(nil))
+    XCTAssertEqual(PasskeyAuthenticators.platform, PasskeyAuthenticators.from([:]))
+    XCTAssertEqual(PasskeyAuthenticators.platform, PasskeyAuthenticators.from(["authenticators": "platform"]))
+    XCTAssertEqual(PasskeyAuthenticators.securityKey, PasskeyAuthenticators.from(["authenticators": "security-key"]))
+    XCTAssertEqual(PasskeyAuthenticators.any, PasskeyAuthenticators.from(["authenticators": "any"]))
+    // a value this app version does not know, or another type: the default
+    XCTAssertEqual(PasskeyAuthenticators.platform, PasskeyAuthenticators.from(["authenticators": "hybrid"]))
+    XCTAssertEqual(PasskeyAuthenticators.platform, PasskeyAuthenticators.from(["authenticators": 2]))
+
+    XCTAssertTrue(PasskeyAuthenticators.platform.includesPlatform)
+    XCTAssertFalse(PasskeyAuthenticators.platform.includesSecurityKey)
+    XCTAssertFalse(PasskeyAuthenticators.securityKey.includesPlatform)
+    XCTAssertTrue(PasskeyAuthenticators.securityKey.includesSecurityKey)
+    XCTAssertTrue(PasskeyAuthenticators.any.includesPlatform)
+    XCTAssertTrue(PasskeyAuthenticators.any.includesSecurityKey)
+  }
+
+  func testWhichRequestsACreateMakes() throws {
+    let es256 = try PasskeyOptionsParser.creation(json: creationJson())
+    let eddsaOnly = try PasskeyOptionsParser.creation(json: creationJson {
+      $0["pubKeyCredParams"] = [["type": "public-key", "alg": -8]]
+    })
+    let none = try PasskeyOptionsParser.creation(json: creationJson {
+      $0["pubKeyCredParams"] = [["type": "other", "alg": -7]]
+    })
+
+    XCTAssertTrue(try PasskeyCapabilities.platformCanServe(es256, .platform))
+    XCTAssertTrue(try PasskeyCapabilities.platformCanServe(es256, .any))
+    XCTAssertFalse(try PasskeyCapabilities.platformCanServe(es256, .securityKey))
+    XCTAssertFalse(try PasskeyCapabilities.securityKeyCanServe(es256, .platform))
+    XCTAssertTrue(try PasskeyCapabilities.securityKeyCanServe(es256, .securityKey))
+    XCTAssertTrue(try PasskeyCapabilities.securityKeyCanServe(es256, .any))
+
+    // Apple platform passkeys are ES256 only: asked for alone it is NOT_SUPPORTED, with a security key the
+    // security key request stays
+    XCTAssertEqual(PasskeyErrorCode.notSupported, failure { try PasskeyCapabilities.platformCanServe(eddsaOnly, .platform) }?.code)
+    XCTAssertFalse(try PasskeyCapabilities.platformCanServe(eddsaOnly, .any))
+    XCTAssertTrue(try PasskeyCapabilities.securityKeyCanServe(eddsaOnly, .any))
+    XCTAssertTrue(try PasskeyCapabilities.securityKeyCanServe(eddsaOnly, .securityKey))
+
+    XCTAssertEqual(PasskeyErrorCode.notSupported, failure { try PasskeyCapabilities.securityKeyCanServe(none, .securityKey) }?.code)
+    XCTAssertEqual(PasskeyErrorCode.notSupported, failure { try PasskeyCapabilities.platformCanServe(none, .platform) }?.code)
+  }
+
+  func testExtensionsPerOsVersion() {
+    let ios16 = PasskeyCapabilities(platformPrf: false, platformLargeBlob: false, securityKeyPrf: false)
+    let ios17 = PasskeyCapabilities(platformPrf: false, platformLargeBlob: true, securityKeyPrf: false)
+    let ios18 = PasskeyCapabilities(platformPrf: true, platformLargeBlob: true, securityKeyPrf: false)
+    let ios264 = PasskeyCapabilities(platformPrf: true, platformLargeBlob: true, securityKeyPrf: true)
+
+    func code(_ os: PasskeyCapabilities, _ authenticators: PasskeyAuthenticators, prf: Bool = false, largeBlob: Bool = false) -> String? {
+      return failure { try os.check(authenticators: authenticators, prf: prf, largeBlob: largeBlob) }?.code
+    }
+
+    // no extension: every version, every kind
+    for os in [ios16, ios17, ios18, ios264] {
+      for authenticators in [PasskeyAuthenticators.platform, .securityKey, .any] {
+        XCTAssertNil(code(os, authenticators))
+      }
+    }
+
+    // PRF: platform from iOS 18, security key from iOS 26.4; "any" needs both
+    XCTAssertEqual(PasskeyErrorCode.prfNotSupported, code(ios16, .platform, prf: true))
+    XCTAssertEqual(PasskeyErrorCode.prfNotSupported, code(ios17, .platform, prf: true))
+    XCTAssertNil(code(ios18, .platform, prf: true))
+    XCTAssertEqual(PasskeyErrorCode.prfNotSupported, code(ios18, .securityKey, prf: true))
+    XCTAssertEqual(PasskeyErrorCode.prfNotSupported, code(ios18, .any, prf: true))
+    XCTAssertNil(code(ios264, .securityKey, prf: true))
+    XCTAssertNil(code(ios264, .any, prf: true))
+
+    // largeBlob: platform from iOS 17; never for a security key
+    XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios16, .platform, largeBlob: true))
+    XCTAssertNil(code(ios17, .platform, largeBlob: true))
+    XCTAssertNil(code(ios264, .platform, largeBlob: true))
+    XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios264, .securityKey, largeBlob: true))
+    XCTAssertEqual(PasskeyErrorCode.largeBlobNotSupported, code(ios264, .any, largeBlob: true))
+
+    // both asked: PRF is checked first
+    XCTAssertEqual(PasskeyErrorCode.prfNotSupported, code(ios17, .platform, prf: true, largeBlob: true))
+    XCTAssertNil(code(ios18, .platform, prf: true, largeBlob: true))
+  }
+
+  func testCapabilitiesOfThisOsVersion() {
+    let current = PasskeyCapabilities.current
+    if #available(iOS 17.0, *) { XCTAssertTrue(current.platformLargeBlob) } else { XCTAssertFalse(current.platformLargeBlob) }
+    if #available(iOS 18.0, *) { XCTAssertTrue(current.platformPrf) } else { XCTAssertFalse(current.platformPrf) }
+    if #available(iOS 26.4, *) { XCTAssertTrue(current.securityKeyPrf) } else { XCTAssertFalse(current.securityKeyPrf) }
+  }
+
+  func testSecurityKeyRequestValues() {
+    guard #available(iOS 16.0, *) else { return }
+    XCTAssertEqual([.usb, .nfc, .bluetooth], PasskeyRequests.transports(["usb", "nfc", "ble"]))
+    XCTAssertEqual([.nfc], PasskeyRequests.transports(["internal", "nfc", "hybrid"]))
+    // none that a security key has: all the transports of this device
+    XCTAssertEqual(ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor.Transport.allSupported, PasskeyRequests.transports([]))
+    XCTAssertEqual(ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor.Transport.allSupported, PasskeyRequests.transports(["internal"]))
+    XCTAssertEqual("usb", PasskeyRequests.transportName(.usb))
+    XCTAssertEqual("nfc", PasskeyRequests.transportName(.nfc))
+    XCTAssertEqual("ble", PasskeyRequests.transportName(.bluetooth))
+
+    XCTAssertEqual(.required, PasskeyRequests.userVerification("required"))
+    XCTAssertEqual(.discouraged, PasskeyRequests.userVerification("discouraged"))
+    XCTAssertNil(PasskeyRequests.userVerification(nil))
+    XCTAssertEqual(.required, PasskeyRequests.residentKey("required"))
+    XCTAssertEqual(.preferred, PasskeyRequests.residentKey("preferred"))
+    XCTAssertNil(PasskeyRequests.residentKey("always"))
+    XCTAssertEqual(.direct, PasskeyRequests.attestation("direct"))
+    XCTAssertEqual(.enterprise, PasskeyRequests.attestation("enterprise"))
+    XCTAssertEqual(ASAuthorizationPublicKeyCredentialAttestationKind.none, PasskeyRequests.attestation("none"))
+    XCTAssertNil(PasskeyRequests.attestation(nil))
+  }
+
+  func testRequestsCarryTheOptions() throws {
+    guard #available(iOS 16.0, *) else { return }
+    let creation = try PasskeyOptionsParser.creation(json: creationJson {
+      $0["pubKeyCredParams"] = [["type": "public-key", "alg": -7], ["type": "public-key", "alg": -8]]
+      $0["authenticatorSelection"] = ["residentKey": "required", "userVerification": "discouraged"]
+      $0["attestation"] = "direct"
+      $0["excludeCredentials"] = [["type": "public-key", "id": "AQID", "transports": ["nfc"]]]
+    })
+
+    let securityKey = PasskeyRequests.securityKeyRegistration(creation) as? ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest
+    XCTAssertEqual("xaman.app", securityKey?.relyingPartyIdentifier)
+    XCTAssertEqual(creation.challenge, securityKey?.challenge)
+    XCTAssertEqual(Data([1, 2, 3, 4]), securityKey?.userID)
+    XCTAssertEqual("rTest", securityKey?.name)
+    XCTAssertEqual("Test account", securityKey?.displayName)
+    XCTAssertEqual([-7, -8], securityKey?.credentialParameters.map { $0.algorithm.rawValue })
+    XCTAssertEqual(.required, securityKey?.residentKeyPreference)
+    XCTAssertEqual(.discouraged, securityKey?.userVerificationPreference)
+    XCTAssertEqual(.direct, securityKey?.attestationPreference)
+    XCTAssertEqual([Data([1, 2, 3])], securityKey?.excludedCredentials.map { $0.credentialID })
+    XCTAssertEqual([[.nfc]], securityKey?.excludedCredentials.map { $0.transports })
+
+    let platform = PasskeyRequests.platformRegistration(creation) as? ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest
+    XCTAssertEqual("xaman.app", platform?.relyingPartyIdentifier)
+    XCTAssertEqual("rTest", platform?.name)
+    XCTAssertEqual(.discouraged, platform?.userVerificationPreference)
+
+    let request = try PasskeyOptionsParser.request(json: requestJson {
+      $0["allowCredentials"] = [["type": "public-key", "id": "AQID", "transports": ["usb", "nfc"]]]
+      $0["userVerification"] = "required"
+    })
+    let securityKeyGet = PasskeyRequests.securityKeyAssertion(request) as? ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest
+    XCTAssertEqual(request.challenge, securityKeyGet?.challenge)
+    XCTAssertEqual([Data([1, 2, 3])], securityKeyGet?.allowedCredentials.map { $0.credentialID })
+    XCTAssertEqual([[.usb, .nfc]], securityKeyGet?.allowedCredentials.map { $0.transports })
+    XCTAssertEqual(.required, securityKeyGet?.userVerificationPreference)
+    let platformGet = PasskeyRequests.platformAssertion(request) as? ASAuthorizationPlatformPublicKeyCredentialAssertionRequest
+    XCTAssertEqual([Data([1, 2, 3])], platformGet?.allowedCredentials.map { $0.credentialID })
   }
 
   /* get options ==================================================================== */
@@ -205,6 +402,37 @@ class PasskeyTest: XCTestCase {
     XCTAssertFalse(options.prfRequested)
     XCTAssertNil(options.prfEval)
     XCTAssertEqual([:], options.prfEvalByCredential)
+    XCTAssertNil(options.largeBlob)
+  }
+
+  func testRequestLargeBlob() throws {
+    let one = [["type": "public-key", "id": "AQID"]]
+    func operation(_ largeBlob: Any, allow: Any? = nil) throws -> PasskeyLargeBlobOperation? {
+      return try PasskeyOptionsParser.request(json: requestJson {
+        $0["allowCredentials"] = allow
+        $0["extensions"] = ["largeBlob": largeBlob]
+      }).largeBlob
+    }
+    XCTAssertEqual(.read, try operation(["read": true]))
+    XCTAssertNil(try operation(["read": false]))
+    XCTAssertNil(try operation([:] as [String: Any]))
+    XCTAssertEqual(.write(Data([0, 1, 2])), try operation(["write": "AAEC"], allow: one))
+    XCTAssertEqual(.write(Data([0, 1, 2])), try operation(["write": "AAEC", "read": false], allow: one))
+
+    let invalid: [(String, Any, Any?)] = [
+      ("a list", ["read"], nil),
+      ("support in get", ["support": "required"], nil),
+      ("read a text", ["read": "yes"], nil),
+      ("read a number", ["read": 1], nil),
+      ("read and write", ["read": true, "write": "AAEC"], one),
+      ("write not base64url", ["write": "a+b/"], one),
+      ("write a number", ["write": 12], one),
+      ("write without allowCredentials", ["write": "AAEC"], nil),
+      ("write with two credentials", ["write": "AAEC"], one + [["type": "public-key", "id": "BAUG"]]),
+    ]
+    for (name, largeBlob, allow) in invalid {
+      XCTAssertEqual(PasskeyErrorCode.invalidOptions, failure { try operation(largeBlob, allow: allow) as Any }?.code, name)
+    }
   }
 
   func testRequestOptionsWithAllParts() throws {
@@ -218,7 +446,7 @@ class PasskeyTest: XCTestCase {
         ],
       ]
     })
-    XCTAssertEqual([Data([1, 2, 3]), Data([4, 5, 6])], options.allowCredentials)
+    XCTAssertEqual([Data([1, 2, 3]), Data([4, 5, 6])], options.allowCredentials.map { $0.id })
     XCTAssertEqual("discouraged", options.userVerification)
     XCTAssertTrue(options.prfRequested)
     XCTAssertEqual(PasskeyPrfValues(first: Data([1]), second: nil), options.prfEval)
@@ -266,6 +494,11 @@ class PasskeyTest: XCTestCase {
         "Application with identifier LK5BBJNJZ6.com.xrpllabs.xumm is not associated with domain xaman.app",
         PasskeyErrorCode.domainNotAssociated
       ),
+      (
+        1004,
+        "The operation couldn’t be completed. Unable to verify webcredentials association of LK5BBJNJZ6.com.xrpllabs.xumm with domain xaman.app. Please try again in a few seconds.",
+        PasskeyErrorCode.domainCheckPending
+      ),
       (1004, "The operation couldn’t be completed.", PasskeyErrorCode.failed),
       (1006, "", PasskeyErrorCode.credentialExcluded),
       (1010, "", PasskeyErrorCode.notConfigured),
@@ -280,11 +513,71 @@ class PasskeyTest: XCTestCase {
     }
   }
 
+  // "No passkey" comes in the language of the device; a user who closes the sheet gives no failure reason.
+  // These are the answers of iOS 26.5 on a simulator in Dutch.
+  func testNoCredentialDoesNotDependOnTheLanguage() {
+    func code(_ text: String, reason: Bool, get: Bool) -> String {
+      return PasskeyErrorMapper.code(domain: authorizationDomain, code: 1001, text: text, hasFailureReason: reason, isAssertion: get)
+    }
+    let dutch = "The operation couldn’t be completed. Geen inloggegevens beschikbaar. Geen inloggegevens beschikbaar."
+    let closed = "The operation couldn’t be completed. (com.apple.AuthenticationServices.AuthorizationError error 1001.)"
+    XCTAssertEqual(PasskeyErrorCode.noCredential, code(dutch, reason: true, get: true))
+    XCTAssertEqual(PasskeyErrorCode.cancelled, code(closed, reason: false, get: true))
+    XCTAssertEqual(PasskeyErrorCode.cancelled, code(closed, reason: false, get: false))
+    // a create has no "no passkey": a failure reason there stays a cancel
+    XCTAssertEqual(PasskeyErrorCode.cancelled, code(dutch, reason: true, get: false))
+    // the English text still counts, with or without the other facts
+    XCTAssertEqual(PasskeyErrorCode.noCredential, code("No credentials available for login.", reason: false, get: false))
+    // only for 1001
+    XCTAssertEqual(
+      PasskeyErrorCode.failed,
+      PasskeyErrorMapper.code(domain: authorizationDomain, code: 1004, text: dutch, hasFailureReason: true, isAssertion: true)
+    )
+  }
+
   func testErrorMappingOfAnotherDomainIsFailed() {
     XCTAssertEqual(
       PasskeyErrorCode.failed,
       PasskeyErrorMapper.code(domain: "NSCocoaErrorDomain", code: 1001, text: "No credentials available for login.")
     )
+  }
+
+  func testRawErrorValuesForJs() {
+    let underlying = NSError(domain: "UnderlyingDomain", code: 12, userInfo: [
+      NSLocalizedDescriptionKey: "underlying description",
+      NSLocalizedFailureReasonErrorKey: "underlying reason",
+    ])
+    let error = NSError(domain: authorizationDomain, code: 1004, userInfo: [
+      NSLocalizedDescriptionKey: "The operation couldn’t be completed.",
+      NSLocalizedFailureReasonErrorKey: "Application with identifier A is not associated with domain xaman.app",
+      NSUnderlyingErrorKey: underlying,
+    ])
+    let raw = PasskeyErrorMapper.raw(error)
+    XCTAssertEqual("ios", raw["platform"] as? String)
+    XCTAssertEqual(authorizationDomain, raw["domain"] as? String)
+    XCTAssertEqual(1004, raw["code"] as? Int)
+    XCTAssertEqual("The operation couldn’t be completed.", raw["description"] as? String)
+    XCTAssertEqual("Application with identifier A is not associated with domain xaman.app", raw["failureReason"] as? String)
+    let rawUnderlying = raw["underlying"] as? [String: Any]
+    XCTAssertEqual("UnderlyingDomain", rawUnderlying?["domain"] as? String)
+    XCTAssertEqual(12, rawUnderlying?["code"] as? Int)
+    XCTAssertEqual("underlying description", rawUnderlying?["description"] as? String)
+    XCTAssertEqual("underlying reason", rawUnderlying?["failureReason"] as? String)
+    // JSON values only: React Native passes it to JS as it is
+    XCTAssertTrue(JSONSerialization.isValidJSONObject(raw))
+
+    // the mapping reads the same texts
+    XCTAssertEqual(PasskeyErrorCode.domainNotAssociated, PasskeyErrorMapper.code(domain: error.domain, code: error.code, text: PasskeyErrorMapper.text(error)))
+    let inUnderlying = NSError(domain: authorizationDomain, code: 1001, userInfo: [
+      NSUnderlyingErrorKey: NSError(domain: "U", code: 1, userInfo: [NSLocalizedFailureReasonErrorKey: "No credentials available for login."]),
+    ])
+    XCTAssertEqual(PasskeyErrorCode.noCredential, PasskeyErrorMapper.code(domain: inUnderlying.domain, code: inUnderlying.code, text: PasskeyErrorMapper.text(inUnderlying)))
+
+    // without a failure reason and an underlying error the keys are not there
+    let plain = PasskeyErrorMapper.raw(NSError(domain: "D", code: 7, userInfo: nil))
+    XCTAssertNil(plain["failureReason"])
+    XCTAssertNil(plain["underlying"])
+    XCTAssertEqual(7, plain["code"] as? Int)
   }
 
   func testErrorDomainIsTheSystemOne() {
@@ -307,8 +600,8 @@ class PasskeyTest: XCTestCase {
       clientDataJSON: Data("{}".utf8),
       attestationObject: Data([1, 2, 3]),
       attachment: "platform",
-      prfEnabled: nil,
-      prfResults: nil
+      transports: ["internal", "hybrid"],
+      extensions: PasskeyExtensionResults()
     ))
     XCTAssertEqual("-_-_", result["id"] as? String)
     XCTAssertEqual("-_-_", result["rawId"] as? String)
@@ -321,24 +614,52 @@ class PasskeyTest: XCTestCase {
     XCTAssertEqual(0, (result["clientExtensionResults"] as? [String: Any])?.count)
   }
 
-  func testRegistrationResponseWithPrf() {
-    let enabledOnly = json(PasskeyResponseBuilder.registration(
-      credentialId: Data([1]), clientDataJSON: Data([2]), attestationObject: Data([3]), attachment: nil,
-      prfEnabled: true, prfResults: nil
+  func testRegistrationResponseOfASecurityKey() {
+    let result = json(PasskeyResponseBuilder.registration(
+      credentialId: Data([1]), clientDataJSON: Data([2]), attestationObject: Data([3]),
+      attachment: "cross-platform", transports: ["nfc", "usb"], extensions: PasskeyExtensionResults()
     ))
-    XCTAssertNil(enabledOnly["authenticatorAttachment"])
-    let prf = (enabledOnly["clientExtensionResults"] as? [String: Any])?["prf"] as? [String: Any]
-    XCTAssertEqual(true, prf?["enabled"] as? Bool)
-    XCTAssertNil(prf?["results"])
+    XCTAssertEqual("cross-platform", result["authenticatorAttachment"] as? String)
+    XCTAssertEqual(["nfc", "usb"], (result["response"] as? [String: Any])?["transports"] as? [String])
 
-    let withResults = json(PasskeyResponseBuilder.registration(
-      credentialId: Data([1]), clientDataJSON: Data([2]), attestationObject: Data([3]), attachment: nil,
-      prfEnabled: true, prfResults: PasskeyPrfValues(first: Data([0xFF]), second: Data([0xFE]))
+    // transports not known (below iOS 17.5): the key is not there
+    let unknown = json(PasskeyResponseBuilder.registration(
+      credentialId: Data([1]), clientDataJSON: Data([2]), attestationObject: Data([3]),
+      attachment: "cross-platform", transports: [], extensions: PasskeyExtensionResults()
     ))
-    let results = ((withResults["clientExtensionResults"] as? [String: Any])?["prf"] as? [String: Any])?["results"]
-      as? [String: Any]
-    XCTAssertEqual("_w", results?["first"] as? String)
-    XCTAssertEqual("_g", results?["second"] as? String)
+    XCTAssertNil((unknown["response"] as? [String: Any])?["transports"])
+  }
+
+  func extensions(_ change: (inout PasskeyExtensionResults) -> Void) -> PasskeyExtensionResults {
+    var results = PasskeyExtensionResults()
+    change(&results)
+    return results
+  }
+
+  func testRegistrationResponseWithExtensions() {
+    func results(_ extensions: PasskeyExtensionResults) -> [String: Any]? {
+      return json(PasskeyResponseBuilder.registration(
+        credentialId: Data([1]), clientDataJSON: Data([2]), attestationObject: Data([3]), attachment: nil,
+        transports: [], extensions: extensions
+      ))["clientExtensionResults"] as? [String: Any]
+    }
+
+    let enabledOnly = results(extensions { $0.prfEnabled = true })?["prf"] as? [String: Any]
+    XCTAssertEqual(true, enabledOnly?["enabled"] as? Bool)
+    XCTAssertNil(enabledOnly?["results"])
+
+    let withResults = results(extensions {
+      $0.prfEnabled = true
+      $0.prfResults = PasskeyPrfValues(first: Data([0xFF]), second: Data([0xFE]))
+    })
+    let prfResults = (withResults?["prf"] as? [String: Any])?["results"] as? [String: Any]
+    XCTAssertEqual("_w", prfResults?["first"] as? String)
+    XCTAssertEqual("_g", prfResults?["second"] as? String)
+    XCTAssertNil(withResults?["largeBlob"])
+
+    XCTAssertEqual(true, (results(extensions { $0.largeBlobSupported = true })?["largeBlob"] as? [String: Any])?["supported"] as? Bool)
+    XCTAssertEqual(false, (results(extensions { $0.largeBlobSupported = false })?["largeBlob"] as? [String: Any])?["supported"] as? Bool)
+    XCTAssertNil(results(extensions { $0.largeBlobSupported = true })?["prf"])
   }
 
   func testAssertionResponse() {
@@ -349,7 +670,7 @@ class PasskeyTest: XCTestCase {
       signature: Data([7, 8, 9]),
       userHandle: Data([1, 2, 3, 4]),
       attachment: "platform",
-      prfResults: PasskeyPrfValues(first: Data([0xFF]), second: nil)
+      extensions: extensions { $0.prfResults = PasskeyPrfValues(first: Data([0xFF]), second: nil) }
     ))
     XCTAssertEqual("AQID", result["id"] as? String)
     XCTAssertEqual("AQID", result["rawId"] as? String)
@@ -365,13 +686,37 @@ class PasskeyTest: XCTestCase {
     XCTAssertNil((prf?["results"] as? [String: Any])?["second"])
   }
 
-  func testAssertionResponseWithoutUserHandleAndPrf() {
+  func testAssertionResponseWithoutUserHandleAndExtensions() {
     let result = json(PasskeyResponseBuilder.assertion(
       credentialId: Data([1]), clientDataJSON: Data([2]), authenticatorData: Data([3]), signature: Data([4]),
-      userHandle: nil, attachment: nil, prfResults: nil
+      userHandle: nil, attachment: nil, extensions: PasskeyExtensionResults()
     ))
     XCTAssertNil((result["response"] as? [String: Any])?["userHandle"])
     XCTAssertEqual(0, (result["clientExtensionResults"] as? [String: Any])?.count)
+  }
+
+  func testAssertionResponseWithLargeBlob() {
+    func largeBlob(_ extensions: PasskeyExtensionResults) -> [String: Any]? {
+      return (json(PasskeyResponseBuilder.assertion(
+        credentialId: Data([1]), clientDataJSON: Data([2]), authenticatorData: Data([3]), signature: Data([4]),
+        userHandle: nil, attachment: "platform", extensions: extensions
+      ))["clientExtensionResults"] as? [String: Any])?["largeBlob"] as? [String: Any]
+    }
+    // read: the blob
+    let read = largeBlob(extensions {
+      $0.largeBlobRead = true
+      $0.largeBlob = Data([0, 1, 2])
+    })
+    XCTAssertEqual("AAEC", read?["blob"] as? String)
+    XCTAssertNil(read?["written"])
+    // read of a passkey without a blob: the object is there, the blob is not
+    let empty = largeBlob(extensions { $0.largeBlobRead = true })
+    XCTAssertEqual(0, empty?.count)
+    // write
+    XCTAssertEqual(true, largeBlob(extensions { $0.largeBlobWritten = true })?["written"] as? Bool)
+    XCTAssertEqual(false, largeBlob(extensions { $0.largeBlobWritten = false })?["written"] as? Bool)
+    // not asked: no object
+    XCTAssertNil(largeBlob(PasskeyExtensionResults()))
   }
 
   /* entry points ==================================================================== */
@@ -386,29 +731,64 @@ class PasskeyTest: XCTestCase {
     } else {
       XCTAssertFalse(Passkey.isPrfSupported())
     }
+    if #available(iOS 17.0, *) {
+      XCTAssertTrue(Passkey.isLargeBlobSupported())
+    } else {
+      XCTAssertFalse(Passkey.isLargeBlobSupported())
+    }
   }
 
-  func testInvalidOptionsEndBeforeTheSystemSheet() {
-    let createDone = expectation(description: "create")
-    Passkey.create("{") { response, code, _ in
-      XCTAssertNil(response)
-      if #available(iOS 16.0, *) {
-        XCTAssertEqual(PasskeyErrorCode.invalidOptions, code)
-      } else {
-        XCTAssertEqual(PasskeyErrorCode.notSupported, code)
+  func testCancelWithNothingOpenDoesNothing() {
+    Passkey.cancel()
+    let done = expectation(description: "main queue")
+    DispatchQueue.main.async { done.fulfill() }
+    wait(for: [done], timeout: 5)
+  }
+
+  // every one of these ends before the system sheet: the completion comes at once, with no raw system error
+  func testRequestsThatEndBeforeTheSystemSheet() {
+    var supported = false
+    if #available(iOS 16.0, *) { supported = true }
+    let largeBlob: [String: Any] = ["extensions": ["largeBlob": ["support": "required"]]]
+
+    let creates: [(String, String, [String: Any]?, String)] = [
+      ("not JSON", "{", nil, PasskeyErrorCode.invalidOptions),
+      ("no ES256 for a platform passkey", creationJson { $0["pubKeyCredParams"] = [["type": "public-key", "alg": -8]] },
+       ["authenticators": "platform"], PasskeyErrorCode.notSupported),
+      ("no algorithm for a security key", creationJson { $0["pubKeyCredParams"] = [["type": "other", "alg": -7]] },
+       ["authenticators": "security-key"], PasskeyErrorCode.notSupported),
+      ("largeBlob on a security key", creationJson { $0.merge(largeBlob) { $1 } },
+       ["authenticators": "security-key"], PasskeyErrorCode.largeBlobNotSupported),
+      ("largeBlob with both kinds", creationJson { $0.merge(largeBlob) { $1 } },
+       ["authenticators": "any"], PasskeyErrorCode.largeBlobNotSupported),
+    ]
+    var waits: [XCTestExpectation] = []
+    for (name, json, settings, expected) in creates {
+      let done = expectation(description: name)
+      waits.append(done)
+      Passkey.create(json, settings: settings) { response, code, _, native in
+        XCTAssertNil(response, name)
+        XCTAssertNil(native, name)
+        XCTAssertEqual(supported ? expected : PasskeyErrorCode.notSupported, code, name)
+        done.fulfill()
       }
-      createDone.fulfill()
     }
-    let getDone = expectation(description: "get")
-    Passkey.get("{}", preferImmediatelyAvailable: false) { response, code, _ in
-      XCTAssertNil(response)
-      if #available(iOS 16.0, *) {
-        XCTAssertEqual(PasskeyErrorCode.invalidOptions, code)
-      } else {
-        XCTAssertEqual(PasskeyErrorCode.notSupported, code)
+
+    let gets: [(String, String, [String: Any]?, String)] = [
+      ("no rpId", "{}", nil, PasskeyErrorCode.invalidOptions),
+      ("largeBlob on a security key", requestJson { $0["extensions"] = ["largeBlob": ["read": true]] },
+       ["authenticators": "security-key"], PasskeyErrorCode.largeBlobNotSupported),
+    ]
+    for (name, json, settings, expected) in gets {
+      let done = expectation(description: name)
+      waits.append(done)
+      Passkey.get(json, settings: settings) { response, code, _, native in
+        XCTAssertNil(response, name)
+        XCTAssertNil(native, name)
+        XCTAssertEqual(supported ? expected : PasskeyErrorCode.notSupported, code, name)
+        done.fulfill()
       }
-      getDone.fulfill()
     }
-    wait(for: [createDone, getDone], timeout: 5)
+    wait(for: waits, timeout: 5)
   }
 }

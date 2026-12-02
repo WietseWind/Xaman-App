@@ -67,8 +67,12 @@ ReactNative.NativeModules.DeviceUtilsModule = {
 ReactNative.NativeModules.PasskeyModule = {
     isSupported: jest.fn(() => Promise.resolve(false)),
     isPrfSupported: jest.fn(() => Promise.resolve(false)),
-    create: jest.fn((requestJson: string) => Promise.reject(Object.assign(new Error('NOT_SUPPORTED'), { code: 'NOT_SUPPORTED' }))),
-    get: jest.fn((requestJson: string, preferImmediatelyAvailable: boolean) =>
+    isLargeBlobSupported: jest.fn(() => Promise.resolve(false)),
+    cancel: jest.fn(() => Promise.resolve()),
+    create: jest.fn((requestJson: string, settings: any) =>
+        Promise.reject(Object.assign(new Error('NOT_SUPPORTED'), { code: 'NOT_SUPPORTED' })),
+    ),
+    get: jest.fn((requestJson: string, settings: any) =>
         Promise.reject(Object.assign(new Error('NOT_SUPPORTED'), { code: 'NOT_SUPPORTED' })),
     ),
 };

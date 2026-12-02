@@ -14,9 +14,12 @@ public final class PasskeyErrors {
     public static final String NOT_SUPPORTED = "NOT_SUPPORTED";
     public static final String NOT_CONFIGURED = "NOT_CONFIGURED";
     public static final String DOMAIN_NOT_ASSOCIATED = "DOMAIN_NOT_ASSOCIATED";
+    // iOS only today: the system has not checked the association yet
+    public static final String DOMAIN_CHECK_PENDING = "DOMAIN_CHECK_PENDING";
     public static final String INVALID_OPTIONS = "INVALID_OPTIONS";
     public static final String CREDENTIAL_EXCLUDED = "CREDENTIAL_EXCLUDED";
     public static final String PRF_NOT_SUPPORTED = "PRF_NOT_SUPPORTED";
+    public static final String LARGE_BLOB_NOT_SUPPORTED = "LARGE_BLOB_NOT_SUPPORTED";
     public static final String IN_PROGRESS = "IN_PROGRESS";
     public static final String FAILED = "FAILED";
 

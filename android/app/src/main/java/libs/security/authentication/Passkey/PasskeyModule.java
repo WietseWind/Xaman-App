@@ -3,6 +3,7 @@ package libs.security.authentication.Passkey;
 import android.app.Activity;
 import android.content.Context;
 import android.os.Build;
+import android.os.CancellationSignal;
 
 import androidx.annotation.NonNull;
 import androidx.credentials.CreateCredentialResponse;
@@ -18,11 +19,15 @@ import androidx.credentials.PublicKeyCredential;
 import androidx.credentials.exceptions.CreateCredentialException;
 import androidx.credentials.exceptions.GetCredentialException;
 
+import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.Promise;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
+import com.facebook.react.bridge.ReadableMap;
+import com.facebook.react.bridge.ReadableType;
 import com.facebook.react.bridge.UiThreadUtil;
+import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.module.annotations.ReactModule;
 import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GoogleApiAvailability;
@@ -31,8 +36,15 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Passkeys for JS: isSupported, isPrfSupported, create, get (docs/passkeys.md). WebAuthn JSON in and out, through
- * Credential Manager. The constructor only keeps the context: nothing else runs until JS calls a method.
+ * Passkeys for JS: isSupported, isPrfSupported, isLargeBlobSupported, create, get, cancel (docs/passkeys.md).
+ * WebAuthn JSON in and out, through Credential Manager. The constructor only keeps the context: nothing else runs until JS
+ * calls a method.
+ *
+ * The passkey provider reads the whole request (also the extensions and authenticatorAttachment) and decides what
+ * it can do: this module passes the JSON on and the answer back, unchanged.
+ *
+ * A rejection has the error value as its code. When Credential Manager gave the error, its raw values are in
+ * userInfo ({ platform: "android", type, message }), so that JS can correct the error value.
  *
  * Only the callback methods of Credential Manager (createCredentialAsync, getCredentialAsync) are used. Its suspend
  * methods need a newer kotlinx-coroutines than the 1.5.2 this app pins for the Tangem SDK.
@@ -49,7 +61,47 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
 
     private final ReactApplicationContext reactContext;
     private final Executor callbackExecutor = UiThreadUtil::runOnUiThread;
+    // the open request: one at a time
     private final AtomicBoolean busy = new AtomicBoolean(false);
+    private volatile Pending pending;
+
+    /** The promise of the open request: settled once, by the answer of Credential Manager or by cancel(). */
+    private final class Pending {
+        final Promise promise;
+        final CancellationSignal signal = new CancellationSignal();
+        private final AtomicBoolean settled = new AtomicBoolean(false);
+
+        Pending(Promise promise) {
+            this.promise = promise;
+        }
+
+        private boolean settle() {
+            if (!settled.compareAndSet(false, true)) {
+                return false;
+            }
+            if (pending == this) {
+                pending = null;
+            }
+            busy.set(false);
+            return true;
+        }
+
+        void resolve(String response) {
+            if (settle()) {
+                promise.resolve(response);
+            }
+        }
+
+        void reject(String code, String message, WritableMap raw) {
+            if (settle()) {
+                if (raw != null) {
+                    promise.reject(code, message, raw);
+                } else {
+                    promise.reject(code, message);
+                }
+            }
+        }
+    }
 
     public PasskeyModule(ReactApplicationContext reactContext) {
         super(reactContext);
@@ -91,16 +143,28 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
         promise.resolve(supported());
     }
 
+    /**
+     * As for PRF: the passkey provider decides. The answer is clientExtensionResults.largeBlob of the result.
+     */
     @ReactMethod
-    public void create(String requestJson, Promise promise) {
+    public void isLargeBlobSupported(Promise promise) {
+        promise.resolve(supported());
+    }
+
+    /**
+     * settings: not used on Android. Which authenticator makes the passkey follows from the request itself
+     * (authenticatorSelection.authenticatorAttachment), which the JS wrapper sets.
+     */
+    @ReactMethod
+    public void create(String requestJson, ReadableMap settings, Promise promise) {
         if (!supported()) {
             promise.reject(PasskeyErrors.NOT_SUPPORTED, "Passkeys need Android 9 or later with a passkey provider");
             return;
         }
 
-        final CreatePublicKeyCredentialRequest request;
+        final CreatePublicKeyCredentialRequest create;
         try {
-            request = new CreatePublicKeyCredentialRequest(requestJson == null ? "" : requestJson);
+            create = new CreatePublicKeyCredentialRequest(requestJson == null ? "" : requestJson);
         } catch (Throwable e) {
             promise.reject(PasskeyErrors.INVALID_OPTIONS, "The options are not a JSON object");
             return;
@@ -116,47 +180,58 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
             return;
         }
 
+        final Pending request = new Pending(promise);
+        pending = request;
         try {
             CredentialManager.create(reactContext).createCredentialAsync(
                     activity,
-                    request,
-                    null,
+                    create,
+                    request.signal,
                     callbackExecutor,
                     new CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException>() {
                         @Override
                         public void onResult(CreateCredentialResponse response) {
-                            busy.set(false);
                             if (response instanceof CreatePublicKeyCredentialResponse) {
-                                promise.resolve(
+                                request.resolve(
                                         ((CreatePublicKeyCredentialResponse) response).getRegistrationResponseJson());
                             } else {
-                                promise.reject(PasskeyErrors.FAILED, "The provider gave another kind of credential");
+                                request.reject(PasskeyErrors.FAILED, "The provider gave another kind of credential", null);
                             }
                         }
 
                         @Override
                         public void onError(@NonNull CreateCredentialException e) {
-                            busy.set(false);
-                            promise.reject(PasskeyErrors.fromError(e.getType(), e.getMessage()), describe(e.getType(), e));
+                            request.reject(
+                                    PasskeyErrors.fromError(e.getType(), e.getMessage()),
+                                    describe(e.getType(), e),
+                                    raw(e.getType(), e.getMessage()));
                         }
                     }
             );
         } catch (Throwable e) {
-            busy.set(false);
-            promise.reject(PasskeyErrors.FAILED, describe(null, e));
+            request.reject(PasskeyErrors.FAILED, describe(null, e), null);
         }
     }
 
+    /**
+     * settings: { preferImmediatelyAvailable: boolean }. "authenticators" is not used on Android: the sheet of the
+     * provider offers what the provider has.
+     */
     @ReactMethod
-    public void get(String requestJson, boolean preferImmediatelyAvailable, Promise promise) {
+    public void get(String requestJson, ReadableMap settings, Promise promise) {
+        final boolean preferImmediatelyAvailable = settings != null
+                && settings.hasKey("preferImmediatelyAvailable")
+                && settings.getType("preferImmediatelyAvailable") == ReadableType.Boolean
+                && settings.getBoolean("preferImmediatelyAvailable");
+
         if (!supported()) {
             promise.reject(PasskeyErrors.NOT_SUPPORTED, "Passkeys need Android 9 or later with a passkey provider");
             return;
         }
 
-        final GetCredentialRequest request;
+        final GetCredentialRequest get;
         try {
-            request = new GetCredentialRequest.Builder()
+            get = new GetCredentialRequest.Builder()
                     .addCredentialOption(new GetPublicKeyCredentialOption(requestJson == null ? "" : requestJson))
                     .setPreferImmediatelyAvailableCredentials(preferImmediatelyAvailable)
                     .build();
@@ -175,35 +250,64 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
             return;
         }
 
+        final Pending request = new Pending(promise);
+        pending = request;
         try {
             CredentialManager.create(reactContext).getCredentialAsync(
                     (Context) activity,
-                    request,
-                    null,
+                    get,
+                    request.signal,
                     callbackExecutor,
                     new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
                         @Override
                         public void onResult(GetCredentialResponse response) {
-                            busy.set(false);
                             Credential credential = response.getCredential();
                             if (credential instanceof PublicKeyCredential) {
-                                promise.resolve(((PublicKeyCredential) credential).getAuthenticationResponseJson());
+                                request.resolve(((PublicKeyCredential) credential).getAuthenticationResponseJson());
                             } else {
-                                promise.reject(PasskeyErrors.FAILED, "The provider gave another kind of credential");
+                                request.reject(PasskeyErrors.FAILED, "The provider gave another kind of credential", null);
                             }
                         }
 
                         @Override
                         public void onError(@NonNull GetCredentialException e) {
-                            busy.set(false);
-                            promise.reject(PasskeyErrors.fromError(e.getType(), e.getMessage()), describe(e.getType(), e));
+                            request.reject(
+                                    PasskeyErrors.fromError(e.getType(), e.getMessage()),
+                                    describe(e.getType(), e),
+                                    raw(e.getType(), e.getMessage()));
                         }
                     }
             );
         } catch (Throwable e) {
-            busy.set(false);
-            promise.reject(PasskeyErrors.FAILED, describe(null, e));
+            request.reject(PasskeyErrors.FAILED, describe(null, e), null);
         }
+    }
+
+    /**
+     * Close the system sheet of an open create or get; that call ends with CANCELLED. Nothing open: no effect.
+     */
+    @ReactMethod
+    public void cancel(Promise promise) {
+        final Pending request = pending;
+        if (request != null) {
+            try {
+                request.signal.cancel();
+            } catch (Throwable e) {
+                // the request is settled below in any case
+            }
+            request.reject(PasskeyErrors.CANCELLED, "Cancelled by the app", null);
+        }
+        promise.resolve(null);
+    }
+
+    private static WritableMap raw(String type, CharSequence message) {
+        WritableMap map = Arguments.createMap();
+        map.putString("platform", "android");
+        map.putString("type", type);
+        if (message != null) {
+            map.putString("message", message.toString());
+        }
+        return map;
     }
 
     private static String describe(String type, Throwable e) {
