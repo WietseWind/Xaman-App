@@ -90,8 +90,6 @@
 	<string>Enabling camera access allows you to use your camera to scan Sign Request QR-codes.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Enabling Face ID allows you quick and secure access to your account.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Enabling microphone access allows an xApp that you opened to use your microphone when you approve it, for example for video identification.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Enabling access to your Photo Library allows you to store your account QR code for offline use.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
