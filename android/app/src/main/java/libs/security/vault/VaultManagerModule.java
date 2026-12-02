@@ -584,19 +584,15 @@ public class VaultManagerModule extends ReactContextBaseJavaModule {
     }
 
     /*
-     * The entries first: when that write fails the wipe fails, as it does for the vault entries.
-     * The Keystore keys after that, best effort: a device whose Keystore is lost must still be able to wipe.
+     * Never throws: a problem with the store must not stop the wipe of the vaults or the steps of the wipe that
+     * come after it (wipeLocalDatastore). When something of the store is left, the next call of the store
+     * tries again first, and storeGetInfo reports it (clearPending).
      */
     private void clearVaultStore() {
         try {
-            VaultStoreAndroid.clearEntries(getReactApplicationContext());
-        } catch (Exception error) {
-            throw new IllegalStateException("Unable to clear the vault store", error);
-        }
-        try {
-            VaultStoreAndroid.deleteAllKeys();
-        } catch (Exception ignored) {
-            // no entry is left; a key without an entry holds no data
+            VaultStoreAndroid.clearAll(getReactApplicationContext());
+        } catch (Throwable ignored) {
+            // clearAll catches its own failures; this is for an error outside it (no context)
         }
     }
 

@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties;
 import android.security.keystore.UserNotAuthenticatedException;
 import android.util.Base64;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.KeyPairGenerator;
@@ -38,11 +39,11 @@ import libs.security.vault.storage.cipherStorage.CipherStorageKeystoreAesGcm;
  * Entries: the preferences file XAMAN_VAULT_STORE. The vault entries are in another file (RN_KEYCHAIN), which
  * this class never opens.
  *
- * Keys: one Android Keystore key for each item.
+ * Keys: one Android Keystore key for each write of an item (a "generation", see VaultStoreCore).
  * - An item without authentication: the cipher storage of the vaults (CipherStorageKeystoreAesGcm: AES-256-GCM,
- *   StrongBox when the device has it), with the alias app.xaman.vaultstore.item.NAME. The class is used as it
- *   is: the vault code is not changed.
- * - An item with authentication: an RSA-2048 key (alias app.xaman.vaultstore.auth.NAME) that can only decrypt
+ *   StrongBox when the device has it), with the alias app.xaman.vaultstore.item.NAME#GENERATION. The class is
+ *   used as it is: the vault code is not changed. That class writes a log line when a Keystore operation fails.
+ * - An item with authentication: an RSA-2048 key (alias app.xaman.vaultstore.auth.NAME#GENERATION) that can only decrypt
  *   for AUTH_VALIDITY_SECONDS after a device authentication (biometrics or the device credential). It wraps a
  *   one-time AES-256-GCM key. A write needs the public key only, so that only a read asks for authentication.
  *
@@ -103,56 +104,134 @@ public final class VaultStoreAndroid {
         while (all.hasMoreElements()) {
             aliases.add(all.nextElement());
         }
+        Exception first = null;
         for (String alias : aliases) {
             if (alias.startsWith(ITEM_ALIAS_PREFIX) || alias.startsWith(AUTH_ALIAS_PREFIX) || alias.startsWith(KEY_ALIAS_PREFIX)) {
-                keyStore.deleteEntry(alias);
+                try {
+                    keyStore.deleteEntry(alias);
+                } catch (Exception error) {
+                    // go on with the other keys
+                    if (first == null) {
+                        first = error;
+                    }
+                }
             }
+        }
+        if (first != null) {
+            throw first;
         }
     }
 
-    /** Removes every entry of the store. Part of the wipe of the app, before deleteAllKeys. */
+    private static File preferencesFile(Context context, String suffix) {
+        return new File(new File(context.getApplicationInfo().dataDir, "shared_prefs"), PREFERENCES + ".xml" + suffix);
+    }
+
+    /**
+     * Removes the preferences file of the store. A file that does not exist is not made. The file is deleted
+     * (not written empty): a commit that failed leaves an empty map in memory, and an "empty" write after that
+     * would be skipped and would report a success.
+     */
     public static void clearEntries(Context context) {
-        SharedPreferences preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
-        if (preferences.getAll().isEmpty()) {
-            // nothing was stored: do not make the (empty) preferences file of the store in a wipe
+        if (!preferencesFile(context, "").exists() && !preferencesFile(context, ".bak").exists()
+                && context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getAll().isEmpty()) {
+            // nothing was stored
             return;
         }
-        if (!preferences.edit().clear().commit()) {
+        if (!context.deleteSharedPreferences(PREFERENCES)) {
             throw new IllegalStateException("Unable to clear the vault store");
+        }
+    }
+
+    // a wipe that could not remove all of the store: the next call of the store tries again first
+    private static volatile boolean clearPending = false;
+
+    public static boolean isClearPending() {
+        return clearPending;
+    }
+
+    /**
+     * The wipe of the store, as part of the wipe of the app. It never throws: a problem here must not stop
+     * the steps of the wipe that come after it. The Keystore keys go first: without its key an entry cannot
+     * be read, also when the file of the entries cannot be deleted.
+     *
+     * @return false when something of the store is left; clearPending is then set
+     */
+    public static boolean clearAll(Context context) {
+        synchronized (VaultStoreCore.LOCK) {
+            boolean complete = true;
+            try {
+                deleteAllKeys();
+            } catch (Exception error) {
+                complete = false;
+            }
+            try {
+                clearEntries(context);
+            } catch (Exception error) {
+                complete = false;
+            }
+            clearPending = !complete;
+            return complete;
         }
     }
 
     /* Entries ==================================================================== */
 
     static final class PreferencesEntries implements VaultStoreCore.Entries {
-        private final SharedPreferences preferences;
+        private final Context context;
 
         PreferencesEntries(Context context) {
-            preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+            this.context = context;
+        }
+
+        // asked for at each call: the wipe deletes the file, and an object of before the wipe would write its
+        // old content back
+        private SharedPreferences preferences() {
+            return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
         }
 
         @Override
         public String get(String name) {
-            return preferences.getString(name, null);
+            return preferences().getString(name, null);
         }
 
-        @Override
-        public void put(String name, String value) {
-            if (!preferences.edit().putString(name, value).commit()) {
+        // A commit that fails has changed the map in memory all the same: put the value of before back, so
+        // that this process reads what is on disk.
+        private void commit(String name, String value) {
+            SharedPreferences preferences = preferences();
+            String before = preferences.getString(name, null);
+            SharedPreferences.Editor editor = preferences.edit();
+            if (value == null) {
+                editor.remove(name);
+            } else {
+                editor.putString(name, value);
+            }
+            if (!editor.commit()) {
+                SharedPreferences.Editor restore = preferences.edit();
+                if (before == null) {
+                    restore.remove(name);
+                } else {
+                    restore.putString(name, before);
+                }
+                restore.commit();
                 throw new IllegalStateException("Unable to persist the vault store");
             }
         }
 
         @Override
+        public void put(String name, String value) {
+            commit(name, value);
+        }
+
+        @Override
         public void remove(String name) {
-            if (!preferences.edit().remove(name).commit()) {
-                throw new IllegalStateException("Unable to persist the vault store");
+            if (preferences().contains(name)) {
+                commit(name, null);
             }
         }
 
         @Override
         public Set<String> names() {
-            return Collections.unmodifiableSet(new HashSet<>(preferences.getAll().keySet()));
+            return Collections.unmodifiableSet(new HashSet<>(preferences().getAll().keySet()));
         }
     }
 
@@ -174,17 +253,22 @@ public final class VaultStoreAndroid {
             return Base64.decode(text, Base64.NO_WRAP);
         }
 
+        // '#' cannot be in a key name: the aliases of item "a" never match those of item "a.b"
+        private static String alias(String prefix, String key, String generation) {
+            return prefix + key + "#" + generation;
+        }
+
         @Override
-        public String wrap(String key, String value, boolean requireAuthentication) throws Exception {
+        public String wrap(String key, String generation, String value, boolean requireAuthentication) throws Exception {
             if (!requireAuthentication) {
                 // the key name is encrypted with the value: an entry that was copied to another name does not open
-                CipherStorage.EncryptionResult result = cipherStorage.encrypt(ITEM_ALIAS_PREFIX + key, key, value);
+                CipherStorage.EncryptionResult result = cipherStorage.encrypt(alias(ITEM_ALIAS_PREFIX, key, generation), key, value);
                 return STANDARD + ":" + encode(result.username) + ":" + encode(result.password);
             }
             if (!isDeviceSecure(context)) {
                 throw new VaultStoreCore.Failure(VaultStoreCore.AUTH_NOT_AVAILABLE, "setItem: the device has no screen lock");
             }
-            String alias = AUTH_ALIAS_PREFIX + key;
+            String alias = alias(AUTH_ALIAS_PREFIX, key, generation);
             KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_DECRYPT)
                     .setKeySize(2048)
                     .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA1)
@@ -215,18 +299,18 @@ public final class VaultStoreAndroid {
         }
 
         @Override
-        public String unwrap(String key, String envelope) throws Exception {
+        public String unwrap(String key, String generation, String envelope) throws Exception {
             String[] parts = envelope.split(":");
             if (parts.length == 3 && STANDARD.equals(parts[0])) {
                 CipherStorage.DecryptionResult result =
-                        cipherStorage.decrypt(ITEM_ALIAS_PREFIX + key, decode(parts[1]), decode(parts[2]));
+                        cipherStorage.decrypt(alias(ITEM_ALIAS_PREFIX, key, generation), decode(parts[1]), decode(parts[2]));
                 if (!key.equals(result.username)) {
                     throw new IllegalStateException("The entry does not belong to this key");
                 }
                 return result.password;
             }
             if (parts.length == 4 && AUTHENTICATED.equals(parts[0])) {
-                PrivateKey privateKey = (PrivateKey) keyStore().getKey(AUTH_ALIAS_PREFIX + key, null);
+                PrivateKey privateKey = (PrivateKey) keyStore().getKey(alias(AUTH_ALIAS_PREFIX, key, generation), null);
                 if (privateKey == null) {
                     throw new IllegalStateException("The key of the entry does not exist");
                 }
@@ -251,10 +335,25 @@ public final class VaultStoreAndroid {
         }
 
         @Override
-        public void forget(String key) throws Exception {
+        public void forget(String key, String generation) throws Exception {
             KeyStore keyStore = keyStore();
-            for (String alias : new String[]{ITEM_ALIAS_PREFIX + key, AUTH_ALIAS_PREFIX + key}) {
+            for (String alias : new String[]{alias(ITEM_ALIAS_PREFIX, key, generation), alias(AUTH_ALIAS_PREFIX, key, generation)}) {
                 if (keyStore.containsAlias(alias)) {
+                    keyStore.deleteEntry(alias);
+                }
+            }
+        }
+
+        @Override
+        public void forgetAll(String key) throws Exception {
+            KeyStore keyStore = keyStore();
+            Set<String> aliases = new HashSet<>();
+            Enumeration<String> all = keyStore.aliases();
+            while (all.hasMoreElements()) {
+                aliases.add(all.nextElement());
+            }
+            for (String alias : aliases) {
+                if (alias.startsWith(ITEM_ALIAS_PREFIX + key + "#") || alias.startsWith(AUTH_ALIAS_PREFIX + key + "#")) {
                     keyStore.deleteEntry(alias);
                 }
             }

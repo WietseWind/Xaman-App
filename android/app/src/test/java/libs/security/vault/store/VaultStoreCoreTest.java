@@ -61,47 +61,80 @@ public class VaultStoreCoreTest {
         }
     }
 
-    /** One key for each entry, as the Keystore wrapper has: an entry opens only with the key of its name. */
+    /**
+     * One key for each write of an entry (key name + generation), as the Keystore wrapper has: an entry opens
+     * only with the key of its name and generation.
+     */
     private static final class MemoryWrapper implements VaultStoreCore.Wrapper {
-        final Map<String, Integer> keys = new HashMap<>();
+        // "NAME#GENERATION" of every key that exists
+        final Set<String> keys = new HashSet<>();
         final Set<String> locked = new HashSet<>();
         final List<String> calls = new ArrayList<>();
-        int nextKey = 1;
+        // what the Keystore can refuse
+        VaultStoreCore.Failure failWrap;
+        boolean failWrapAfterKey;
+        boolean failForget;
+
+        Set<String> keysOf(String key) {
+            Set<String> found = new HashSet<>();
+            for (String alias : keys) {
+                if (alias.startsWith(key + "#")) {
+                    found.add(alias);
+                }
+            }
+            return found;
+        }
 
         @Override
-        public String wrap(String key, String value, boolean requireAuthentication) {
+        public String wrap(String key, String generation, String value, boolean requireAuthentication) throws Exception {
             calls.add("wrap " + key);
-            int id = nextKey++;
-            keys.put(key, id);
+            if (failWrap != null) {
+                throw failWrap;
+            }
+            keys.add(key + "#" + generation);
+            if (failWrapAfterKey) {
+                throw new IllegalStateException("Cipher failed");
+            }
             if (requireAuthentication) {
                 locked.add(key);
             } else {
                 locked.remove(key);
             }
-            return (requireAuthentication ? "a1" : "s1") + ":" + id + ":" + key + ":" + value;
+            return (requireAuthentication ? "a1" : "s1") + ":" + key + ":" + value;
         }
 
         @Override
-        public String unwrap(String key, String envelope) throws Exception {
+        public String unwrap(String key, String generation, String envelope) throws Exception {
             calls.add("unwrap " + key);
-            String[] parts = envelope.split(":", 4);
-            Integer id = keys.get(key);
-            if (id == null || !String.valueOf(id).equals(parts[1])) {
+            String[] parts = envelope.split(":", 3);
+            if (!keys.contains(key + "#" + generation)) {
                 throw new IllegalStateException("The key of the entry does not exist");
             }
-            if (!key.equals(parts[2])) {
+            if (!key.equals(parts[1])) {
                 throw new IllegalStateException("The entry does not belong to this key");
             }
             if (locked.contains(key)) {
                 throw new VaultStoreCore.AuthenticationRequired(new SecurityException("User not authenticated"));
             }
-            return parts[3];
+            return parts[2];
         }
 
         @Override
-        public void forget(String key) {
+        public void forget(String key, String generation) {
             calls.add("forget " + key);
-            keys.remove(key);
+            if (failForget) {
+                throw new IllegalStateException("Keystore failed");
+            }
+            keys.remove(key + "#" + generation);
+        }
+
+        @Override
+        public void forgetAll(String key) {
+            calls.add("forgetAll " + key);
+            if (failForget) {
+                throw new IllegalStateException("Keystore failed");
+            }
+            keys.removeAll(keysOf(key));
             locked.remove(key);
         }
     }
@@ -168,7 +201,7 @@ public class VaultStoreCoreTest {
         assertFalse(store.removeItem("first"));
         assertNull(store.getItem("first"));
         assertFalse(store.hasItem("first"));
-        assertFalse(wrapper.keys.containsKey("first"));
+        assertTrue(wrapper.keysOf("first").isEmpty());
         assertEquals(Arrays.asList("Another", "b.second_item-2"), store.listKeys());
     }
 
@@ -245,7 +278,7 @@ public class VaultStoreCoreTest {
         // a name with ":" (the form of a vault entry) is refused before the storage is read
         assertEquals(VaultStoreCore.INVALID_INPUT, failure(() -> store.getItem("xumm-realm-key:u")));
 
-        store.clear();
+        assertTrue(store.removeItem("mine"));
         assertEquals(Collections.emptyList(), store.listKeys());
         assertEquals(new HashSet<>(Arrays.asList("xumm-realm-key:u", "xumm-realm-key:p", "VAULT:u", "other")), entries.map.keySet());
 
@@ -283,7 +316,86 @@ public class VaultStoreCoreTest {
         store.setItem("locked", "now open", false);
         assertEquals("now open", store.getItem("locked"));
         assertTrue(store.removeItem("locked"));
-        assertFalse(wrapper.keys.containsKey("locked"));
+        assertTrue(wrapper.keysOf("locked").isEmpty());
+    }
+
+    /**
+     * A write that fails keeps the value of before: its entry and its key are not touched before the new
+     * entry is stored.
+     */
+    @Test
+    public void failedOverwriteKeepsTheValue() throws Exception {
+        store.setItem("x", "old value", false);
+        String entryBefore = entries.map.get("item.x");
+        Set<String> keysBefore = wrapper.keysOf("x");
+        assertEquals(1, keysBefore.size());
+
+        // 1. the device has no screen lock: an item with authentication cannot be made
+        wrapper.failWrap = new VaultStoreCore.Failure(VaultStoreCore.AUTH_NOT_AVAILABLE, "setItem: the device has no screen lock");
+        assertEquals(VaultStoreCore.AUTH_NOT_AVAILABLE, failure(() -> {
+            store.setItem("x", "new value", true);
+            return null;
+        }));
+        wrapper.failWrap = null;
+        assertEquals("old value", store.getItem("x"));
+        assertEquals(entryBefore, entries.map.get("item.x"));
+        assertEquals(keysBefore, wrapper.keysOf("x"));
+
+        // 2. the new key was made, then the encryption failed: the new key goes, the old one stays
+        wrapper.failWrapAfterKey = true;
+        assertEquals(VaultStoreCore.OPERATION_FAILED, failure(() -> {
+            store.setItem("x", "new value", false);
+            return null;
+        }));
+        wrapper.failWrapAfterKey = false;
+        assertEquals("old value", store.getItem("x"));
+        assertEquals(keysBefore, wrapper.keysOf("x"));
+
+        // 3. the storage refuses the write of the new entry
+        entries.failWrites = true;
+        assertEquals(VaultStoreCore.OPERATION_FAILED, failure(() -> {
+            store.setItem("x", "new value", false);
+            return null;
+        }));
+        entries.failWrites = false;
+        assertEquals("old value", store.getItem("x"));
+        assertEquals(entryBefore, entries.map.get("item.x"));
+        assertEquals(keysBefore, wrapper.keysOf("x"));
+
+        // 4. the new entry is stored, the delete of the old key fails: the write is a success, the new value reads
+        wrapper.failForget = true;
+        store.setItem("x", "new value", false);
+        wrapper.failForget = false;
+        assertEquals("new value", store.getItem("x"));
+        assertEquals(2, wrapper.keysOf("x").size());
+        // removeItem deletes the keys of every generation
+        assertTrue(store.removeItem("x"));
+        assertTrue(wrapper.keysOf("x").isEmpty());
+        assertNull(store.getItem("x"));
+
+        // each write has a new key; after a good write only the key of the new entry is left
+        store.setItem("y", "1", false);
+        Set<String> first = wrapper.keysOf("y");
+        store.setItem("y", "2", false);
+        assertEquals(1, wrapper.keysOf("y").size());
+        assertFalse(first.equals(wrapper.keysOf("y")));
+        // a name that starts with the name of another item has its own keys
+        store.setItem("y.z", "3", false);
+        assertTrue(store.removeItem("y"));
+        assertEquals("3", store.getItem("y.z"));
+    }
+
+    /** The text of a native error for JS holds no name of an item or key (a Keystore alias holds it). */
+    @Test
+    public void errorTextHasNoKeyName() {
+        assertEquals("Key [alias] not found", VaultStoreCore.scrub("Key app.xaman.vaultstore.item.my-secret.name#0a1b2c3d not found"));
+        assertEquals("Key [alias] not found", VaultStoreCore.scrub("Key app.xaman.vaultstore.auth.wallet_1#ffffffff not found"));
+        assertEquals("[alias]: locked", VaultStoreCore.scrub("app.xaman.vaultstore.key.signer.2: locked"));
+        assertEquals("Keystore failed", VaultStoreCore.scrub("Keystore failed"));
+        assertNull(VaultStoreCore.scrub(null));
+        VaultStoreCore.Failure failure = new VaultStoreCore.Failure(VaultStoreCore.OPERATION_FAILED, "getItem: failed",
+                new IllegalStateException("No key app.xaman.vaultstore.item.private-name#00000001"));
+        assertEquals("No key [alias]", failure.nativeMessage);
     }
 
     @Test
@@ -301,35 +413,15 @@ public class VaultStoreCoreTest {
             assertFalse(String.valueOf(failure.nativeMessage).contains("secret"));
         }
         assertEquals(VaultStoreCore.OPERATION_FAILED, failure(() -> store.removeItem("kept")));
-        assertEquals(VaultStoreCore.OPERATION_FAILED, failure(() -> {
-            store.clear();
-            return null;
-        }));
         entries.failWrites = false;
         assertEquals("value", store.getItem("kept"));
         assertNull(store.getItem("new"));
 
         // an entry whose key is gone (the Keystore lost it) is a failure, not a value
-        wrapper.keys.remove("kept");
+        wrapper.keys.removeAll(wrapper.keysOf("kept"));
         assertEquals(VaultStoreCore.OPERATION_FAILED, failure(() -> store.getItem("kept")));
         assertTrue(store.hasItem("kept"));
         assertTrue(store.removeItem("kept"));
-    }
-
-    /** The wipe: every entry and every key of the store. */
-    @Test
-    public void clear() throws Exception {
-        store.setItem("one", "1", false);
-        store.setItem("two", "2", true);
-        store.setItem("three", "3", false);
-        store.clear();
-        assertEquals(Collections.emptyList(), store.listKeys());
-        assertTrue(entries.map.isEmpty());
-        assertTrue(wrapper.keys.isEmpty());
-        assertNull(store.getItem("one"));
-        // and the store works after it
-        store.setItem("one", "again", false);
-        assertEquals("again", store.getItem("one"));
     }
 
     /** The helpers of the crypto core that the store uses for the hardware-bound keys. */

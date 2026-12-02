@@ -26,6 +26,7 @@ class VaultStoreTest: XCTestCase {
   }
 
   override func tearDown() {
+    VaultStore.addStatusForTests = nil
     VaultStore.clear()
     VaultStore.contextForTests = nil
     _ = VaultManagerModule.purgeVault(vaultName)
@@ -131,7 +132,8 @@ class VaultStoreTest: XCTestCase {
     let query: [CFString: Any] = [
       kSecClass: kSecClassGenericPassword,
       kSecAttrService: "app.xaman.vaultstore",
-      kSecAttrAccount: "attributes",
+      // account = KEY#GENERATION; the first write of a key is generation 1
+      kSecAttrAccount: "attributes#0000000001",
       kSecReturnAttributes: true,
       kSecMatchLimit: kSecMatchLimitOne,
     ]
@@ -157,9 +159,108 @@ class VaultStoreTest: XCTestCase {
     XCTAssertEqual(attributes[kSecAttrAccessGroup as String] as? String, XamanKeychainSharedGroup)
   }
 
-  /// The store cannot read, list, change or delete a vault entry or the storage encryption key, and the vault
-  /// functions do not see the items of the store.
+  /// The accounts of the keychain items of the store (KEY#GENERATION), sorted.
+  private func storeAccounts() -> [String] {
+    let query: [CFString: Any] = [
+      kSecClass: kSecClassGenericPassword,
+      kSecAttrService: "app.xaman.vaultstore",
+      kSecReturnAttributes: true,
+      kSecMatchLimit: kSecMatchLimitAll,
+    ]
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let items = result as? [[String: Any]] else {
+      return []
+    }
+    return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
+  }
+
+  /// A write that fails keeps the value of before: the new item is added first, the old one is deleted after.
+  func testFailedOverwriteKeepsTheValue() throws {
+    try VaultStore.setItem("x", "old value", nil)
+    XCTAssertEqual(storeAccounts(), ["x#0000000001"])
+
+    // the keychain refuses the add of the new item (the status of a locked device)
+    VaultStore.addStatusForTests = errSecInteractionNotAllowed
+    assertFails("AUTH_FAILED") { try VaultStore.setItem("x", "new value", nil) }
+    VaultStore.addStatusForTests = errSecDuplicateItem
+    assertFails("OPERATION_FAILED") { try VaultStore.setItem("x", "new value", nil) }
+    VaultStore.addStatusForTests = nil
+    XCTAssertEqual(try VaultStore.getItem("x", nil), "old value")
+    XCTAssertTrue(try VaultStore.hasItem("x"))
+    XCTAssertEqual(storeAccounts(), ["x#0000000001"])
+
+    // an item with authentication on a device without a passcode: refused before anything changes
+    if !canAuthenticate() {
+      assertFails("AUTH_NOT_AVAILABLE") { try VaultStore.setItem("x", "new value", ["requireAuthentication": true]) }
+      XCTAssertEqual(try VaultStore.getItem("x", nil), "old value")
+      XCTAssertEqual(storeAccounts(), ["x#0000000001"])
+    }
+
+    // a good write: the new generation is the value, the item of before is gone
+    try VaultStore.setItem("x", "new value", nil)
+    XCTAssertEqual(try VaultStore.getItem("x", nil), "new value")
+    XCTAssertEqual(storeAccounts(), ["x#0000000002"])
+
+    // an item of an older generation that was left (its delete failed): no read uses it, the next write and
+    // removeItem delete it
+    let leftover: [CFString: Any] = [
+      kSecClass: kSecClassGenericPassword,
+      kSecAttrService: "app.xaman.vaultstore",
+      kSecAttrAccount: "x#0000000001",
+      kSecValueData: Data("left over".utf8),
+      kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    ]
+    XCTAssertEqual(Keychain.addItem(leftover as [AnyHashable: Any]), errSecSuccess)
+    XCTAssertEqual(try VaultStore.getItem("x", nil), "new value")
+    XCTAssertEqual(try VaultStore.listKeys(), ["x"])
+    try VaultStore.setItem("x", "third value", nil)
+    XCTAssertEqual(storeAccounts(), ["x#0000000003"])
+    XCTAssertEqual(Keychain.addItem(leftover as [AnyHashable: Any]), errSecSuccess)
+    XCTAssertTrue(try VaultStore.removeItem("x"))
+    XCTAssertEqual(storeAccounts(), [])
+    XCTAssertNil(try VaultStore.getItem("x", nil))
+
+    // a key that starts with the name of another key has its own items
+    try VaultStore.setItem("y", "1", nil)
+    try VaultStore.setItem("y.z", "2", nil)
+    XCTAssertTrue(try VaultStore.removeItem("y"))
+    XCTAssertEqual(try VaultStore.getItem("y.z", nil), "2")
+  }
+
+  /// The data of the keychain item that holds the device identifier (generic password, service "deviceUID").
+  private func deviceIdentifierItem() -> Data? {
+    let query: [CFString: Any] = [
+      kSecClass: kSecClassGenericPassword,
+      kSecAttrService: "deviceUID",
+      kSecAttrAccount: "deviceUID",
+      kSecReturnData: true,
+      kSecMatchLimit: kSecMatchLimitOne,
+    ]
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+    return result as? Data
+  }
+
+  /// The store cannot read, list, change or delete a vault entry, the storage encryption key or the device
+  /// identifier, and the vault functions do not see the items of the store.
   func testNamespaceSeparation() throws {
+    // the device identifier: a generic password, the class of the store items, in another service
+    let deviceId = UniqueIdProviderModule.getDeviceUniqueId()
+    XCTAssertFalse((deviceId ?? "").isEmpty)
+    let deviceItem = deviceIdentifierItem()
+    XCTAssertNotNil(deviceItem)
+    XCTAssertNil(try VaultStore.getItem("deviceUID", nil))
+    XCTAssertFalse(try VaultStore.hasItem("deviceUID"))
+    XCTAssertFalse(try VaultStore.removeItem("deviceUID"))
+    try VaultStore.setItem("deviceUID", "not the device identifier", nil)
+    XCTAssertEqual(deviceIdentifierItem(), deviceItem)
+    XCTAssertTrue(try VaultStore.removeItem("deviceUID"))
+    XCTAssertEqual(deviceIdentifierItem(), deviceItem)
+    try VaultStore.setItem("deviceUID", "not the device identifier", nil)
+    VaultStore.clear()
+    XCTAssertEqual(deviceIdentifierItem(), deviceItem)
+    XCTAssertEqual(UniqueIdProviderModule.getDeviceUniqueId(), deviceId)
+
     XCTAssertTrue(VaultManagerModule.createVault(vaultName, data: "vault data", key: vaultKey))
     let storageKey = VaultManagerModule.getStorageEncryptionKey()
     XCTAssertNotNil(storageKey)
@@ -209,8 +310,8 @@ class VaultStoreTest: XCTestCase {
     XCTAssertTrue(try VaultStore.hasItem("locked"))
     XCTAssertEqual(try VaultStore.listKeys(), ["locked", "open"])
     // the item has an access control, the item without the option has none
-    XCTAssertTrue(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: "locked"]))
-    XCTAssertFalse(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: "open"]))
+    XCTAssertTrue(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: "locked#0000000001"]))
+    XCTAssertFalse(hasAccessControl(kSecClassGenericPassword, [kSecAttrService: "app.xaman.vaultstore", kSecAttrAccount: "open#0000000001"]))
     #if targetEnvironment(simulator)
     // A simulator does not enforce the access control of a keychain item: it gives the value without any
     // authentication. That iOS asks, and refuses without an answer, can only be shown on a real phone.
@@ -389,6 +490,12 @@ class VaultStoreTest: XCTestCase {
     VaultManagerModule.clearStorage()
     XCTAssertEqual(try VaultStore.listKeys(), [])
     XCTAssertEqual(try VaultStore.listKeyIds(), [])
+
+    // the wipe of the store alone says that nothing is left
+    try VaultStore.setItem("four", "4", nil)
+    XCTAssertTrue(VaultStore.clear())
+    XCTAssertEqual(storeAccounts(), [])
+    XCTAssertEqual(VaultStore.info()["clearPending"] as? Bool, false)
   }
 
   /* The entry point of the module ==================================================================== */

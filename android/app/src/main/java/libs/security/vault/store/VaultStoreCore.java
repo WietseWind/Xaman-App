@@ -1,10 +1,12 @@
 package libs.security.vault.store;
 
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * The secure key-value store for JS (docs/vault-store.md): the rules of the store, without any Android class,
@@ -16,6 +18,10 @@ import java.util.Set;
  * Namespace: this class only reads and writes entries of its own file, with names that start with "item.",
  * and only asks the wrapper for the key of such an entry. It has no way to name a vault entry, the storage
  * encryption key or the device identifier.
+ *
+ * A write never puts the value of before at risk: each write gets a new key (a new "generation"), the new
+ * entry is stored, and only then the key of before is deleted. When any step fails, the entry and the key of
+ * before are as they were.
  */
 public final class VaultStoreCore {
     /* Error values (the same on iOS) */
@@ -35,6 +41,9 @@ public final class VaultStoreCore {
 
     static final String ENTRY_PREFIX = "item.";
 
+    /** One lock for every operation of the store and for the wipe (VaultStoreAndroid.clearAll). */
+    public static final Object LOCK = new Object();
+
     /** A failure with a stable value for JS and the facts of the native error, when there is one. */
     public static final class Failure extends Exception {
         public final String code;
@@ -49,8 +58,21 @@ public final class VaultStoreCore {
             super(message, cause);
             this.code = code;
             this.nativeClass = cause == null ? null : cause.getClass().getName();
-            this.nativeMessage = cause == null ? null : libs.security.crypto.CryptoPrimitives.scrub(cause.getMessage());
+            this.nativeMessage = cause == null ? null : scrub(cause.getMessage());
         }
+    }
+
+    private static final Pattern ALIAS = Pattern.compile("app\\.xaman\\.vaultstore\\.(item|auth|key)\\.[A-Za-z0-9._#-]+");
+
+    /**
+     * The text of a native error for JS: no binary value (the filter of the crypto primitives) and no name of
+     * an item or key (a Keystore alias of the store holds that name).
+     */
+    public static String scrub(String text) {
+        if (text == null) {
+            return null;
+        }
+        return libs.security.crypto.CryptoPrimitives.scrub(ALIAS.matcher(text).replaceAll("[alias]"));
     }
 
     /** The key of an entry can only be used after a device authentication: the module asks for it and tries again. */
@@ -71,16 +93,22 @@ public final class VaultStoreCore {
         Set<String> names();
     }
 
-    /** Encrypts and decrypts the value of one entry with a key that belongs to that entry only. */
+    /**
+     * Encrypts and decrypts the value of one entry with a key that belongs to that entry only. A generation
+     * names one key of an entry: 8 hex characters, new for each write.
+     */
     public interface Wrapper {
-        /** @return the text to store for this entry */
-        String wrap(String key, String value, boolean requireAuthentication) throws Exception;
+        /** Makes the key of this generation. @return the text to store for this entry */
+        String wrap(String key, String generation, String value, boolean requireAuthentication) throws Exception;
 
         /** @return the value; AuthenticationRequired when the device must authenticate the user first */
-        String unwrap(String key, String envelope) throws Exception;
+        String unwrap(String key, String generation, String envelope) throws Exception;
 
-        /** Deletes the keys of this entry. */
-        void forget(String key) throws Exception;
+        /** Deletes the key of one generation of this entry. */
+        void forget(String key, String generation) throws Exception;
+
+        /** Deletes the keys of all generations of this entry. */
+        void forgetAll(String key) throws Exception;
     }
 
     private final Entries entries;
@@ -114,7 +142,30 @@ public final class VaultStoreCore {
         return new Failure(OPERATION_FAILED, operation + ": failed", error);
     }
 
-    public synchronized void setItem(String key, String value, boolean requireAuthentication) throws Failure {
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private static String newGeneration(String not) {
+        while (true) {
+            String generation = String.format("%08x", RANDOM.nextInt());
+            if (!generation.equals(not)) {
+                return generation;
+            }
+        }
+    }
+
+    /** The stored text of an entry is GENERATION:ENVELOPE. @return { generation, envelope } or null */
+    private static String[] parse(String text) {
+        if (text == null) {
+            return null;
+        }
+        int at = text.indexOf(':');
+        if (at != 8) {
+            throw new IllegalStateException("Unknown entry form");
+        }
+        return new String[]{text.substring(0, at), text.substring(at + 1)};
+    }
+
+    public void setItem(String key, String value, boolean requireAuthentication) throws Failure {
         checkName(key, "key", MAX_KEY_LENGTH);
         if (value == null) {
             throw new Failure(INVALID_INPUT, "value: a string is required");
@@ -122,78 +173,90 @@ public final class VaultStoreCore {
         if (value.getBytes(StandardCharsets.UTF_8).length > MAX_VALUE_BYTES) {
             throw new Failure(INVALID_INPUT, "value: at most " + MAX_VALUE_BYTES + " bytes (UTF-8)");
         }
-        try {
-            // a new key for each write: the key of the value of before is not used again
-            wrapper.forget(key);
-            entries.put(ENTRY_PREFIX + key, wrapper.wrap(key, value, requireAuthentication));
-        } catch (Failure failure) {
-            throw failure;
-        } catch (Exception error) {
-            throw failed("setItem", error);
+        synchronized (LOCK) {
+            String name = ENTRY_PREFIX + key;
+            String before = null;
+            try {
+                String[] old = parse(entries.get(name));
+                before = old == null ? null : old[0];
+            } catch (RuntimeException unreadable) {
+                // an entry in an unknown form: the write replaces it
+            }
+            String generation = newGeneration(before);
+            try {
+                // 1. the new key and the new entry. The entry and the key of before are not touched.
+                entries.put(name, generation + ":" + wrapper.wrap(key, generation, value, requireAuthentication));
+            } catch (Exception error) {
+                // the value of before can still be read; the key of the write that failed goes
+                try {
+                    wrapper.forget(key, generation);
+                } catch (Exception ignored) {
+                    // a key without an entry holds no data
+                }
+                throw error instanceof Failure ? (Failure) error : failed("setItem", error);
+            }
+            // 2. the new entry is stored: the key of before is not needed any more
+            try {
+                if (before != null) {
+                    wrapper.forget(key, before);
+                }
+            } catch (Exception ignored) {
+                // a key without an entry holds no data; removeItem and the wipe delete it
+            }
         }
     }
 
     /** The value, or null when there is no item with this key. */
-    public synchronized String getItem(String key) throws Failure, AuthenticationRequired {
+    public String getItem(String key) throws Failure, AuthenticationRequired {
         checkName(key, "key", MAX_KEY_LENGTH);
-        String envelope = entries.get(ENTRY_PREFIX + key);
-        if (envelope == null) {
-            return null;
-        }
-        try {
-            return wrapper.unwrap(key, envelope);
-        } catch (AuthenticationRequired | Failure known) {
-            throw known;
-        } catch (Exception error) {
-            throw failed("getItem", error);
+        synchronized (LOCK) {
+            try {
+                String[] entry = parse(entries.get(ENTRY_PREFIX + key));
+                if (entry == null) {
+                    return null;
+                }
+                return wrapper.unwrap(key, entry[0], entry[1]);
+            } catch (AuthenticationRequired | Failure known) {
+                throw known;
+            } catch (Exception error) {
+                throw failed("getItem", error);
+            }
         }
     }
 
-    public synchronized boolean removeItem(String key) throws Failure {
+    public boolean removeItem(String key) throws Failure {
         checkName(key, "key", MAX_KEY_LENGTH);
-        boolean existed = entries.get(ENTRY_PREFIX + key) != null;
-        try {
-            // the entry first: a key without an entry is harmless, an entry without its key cannot be read
-            entries.remove(ENTRY_PREFIX + key);
-            wrapper.forget(key);
-        } catch (Exception error) {
-            throw failed("removeItem", error);
+        synchronized (LOCK) {
+            boolean existed = entries.get(ENTRY_PREFIX + key) != null;
+            try {
+                // the entry first: a key without an entry is harmless, an entry without its key cannot be read
+                entries.remove(ENTRY_PREFIX + key);
+                wrapper.forgetAll(key);
+            } catch (Exception error) {
+                throw failed("removeItem", error);
+            }
+            return existed;
         }
-        return existed;
     }
 
-    public synchronized boolean hasItem(String key) throws Failure {
+    public boolean hasItem(String key) throws Failure {
         checkName(key, "key", MAX_KEY_LENGTH);
-        return entries.get(ENTRY_PREFIX + key) != null;
+        synchronized (LOCK) {
+            return entries.get(ENTRY_PREFIX + key) != null;
+        }
     }
 
     /** The keys of all items, sorted. */
-    public synchronized List<String> listKeys() {
-        List<String> keys = new ArrayList<>();
-        for (String name : entries.names()) {
-            if (name.startsWith(ENTRY_PREFIX)) {
-                keys.add(name.substring(ENTRY_PREFIX.length()));
-            }
-        }
-        Collections.sort(keys);
-        return keys;
-    }
-
-    /** Removes every item. Part of the wipe of the app. Goes on after a failure and reports the first one. */
-    public synchronized void clear() throws Failure {
-        Exception first = null;
-        for (String key : listKeys()) {
-            try {
-                entries.remove(ENTRY_PREFIX + key);
-                wrapper.forget(key);
-            } catch (Exception error) {
-                if (first == null) {
-                    first = error;
+    public List<String> listKeys() {
+        synchronized (LOCK) {
+            List<String> keys = new ArrayList<>();
+            for (String name : entries.names()) {
+                if (name.startsWith(ENTRY_PREFIX)) {
+                    keys.add(name.substring(ENTRY_PREFIX.length()));
                 }
             }
-        }
-        if (first != null) {
-            throw failed("clear", first);
+            Collections.sort(keys);
+            return keys;
         }
     }
 }

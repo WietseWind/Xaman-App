@@ -95,6 +95,8 @@ export type VaultStoreInfo = {
     authentication: boolean;
     // Android only: a key that needs authentication works for this time after a device authentication
     authenticationValiditySeconds?: number;
+    // true: a wipe of the app could not remove all of the store; the store tries again at each call
+    clearPending?: boolean;
     hardwareKeys: {
         // false on a device without a Secure Enclave (and on an iOS simulator, where the keys are software keys)
         available: boolean;

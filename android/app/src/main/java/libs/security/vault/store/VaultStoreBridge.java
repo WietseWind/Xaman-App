@@ -9,6 +9,7 @@ import com.facebook.react.bridge.ReadableMap;
 import com.facebook.react.bridge.ReadableType;
 import com.facebook.react.bridge.WritableMap;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,6 +26,10 @@ import libs.security.crypto.CryptoPrimitives;
  *
  * Every call runs on one own thread (a Keystore operation can take seconds, and the thread of the native
  * modules is shared). A call that needs a device authentication shows the system prompt once and runs again.
+ *
+ * One prompt at a time: while the prompt of a call shows, the thread is free for calls that need no
+ * authentication, and a call that needs one waits for that prompt to end and then runs again (inside the
+ * validity window of the Keystore it then needs no prompt of its own; after a cancel it asks itself).
  */
 public final class VaultStoreBridge {
     private final ReactApplicationContext context;
@@ -45,6 +50,11 @@ public final class VaultStoreBridge {
     private interface Call {
         Object run() throws Exception;
     }
+
+    // the one prompt of the store, and the calls that wait for it to end
+    private final Object promptLock = new Object();
+    private boolean promptShowing = false;
+    private final ArrayDeque<Runnable> afterPrompt = new ArrayDeque<>();
 
     /* Options ==================================================================== */
 
@@ -135,24 +145,53 @@ public final class VaultStoreBridge {
             reject(promise, operation, failure.code, failure.getMessage(), null, null, null);
             return;
         }
-        executor.execute(() -> attempt(operation, prompt, promise, call, true));
+        executor.execute(() -> attempt(operation, prompt, promise, call, true, VaultStoreCore.AUTH_FAILED));
     }
 
-    private void attempt(String operation, String prompt, Promise promise, Call call, boolean mayAsk) {
+    /**
+     * @param mayAsk     the call did not show a prompt of its own yet
+     * @param lockedCode the value for JS when the key stays locked and the call cannot ask (again)
+     */
+    private void attempt(String operation, String prompt, Promise promise, Call call, boolean mayAsk, String lockedCode) {
         try {
+            if (VaultStoreAndroid.isClearPending()) {
+                // a wipe could not remove all of the store: finish it before anything is read or written
+                VaultStoreAndroid.clearAll(context);
+            }
             promise.resolve(toJs(call.run()));
         } catch (VaultStoreCore.AuthenticationRequired required) {
             if (!mayAsk) {
-                reject(promise, operation, VaultStoreCore.AUTH_FAILED, operation + ": the key stays locked",
+                reject(promise, operation, lockedCode, operation + ": the key stays locked",
                         required.getCause() == null ? null : required.getCause().getClass().getName(), null, null);
                 return;
             }
+            synchronized (promptLock) {
+                if (promptShowing) {
+                    // wait for the prompt that shows, then run again: no second prompt at the same time
+                    afterPrompt.add(() -> executor.execute(() -> attempt(operation, prompt, promise, call, true, lockedCode)));
+                    return;
+                }
+                promptShowing = true;
+            }
             DeviceAuthentication.authenticate(context, prompt, (code, systemCode, systemMessage) -> {
+                final ArrayDeque<Runnable> waiting;
+                synchronized (promptLock) {
+                    promptShowing = false;
+                    waiting = new ArrayDeque<>(afterPrompt);
+                    afterPrompt.clear();
+                }
                 if (code == null) {
-                    executor.execute(() -> attempt(operation, prompt, promise, call, false));
+                    executor.execute(() -> attempt(operation, prompt, promise, call, false, VaultStoreCore.AUTH_FAILED));
+                } else if (DeviceAuthentication.ENDED_WITHOUT_RESULT.equals(code)) {
+                    // the prompt went away without a callback: the key tells if the user authenticated
+                    executor.execute(() -> attempt(operation, prompt, promise, call, false, VaultStoreCore.AUTH_CANCELLED));
                 } else {
                     reject(promise, operation, code, operation + ": no device authentication", null,
-                            CryptoPrimitives.scrub(systemMessage), systemCode);
+                            VaultStoreCore.scrub(systemMessage), systemCode);
+                }
+                // after the call of this prompt: the executor runs them in this order
+                for (Runnable next : waiting) {
+                    next.run();
                 }
             });
         } catch (VaultStoreCore.Failure failure) {
@@ -160,7 +199,7 @@ public final class VaultStoreBridge {
         } catch (Throwable error) {
             Throwable cause = error.getCause() != null ? error.getCause() : error;
             reject(promise, operation, VaultStoreCore.OPERATION_FAILED, operation + ": failed",
-                    cause.getClass().getName(), CryptoPrimitives.scrub(cause.getMessage()), null);
+                    cause.getClass().getName(), VaultStoreCore.scrub(cause.getMessage()), null);
         }
     }
 
@@ -179,6 +218,8 @@ public final class VaultStoreBridge {
             // a screen lock is set: items and keys with requireAuthentication are possible
             info.put("authentication", VaultStoreAndroid.isDeviceSecure(context));
             info.put("authenticationValiditySeconds", VaultStoreAndroid.AUTH_VALIDITY_SECONDS);
+            // true: a wipe of the app could not remove all of the store (the store tries again at each call)
+            info.put("clearPending", VaultStoreAndroid.isClearPending());
             Map<String, Object> keys = new LinkedHashMap<>();
             keys.put("available", true);
             keys.put("hardware", HardwareKeys.hasStrongBox(context) ? "strongBox" : "trustedEnvironment");
