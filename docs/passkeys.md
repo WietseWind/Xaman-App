@@ -132,6 +132,13 @@ Other notes:
   `kotlinx-coroutines` than the 1.5.2 the app pins for the Tangem SDK.
 - Android: `androidx.credentials` 1.3.0 and `credentials-play-services-auth` 1.3.0 have no native library (no
   16 KB page size question) and ask no permission.
+- Always call through `Passkey` (the JS wrapper). It does the field checks for both platforms. The iOS module does
+  them again; the Android module only checks that the options are JSON and gives the rest to the provider (a
+  request without `rpId` then ends with what the provider says, for example `NO_CREDENTIAL`).
+- Android: while the system sheet is open the app's activity is paused, and React Native does not run JS timers.
+  A `setTimeout` around `create` / `get` does not fire until the sheet is closed.
+- Android without a passkey provider that is set up (no Google account, no screen lock): the system still shows a
+  sheet ("Create passkey on another device?"). The user closes it: `CANCELLED`.
 - Dormant: nothing calls the module at start-up. iOS makes the module at the first JS call. Android makes every
   module of a package when React Native starts; the constructor of this one only keeps the context.
 
@@ -207,6 +214,18 @@ Add the relation `delegate_permission/common.get_login_creds` to the entry of th
 | `src/common/libs/__tests__/passkey.test.ts` | The JS wrapper with a mock of the native module: validation, error values, results, no native look-up at import. With a software authenticator: the results can be verified by a server (P-256 signature, PRF passed through). |
 | `ios/XamanTests/PasskeyTest.swift` | iOS: base64url, options, error mapping, responses, invalid options end before the sheet. |
 | `android/.../Passkey/__tests__/passkeyErrors.test.ts` | Android: the error value for every Credential Manager exception type (compiles and runs `PasskeyErrors.java`). |
+
+What ran on a device before the server files were live (Release builds of this change, calls made through a
+temporary test hook that is not in the repository):
+
+| Device | `isSupported` / `isPrfSupported` | `create` | `get` |
+| --- | --- | --- | --- |
+| iOS 26.5 simulator | true / true | `DOMAIN_NOT_ASSOCIATED` (system error 1004) | `DOMAIN_NOT_ASSOCIATED` |
+| Android 16 emulator (API 36, system Credential Manager, no account) | true / true | system sheet, closed: `CANCELLED` | no passkey: `NO_CREDENTIAL`; sheet closed: `CANCELLED` |
+| Android 13 emulator (API 33, Google Play services) | true / true | `DOMAIN_NOT_ASSOCIATED` (WebAuthn `SecurityError`) | `NO_CREDENTIAL` |
+
+Not run on a device: a real passkey, a real signature, PRF output, `CREDENTIAL_EXCLUDED`, `NOT_CONFIGURED`,
+iOS 15 to 17 and Android 8 (no simulator or emulator image for them on the build Mac).
 
 ### A check with real phones (after the server files are live)
 
