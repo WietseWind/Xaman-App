@@ -140,24 +140,27 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
 
     /**
      * The Tangem module of this React instance, read without a compile-time link to it.
+     * The look-up is by module name: React Native's look-up by class needs a @ReactModule annotation,
+     * which the Tangem module does not have.
      */
     private NFCTransportOtherSession otherSession() {
         try {
-            Class<? extends NativeModule> moduleClass =
-                    Class.forName(NFCTransportOtherSession.TANGEM_MODULE_CLASS).asSubclass(NativeModule.class);
+            Class.forName(NFCTransportOtherSession.TANGEM_MODULE_CLASS);
+        } catch (Throwable e) {
+            // this binary has no Tangem module
+            return NFCTransportOtherSession.of(null);
+        }
+        try {
             ReactApplicationContext context = getReactApplicationContext();
             if (!context.hasActiveReactInstance()) {
                 return NFCTransportOtherSession.unknown("noReactInstance");
             }
-            if (!context.hasNativeModule(moduleClass)) {
-                return NFCTransportOtherSession.of(null);
-            }
-            return NFCTransportOtherSession.of(context.getNativeModule(moduleClass));
-        } catch (ClassNotFoundException e) {
-            // this binary has no Tangem module
-            return NFCTransportOtherSession.of(null);
-        } catch (Exception e) {
-            return NFCTransportOtherSession.unknown("moduleNotReadable");
+            NativeModule module =
+                    context.getCatalystInstance().getNativeModule(NFCTransportOtherSession.TANGEM_MODULE_NAME);
+            return NFCTransportOtherSession.of(module);
+        } catch (Throwable e) {
+            // an Error too: React Native's assertions throw AssertionError
+            return NFCTransportOtherSession.unknown("moduleNotReadable: " + e.getClass().getName() + ": " + e.getMessage());
         }
     }
 

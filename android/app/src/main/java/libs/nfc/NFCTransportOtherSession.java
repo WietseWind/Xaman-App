@@ -13,6 +13,7 @@ import java.lang.reflect.Field;
  * JVM tests: android/app/src/test/java/libs/nfc/NFCTransportOtherSessionTest.java
  */
 public final class NFCTransportOtherSession {
+    public static final String TANGEM_MODULE_NAME = "RNTangemSdk";
     public static final String TANGEM_MODULE_CLASS = "com.tangem.RNTangemSdk.RNTangemSdkModule";
     public static final String TANGEM_MODULE_FIELD = "sessionStarted";
 

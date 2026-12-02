@@ -81,6 +81,7 @@ public class NFCTransportOtherSessionTest {
 
     @Test
     public void theNamesOfTheRealModule() {
+        assertEquals("RNTangemSdk", NFCTransportOtherSession.TANGEM_MODULE_NAME);
         assertEquals("com.tangem.RNTangemSdk.RNTangemSdkModule", NFCTransportOtherSession.TANGEM_MODULE_CLASS);
         assertEquals("sessionStarted", NFCTransportOtherSession.TANGEM_MODULE_FIELD);
     }
