@@ -1,0 +1,228 @@
+# Crypto module: native primitives for JS
+
+The native crypto module (`CryptoModule`) exports a set of crypto primitives to JS, with the same API, the same
+limits, the same results and the same error values on iOS and Android.
+
+- JS: [`src/common/libs/cryptoPrimitives.ts`](../src/common/libs/cryptoPrimitives.ts)
+- iOS: `ios/Xaman/Libs/Security/Crypto/` (`CryptoPrimitives.swift`, `Secp256k1.m`, the methods in `Crypto.m`)
+- Android: `android/app/src/main/java/libs/security/crypto/` (`CryptoPrimitives.java`, `EcdsaSignature.java`, the
+  methods in `CryptoModule.java`)
+
+Nothing in the app uses these functions yet: they are there so that a feature can be built in JS and can change
+with an OTA update. Transaction signing stays in JS. The functions that the app used before (`sha1`, `sha256`,
+`sha512`, `hmac256`, `randomKey`, `randomKeySync`) and the vault cipher code are not changed.
+
+## Rules
+
+- Binary values go in and come out as strings: lower case hex (default) or standard base64 with padding
+  (`encoding: 'base64'`). The encoding applies to all binary values of the call. Hex input can be upper or lower case.
+- No function writes a log line. No error text holds a parameter value: native error texts go through a filter that
+  removes hex runs of 16 characters and more and base64-like runs of 40 characters and more.
+- No code runs before JS calls a function. The first secp256k1 call makes the libsecp256k1 context (iOS); the first
+  key derivation call makes the worker thread / queue.
+- Keys that go through this API are in JS memory. For a key that must not leave the hardware, use the hardware-bound
+  keys of the vault store ([vault-store.md](vault-store.md)).
+- Key derivation (`pbkdf2`, `scrypt`) runs on its own serial thread (Android) / queue (iOS), one call at a time. The
+  other functions take microseconds to milliseconds and run on the thread of the native call (not the UI thread).
+
+## API
+
+`import CryptoPrimitives from '@common/libs/cryptoPrimitives'`. Every function takes one object and returns a
+promise.
+
+| Function | Parameters | Result |
+|---|---|---|
+| `getCapabilities()` | none | See "Capabilities" |
+| `digest` | `hash`, `data` | The hash |
+| `hmac` | `hash`, `key` (1 byte or more), `data` | The MAC (full length) |
+| `aesEncrypt` | `mode: 'gcm'`, `key` (32 bytes), `iv` (12 to 64 bytes), `data`, `aad?` | `{ ciphertext, tag }` (16-byte tag) |
+| `aesEncrypt` | `mode: 'cbc'`, `key` (32 bytes), `iv` (16 bytes), `data` | `{ ciphertext }` (PKCS#7 padding) |
+| `aesDecrypt` | `mode: 'gcm'`, `key`, `iv`, `data`, `tag` (16 bytes), `aad?` | The clear data |
+| `aesDecrypt` | `mode: 'cbc'`, `key`, `iv`, `data` | The clear data |
+| `pbkdf2` | `hash`, `password` (1 byte or more), `salt`, `iterations` (1 to 10,000,000), `length` (1 to 1024) | The key |
+| `hkdf` | `hash`, `ikm` (1 byte or more), `salt?`, `info?`, `length` (1 to 255 × hash length) | The key (RFC 5869) |
+| `scrypt` | `password` (1 byte or more), `salt`, `N` (power of 2), `r`, `p` (1 to 1024), `length` (1 to 1024) | The key (RFC 7914) |
+| `generateKeyPair` | `algorithm`, `compressed?` | `{ privateKey, publicKey }` |
+| `getPublicKey` | `algorithm`, `privateKey`, `compressed?` | The public key |
+| `sign` | `algorithm`, `privateKey`, `data`, `hash?`, `format?`, `context?` | The signature |
+| `verify` | `algorithm`, `publicKey`, `data`, `signature`, `hash?`, `format?`, `context?` | `true` or `false` |
+| `keyAgreement` | `algorithm`, `privateKey`, `publicKey` | The shared secret (32 bytes) |
+| `kemEncapsulate` | `algorithm`, `publicKey` | `{ ciphertext, sharedSecret }` |
+| `kemDecapsulate` | `algorithm`, `privateKey`, `ciphertext` | The shared secret (32 bytes) |
+
+`hash`: `'sha256'` or `'sha512'`.
+
+### Keys
+
+| `algorithm` | Use | Private key | Public key |
+|---|---|---|---|
+| `x25519` | `keyAgreement` | 32 bytes (RFC 7748) | 32 bytes |
+| `ed25519` | `sign`, `verify` | 32-byte seed (RFC 8032) | 32 bytes |
+| `p256` | `sign`, `verify`, `keyAgreement` | 32-byte scalar, big-endian, 1 to n − 1 | 65 bytes: `04 \| X \| Y`. The compressed form is not accepted. |
+| `secp256k1` | `sign`, `verify`, `keyAgreement` | 32-byte scalar, big-endian, 1 to n − 1 | 33 bytes compressed (default) or 65 bytes with `compressed: false`. Both forms are accepted as input. |
+| `mlkem768`, `mlkem1024` | `kemEncapsulate`, `kemDecapsulate` | The 64-byte seed `d \| z` of FIPS 203 | The encapsulation key (1184 / 1568 bytes) |
+| `mldsa65`, `mldsa87` | `sign`, `verify` | The 32-byte seed of FIPS 204 | The public key (1952 / 2592 bytes) |
+
+### Signatures
+
+- `ed25519`: `data` is the message. 64-byte signature. `verify` gives `false` for a public key of small order (the
+  8 such points, the identity included, in every encoding): with such a key a signature can verify for any message,
+  and the system libraries do not agree on them.
+- `p256`, `secp256k1`: ECDSA.
+  - `hash: 'sha256'` (default) signs SHA-256 of `data`. `hash: 'none'` takes `data` as the 32-byte digest. For an XRPL
+    digest (the first half of SHA-512): make the digest in JS or with `digest`, then use `hash: 'none'`.
+  - `format: 'raw'` (default) is `r | s`, 64 bytes. `format: 'der'` is the ASN.1 form; only strict DER is accepted.
+  - `secp256k1`: the nonce is the one of RFC 6979 and the signature always has low S, so the same key and digest give
+    the same signature on both platforms (and the same bytes as `ripple-keypairs` / `elliptic` with `canonical`).
+    `verify` accepts only signatures with low S.
+  - `p256`: the system libraries make a new random nonce for each signature.
+- `mldsa65`, `mldsa87`: `data` is the message, `context` the optional context string (at most 255 bytes). Signatures
+  are randomized ("hedged").
+- `verify` gives `false` for a signature or a public key of the correct length that is not valid. It rejects only when
+  a parameter is missing or has the wrong form, or when the public key has the wrong length (`INVALID_INPUT`). A
+  signature of the wrong length is `false`.
+- `getCapabilities().deterministicSignature` names the algorithms that give the same signature for the same input on
+  this platform: `['secp256k1']` on iOS (Ed25519 of CryptoKit is randomized), `['ed25519', 'secp256k1']` on Android.
+  A signature of one platform is always accepted by the other one.
+
+### Key agreement
+
+- `x25519`: the 32-byte output of RFC 7748. An all-zero output (a public key of low order) is refused with
+  `INVALID_KEY`.
+- `p256`, `secp256k1`: the 32-byte x coordinate of the shared point. A public key that is not on the curve is refused
+  with `INVALID_KEY`.
+- The result is not a key: put it through `hkdf`.
+
+## Errors
+
+A failed call rejects with a `CryptoPrimitiveError`:
+
+```ts
+error.code       // the stable value, see below
+error.operation  // 'aesDecrypt'
+error.message    // a fixed English text of the native code, without parameter values
+error.native     // the facts of the native error
+```
+
+| `code` | Meaning |
+|---|---|
+| `INVALID_INPUT` | A parameter is missing or has the wrong type, encoding, length or value, or is above a limit |
+| `INVALID_KEY` | A key of the correct length that is not a valid key for the algorithm |
+| `NOT_SUPPORTED` | The operation or algorithm does not exist on this device / OS version / app version |
+| `DECRYPT_FAILED` | AES: the tag does not match (GCM), or the padding or block count is not correct (CBC) |
+| `OPERATION_FAILED` | Any other failure of the native code |
+
+`error.native` (every field is optional):
+
+| Field | Platform | Content |
+|---|---|---|
+| `platform` | both | `'ios'` or `'android'` |
+| `operation` | both | The function name |
+| `code` | both | The value that the native code gave, before the mapping in JS |
+| `domain`, `nativeCode` | iOS | Domain and code of the underlying `NSError` (for example `CryptoKit.CryptoKitError`, `3`) |
+| `osStatus` | iOS | The `OSStatus` / CommonCrypto status / corecrypto error, when the failure has one |
+| `exceptionClass` | Android | The class name of the exception (for example `javax.crypto.AEADBadTagException`) |
+| `message` | both | The text of the native error, filtered as "Rules" says |
+
+How this is sent: iOS rejects with an `NSError` of the domain `XamanCrypto` whose `userInfo` holds `code`,
+`operation`, `platform`, `nativeDomain`, `nativeCode`, `osStatus`, `nativeMessage`. Android rejects with a
+`userInfo` map that holds `operation`, `platform`, `exceptionClass`, `exceptionMessage`. The mapping from these facts
+to `code` is `toCryptoErrorCode` in `cryptoPrimitives.ts`: it is JS, so it can change with an OTA update. A native
+value that JS does not know becomes `OPERATION_FAILED`, and `error.native.code` keeps the value.
+
+When the native module does not have a function (a JS bundle on an older native build), the JS layer rejects with
+`NOT_SUPPORTED` without a native call.
+
+## Capabilities
+
+`getCapabilities()` gives:
+
+```ts
+{
+  version: 1,
+  platform: 'ios' | 'android',
+  osVersion: '26.5.0' | '16',        // Android: Build.VERSION.RELEASE
+  osApiLevel: 36,                    // Android only
+  encodings: ['hex', 'base64'],
+  digest: ['sha256', 'sha512'], hmac: ['sha256', 'sha512'],
+  aes: ['gcm', 'cbc'],
+  pbkdf2: ['sha256', 'sha512'], hkdf: ['sha256', 'sha512'],
+  scrypt: boolean, argon2id: false,
+  keyPair: [...], signature: [...], keyAgreement: ['x25519', 'p256', 'secp256k1'], kem: [...],
+  deterministicSignature: [...],
+  limits: { maxDataBytes: 8388608, gcmIvMinBytes: 12, gcmIvMaxBytes: 64, kdfMaxOutputBytes: 1024,
+            pbkdf2MaxIterations: 10000000, scryptMaxMemoryBytes: 67108864, scryptMaxP: 1024 },
+}
+```
+
+What depends on the platform and OS version:
+
+| | iOS 15 to 18 | iOS 26 and later | Android 8 to 16 (API 26 to 36) |
+|---|---|---|---|
+| `scrypt` | `false` | `false` | `true` |
+| `argon2id` | `false` | `false` | `false` |
+| `keyPair` | the 4 curves | the 4 curves + `mlkem768`, `mlkem1024`, `mldsa65`, `mldsa87` | the 4 curves |
+| `signature` | `ed25519`, `p256`, `secp256k1` | + `mldsa65`, `mldsa87` | `ed25519`, `p256`, `secp256k1` |
+| `kem` | `[]` | `mlkem768`, `mlkem1024` | `[]` |
+| `deterministicSignature` | `secp256k1` | `secp256k1` | `ed25519`, `secp256k1` |
+
+All other values are the same on every device. A function for something that the capabilities do not name rejects
+with `NOT_SUPPORTED`.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Every binary parameter | 8 MiB (`maxDataBytes`) |
+| AES key | 32 bytes (AES-256 only) |
+| AES-GCM `iv` | 12 to 64 bytes; `tag` 16 bytes |
+| AES-CBC `iv` | 16 bytes |
+| `pbkdf2` | `iterations` 1 to 10,000,000; `length` 1 to 1024 |
+| `hkdf` | `length` 1 to 255 × hash length (RFC 5869) |
+| `scrypt` | `N` a power of 2; `128 × N × r` and `128 × r × p` at most 64 MiB; `p` at most 1024; `length` 1 to 1024 |
+| ML-DSA `context` | 255 bytes |
+
+`N = 16384, r = 8` uses 16 MiB; `N = 65536, r = 8` is the largest setting (64 MiB). The memory limit keeps a call
+inside the heap of an Android app.
+
+## What does the work
+
+| Primitive | iOS | Android |
+|---|---|---|
+| SHA-2, HMAC | CryptoKit | Platform provider (`MessageDigest`, `Mac`) |
+| AES-GCM | CryptoKit | Platform provider (`Cipher`) |
+| AES-CBC | CommonCrypto; the PKCS#7 check is in the module | Platform provider (`Cipher`) |
+| PBKDF2 | CommonCrypto | BouncyCastle |
+| HKDF | CryptoKit | BouncyCastle |
+| scrypt | not available (iOS has no system implementation) | BouncyCastle |
+| X25519, Ed25519 | CryptoKit | BouncyCastle |
+| P-256 | CryptoKit (keys, key agreement), Security (`SecKey`: sign, verify) | Platform provider (sign, key agreement), BouncyCastle (public key, verify) |
+| secp256k1 | libsecp256k1 | BouncyCastle |
+| ML-KEM, ML-DSA | CryptoKit (iOS 26 and later) | not available |
+| ECDSA signature forms (raw / strict DER) | the module | the module |
+
+Libraries (no library was added to the app for this):
+
+| Library | Licence | Where it comes from | Effect on the app |
+|---|---|---|---|
+| libsecp256k1 (Bitcoin Core) | MIT | Compiled as part of the vendored Tangem SDK pod (`vendor/tangem/ios`); `Secp256k1.m` calls its C API | None: the code was already linked |
+| BouncyCastle `bcprov-jdk18on` 1.76 | MIT | Already in the APK through expo-updates; `android/app/build.gradle` now names it as a direct dependency | None: pure Java, no native library (16 KB page size not affected). Only the lightweight API is used; no security provider is registered |
+
+On Android the ECDSA verification of both curves is done by BouncyCastle and not by the platform provider: a
+verification has no secret value, and the answer is then the same on every Android version.
+
+## Tests
+
+| Test | Where | What |
+|---|---|---|
+| Known-answer vectors | `scripts/crypto-vectors/` ([README](../scripts/crypto-vectors/README.md)) | 3,978 cases from Wycheproof, the RFCs and NIST documents |
+| iOS | `ios/XamanTests/CryptoPrimitivesTest.swift` | The vectors, round trips with new keys, refusals, error facts, capabilities, signature forms |
+| Android (JVM) | `android/app/src/test/java/libs/security/crypto/CryptoPrimitivesTest.java` | The same |
+| Vector files against Node | `src/common/libs/__tests__/cryptoVectors.test.ts` | The expected values agree with OpenSSL |
+| JS layer | `src/common/libs/__tests__/cryptoPrimitives.test.ts` | Parameters, results, error mapping, not imported by the app |
+| iOS against Android | `scripts/crypto-vectors/compare-outcomes.js` | The same outcome (result or error value) for every vector case |
+| iOS and Android, new keys | `testArtifactsOfTheOtherPlatform` / `artifactsOfTheOtherPlatform` | Each platform writes new signatures, ciphertexts and key agreements to a file; the other platform must accept them |
+
+The Android JVM tests run AES, HMAC, SHA-2 and the P-256 private-key operations on the providers of the desktop
+JVM. The providers of Android are checked by a run of the same vector files through the native module in a Release
+build on a device or emulator.
