@@ -221,15 +221,17 @@ first identifier as before, so the Tangem flow sees the same tag. An XCTest fail
 | 5 | `D27600012401` | OpenPGP card, prefix | Security keys with secp256k1 and Ed25519 keys (both XRPL curves), open specification. Listed by the iOS app Pass. |
 | 6 | `A00000080400010101` | Keycard | Open source secp256k1 wallet card (BIP 32). The value of the Status iOS app. |
 | 7 | `5361746F43686970` | Satochip | Open source secp256k1 wallet card. The value of the Satochip iOS apps. |
+| 8 | `F0436F696E6B697465434152447631` | Coinkite TAPSIGNER / SATSCARD | Open protocol; TAPSIGNER signs a hash with a secp256k1 key. The value of Coinkite's protocol document. |
 
-No feature uses 3 to 7 today. They are in the list because a card that is not in the list cannot be made
-usable with an OTA update. Each of them is in the `Info.plist` of an app in the App Store.
+No feature uses 3 to 8 today. They are in the list because a card that is not in the list cannot be made
+usable with an OTA update. Each of 3 to 7 is in the `Info.plist` of an app in the App Store. For 8 no iOS
+app `Info.plist` with the value was found: that the OS accepts it is not checked.
 
 The cost of a longer list:
 
 - A card that selects none of the identifiers gets one failed SELECT more for each identifier. A Tangem card
   selects the first identifier: no change.
-- During a Tangem scan, a card of 3 to 7 is now given to the Tangem SDK as an ISO 7816 tag (as an NDEF Type 4
+- During a Tangem scan, a card of 3 to 8 is now given to the Tangem SDK as an ISO 7816 tag (as an NDEF Type 4
   tag is today), where before it came as a MIFARE tag or not at all. The SDK reads it and reports that it is
   not a Tangem card. Not checked with real cards.
 
@@ -237,7 +239,6 @@ Not in the list, for the owner to decide:
 
 | Identifier | Application | Why not |
 | --- | --- | --- |
-| `F0436F696E6B697465434152447631` | Coinkite TAPSIGNER / SATSCARD | Open protocol, secp256k1. The value is from the protocol document; no iOS app `Info.plist` with it was found. |
 | an own identifier, for example `F058414D414E0101` | A future card applet of the app | A proprietary identifier (first digit `F`) needs no registration, but the value must be chosen one time and then kept. |
 | `A0000002471001` | ICAO passport (eMRTD) | An identification document: Apple may see it as restricted. Only with a real KYC plan. |
 | `415243554C5553010157` | Arculus | Not documented by the vendor, protocol not open. |

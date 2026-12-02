@@ -365,6 +365,7 @@ class NFCTransportTest: XCTestCase {
       "D27600012401",
       "A00000080400010101",
       "5361746F43686970",
+      "F0436F696E6B697465434152447631",
     ])
     for identifier in list {
       let bytes = try XCTUnwrap(NFCTransportHex.data(identifier), identifier)
