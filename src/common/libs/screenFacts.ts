@@ -46,11 +46,14 @@ export type ScreenFactsInsets = {
  */
 export interface ScreenFactsSnapshot {
     platform: 'ios' | 'android';
-    // goes up each time the facts differ from the snapshot before
+    // Goes up each time the facts differ from the snapshot before. A hinge angle that moved less than 10
+    // degrees does not count: two snapshots with the same seq have the same facts but for that angle.
     seq: number;
     // the name of the layout unit of the platform
     unit: 'pt' | 'dp';
     window: {
+        // the size of the window, from 0, 0 on both platforms (iOS UIView.bounds; Android the size of the
+        // window metrics). The place of the window is in frameOnScreen
         bounds: ScreenFactsRect | null;
         // the window in the coordinates of its screen
         frameOnScreen: ScreenFactsRect | null;
@@ -128,6 +131,8 @@ export type ScreenFactsReadReason =
     | 'notPublicApi'
     // Android before API 28: the OS cannot tell if a member is part of the public SDK, so nothing is read
     | 'unsupportedOs'
+    // the name is one that the native side does not give (Android: the SIM codes of the configuration)
+    | 'notAllowed'
     // the getter failed
     | 'exception'
     // this binary has no ScreenFactsModule
@@ -367,7 +372,8 @@ const getRoots = async (): Promise<string[]> => {
  * Reads one PUBLIC property of the OS by its name: for a property that a later OS version adds, before
  * a store build has it in the snapshot. Public API only: the name must be one of the documentation of
  * the OS. The native side refuses a name that starts with an underscore, a name that is not a declared
- * property (iOS) or not a member of the public SDK (Android), a getter with arguments and every type
+ * property (iOS; also not a property that every NSObject has, such as `description`) or that the system
+ * tells as not a member of the public SDK (Android, best effort), a getter with arguments and every type
  * that is not a plain value; it never throws.
  * The value is in the unit of the OS property (iOS: points; Android: pixels, unless the name says dp).
  * A rectangle is { x, y, width, height } and insets are { top, left, bottom, right } on both platforms.

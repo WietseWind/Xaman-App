@@ -64,6 +64,19 @@ static objc_property_t FindProperty(Class cls, NSString *name)
   return NULL;
 }
 
+// YES for a property that NSObject itself declares: in the class, in a category on it, or in its protocol.
+static BOOL IsNSObjectProperty(const char *name)
+{
+  if (name == NULL) {
+    return YES;
+  }
+  if (class_getProperty([NSObject class], name) != NULL) {
+    return YES;
+  }
+  return protocol_getProperty(@protocol(NSObject), name, YES, YES) != NULL ||
+      protocol_getProperty(@protocol(NSObject), name, NO, YES) != NULL;
+}
+
 // The object classes that are values for JS. The class is read from the property declaration, before any call.
 static BOOL IsValueObjectType(NSString *propertyType)
 {
@@ -332,6 +345,11 @@ static BOOL IsValueObjectType(NSString *propertyType)
     // key would raise an exception there.
     objc_property_t property = FindProperty(object_getClass(target), (NSString *)name);
     if (property == NULL) {
+      return Refused(ScreenFactsReasonNotAProperty, nil);
+    }
+    // A property that every object has (description, debugDescription, hash, superclass, and what categories put
+    // on NSObject, such as the accessibility texts) is no fact of the screen: the texts hold pointer addresses.
+    if (IsNSObjectProperty(property_getName(property))) {
       return Refused(ScreenFactsReasonNotAProperty, nil);
     }
     NSString *propertyType = PropertyAttribute(property, "T") ?: @"";

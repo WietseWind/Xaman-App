@@ -36,6 +36,40 @@ public final class ScreenFactsReader {
     /** This version of the OS cannot tell if a member is part of the public SDK: nothing is read. */
     public static final String REASON_UNSUPPORTED_OS = "unsupportedOs";
 
+    /** The name is on the list of names that are not given (see isDenied). */
+    public static final String REASON_NOT_ALLOWED = "notAllowed";
+
+    /**
+     * Public members of a root that are no facts of the screen or the window, and that the module does not give:
+     * the SIM country and network codes of the configuration.
+     */
+    private static final Map<String, Set<String>> DENIED = new HashMap<>();
+
+    static {
+        DENIED.put("configuration", new HashSet<>(Arrays.asList("mcc", "mnc")));
+    }
+
+    /**
+     * True when `name` of `root` is on the list, under its plain name or a getter name (`mcc`, `getMcc`,
+     * `isMcc`), in any case of the letters.
+     */
+    public static boolean isDenied(Object root, Object name) {
+        if (!(root instanceof String) || !(name instanceof String)) {
+            return false;
+        }
+        Set<String> names = DENIED.get(root);
+        if (names == null) {
+            return false;
+        }
+        String plain = ((String) name).toLowerCase(java.util.Locale.ROOT);
+        for (String prefix : new String[]{"", "get", "is", "has"}) {
+            if (plain.startsWith(prefix) && names.contains(plain.substring(prefix.length()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Runs a look-up of a member and tells if that member is one of the public SDK. */
     public interface MemberCheck {
         /** False when this OS cannot tell: the reader then reads nothing. */

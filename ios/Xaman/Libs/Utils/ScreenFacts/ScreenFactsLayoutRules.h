@@ -44,7 +44,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)applyToScenes;
 
 // The app knows which JS bundle runs (AppDelegate, when React Native starts): from here the stored values can
-// apply. Values of another bundle are removed. Called again at each start of the JS side in the process.
+// apply. Values of another bundle are removed. The first call also adds one observer for the start of the JS side:
+// at a reload that starts another bundle, the launch is looked at again.
 + (void)launchIsKnown;
 
 // The values that apply now, in the form of `set:`. An empty dictionary when nothing applies.
@@ -56,6 +57,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Stores the valid part of `rules` in place of what was stored, for the bundle that runs now. An empty or nil
 // dictionary removes everything. Returns what applies after it.
 + (NSDictionary *)set:(nullable NSDictionary *)rules;
+
+// YES when the launch of now is not the one that `launchIsKnown` saw last (a reload that starts another bundle).
++ (BOOL)launchChanged;
 
 // The identity of this launch: "<update id>|<build number>|<hardware identifier>".
 + (NSString *)launchIdentity;

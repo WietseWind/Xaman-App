@@ -560,8 +560,11 @@ final class ScreenFactsSnapshot {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 WindowManager manager = activity.getWindowManager();
                 current = manager.getCurrentWindowMetrics();
+                // The rectangle of the system: the window on its display, in pixels.
                 window.put("boundsPx", rect(current.getBounds()));
-                window.put("bounds", rectDp(rect(current.getBounds()), density));
+                // The size of the window in layout units, from 0, 0: the same as on iOS (UIView.bounds). The place
+                // of the window is in frameOnScreen on both platforms.
+                window.put("bounds", rectDp(rect(new Rect(0, 0, current.getBounds().width(), current.getBounds().height())), density));
                 windowWidthPx = current.getBounds().width();
                 Rect maximum = manager.getMaximumWindowMetrics().getBounds();
                 window.put("maximumBoundsPx", rect(maximum));

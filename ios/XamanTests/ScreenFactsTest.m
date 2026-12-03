@@ -296,6 +296,24 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   XCTAssertEqual(target.calls, 0);
 }
 
+// Properties that NSObject declares (in the class, a category or its protocol) are no facts of an object of the
+// screen. They are refused on every object, and nothing is called.
+- (void)testRefusesPropertiesOfNSObject {
+  SFTestTarget *target = [SFTestTarget new];
+  UIWindow *window = [ScreenFactsSnapshot appWindow];
+  for (NSString *name in @[ @"description", @"debugDescription", @"hash", @"superclass", @"accessibilityLabel",
+                            @"accessibilityValue", @"accessibilityHint", @"accessibilityLanguage" ]) {
+    AssertRefused([ScreenFactsReader read:name from:target], ScreenFactsReasonNotAProperty, name);
+    AssertRefused([ScreenFactsReader read:name from:window], ScreenFactsReasonNotAProperty, name);
+    AssertRefused([ScreenFactsReader read:name from:window.traitCollection], ScreenFactsReasonNotAProperty, name);
+  }
+  XCTAssertEqual(target.calls, 0);
+  // the properties of the class itself are still read
+  XCTAssertEqualObjects([ScreenFactsReader read:@"count" from:target][@"value"], @(-42));
+  XCTAssertEqualObjects([ScreenFactsReader read:@"title" from:target][@"value"], @"a title");
+  XCTAssertEqualObjects([ScreenFactsReader read:@"bounds" from:window][@"value"], [ScreenFactsReader rect:window.bounds]);
+}
+
 // The check before a call by name: the method must be there with the return type and the arguments of the header.
 - (void)testMethodCheckBeforeACallByName {
   SFTestTarget *target = [SFTestTarget new];
@@ -471,6 +489,10 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
       NSDictionary *result = [ScreenFactsReader read:name from:object];
       XCTAssertNotNil(result[@"available"], @"%@.%@", root, name);
       XCTAssertTrue([NSJSONSerialization isValidJSONObject:result], @"%@.%@", root, name);
+    }
+    // what every object has is not given for any root (the texts hold pointer addresses)
+    for (NSString *name in @[ @"description", @"debugDescription", @"hash", @"superclass" ]) {
+      XCTAssertEqualObjects([ScreenFactsReader read:name from:object][@"available"], @NO, @"%@.%@", root, name);
     }
   }
   for (NSString *root in @[ @"screen", @"window", @"windowScene", @"traitCollection", @"statusBarManager" ]) {
@@ -1054,8 +1076,7 @@ static RCTBridge *HostBridge(UIView *view) {
   UIWindowScene *scene = [ScreenFactsSnapshot appWindow].windowScene;
   UISceneSizeRestrictions *restrictions = scene.sizeRestrictions;
   if (restrictions == nil) {
-    // this device has no window size request
-    return;
+    XCTSkip(@"this device has no window size request (an iPhone): run this test on an iPad simulator");
   }
   // what the app has without values from JS (the rule of SceneDelegate.m ran at the start)
   [SceneDelegate keepPadWindowSize:scene];
@@ -1093,6 +1114,28 @@ static RCTBridge *HostBridge(UIView *view) {
   XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, CGSizeMake(9000, 9000)));
   XCTAssertGreaterThanOrEqual(restrictions.maximumSize.width, restrictions.minimumSize.width);
   XCTAssertGreaterThanOrEqual(restrictions.maximumSize.height, restrictions.minimumSize.height);
+
+  // Both sides from JS, each pair far from the pair before it (below the present minimum, then above the present
+  // maximum, then below again): the system takes each pair as given, and the two sides never cross on the way.
+  NSArray<NSArray<NSNumber *> *> *pairs = @[
+    @[ @120, @130, @140, @150 ], @[ @6000, @6100, @7000, @7100 ], @[ @200, @210, @200, @210 ], @[ @3000, @400, @3100, @9000 ],
+    @[ @150, @5000, @9000, @5100 ],
+  ];
+  for (NSArray<NSNumber *> *pair in pairs) {
+    CGSize minimum = CGSizeMake(pair[0].doubleValue, pair[1].doubleValue);
+    CGSize maximum = CGSizeMake(pair[2].doubleValue, pair[3].doubleValue);
+    [ScreenFactsLayoutRules set:@{
+      @"sceneMinimumSize" : @{ @"width" : pair[0], @"height" : pair[1] },
+      @"sceneMaximumSize" : @{ @"width" : pair[2], @"height" : pair[3] },
+    }];
+    [ScreenFactsLayoutRules applyToScenes];
+    XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, minimum), @"%@: %@", pair, NSStringFromCGSize(restrictions.minimumSize));
+    XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, maximum), @"%@: %@", pair, NSStringFromCGSize(restrictions.maximumSize));
+    // the rule runs again (the scene becomes active): the native rule first, then the pair of JS, the same result
+    [SceneDelegate keepPadWindowSize:scene];
+    XCTAssertTrue(CGSizeEqualToSize(restrictions.minimumSize, minimum), @"%@", pair);
+    XCTAssertTrue(CGSizeEqualToSize(restrictions.maximumSize, maximum), @"%@", pair);
+  }
 
   // reset: the native result at once, also on a device without a layout size of its own
   [ScreenFactsLayoutRules set:@{}];

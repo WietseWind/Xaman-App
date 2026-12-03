@@ -41,10 +41,19 @@ gives the same values as before.
   object when JS first asks for it. The module has no `initialize()`. Its listeners exist only while JS listens,
   and the hinge sensor only while the app is also in front.
 - No new permission, entitlement, manifest entry or `Info.plist` key. No new dependency.
-- What runs without a call from JS: on iOS, the three rules of "Layout rules" below read one value of the user
-  defaults (`XamanScreenFactsLayoutRules`), and the app tells `ScreenFactsLayoutRules` once, when React Native
-  starts, which JS bundle runs. Nothing writes that value until JS calls `setLayoutRules`, so each rule takes its
-  own native value, as before.
+
+What runs for every user without a call from JS (iOS only; Android runs nothing):
+
+| When | What runs | With nothing stored |
+| --- | --- | --- |
+| The scene connects, and each time it becomes active (`SceneDelegate`, `keepPadWindowSize:`) | `restoreSceneSizeRestrictions:` (the first call keeps, in memory, the size restrictions that the system gave), then the native rule as before, then `applySceneSizeRestrictions:` (one read of the user defaults) | No value of JS: nothing is set. The native rule is the same code as before |
+| UIKit asks for the orientations (`AppDelegate`) | `orientationMask` (one read of the user defaults) | 0: the native answer as before |
+| `DeviceUtilsModule.padLayoutSize` (its constants at the start of JS, and the window size request) | `padShortSideMinOr:` and `padLayoutSize:` (one read each) | The native threshold and size as before |
+| React Native starts, once per process (`AppDelegate`, before the bridge is made) | `launchIsKnown`: makes the identity of the launch (the update id that expo-updates launched, the build number, `uname`), adds ONE observer for `RCTJavaScriptWillStartLoadingNotification`, reads the user defaults once (a record of another launch is removed). Then `applyToScenes`: one read | No record: nothing is removed. No value of JS: `applyToScenes` calls nothing (no window size request, no "orientations changed") |
+| Each start of the JS side (the first one right after the call above, and each reload): the observer | makes the identity of the launch again and compares it with the one it has | The same launch: nothing more. Another launch (a reload that starts an update): `launchIsKnown` + `applyToScenes` as above |
+
+Nothing writes the user-defaults value until JS calls `setLayoutRules`, and nothing in the app calls it. So each
+rule takes its own native value, as before, and no window, view or setting of the app is touched.
 
 ## JS API
 
@@ -92,7 +101,9 @@ one it sent to this JS instance: there is no event without a change. The rules a
 - The first listener gets one event with the facts of now. This is also so after a reload of the JS side, and
   when a listener comes again after the last one went (in the same JS instance).
 - `seq` goes up each time the facts differ from the snapshot before, for `getSnapshot` and for the event. Two
-  snapshots with the same `seq` have the same facts. `seq` is kept for the life of the process.
+  snapshots with the same `seq` have the same facts, with one exception: a hinge angle that moved less than 10
+  degrees does not make a new `seq` (the two snapshots then differ in `hinge.angleDegrees` only). `seq` is kept for
+  the life of the process.
 - The signals are those of the OS (table below). A change that the app itself makes has no signal of the OS: a new
   root screen (`Navigation.setRoot`), another tab, a modal, a screen that hides the status bar. The facts under
   `rootViewController` (and `statusBar.hidden` on a phone where the safe area stays the same) are right in each
@@ -105,9 +116,17 @@ one it sent to this JS instance: there is no event without a change. The rules a
   reach the app.
 - On Android the parts that are fixed are read once: the system features and the device for the life of the
   process, the supported modes of a display until a display signal.
-- The cost, seen with `getStats()` on simulators and emulators with a listener on: at rest no signal, no look and
-  no event in 60 s on both platforms. While the user types, iOS gives no signal; Android gives layout signals of
-  the window, which the gate turns into 3 to 4 looks a second (10 to 18 ms each on an emulator) and no event.
+- Android, the cheap first look: a look that only layout passes of the window asked for (a key that the user
+  types, a frame of an animation) first compares what a layout pass can change (the place and size of the decor
+  view, its window insets, the configuration) with the look before. When these are the same, no snapshot is built
+  (`getStats().skippedLooks`). Every other signal (configuration, display, sensor, power, the window state of the
+  app, resume, a new listener) gets the full look.
+- Android: `screen` and `displays` hold the refresh rate and the mode of the display. A phone that changes its
+  refresh rate (60 / 90 / 120 Hz) gives a display signal each time: a listener for `['screen']` gets an event for
+  each such change. A layout listener does not need `screen` for that; the window is in `window`.
+- The cost numbers of this module are from simulators and emulators (the pull request of issue 606), not from a
+  phone. With a listener on: at rest no signal, no look and no event on both platforms. While the user types,
+  iOS gives no signal; on Android the layout signals of the window end in the cheap first look.
 
 Signals that the module listens to while JS has a listener:
 
@@ -130,7 +149,9 @@ corner radius of the display needs it). Android adds no view.
 The hinge needs a listener on both platforms: the OS tells the hinge through a handler (iOS) or a sensor
 (Android) a moment after the module starts to listen. A `getSnapshot()` without a listener has `hinge: null` (iOS)
 or `hinge.angleDegrees: null` (Android), also on a fold phone. On Android the sensor is registered only while JS
-has a listener and the app is in front (it stops at `onHostPause`).
+has a listener and the app is in front (it stops at `onHostPause`); when it stops, the module forgets the angle, so
+a later snapshot has `null` and never an old angle. After the app comes to the front the sensor tells the angle
+again.
 
 While JS has a listener, iOS generates device orientation notifications (`UIDevice.orientation` is "unknown"
 without them). The module ends that with the last listener.
@@ -168,7 +189,7 @@ The fields that both platforms have:
 | `platform` | `'ios'` or `'android'` |
 | `seq` | See "The change event" |
 | `unit` | `'pt'` or `'dp'` |
-| `window.bounds`, `window.safeAreaInsets` | The window of the app and its safe area (all four sides). Android: the system bars and the display cutout together |
+| `window.bounds`, `window.safeAreaInsets` | The size of the window, from 0, 0 on both platforms (its place is in `window.frameOnScreen`), and its safe area (all four sides). Android: the system bars and the display cutout together |
 | `window.frameOnScreen` | The window in the coordinates of its screen (iOS: `-[UIView convertRect:toCoordinateSpace:]` with `UIScreen.coordinateSpace`; Android: the decor view, `getLocationOnScreen`) |
 | `screen.bounds`, `screen.scale`, `screen.nativeBoundsPx` | The screen |
 | `statusBar.hidden`, `statusBar.frame` | The status bar: its rectangle in the window, no height when it is hidden |
@@ -326,7 +347,7 @@ change them.
 | Field | Source | API | Changes |
 | --- | --- | --- | --- |
 | `density`, `metrics.*` | `Resources.getDisplayMetrics()`: `density`, `densityDpi`, `scaledDensity`, `xdpi`, `ydpi`, `widthPixels`, `heightPixels` | 1 | display size setting, another display |
-| `window.bounds`, `window.boundsPx` | `WindowManager.getCurrentWindowMetrics().getBounds()` | 30 | split screen, fold / unfold, turn, free-form resize |
+| `window.bounds`, `window.boundsPx` | `WindowManager.getCurrentWindowMetrics().getBounds()`. `bounds`: its size in dp, from 0, 0 (as `UIView.bounds` on iOS). `boundsPx`: the rectangle of the system as it is, the window on its display in pixels | 30 | split screen, fold / unfold, turn, free-form resize |
 | `window.maximumBoundsPx`, `screen.bounds`, `screen.boundsPx` | `WindowManager.getMaximumWindowMetrics().getBounds()` | 30 | fold / unfold, turn |
 | `window.metricsDensity` | `WindowMetrics.getDensity()` | 34 | another display |
 | `window.frameOnScreen`, `.frameOnScreenPx` | the decor view of the activity: `getLocationOnScreen()` and its size | 1 | split screen, free-form move / resize |
@@ -391,9 +412,15 @@ version adds can be read without a store build.
 **For public API only.** The name must be a property or getter that is in the public documentation of the OS.
 iOS cannot tell a public name from a name that is not in its documentation: the native side refuses every name
 that starts with an underscore and every getter without a property declaration, but the caller is the one who must
-make sure that the name is public. An app that calls API that is not public can be refused by the stores. Android
-can tell (API 28): a member that is not part of the public SDK is refused (`notPublicApi`), under each of its names
-(`type` and `getType`).
+make sure that the name is public. An app that calls API that is not public can be refused by the stores. On
+Android the check is best effort (API 28): a member that the system tells as not part of the public SDK is refused
+(`notPublicApi`), under each of its names (`type` and `getType`). The system can stop to tell a member after a
+first permitted use of it in the process, so the caller must make sure of the name there too.
+
+Not given through `read`, on purpose: on iOS the properties that every object has (`description`,
+`debugDescription`, `hash`, `superclass`, and what categories put on `NSObject`, such as the accessibility texts;
+the texts hold pointer addresses); on Android the SIM country and network codes of the configuration (`mcc`,
+`mnc`: `notAllowed`).
 
 `root` is one of a fixed list (`getRoots()`): objects of the screen, the window, the scene, the traits and the
 views only. The application, the device, the process and the view controllers are no roots.
@@ -419,9 +446,11 @@ Android: the object of a root can be of a class of the system that is not public
 look-up runs with the detection of StrictMode for "non-SDK interface" use on (`detectNonSdkApiUsage`, API 28), for
 that one call; the policy of the process from before the call is put back after it, and the answer is kept for the
 class and name and for the member itself (the system tells one member at most once in a second, so a second name of
-the same member is not told again). A member that the system tells this way is refused, and nothing of the object
-is called. Before
-API 28 the system cannot tell: `read` gives `unsupportedOs` for every name there.
+the same member is not told again). Only a report about this look-up counts: it must come on the thread of the
+look-up and name a class of the looked-up type and one of the member names of the look-up; a report about what
+another thread or library does in that moment is not taken. A member that the system tells this way is refused,
+and nothing of the object is called. Before API 28 the system cannot tell: `read` gives `unsupportedOs` for every
+name there.
 
 What the native side takes as a property, and what it gives:
 
@@ -442,7 +471,8 @@ A refusal is a result, never an exception: `{ available: false, reason }`.
 | `privateName` | The name starts with an underscore |
 | `noObject` | The root has no object now (no window, no scene) |
 | `notAProperty` | The object has no such property (iOS: no declared property). Also the answer on an OS version that does not have it |
-| `notPublicApi` | Android: the member is not part of the public SDK |
+| `notPublicApi` | Android: the system told that the member is not part of the public SDK |
+| `notAllowed` | The name is one that the native side does not give (Android: `mcc`, `mnc` of the configuration) |
 | `unsupportedOs` | Android before API 28: the OS cannot tell if a member is part of the public SDK, so nothing is read |
 | `hasArguments` | The getter takes arguments |
 | `unsupportedType` | The property is an object, a class, a pointer, a block or a struct that is not in the list. `type` has the declared type |
@@ -553,6 +583,7 @@ There is no public API for these, and the module does not give them:
 | `ScreenFactsTest.m` (XCTest, in the app on a simulator) | The conversion of values; every refusal of the read-by-name function (no call for a refused name, no getter without a declaration); the check of a method before a call by name; the real objects (an action of the window is never run); the roots; the snapshot against the real window / screen / traits, JSON validity; one view; the change event (the limit of the looks, no event without a change, the first listener, a listener that comes again, the hinge steps, the settle look); the module (the running app has no instance of it; nothing stays in the window without a listener, and after `invalidate`); the layout rules (bad values, a mask without portrait, a minimum above the maximum, nothing stored = the native values, values of another bundle / build / device do not apply and are removed, nothing applies before the launch is known, the window size request of `SceneDelegate` with values of JS and after a reset, `AppDelegate` and `DeviceUtilsModule` with and without a value) |
 | `ScreenFactsReaderTest.java` (JVM) | The conversion of values, every refusal of the read-by-name function (no call for a refused name), the look-up on the public class, a member that the system marks as not part of the SDK, an OS that cannot tell, static members, the roots |
 | `ScreenFactsChangeGateTest.java` (JVM) | The change event: the same cases as the XCTest |
+| `ScreenFactsLookStateTest.java` (JVM) | The hinge angle (no old angle after the sensor stops), the cheap first look (which layout values make a full look), a skipped look in the gate, which report the non-SDK check takes, the names that are not given |
 | `ScreenFactsSnapshotTest.java` (JVM) | The arithmetic of the Android snapshot: pixels to layout units, the status bar in the form of iOS, the safe area of one view |
 
 The values on real windows (a notch iPhone, the iPhone Duo in each state, an iPad with window resize and rotation,

@@ -173,8 +173,12 @@ static BOOL StoredSize(NSString *key, CGSize *size)
                                                        queue:nil
                                                   usingBlock:^(NSNotification *note) {
                                                     dispatch_block_t again = ^{
-                                                      [ScreenFactsLayoutRules launchIsKnown];
-                                                      [ScreenFactsLayoutRules applyToScenes];
+                                                      // The first JS start of a process comes right after the call
+                                                      // of the app delegate, with the same launch: nothing to do.
+                                                      if ([ScreenFactsLayoutRules launchChanged]) {
+                                                        [ScreenFactsLayoutRules launchIsKnown];
+                                                        [ScreenFactsLayoutRules applyToScenes];
+                                                      }
                                                     };
                                                     if ([NSThread isMainThread]) {
                                                       again();
@@ -187,6 +191,15 @@ static BOOL StoredSize(NSString *key, CGSize *size)
   id record = [Defaults() objectForKey:kStoreKey];
   if (record != nil && ![self recordIsOfThisLaunch:record]) {
     [Defaults() removeObjectForKey:kStoreKey];
+  }
+}
+
+// YES when the launch of now is not the one that `launchIsKnown` saw last.
++ (BOOL)launchChanged
+{
+  NSString *identity = [self launchIdentity];
+  @synchronized(StateLock()) {
+    return !launchKnown || identityNow == nil || ![identityNow isEqualToString:identity];
   }
 }
 
@@ -295,6 +308,24 @@ static BOOL StoredSize(NSString *key, CGSize *size)
   return (UIInterfaceOrientationMask)value.unsignedIntegerValue;
 }
 
+// Sets both sides of the size restrictions without a moment in which the minimum is above the maximum (the
+// system does not take such a pair): first the minimum goes down to where both the present and the new maximum
+// allow it, then the maximum is set, then the minimum. `minimum` must not be above `maximum`.
+static void SetSizeRestrictions(UISceneSizeRestrictions *restrictions, CGSize minimum, CGSize maximum)
+{
+  CGSize minimumNow = restrictions.minimumSize;
+  CGSize low = CGSizeMake(MIN(minimumNow.width, minimum.width), MIN(minimumNow.height, minimum.height));
+  if (!CGSizeEqualToSize(low, minimumNow)) {
+    restrictions.minimumSize = low;
+  }
+  if (!CGSizeEqualToSize(restrictions.maximumSize, maximum)) {
+    restrictions.maximumSize = maximum;
+  }
+  if (!CGSizeEqualToSize(restrictions.minimumSize, minimum)) {
+    restrictions.minimumSize = minimum;
+  }
+}
+
 + (void)restoreSceneSizeRestrictions:(UIWindowScene *)windowScene
 {
   UISceneSizeRestrictions *restrictions = windowScene.sizeRestrictions;
@@ -310,15 +341,17 @@ static BOOL StoredSize(NSString *key, CGSize *size)
     [SceneRecords() setObject:record forKey:windowScene];
     return;
   }
-  // the minimum first: the system does not take a maximum below the present minimum
-  if (record.minimumFromJS) {
-    record.minimumFromJS = NO;
-    restrictions.minimumSize = record.systemMinimum;
+  if (!record.minimumFromJS && !record.maximumFromJS) {
+    return;
   }
-  if (record.maximumFromJS) {
-    record.maximumFromJS = NO;
-    restrictions.maximumSize = record.systemMaximum;
-  }
+  // a side that JS set goes back to what the system gave; the other side stays (it is of the native rule)
+  CGSize minimum = record.minimumFromJS ? record.systemMinimum : restrictions.minimumSize;
+  CGSize maximum = record.maximumFromJS ? record.systemMaximum : restrictions.maximumSize;
+  record.minimumFromJS = NO;
+  record.maximumFromJS = NO;
+  // the two sides must agree: the side that is not put back gives way
+  maximum = CGSizeMake(MAX(maximum.width, minimum.width), MAX(maximum.height, minimum.height));
+  SetSizeRestrictions(restrictions, minimum, maximum);
 }
 
 + (void)applySceneSizeRestrictions:(UIWindowScene *)windowScene
@@ -335,26 +368,24 @@ static BOOL StoredSize(NSString *key, CGSize *size)
   if (!hasMinimum && !hasMaximum) {
     return;
   }
-  // The two sides must agree after the change. One side from JS and the other from the native rule (or from the
-  // system) can cross: the side that JS did not give then moves to the value of JS.
+  // The side that JS did not give is the one of now (of the native rule, or of the system). The two sides must
+  // agree after the change: when they would cross, the side that JS did not give moves to the value of JS.
   CGSize minimumNow = restrictions.minimumSize;
   CGSize maximumNow = restrictions.maximumSize;
-  if (hasMaximum) {
-    if (!hasMinimum && (minimumNow.width > maximum.width || minimumNow.height > maximum.height)) {
-      restrictions.minimumSize = CGSizeMake(MIN(minimumNow.width, maximum.width), MIN(minimumNow.height, maximum.height));
-      record.minimumFromJS = YES;
-    }
-    restrictions.maximumSize = maximum;
-    record.maximumFromJS = YES;
-  }
-  if (hasMinimum) {
-    if (!hasMaximum && (maximumNow.width < minimum.width || maximumNow.height < minimum.height)) {
-      restrictions.maximumSize = CGSizeMake(MAX(maximumNow.width, minimum.width), MAX(maximumNow.height, minimum.height));
-      record.maximumFromJS = YES;
-    }
-    restrictions.minimumSize = minimum;
+  if (!hasMinimum) {
+    minimum = CGSizeMake(MIN(minimumNow.width, maximum.width), MIN(minimumNow.height, maximum.height));
+    record.minimumFromJS = record.minimumFromJS || !CGSizeEqualToSize(minimum, minimumNow);
+  } else {
     record.minimumFromJS = YES;
   }
+  if (!hasMaximum) {
+    maximum = CGSizeMake(MAX(maximumNow.width, minimum.width), MAX(maximumNow.height, minimum.height));
+    record.maximumFromJS = record.maximumFromJS || !CGSizeEqualToSize(maximum, maximumNow);
+  } else {
+    record.maximumFromJS = YES;
+  }
+  // (both from JS: `validated:` took a pair with the minimum above the maximum out)
+  SetSizeRestrictions(restrictions, minimum, maximum);
 }
 
 + (void)applyToScenes

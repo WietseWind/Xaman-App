@@ -350,6 +350,7 @@ describe('ScreenFacts', () => {
                 'unsupportedType',
                 'notPublicApi',
                 'unsupportedOs',
+                'notAllowed',
                 'exception',
             ];
             for (const reason of reasons) {

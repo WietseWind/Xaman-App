@@ -119,12 +119,16 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     private boolean hingeRegistered;
     private boolean invalidated;
     private long checkNanos;
-    private Float hingeAngle;
+    // the hinge angle, and the layout values of the look before
+    private final ScreenFactsLookState lookState = new ScreenFactsLookState();
+    // a signal that is more than a layout pass of the window came since the last look
+    private boolean fullLookNeeded;
+    private long skippedLooks;
     private WeakReference<View> observedDecor;
 
-    private final ViewTreeObserver.OnGlobalLayoutListener layoutListener = this::scheduleCheck;
+    private final ViewTreeObserver.OnGlobalLayoutListener layoutListener = this::layoutSignal;
     private final View.OnLayoutChangeListener layoutChangeListener =
-            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> scheduleCheck();
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> layoutSignal();
     private final AndroidWindowLayout.WindowStateListener windowStateListener = state -> postCheck();
     private final ComponentCallbacks componentCallbacks = new ComponentCallbacks() {
         @Override
@@ -162,7 +166,7 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
             if (event != null && event.values != null && event.values.length > 0) {
                 float angle = event.values[0];
                 mainHandler.post(() -> {
-                    hingeAngle = angle;
+                    lookState.sensorValue(angle);
                     scheduleCheck();
                 });
             }
@@ -286,12 +290,15 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
         if (!listen) {
             hingeRegistered = false;
             sensors.unregisterListener(hingeListener);
+            // the angle is a fact only while the sensor tells it: a snapshot after this has no angle
+            lookState.setSensorOn(false);
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Sensor hinge = sensors.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE);
             if (hinge != null) {
                 hingeRegistered = sensors.registerListener(hingeListener, hinge, SensorManager.SENSOR_DELAY_NORMAL);
+                lookState.setSensorOn(hingeRegistered);
             }
         }
     }
@@ -317,6 +324,7 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     private void unobserveDecor() {
         View observed = observedDecor == null ? null : observedDecor.get();
         observedDecor = null;
+        lookState.forgetLayout();
         if (observed != null) {
             ViewTreeObserver observer = observed.getViewTreeObserver();
             if (observer.isAlive()) {
@@ -332,7 +340,13 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
             // the app can have another activity now
             observeDecor();
             listenToHinge(true);
-            scheduleCheck();
+            if (hingeRegistered) {
+                // the angle was forgotten at the pause; the sensor tells it again a moment after it starts: look
+                // after that, so that the look does not tell "no angle" first
+                mainHandler.postDelayed(this::scheduleCheck, 300);
+            } else {
+                scheduleCheck();
+            }
         }
     }
 
@@ -352,7 +366,7 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     // ---- snapshot, change event ----
 
     private Map<String, Object> buildSnapshot() {
-        Map<String, Object> snapshot = ScreenFactsSnapshot.build(reactContext, getCurrentActivity(), hingeAngle, observing);
+        Map<String, Object> snapshot = ScreenFactsSnapshot.build(reactContext, getCurrentActivity(), lookState.hingeAngle(), observing);
         synchronized (ScreenFactsModule.class) {
             if (lastBuilt == null
                     || !ScreenFactsChangeGate.changedGroups(lastBuilt, snapshot, HINGE_STEP_DEGREES).isEmpty()) {
@@ -365,30 +379,78 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
     }
 
     /**
-     * Many signals come for one change (a layout pass of the window comes at each frame of an animation). They
-     * are taken together: one look, at least MIN_CHECK_INTERVAL_MS after the look before it, and one more after
-     * the values have settled (ScreenFactsChangeGate). UI thread.
+     * Many signals come for one change (a layout pass of the window comes at each frame of an animation, and at
+     * each key the user types). They are taken together: one look, at least MIN_CHECK_INTERVAL_MS after the look
+     * before it, and one more after the values have settled (ScreenFactsChangeGate). UI thread.
+     *
+     * A look builds the whole snapshot. A look that only layout passes asked for first compares what a layout pass
+     * can change (the place and size of the window, its insets, the configuration) with the look before: when
+     * these are the same, no snapshot is built.
      */
     private void scheduleCheck() {
+        scheduleLook(true);
+    }
+
+    /** A layout pass of the window. */
+    private void layoutSignal() {
+        scheduleLook(false);
+    }
+
+    private void scheduleLook(boolean full) {
         if (invalidated) {
             return;
+        }
+        if (full) {
+            fullLookNeeded = true;
         }
         long wait = gate.signalAt(SystemClock.uptimeMillis());
         if (wait < 0) {
             return;
         }
         mainHandler.postDelayed(() -> {
-            if (gate.beginCheckAt(SystemClock.uptimeMillis())) {
+            long now = SystemClock.uptimeMillis();
+            // always asked: it keeps the values of this look for the next one
+            boolean layoutIsSame = layoutIsSame();
+            if (!fullLookNeeded && layoutIsSame) {
+                gate.skipCheckAt(now);
+                skippedLooks += 1;
+                return;
+            }
+            fullLookNeeded = false;
+            if (gate.beginCheckAt(now)) {
                 check();
                 if (gate.planSettle()) {
                     mainHandler.postDelayed(() -> {
                         if (gate.beginSettleCheckAt(SystemClock.uptimeMillis())) {
+                            layoutIsSame();
                             check();
                         }
                     }, gate.settleDelayMs());
                 }
             }
         }, wait);
+    }
+
+    /** The cheap part of a look: are the place and size of the window, its insets and the configuration those of the look before? */
+    private boolean layoutIsSame() {
+        try {
+            Activity activity = getCurrentActivity();
+            Window window = activity == null ? null : activity.getWindow();
+            View decor = window == null ? null : window.peekDecorView();
+            if (decor == null) {
+                lookState.forgetLayout();
+                return false;
+            }
+            int[] location = new int[2];
+            decor.getLocationOnScreen(location);
+            // the configuration object of the resources is changed in place: compare with a copy
+            Configuration configuration = new Configuration(activity.getResources().getConfiguration());
+            return lookState.layoutIsSame(decor, location[0], location[1], decor.getWidth(), decor.getHeight(),
+                    decor.getRootWindowInsets(), configuration);
+        } catch (RuntimeException error) {
+            lookState.forgetLayout();
+            return false;
+        }
     }
 
     /** One look. An error here gives no event; it never reaches the app. */
@@ -548,6 +610,13 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
             return;
         }
         final String rootName = (String) rootValue;
+        if (ScreenFactsReader.isDenied(rootName, propertyName)) {
+            Map<String, Object> refused = new HashMap<>();
+            refused.put("available", false);
+            refused.put("reason", ScreenFactsReader.REASON_NOT_ALLOWED);
+            promise.resolve(Arguments.makeNativeMap(refused));
+            return;
+        }
         UiThreadUtil.runOnUiThread(() -> {
             Map<String, Object> result;
             try {
@@ -617,6 +686,8 @@ public class ScreenFactsModule extends ReactContextBaseJavaModule implements Lif
             WritableMap stats = Arguments.createMap();
             stats.putDouble("signals", gate.signals());
             stats.putDouble("checks", gate.checks());
+            // looks that needed no snapshot: only layout passes asked, and the window was the same
+            stats.putDouble("skippedLooks", skippedLooks);
             stats.putDouble("events", gate.events());
             stats.putDouble("checkMilliseconds", Math.round(checkNanos / 1e6));
             stats.putBoolean("listening", gate.isListening());

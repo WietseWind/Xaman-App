@@ -98,6 +98,18 @@ final class ScreenFactsChangeGate {
         return countCheck(now);
     }
 
+    /**
+     * The planned look runs at `now`, and the module saw without a snapshot that nothing changed (Android: only
+     * layout passes asked for the look, and the window is the same). It counts for the interval, not as a look.
+     */
+    void skipCheckAt(long now) {
+        checkPlanned = false;
+        if (listening) {
+            hasLastCheck = true;
+            lastCheckAt = now;
+        }
+    }
+
     /** True (once) when the module must plan the look that comes `settleDelayMs` after a signal. */
     boolean planSettle() {
         if (!listening || settlePlanned) {
