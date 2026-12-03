@@ -248,10 +248,10 @@
 				A2021F6928E591F300506772 /* CryptoTest.swift */,
 				A2021F6828E591F300506772 /* XamanTests-Bridging-Header.h */,
 				A2021F7428E5C53000506772 /* CipherTest.m */,
+				5EC0F6062F10A10000C5E009 /* ScreenFactsTest.m */,
 				A2021F7628E6DF9700506772 /* VaultMangerTest.m */,
 				5EC0F1E12F00A10000C5E005 /* CaptureShieldViewTest.m */,
 				5E583A110000000000C5E001 /* AllowedHostsTest.m */,
-				5EC0F6062F10A10000C5E009 /* ScreenFactsTest.m */,
 			);
 			path = XamanTests;
 			sourceTree = "<group>";
@@ -1095,11 +1095,11 @@
 			files = (
 				A21FD5D928EDA7D900030EF0 /* PerformanceLogger.m in Sources */,
 				A2021F7528E5C53000506772 /* CipherTest.m in Sources */,
+				5EC0F6062F10A10000C5E00E /* ScreenFactsTest.m in Sources */,
 				A2021F6A28E591F300506772 /* CryptoTest.swift in Sources */,
 				A2021F7728E6DF9700506772 /* VaultMangerTest.m in Sources */,
 				5EC0F1E12F00A10000C5E006 /* CaptureShieldViewTest.m in Sources */,
 				5E583A110000000000C5E002 /* AllowedHostsTest.m in Sources */,
-				5EC0F6062F10A10000C5E00E /* ScreenFactsTest.m in Sources */,
 				BDFF48F99E375F02C4E7E26D /* ExpoModulesProvider.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
