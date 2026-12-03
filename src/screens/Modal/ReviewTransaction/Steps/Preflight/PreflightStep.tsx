@@ -4,7 +4,7 @@
 /* eslint-disable max-classes-per-file */
 import { filter, find, first, isEmpty } from 'lodash';
 import React, { Component } from 'react';
-import { Image, InteractionManager, ScrollView, Text, View } from 'react-native';
+import { Image, InteractionManager, Text, View } from 'react-native';
 
 import NetworkService from '@services/NetworkService';
 import LedgerService from '@services/LedgerService';
@@ -20,7 +20,6 @@ import { Prompt } from '@common/helpers/interface';
 import { Images } from '@common/helpers/images';
 
 import { Button, Icon, InfoMessage, Spacer } from '@components/General';
-import { AccountElement } from '@components/Modules/AccountElement';
 import { ReviewHeader } from '@screens/Modal/ReviewTransaction/Shared';
 
 import Localize from '@locale';
@@ -29,6 +28,7 @@ import { AccountAddViewProps } from '@screens/Account/Add';
 
 import { AppStyles } from '@theme';
 import styles from './styles';
+import SignerAccountList from './SignerAccountList';
 
 import { StepsContext } from '../../Context';
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
@@ -522,21 +522,7 @@ class PreflightStep extends Component<Props, State> {
                 <Spacer size={18} />
                 <View testID="preflight-accounts-message" style={[styles.actionContainer, styles.messageContainer]}>
                     {!!textBefore && <Text style={styles.messageText}>{textBefore}</Text>}
-                    <ScrollView
-                        testID="preflight-accounts-list"
-                        style={styles.accountsList}
-                        contentContainerStyle={styles.accountsListContent}
-                        indicatorStyle="white"
-                        persistentScrollbar
-                    >
-                        {accounts.map((address) => (
-                            <AccountElement
-                                key={address}
-                                address={address}
-                                containerStyle={styles.accountBlock}
-                            />
-                        ))}
-                    </ScrollView>
+                    <SignerAccountList accounts={accounts} />
                     {!!textAfter && <Text style={styles.messageText}>{textAfter}</Text>}
                     <Button
                         testID="preflight-add-account"

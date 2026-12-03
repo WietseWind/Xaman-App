@@ -686,7 +686,7 @@ describe('multi sign request that nobody in the app can sign: the review stops a
             }
             if (!node || typeof node !== 'object') return;
             const message = inMessage || node.props?.testID === 'preflight-accounts-message';
-            if (message && node.type === 'AccountElement') parts.push(node.props.address);
+            if (message && Array.isArray(node.props?.accounts)) parts.push(...node.props.accounts);
             if (message && node.type === Text) parts.push([node.props.children].flat().join(''));
             if (node.type !== Text) walk(node.props?.children, message);
         };

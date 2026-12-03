@@ -16,6 +16,7 @@ import { AppScreens } from '@common/constants';
 
 import { StepsContext } from '../Context';
 import PreflightStep from '../Steps/Preflight/PreflightStep';
+import SignerAccountList from '../Steps/Preflight/SignerAccountList';
 
 jest.mock('@services/NetworkService');
 jest.mock('@services/LedgerService');
@@ -239,5 +240,83 @@ describe('unchanged: no account in the app at all', () => {
             label: Localize.t('global.pleaseAddAccountToSignTheTransaction'),
             actionButtonLabel: 'Add an account',
         });
+    });
+});
+
+describe('issue 617: the list shows that there are more accounts', () => {
+    // the list as the screen lays it out: visible height, height of all blocks, scroll position
+    const layout = (root: ReactTestInstance, visible: number, content: number, offset = 0) => {
+        const list = root.findByType(ScrollView);
+        act(() => {
+            list.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: visible } } });
+            list.props.onContentSizeChange(300, content);
+            list.props.onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: offset },
+                    layoutMeasurement: { width: 300, height: visible },
+                    contentSize: { width: 300, height: content },
+                },
+            });
+        });
+    };
+    const shown = (root: ReactTestInstance) => ({
+        fadeTop: !!byTestId(root, 'preflight-accounts-fade-top'),
+        fadeBottom: !!byTestId(root, 'preflight-accounts-fade-bottom'),
+        count: byTestId(root, 'preflight-accounts-count') ? textOf(byTestId(root, 'preflight-accounts-count')) : null,
+    });
+
+    it('all accounts fit: no fade and no count line (a short list looks as before)', () => {
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: signersOf(3) });
+        layout(root, 220, 220);
+
+        expect(shown(root)).toStrictEqual({ fadeTop: false, fadeBottom: false, count: null });
+    });
+
+    it('more accounts below: a fade at the bottom edge and the number of accounts', () => {
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: signersOf(31) });
+        layout(root, 300, 2400, 0);
+
+        expect(shown(root)).toStrictEqual({ fadeTop: false, fadeBottom: true, count: '31 accounts' });
+    });
+
+    it('scrolled to the middle: fades at both edges', () => {
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: signersOf(31) });
+        layout(root, 300, 2400, 900);
+
+        expect(shown(root)).toStrictEqual({ fadeTop: true, fadeBottom: true, count: '31 accounts' });
+    });
+
+    it('scrolled to the end: a fade at the top edge only', () => {
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: signersOf(31) });
+        layout(root, 300, 2400, 2100);
+
+        expect(shown(root)).toStrictEqual({ fadeTop: true, fadeBottom: false, count: '31 accounts' });
+    });
+
+    it('the fades do not take touches and are not in the scroll view', () => {
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: signersOf(8) });
+        layout(root, 300, 600, 100);
+        const list = byTestId(root, 'preflight-accounts-list');
+
+        for (const edge of ['top', 'bottom']) {
+            const fade = byTestId(root, `preflight-accounts-fade-${edge}`);
+            expect(fade.props.pointerEvents).toBe('none');
+            expect(isInside(fade, list)).toBe(false);
+        }
+        // the count line is under the list, in the message box, not in the scroll view
+        const count = byTestId(root, 'preflight-accounts-count');
+        expect(isInside(count, list)).toBe(false);
+        expect(isInside(count, screen(root).box)).toBe(true);
+    });
+
+    it('the list flashes its scroll indicator once when it can scroll', () => {
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: signersOf(31) });
+        const list = root.findByType(SignerAccountList).instance as any;
+        const flash = jest.fn();
+        list.scrollView.current.flashScrollIndicators = flash;
+        layout(root, 300, 2400, 0);
+        layout(root, 300, 2400, 500);
+
+        expect(flash).toHaveBeenCalledTimes(1);
     });
 });

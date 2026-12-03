@@ -52,10 +52,37 @@ const styles = StyleService.create({
         textAlign: 'center',
         paddingVertical: 5,
     },
+    accountsListContainer: {
+        flexShrink: 1,
+        marginVertical: 5,
+    },
     accountsList: {
         flexGrow: 0,
         flexShrink: 1,
-        marginVertical: 5,
+    },
+    // the fade at an edge of the list when there are more accounts in that direction (8 strips of 3)
+    accountsFade: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        height: 24,
+    },
+    accountsFadeTop: {
+        top: 0,
+    },
+    accountsFadeBottom: {
+        bottom: 0,
+    },
+    accountsFadeStrip: {
+        height: 3,
+        backgroundColor: StyleService.select({ light: '$darkGrey', dark: '$black' }),
+    },
+    accountsCount: {
+        fontFamily: AppFonts.subtext.family,
+        fontSize: AppFonts.subtext.size,
+        color: '$silver',
+        textAlign: 'center',
+        paddingTop: 2,
     },
     accountsListContent: {
         gap: 6,
