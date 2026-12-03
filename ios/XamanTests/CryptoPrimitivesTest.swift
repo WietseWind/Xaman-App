@@ -512,6 +512,9 @@ class CryptoPrimitivesTest: XCTestCase {
       XCTAssertEqual(hex.count, length * 2)
       XCTAssertNil(hex.range(of: "[^0-9a-f]", options: .regularExpression))
       let base64 = try perform("randomBytes", ["length": length, "encoding": "base64"]) as! String
+      // standard base64 with padding, no line breaks
+      XCTAssertEqual(base64.count, (length + 2) / 3 * 4)
+      XCTAssertNotNil(base64.range(of: "^[A-Za-z0-9+/]*={0,2}$", options: .regularExpression))
       XCTAssertEqual(Data(base64Encoded: base64)?.count, length)
     }
     // two calls differ, and the bytes are not all zero
@@ -546,7 +549,9 @@ class CryptoPrimitivesTest: XCTestCase {
     let ratio = Double(ones) / Double(8 * 16 * 65536)
     XCTAssertEqual(ratio, 0.5, accuracy: 0.002)
 
-    // the system generator fails: an error with the status, never bytes
+    // The system generator fails: an error with the status, never bytes. The seam for the status is in Debug
+    // builds only (this test target is built in Debug); a Release build has no such field.
+    #if DEBUG
     CryptoPrimitives.randomStatusForTests = errSecAllocate
     defer { CryptoPrimitives.randomStatusForTests = nil }
     XCTAssertEqual(failure("randomBytes", ["length": 32]), "OPERATION_FAILED")
@@ -556,6 +561,39 @@ class CryptoPrimitivesTest: XCTestCase {
       XCTFail("no failure")
     } catch {
       XCTAssertEqual((error as NSError).userInfo["osStatus"] as? Int, Int(errSecAllocate))
+    }
+    // the blocking form: nil, never a text
+    XCTAssertNil(CryptoPrimitives.randomBytesTextOrNil(32, encoding: "hex"))
+    XCTAssertNil(CryptoPrimitives.randomBytesTextOrNil(0, encoding: "hex"))
+    #endif
+  }
+
+  /// The blocking form of the native module: text of the exact length, or nil. Never a short text.
+  func testRandomBytesTextOrNil() {
+    let text = { (length: Any?, encoding: Any?) -> String? in
+      CryptoPrimitives.randomBytesTextOrNil(length, encoding: encoding) as String?
+    }
+    let matches = { (value: String?, pattern: String) -> Bool in
+      value?.range(of: "^" + pattern + "$", options: .regularExpression) != nil
+    }
+    let hex = text(32, "hex")
+    XCTAssertTrue(matches(hex, "[0-9a-f]{64}"))
+    // the same form as the operation with a promise
+    XCTAssertTrue(matches(text(33, "base64"), "[A-Za-z0-9+/]{44}"))
+    XCTAssertTrue(matches(text(32, "base64"), "[A-Za-z0-9+/]{43}="))
+    XCTAssertEqual(text(0, "hex"), "")
+    XCTAssertEqual(text(65536, "hex")?.count, 131072)
+    // no encoding (nil, or null from JS): hex
+    XCTAssertTrue(matches(text(16, nil), "[0-9a-f]{32}"))
+    XCTAssertTrue(matches(text(16, NSNull()), "[0-9a-f]{32}"))
+    XCTAssertNotEqual(hex, text(32, "hex"))
+
+    let refused: [(Any?, Any?)] = [
+      (-1, "hex"), (1.5, "hex"), (65537, "hex"), (Double.nan, "hex"), (Double.infinity, "hex"),
+      (nil, "hex"), (NSNull(), "hex"), ("16", "hex"), (true, "hex"), (16, "utf8"), (16, "HEX"), (16, 5), (16, ""),
+    ]
+    for (length, encoding) in refused {
+      XCTAssertNil(text(length, encoding), "\(String(describing: length)) / \(String(describing: encoding))")
     }
   }
 

@@ -521,6 +521,24 @@ final class CryptoPrimitives: NSObject {
     return Data(bytes)
   }
 
+  /// The blocking form, for the native module: the bytes as text (hex or base64), or nil for a parameter that
+  /// is not valid and for a failure of the generator. Never a shorter or empty text for a length above 0.
+  /// An encoding of nil / null is the default (hex).
+  @objc(randomBytesTextOrNil:encoding:)
+  static func randomBytesTextOrNil(_ length: Any?, encoding: Any?) -> NSString? {
+    let params = NSMutableDictionary()
+    if let length = length, !(length is NSNull) {
+      params["length"] = length
+    }
+    if let encoding = encoding, !(encoding is NSNull) {
+      params["encoding"] = encoding
+    }
+    guard let text = (try? perform("randomBytes", params: params)) as? NSString else {
+      return nil
+    }
+    return text
+  }
+
   /* Key derivation ==================================================================== */
 
   private static func pbkdf2(_ input: Input) throws -> Any {

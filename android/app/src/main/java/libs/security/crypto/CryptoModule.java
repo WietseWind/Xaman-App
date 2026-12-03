@@ -194,22 +194,15 @@ public class CryptoModule extends ReactContextBaseJavaModule {
 
     /**
      * The blocking form of randomBytes, for crypto.getRandomValues in JS (that function has no promise).
-     * Returns the bytes as text (hex or base64), or null for a parameter that is not valid or a failure of
-     * the system generator: never a shorter or empty text for a length above 0.
+     * Returns the bytes as text (hex or base64), or null for a length or an encoding that is not valid and for
+     * a failure of the system generator: never a shorter or empty text for a length above 0.
+     * The callers are the JS functions of the app (global.ts, cryptoPrimitives.ts): they give a number and a
+     * text. A call with a value of another type, or with one argument, does not get here: React Native
+     * throws a JS error for it.
      */
     @ReactMethod(isBlockingSynchronousMethod = true)
     public String randomBytesSync(double length, String encoding) {
-        try {
-            HashMap<String, Object> values = new HashMap<>();
-            values.put("length", length);
-            if (encoding != null) {
-                values.put("encoding", encoding);
-            }
-            Object result = CryptoPrimitives.perform("randomBytes", values);
-            return result instanceof String ? (String) result : null;
-        } catch (Throwable error) {
-            return null;
-        }
+        return CryptoPrimitives.randomBytesTextOrNull(length, encoding);
     }
 
     @ReactMethod

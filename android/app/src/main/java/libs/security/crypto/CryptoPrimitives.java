@@ -41,6 +41,7 @@ import java.security.spec.ECPublicKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -484,30 +485,48 @@ public final class CryptoPrimitives {
         void fill(byte[] bytes) throws Exception;
     }
 
-    // Test seam: null in the app. The unit tests of this package set it to make the generator fail.
-    static RandomSource randomSourceForTests = null;
-
     /**
      * Bytes of the system generator: a new SecureRandom of the default provider for each call, with no seed
      * (not getInstanceStrong: it gives no better bytes and can block). A failure is an error, never a short
-     * or empty result.
+     * or empty result. This is the only path of the app: no field or setter can give it another source.
      */
     static byte[] randomBytes(int count) throws Failure {
+        return randomBytes(count, bytes -> new SecureRandom().nextBytes(bytes));
+    }
+
+    /** The same with the source as a parameter: only the unit tests call this, with a source that fails. */
+    static byte[] randomBytes(int count, RandomSource source) throws Failure {
         if (count < 0 || count > RANDOM_MAX_BYTES) {
             throw new Failure(INVALID_INPUT, "length: 0 to " + RANDOM_MAX_BYTES + " is required");
         }
         byte[] bytes = new byte[count];
         try {
-            RandomSource source = randomSourceForTests;
-            if (source != null) {
-                source.fill(bytes);
-            } else {
-                new SecureRandom().nextBytes(bytes);
-            }
+            source.fill(bytes);
         } catch (Exception error) {
             throw new Failure(OPERATION_FAILED, "randomBytes: failed", error);
         }
         return bytes;
+    }
+
+    /**
+     * The blocking form, for the native module: the bytes as text (hex or base64), or null for a parameter
+     * that is not valid and for a failure of the generator. Never a shorter or empty text for a length above 0.
+     * An encoding of null is the default (hex).
+     */
+    static String randomBytesTextOrNull(Object length, Object encoding) {
+        try {
+            HashMap<String, Object> values = new HashMap<>();
+            if (length != null) {
+                values.put("length", length);
+            }
+            if (encoding != null) {
+                values.put("encoding", encoding);
+            }
+            Object result = perform("randomBytes", values);
+            return result instanceof String ? (String) result : null;
+        } catch (Throwable error) {
+            return null;
+        }
     }
 
     /* Key derivation ==================================================================== */

@@ -17,7 +17,9 @@ import { NativeModules } from 'react-native';
 /* Types ==================================================================== */
 export type CryptoEncoding = 'hex' | 'base64';
 
-// random bytes for one call (the limit of crypto.getRandomValues)
+// Random bytes for one call (the limit of crypto.getRandomValues). The native code of both platforms has the same
+// value as a constant (limits.randomMaxBytes of the capabilities shows it); this file does not read it from
+// there, because the blocking function cannot wait for a promise.
 const RANDOM_MAX_BYTES = 65536;
 export type CryptoHash = 'sha256' | 'sha512';
 export type CryptoCurve = 'x25519' | 'ed25519' | 'p256' | 'secp256k1';
@@ -95,8 +97,8 @@ export type CryptoCapabilities = {
     hkdf: CryptoHash[];
     scrypt: boolean;
     argon2id: boolean;
-    // randomBytes / randomBytesSync
-    random: boolean;
+    // randomBytes / randomBytesSync. Not in the answer of a native build of before these functions.
+    random?: boolean;
     keyPair: CryptoKeyAlgorithm[];
     signature: CryptoSignatureAlgorithm[];
     keyAgreement: CryptoKeyAgreementAlgorithm[];
@@ -108,7 +110,8 @@ export type CryptoCapabilities = {
         gcmIvMinBytes: number;
         gcmIvMaxBytes: number;
         kdfMaxOutputBytes: number;
-        randomMaxBytes: number;
+        // not in the answer of a native build of before randomBytes
+        randomMaxBytes?: number;
         // output blocks x length of the salt (pbkdf2, scrypt: 4 x r x p blocks) or of the info (hkdf)
         kdfMaxHashedBytes: number;
         pbkdf2MaxIterations: number;

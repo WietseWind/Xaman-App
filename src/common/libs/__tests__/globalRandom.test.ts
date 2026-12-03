@@ -105,7 +105,7 @@ describe('crypto.getRandomValues (global.ts): the native method', () => {
     });
 
     it('takes the bytes from randomKeySync(length) on a native build without randomBytesSync', () => {
-        // that method gives hex in upper case
+        // hex in upper case is hex too (both natives give lower case)
         answerFor = (count) => known(count).toUpperCase();
         const getRandomValues = load(['randomKeySync']);
         const array = new Uint16Array(4);

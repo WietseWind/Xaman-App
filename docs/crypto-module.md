@@ -79,8 +79,27 @@ checked), a new `java.security.SecureRandom` of the default provider on Android 
 `randomBytesSync` is the blocking form: it holds the JS thread for the time of the native call (microseconds for a
 few bytes) and is not available in a remote JS debugger. The JS function throws a `CryptoPrimitiveError`:
 `INVALID_INPUT` for a length or encoding that is not valid, `NOT_SUPPORTED` on a native build without the method,
-`OPERATION_FAILED` when the generator failed. The native method gives `null` for a failure, never a shorter or
-empty text for a length above 0, and the JS function checks the length of the text again.
+`OPERATION_FAILED` when the generator failed. The native method gives `null` for a length or an encoding that is
+not valid and for a failure of the generator, never a shorter or empty text for a length above 0, and the JS
+function checks the length of the text again.
+
+Call the native method `CryptoModule.randomBytesSync` only through the JS function or as `global.ts` does: with
+exactly two values, a number and a text. The platforms differ for other calls, and the native code cannot change
+after a store build:
+
+- A value of another type (`'16'`, `true`, `null` for the length; a number for the encoding): iOS gives `null`;
+  on Android React Native throws a JS error before the method runs (its parameters have the types `double` and
+  `String`).
+- One argument: Android throws a JS error. A Release build of React Native on iOS does not check the number of
+  arguments: the encoding is then not defined, and three arguments stop the app.
+
+The limit of 65536 bytes is a constant in the native code of each platform and in the two JS files that call it
+(`cryptoPrimitives.ts`, `randomValues.ts`); `limits.randomMaxBytes` shows the native value. `random` and
+`limits.randomMaxBytes` are not in the capabilities of a native build of before these functions.
+
+The system generator has no test hook in a Release build: on Android the source is a parameter of a method that
+only the unit test calls (a test fails when the class gets a static field that can change), on iOS the status seam
+is compiled in Debug builds only.
 
 `crypto.getRandomValues` of the app ([`global.ts`](../global.ts), the function is in
 [`randomValues.ts`](../src/common/libs/randomValues.ts)) takes its bytes from `randomBytesSync(length, 'hex')`, and

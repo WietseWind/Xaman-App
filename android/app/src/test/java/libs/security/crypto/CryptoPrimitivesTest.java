@@ -554,6 +554,9 @@ public class CryptoPrimitivesTest {
             assertEquals(length * 2, hex.length());
             assertTrue(hex.matches("[0-9a-f]*"));
             String base64 = (String) CryptoPrimitives.perform("randomBytes", params("length", (double) length, "encoding", "base64"));
+            // standard base64 with padding, no line breaks
+            assertEquals((length + 2) / 3 * 4, base64.length());
+            assertTrue(base64.matches("[A-Za-z0-9+/]*={0,2}"));
             assertEquals(length, Base64.getDecoder().decode(base64).length);
         }
         // two calls differ, and the bytes are not all zero
@@ -589,24 +592,80 @@ public class CryptoPrimitivesTest {
         double ratio = ones / (8.0 * 16 * 65536);
         assertTrue("ratio " + ratio, Math.abs(ratio - 0.5) < 0.002);
 
-        // the generator fails: an error with the class of the exception, never bytes
-        CryptoPrimitives.randomSourceForTests = bytes -> {
+        // the generator fails: an error with the class of the exception, never bytes. The source is a parameter
+        // of a method that only this test calls; the app has no way to give another source.
+        CryptoPrimitives.RandomSource broken = bytes -> {
             throw new java.security.ProviderException("no generator");
         };
-        try {
-            assertEquals(CryptoPrimitives.OPERATION_FAILED, failure("randomBytes", "length", 32.0));
+        for (int length : new int[] {0, 32}) {
             try {
-                CryptoPrimitives.perform("randomBytes", params("length", 32.0));
+                CryptoPrimitives.randomBytes(length, broken);
                 fail("no failure");
             } catch (CryptoPrimitives.Failure failure) {
+                assertEquals(CryptoPrimitives.OPERATION_FAILED, failure.code);
                 assertEquals("java.security.ProviderException", failure.nativeClass);
             }
-        } finally {
-            CryptoPrimitives.randomSourceForTests = null;
         }
-        // the test seam is off in the app: the source is the system generator
-        assertEquals(null, CryptoPrimitives.randomSourceForTests);
-        assertEquals(64, ((String) CryptoPrimitives.perform("randomBytes", params("length", 32.0))).length());
+        // the limits are checked before the source is used
+        try {
+            CryptoPrimitives.randomBytes(65537, broken);
+            fail("no failure");
+        } catch (CryptoPrimitives.Failure failure) {
+            assertEquals(in, failure.code);
+        }
+    }
+
+    /** The blocking form of the native module: text of the exact length, or null. Never a short text. */
+    @Test
+    public void randomBytesTextOrNull() {
+        String hex = CryptoPrimitives.randomBytesTextOrNull(32.0, "hex");
+        assertTrue(hex.matches("[0-9a-f]{64}"));
+        // the same form as the operation with a promise
+        assertTrue(CryptoPrimitives.randomBytesTextOrNull(33.0, "base64").matches("[A-Za-z0-9+/]{44}"));
+        assertTrue(CryptoPrimitives.randomBytesTextOrNull(32.0, "base64").matches("[A-Za-z0-9+/]{43}="));
+        assertEquals("", CryptoPrimitives.randomBytesTextOrNull(0.0, "hex"));
+        assertEquals(131072, CryptoPrimitives.randomBytesTextOrNull(65536.0, "hex").length());
+        // no encoding: hex
+        assertTrue(CryptoPrimitives.randomBytesTextOrNull(16.0, null).matches("[0-9a-f]{32}"));
+        assertFalse(hex.equals(CryptoPrimitives.randomBytesTextOrNull(32.0, "hex")));
+
+        Object[][] refused = {
+            {-1.0, "hex"}, {1.5, "hex"}, {65537.0, "hex"}, {Double.NaN, "hex"}, {Double.POSITIVE_INFINITY, "hex"},
+            {null, "hex"}, {"16", "hex"}, {true, "hex"}, {16.0, "utf8"}, {16.0, "HEX"}, {16.0, 5}, {16.0, ""},
+        };
+        for (Object[] values : refused) {
+            assertEquals(String.valueOf(values[0]) + " / " + values[1], null,
+                CryptoPrimitives.randomBytesTextOrNull(values[0], values[1]));
+        }
+    }
+
+    /**
+     * The random source of the app cannot be replaced: the class has no static field that can change (a field
+     * for a test source, as an earlier version had), and no field at all that holds a random source.
+     */
+    @Test
+    public void noFieldCanReplaceTheRandomSource() {
+        for (java.lang.reflect.Field field : CryptoPrimitives.class.getDeclaredFields()) {
+            if (field.isSynthetic()) {
+                continue; // a field that a tool adds to the class (test coverage), not one of the source
+            }
+            int modifiers = field.getModifiers();
+            if (java.lang.reflect.Modifier.isStatic(modifiers)) {
+                assertTrue("static field that is not final: " + field.getName(), java.lang.reflect.Modifier.isFinal(modifiers));
+            }
+            Class<?> type = field.getType();
+            assertFalse("field with a random source: " + field.getName(),
+                CryptoPrimitives.RandomSource.class.isAssignableFrom(type) || java.util.Random.class.isAssignableFrom(type));
+        }
+        for (java.lang.reflect.Method method : CryptoPrimitives.class.getDeclaredMethods()) {
+            // the one method with a source as a parameter gives the bytes back and keeps nothing
+            for (Class<?> type : method.getParameterTypes()) {
+                if (CryptoPrimitives.RandomSource.class.isAssignableFrom(type) || java.util.Random.class.isAssignableFrom(type)) {
+                    assertEquals("randomBytes", method.getName());
+                    assertEquals(byte[].class, method.getReturnType());
+                }
+            }
+        }
     }
 
     @Test

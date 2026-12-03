@@ -153,18 +153,13 @@ RCT_EXPORT_METHOD(getCapabilities:(RCTPromiseResolveBlock)resolve
 XAMAN_CRYPTO_PRIMITIVE(randomBytes)
 
 // The blocking form of randomBytes, for crypto.getRandomValues in JS (that function has no promise).
-// Returns the bytes as text (hex or base64), or nil (null in JS) for a parameter that is not valid or a failure
-// of the system generator: never a shorter or empty text for a length above 0.
+// Returns the bytes as text (hex or base64), or nil (null in JS) for a parameter that is not valid and for a
+// failure of the system generator: never a shorter or empty text for a length above 0.
+// The callers are the JS functions of the app (global.ts, cryptoPrimitives.ts): they always give exactly two
+// values, a number and a text. Keep it so: a Release build of React Native does not check the number of
+// arguments of a call (one argument: the second value is not defined; three: the app stops).
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(randomBytesSync:(id)length encoding:(id)encoding) {
-  NSMutableDictionary *params = [NSMutableDictionary dictionary];
-  if (length != nil) params[@"length"] = length;
-  if (encoding != nil) params[@"encoding"] = encoding;
-  NSError *error = nil;
-  id result = [CryptoPrimitives perform:@"randomBytes" params:params error:&error];
-  if (error != nil || ![result isKindOfClass:[NSString class]]) {
-    return nil;
-  }
-  return result;
+  return [CryptoPrimitives randomBytesTextOrNil:length encoding:encoding];
 }
 
 XAMAN_CRYPTO_PRIMITIVE(digest)
