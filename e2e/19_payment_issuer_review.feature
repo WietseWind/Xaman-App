@@ -64,6 +64,7 @@ Feature: Payment: the review names the issuer of each amount
         Then I create a payment request that spends the token of issuer "A"
         Then I open the payment request
         Given I should have 'review-transaction-modal'
+        Then I scroll the payment review to its amounts
         Given the review should name issuer "B" for an amount
         Given the review should name issuer "A" for an amount
         Given the review should warn that one currency code has two issuers
@@ -74,6 +75,7 @@ Feature: Payment: the review names the issuer of each amount
         Then I create a payment request that spends the token of issuer "B"
         Then I open the payment request
         Given I should have 'review-transaction-modal'
+        Then I scroll the payment review to its amounts
         Given the review should name issuer "B" for an amount
         Given the review should not name issuer "A"
         Given the review should not warn about the issuers
@@ -84,6 +86,7 @@ Feature: Payment: the review names the issuer of each amount
         Then I create a payment request that spends the token of issuer "A"
         Then I open the payment request
         Given I should have 'review-transaction-modal'
+        Then I scroll the payment review to its amounts
         Given the review should name issuer "A" for an amount
         Then I bring the slide button of the payment review on screen
         Then I slide right 'accept-button'

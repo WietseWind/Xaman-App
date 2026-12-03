@@ -161,6 +161,20 @@ Given('the review should not warn about the issuers', async () => {
     assert.strictEqual(await has(WARNING, 800), false, 'the review warns, but both amounts have one issuer');
 });
 
+// The amounts of the review, for the step screenshots: the same position for every request
+Then('I scroll the payment review to its amounts', { timeout: 60 * 1000 }, async () => {
+    if (isAndroid()) {
+        await scrollReviewDown();
+        return;
+    }
+    try {
+        await element(by.id('review-content-container')).scroll(560, 'down');
+    } catch (e) {
+        // the review is shorter than that: it is at its end
+    }
+    await sleep(600);
+});
+
 // The slide button has to be on screen as a whole before the slide.
 Then('I bring the slide button of the payment review on screen', { timeout: 2 * 60 * 1000 }, async () => {
     if (isAndroid()) {
