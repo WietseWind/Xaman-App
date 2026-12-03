@@ -389,7 +389,7 @@ class PaymentTemplate extends Component<Props, State> {
     };
 
 
-    renderSpendableBalance = (currency?: string, issuer?: string) => {
+    renderSpendableBalance = (currency?: string, issuer?: string, anyIssuer = false) => {
         const { source } = this.props;
 
         if (!source) {
@@ -405,10 +405,15 @@ class PaymentTemplate extends Component<Props, State> {
             );
         }
 
-        const line = Array.from(source.lines || []).find(
-            (item) => item.currency.currencyCode === currency && item.currency.issuer === issuer,
-        );
-        const balance = line ? Math.floor(Number(line.balance || 0) * 100_000_000) / 100_000_000 : 0;
+        const lines = Array.from(source.lines || []);
+        const line = lines.find((item) => item.currency.currencyCode === currency && item.currency.issuer === issuer);
+        // "any issuer": every token with this code that the account holds counts
+        const held = anyIssuer
+            ? lines
+                .filter((item) => item.currency.currencyCode === currency)
+                .reduce((sum, item) => sum + Math.max(Number(item.balance || 0), 0), 0)
+            : Number(line?.balance || 0);
+        const balance = Math.floor(held * 100_000_000) / 100_000_000;
 
         return (
             <AmountText
@@ -745,6 +750,7 @@ class PaymentTemplate extends Component<Props, State> {
                                     {this.renderSpendableBalance(
                                         transaction.SendMax.currency,
                                         transaction.SendMax.issuer,
+                                        Boolean(anyOfSendMax),
                                     )}
                                 </Text>
                             </View>

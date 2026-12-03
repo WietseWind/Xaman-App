@@ -69,6 +69,15 @@ const scrollReviewDown = async () => {
     await sleep(600);
 };
 
+// Android only: back to the start of the review (a swipe from top to bottom moves the content down; the
+// helper makes it a fast one, so a few are enough)
+const scrollReviewToStart = async () => {
+    for (let i = 0; i < 3; i += 1) {
+        await androidSwipeTestId('review-content-container', 'down');
+        await sleep(500);
+    }
+};
+
 // On iOS an element off screen exists too: bring it into view, so that the step screenshot shows it.
 // The review is scrolled with the scroll action, not with a swipe: a swipe that starts on the fee row
 // opens the fee picker.
@@ -147,7 +156,9 @@ const isInReview = async (testId) => {
     if (!isAndroid()) {
         return has(testId, 1500);
     }
-    for (let i = 0; i < 6; i += 1) {
+    // from the start: what is looked for can be above the position of now (the warning is above the amounts)
+    await scrollReviewToStart();
+    for (let i = 0; i < 10; i += 1) {
         if (await has(testId)) {
             return true;
         }

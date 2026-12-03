@@ -49,6 +49,12 @@ const USD_HEX = '5553440000000000000000000000000000000000';
 // "USD" with a space behind it, and "USD" with a zero width space in it: they look like "USD" on screen
 const USD_SPACE_HEX = '5553442000000000000000000000000000000000';
 const USD_ZERO_WIDTH_HEX = `${Buffer.from(`US${String.fromCharCode(0x200b)}D`, 'utf8').toString('hex').toUpperCase()}`.padEnd(40, '0');
+// "USD" with a tag character behind it (outside the first plane), and two codes of one invisible character each
+const USD_TAG_HEX = `${Buffer.from(`USD${String.fromCodePoint(0xe0041)}`, 'utf8').toString('hex').toUpperCase()}`.padEnd(40, '0');
+const ZERO_WIDTH_SPACE_HEX = `${Buffer.from(String.fromCharCode(0x200b), 'utf8').toString('hex').toUpperCase()}`.padEnd(40, '0');
+const ZERO_WIDTH_JOINER_HEX = `${Buffer.from(String.fromCharCode(0x200c), 'utf8').toString('hex').toUpperCase()}`.padEnd(40, '0');
+// "USD" with a Cyrillic letter that looks like S: another alphabet, not seen as the same code
+const USD_CYRILLIC_HEX = `${Buffer.from(`U${String.fromCharCode(0x0405)}D`, 'utf8').toString('hex').toUpperCase()}`.padEnd(40, '0');
 const MPT_ID = '00000001'.padEnd(48, 'A');
 
 const WARNING = (currency: string) => Localize.t('payload.sameCurrencyCodeDifferentIssuers', { currency });
@@ -117,6 +123,7 @@ describe('currencyCodesWithMoreIssuers', () => {
     it.each([
         ['a space behind the code', USD_SPACE_HEX],
         ['a zero width space in the code', USD_ZERO_WIDTH_HEX],
+        ['a tag character behind the code', USD_TAG_HEX],
     ])('takes a code that only looks the same (%s) as the same', (_name, lookAlike) => {
         expect(
             currencyCodesWithMoreIssuers([
@@ -124,6 +131,32 @@ describe('currencyCodesWithMoreIssuers', () => {
                 { currency: 'USD', issuer: ISSUER_B },
             ]),
         ).toHaveLength(1);
+    });
+
+    it('takes two codes that are both invisible as the same', () => {
+        expect(
+            currencyCodesWithMoreIssuers([
+                { currency: ZERO_WIDTH_SPACE_HEX, issuer: ISSUER_A },
+                { currency: ZERO_WIDTH_JOINER_HEX, issuer: ISSUER_B },
+            ]),
+        ).toHaveLength(1);
+    });
+
+    it('does not put an invisible character in the text of the warning', () => {
+        const [shown] = currencyCodesWithMoreIssuers([
+            { currency: USD_ZERO_WIDTH_HEX, issuer: ISSUER_A },
+            { currency: 'USD', issuer: ISSUER_B },
+        ]);
+        expect(shown).toBe('USD');
+    });
+
+    it('does not see a letter of another alphabet as the same letter (the issuer blocks are the answer there)', () => {
+        expect(
+            currencyCodesWithMoreIssuers([
+                { currency: USD_CYRILLIC_HEX, issuer: ISSUER_A },
+                { currency: 'USD', issuer: ISSUER_B },
+            ]),
+        ).toEqual([]);
     });
 
     it.each([
@@ -200,6 +233,22 @@ describe('Payment review', () => {
         expect(warnings).toEqual([]);
     });
 
+    it('takes the Account of the transaction as the sender, not the account that signs (multi sign)', () => {
+        // the transaction is of ISSUER_A; OWNER only signs
+        const asSigner = reviewOf({ Account: ISSUER_A, SendMax: { currency: 'USD', issuer: ISSUER_A, value: '110' } });
+        expect(asSigner.issuers.sendmax).toBe('any:sender');
+        const notTheSender = reviewOf({ Account: ISSUER_A, SendMax: { currency: 'USD', issuer: OWNER, value: '110' } });
+        expect(notTheSender.issuers.sendmax).toBe(OWNER);
+    });
+
+    it('says "any issuer" for a minimum with the destination as issuer', () => {
+        const { issuers } = reviewOf({
+            Flags: 131072,
+            DeliverMin: { currency: 'USD', issuer: DESTINATION, value: '90' },
+        });
+        expect(issuers.delivermin).toBe('any:destination');
+    });
+
     it('shows the issuer of the minimum in the normal layout', () => {
         const { issuers } = reviewOf({
             Flags: 131072,
@@ -227,6 +276,19 @@ describe('Payment review', () => {
         const { issuers, warnings } = reviewOf({}, { selectedPath: { paths_computed: [], source_amount: '1' } });
         expect(issuers).toEqual({ amount: ISSUER_B });
         expect(warnings).toEqual([]);
+    });
+
+    it('keeps the Send Max row and its warning in the minimum-first layout, also with a chosen payment option', () => {
+        const { issuers, warnings } = reviewOf(
+            {
+                Flags: 131072,
+                Amount: { currency: 'USD', issuer: ISSUER_B, value: '1000' },
+                DeliverMin: { currency: 'USD', issuer: ISSUER_B, value: '90' },
+            },
+            { selectedPath: { paths_computed: [], source_amount: '1' } },
+        );
+        expect(issuers).toEqual({ amount: ISSUER_B, sendmax: ISSUER_A, limit: ISSUER_B });
+        expect(warnings).toEqual([WARNING('USD')]);
     });
 
     it('shows no issuer row for a native amount', () => {

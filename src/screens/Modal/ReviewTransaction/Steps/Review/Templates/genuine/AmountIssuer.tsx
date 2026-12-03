@@ -6,7 +6,8 @@
  * the regular account block of the app: avatar, the name that Xaman knows for the address, and the address.
  *
  * Two issuer values do not name one issuer (XRP Ledger, Payment):
- * - SendMax with the sending account as issuer: any token with this code that the account holds can be spent.
+ * - SendMax with the sending account as issuer: any token with this code that the account holds (or issues
+ *   itself) can be spent, up to the amount.
  * - Amount / DeliverMin with the destination as issuer: any token with this code that the destination accepts.
  * For those the review says so in words, in place of an account block that would look like one issuer.
  *
@@ -56,23 +57,34 @@ const INVISIBLE_RANGES: Array<[number, number]> = [
     [0x3000, 0x3000], // ideographic space
     [0x3164, 0x3164], // Hangul filler
     [0xfe00, 0xfe0f], // variation selectors
+    [0x2800, 0x2800], // braille blank
     [0xfeff, 0xfeff], // byte order mark
     [0xffa0, 0xffa0], // halfwidth Hangul filler
+    [0xfff9, 0xfffb], // interlinear annotation marks
+    [0x1bca0, 0x1bca3], // shorthand format controls
+    [0x1d173, 0x1d17a], // musical format controls
+    [0xe0000, 0xe0fff], // tag characters and variation selectors
 ];
 
 const isInvisible = (code: number): boolean => INVISIBLE_RANGES.some(([from, to]) => code >= from && code <= to);
 
 const withoutInvisible = (text: string): string => {
     let out = '';
-    for (let i = 0; i < text.length; i++) {
-        if (!isInvisible(text.charCodeAt(i))) {
-            out += text[i];
+    // by code point: some of these characters are outside the first plane
+    for (const character of text) {
+        const code = character.codePointAt(0);
+        if (code === undefined || !isInvisible(code)) {
+            out += character;
         }
     }
     return out;
 };
 
-/** The code as the review shows it, without what the eye does not see. */
+/**
+ * The code as the review shows it, without what the eye does not see. Two codes that are both invisible
+ * compare as the same (an empty text). Letters of another alphabet that look like Latin letters are NOT
+ * seen as the same: the issuer blocks under the amounts are the answer for those.
+ */
 const comparableCode = (currency: string): string => {
     const shown = NormalizeCurrencyCode(currency);
     let comparable = shown;
@@ -81,7 +93,7 @@ const comparableCode = (currency: string): string => {
     } catch {
         // no normalisation in this engine: compare the text as it is
     }
-    return withoutInvisible(comparable) || shown;
+    return withoutInvisible(comparable);
 };
 
 /**
@@ -98,7 +110,9 @@ export const currencyCodesWithMoreIssuers = (amounts: IssuedAmount[]): string[] 
         }
         const key = comparableCode(amount.currency);
         if (!byCode.has(key)) {
-            byCode.set(key, { shown: NormalizeCurrencyCode(amount.currency).trim() || key, issuers: new Set() });
+            // in the sentence of the warning: the visible characters only
+            const shown = withoutInvisible(NormalizeCurrencyCode(amount.currency)) || key;
+            byCode.set(key, { shown, issuers: new Set() });
         }
         byCode.get(key)!.issuers.add(amount.issuer);
     }
@@ -145,7 +159,7 @@ class AmountIssuer extends PureComponent<Props> {
                             anyIssuerOf === 'sender'
                                 ? 'payload.amountIssuerAnySender'
                                 : 'payload.amountIssuerAnyDestination',
-                            { currency: currency ? NormalizeCurrencyCode(currency) : '' },
+                            { currency: currency ? withoutInvisible(NormalizeCurrencyCode(currency)) : '' },
                         )}
                     </Text>
                 </View>
