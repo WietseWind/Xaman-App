@@ -25,6 +25,37 @@ const styles = StyleService.create({
         fontSize: AppFonts.base.size,
         color: '$white',
     },
+    // same look as the InfoMessage box, but it can get smaller: only the account list in it scrolls
+    messageContainer: {
+        alignSelf: 'stretch',
+        alignItems: 'stretch',
+        flexShrink: 1,
+        borderRadius: 15,
+        paddingHorizontal: 20,
+        paddingVertical: 10,
+    },
+    messageText: {
+        fontFamily: AppFonts.base.familyBold,
+        fontSize: AppFonts.base.size,
+        color: '$white',
+        textAlign: 'center',
+        paddingVertical: 5,
+    },
+    accountsList: {
+        flexGrow: 0,
+        flexShrink: 1,
+        marginVertical: 5,
+    },
+    accountsListContent: {
+        gap: 6,
+    },
+    accountBlock: {
+        backgroundColor: '$tint',
+        paddingHorizontal: 10,
+    },
+    addAccountButton: {
+        marginVertical: 8,
+    },
     infoIcon: {
         tintColor: '$red',
     },
