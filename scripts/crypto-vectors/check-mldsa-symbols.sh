@@ -1,0 +1,72 @@
+#!/bin/bash
+# Checks what the ML-DSA engine (ios/Xaman/Libs/Security/Crypto/Mldsa.c) puts in a binary.
+#
+#   check-mldsa-symbols.sh --object <Mldsa.o> [--test-build]
+#       The global symbols that the object defines are exactly the 6 functions of Mldsa.h: no function of the
+#       vendored mldsa-native code is global (they are all static), and no test function (...ForTests) is there.
+#       --test-build: the object of a test build (XAMAN_MLDSA_TEST_HOOKS): the 3 test functions must be there.
+#   check-mldsa-symbols.sh --binary <file> [--test-build]
+#       <file>: the app binary (Xaman.app/Xaman, Xaman.debug.dylib) or libxamancrypto.so.
+#       The file has the engine (its name text is there), it has NOT the text that only a build with the test
+#       functions has, and no global symbol of the vendored code or of a test function.
+#       --test-build: the text of the test functions must be there (a Debug build of the iOS app, the host
+#       library of the Android unit tests): proves that the check can find it.
+#
+# Exit 0: correct. Exit 1: a wrong symbol or a test function. Exit 2: the check could not be done (wrong file).
+set -u
+MODE=""; FILE=""; TEST=no
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --object) MODE=object; FILE="${2:-}"; shift ;;
+        --binary) MODE=binary; FILE="${2:-}"; shift ;;
+        --test-build) TEST=yes ;;
+        *) MODE=""; break ;;
+    esac
+    shift
+done
+[ -n "$MODE" ] && [ -f "$FILE" ] || { echo "usage: check-mldsa-symbols.sh --object <Mldsa.o> | --binary <file> [--test-build]"; exit 2; }
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SOURCE="$ROOT/ios/Xaman/Libs/Security/Crypto/Mldsa.c"
+ENGINE="$(sed -n 's/^  return "\(mldsa-native [^"]*\)";$/\1/p' "$SOURCE")"
+MARKER="$(sed -n 's/^static const char xaman_mldsa_test_marker\[\] = "\([A-Z_]*\)";$/\1/p' "$SOURCE")"
+[ -n "$ENGINE" ] && [ -n "$MARKER" ] || { echo "could not read the engine name and the test text from $SOURCE"; exit 2; }
+NM=nm
+# an ELF file (Android) needs the dynamic symbol table; llvm-nm of the NDK or of Xcode reads both forms
+if [ "$(head -c 4 "$FILE" | od -An -c | tr -d ' ')" = '177ELF' ]; then NM="${LLVM_NM:-nm} -D"; fi
+LIST="$($NM -g "$FILE" 2>/dev/null | awk 'NF >= 3 && $(NF-1) != "U" {print $NF}' | sed 's/^_//')" || true
+FOUND=0
+if [ "$MODE" = object ]; then
+    [ -n "$LIST" ] || { echo "no global symbol read from $FILE"; exit 2; }
+    WANTED="XamanMldsaDigestBytes XamanMldsaEngine XamanMldsaGetSizes XamanMldsaPublicKey XamanMldsaSign XamanMldsaVerify"
+    TESTS="XamanMldsaKeyPairForTests XamanMldsaSignWithRandomForTests XamanMldsaStackScrubBytesForTests"
+    for NAME in $WANTED; do
+        echo "$LIST" | grep -qx "$NAME" || { echo "the object does not define $NAME: not the object of Mldsa.c?"; exit 2; }
+    done
+    ALLOWED="$WANTED"
+    if [ "$TEST" = yes ]; then
+        ALLOWED="$WANTED $TESTS"
+        for NAME in $TESTS; do
+            echo "$LIST" | grep -qx "$NAME" || { echo "a test build without $NAME"; FOUND=1; }
+        done
+    fi
+    # symbols of the compiler for code coverage and of the sanitizers are not functions of the code
+    for NAME in $(echo "$LIST" | grep -v -e '^__covrec_' -e '^__llvm_' -e '^__asan' -e '^__ubsan' -e '^$'); do
+        echo " $ALLOWED " | grep -q " $NAME " || { echo "global symbol that is not a function of Mldsa.h: $NAME"; FOUND=1; }
+    done
+    echo "object: $(echo "$LIST" | grep -c .) global symbols, test build: $TEST"
+else
+    grep -a -q -F "$ENGINE" "$FILE" || { echo "the text \"$ENGINE\" is not in $FILE: the wrong file, or a build without the engine"; exit 2; }
+    HAS_MARKER=no
+    grep -a -q -F "$MARKER" "$FILE" && HAS_MARKER=yes
+    if [ "$TEST" = yes ]; then
+        [ "$HAS_MARKER" = yes ] || { echo "a test build without the text of the test functions"; FOUND=1; }
+    else
+        [ "$HAS_MARKER" = no ] || { echo "TEST FUNCTIONS IN THE BINARY: the text $MARKER is in $FILE"; FOUND=1; }
+        BAD="$(echo "$LIST" | grep -e 'ForTests$' -e '^XamanMldsa.*Random')"
+        [ -z "$BAD" ] || { echo "test functions are global symbols:"; echo "$BAD"; FOUND=1; }
+    fi
+    VENDORED="$(echo "$LIST" | grep -i -e '^xaman_mldsa' -e '^mld_' -e '^PQCP_MLDSA' -e '^mldsa[0-9_]')"
+    [ -z "$VENDORED" ] || { echo "global symbols of the vendored code:"; echo "$VENDORED"; FOUND=1; }
+    echo "binary: engine \"$ENGINE\" found, text of the test functions: $HAS_MARKER, $(echo "$LIST" | grep -c .) global symbols read"
+fi
+exit $FOUND

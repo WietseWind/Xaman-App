@@ -4,8 +4,8 @@ The native crypto module (`CryptoModule`) exports a set of crypto primitives to 
 limits, the same results and the same error values on iOS and Android.
 
 - JS: [`src/common/libs/cryptoPrimitives.ts`](../src/common/libs/cryptoPrimitives.ts)
-- iOS: `ios/Xaman/Libs/Security/Crypto/` (`CryptoPrimitives.swift`, `Secp256k1.m`, `Kdf.c` + `vendor/`, the
-  methods in `Crypto.m`)
+- iOS: `ios/Xaman/Libs/Security/Crypto/` (`CryptoPrimitives.swift`, `Secp256k1.m`, `Kdf.c` + `vendor/`, `Mldsa.c`,
+  the methods in `Crypto.m`)
 - Android: `android/app/src/main/java/libs/security/crypto/` (`CryptoPrimitives.java`, `EcdsaSignature.java`, the
   methods in `CryptoModule.java`)
 
@@ -64,6 +64,10 @@ promise.
 | `kemEncapsulate` | `algorithm`, `publicKey` | `{ ciphertext, sharedSecret }` |
 | `kemDecapsulate` | `algorithm`, `privateKey`, `ciphertext` | The shared secret (32 bytes) |
 
+| `mldsaPublicKey` | `parameterSet`, `seed` or `secretKey` | The public key. See "ML-DSA" |
+| `mldsaSign` | `parameterSet`, `seed` or `secretKey`, `data`, `context?`, `preHash?`, `externalMu?`, `deterministic?` | The signature |
+| `mldsaVerify` | `parameterSet`, `publicKey`, `data`, `signature`, `context?`, `preHash?`, `externalMu?` | `true` or `false` |
+
 `hash`: `'sha256'` or `'sha512'`.
 
 ### Keys
@@ -93,7 +97,8 @@ promise.
     `verify` accepts only signatures with low S.
   - `p256`: the system libraries make a new random nonce for each signature.
 - `mldsa65`, `mldsa87`: `data` is the message, `context` the optional context string (at most 255 bytes). Signatures
-  are randomized ("hedged").
+  are randomized ("hedged"). This is CryptoKit, iOS 26 and later only. For ML-DSA on every device, with ML-DSA-44
+  and all options, use the functions of "ML-DSA".
 - `verify` gives `false` for a signature or a public key of the correct length that is not valid. It rejects only when
   a parameter is missing or has the wrong form, or when the public key has the wrong length (`INVALID_INPUT`). A
   signature of the wrong length is `false`.
@@ -173,6 +178,18 @@ When the native module does not have a function (a JS bundle on an older native 
 }
 ```
 
+`mldsa` (the ML-DSA engine, the same on every device that has it) and its two limits:
+
+```ts
+  mldsa: { engine: 'mldsa-native v2.1.0 (C)', parameterSets: [44, 65, 87], keyForms: ['seed', 'secretKey'],
+           preHash: ['sha224', 'sha256', 'sha384', 'sha512', 'sha512-224', 'sha512-256', 'sha3-224', 'sha3-256',
+                     'sha3-384', 'sha3-512', 'shake128', 'shake256'],
+           externalMu: true, deterministic: true, hedged: true },
+  limits: { ..., mldsaMaxContextBytes: 255, mldsaMaxMessageBytes: 8388608 }
+```
+
+A build without the engine has no `mldsa` value, and the three functions reject with `NOT_SUPPORTED`.
+
 What depends on the platform and OS version:
 
 | | iOS 15 to 18 | iOS 26 and later | Android 8 to 16 (API 26 to 36) |
@@ -198,6 +215,7 @@ with `NOT_SUPPORTED`.
 | `scrypt` | `N` a power of 2; with `r = 1`, `N` below 65536 (RFC 7914: `N` is less than 2^(128 × r / 8)); `r` 1 to 64 (`scryptMaxR`); `p` 1 to 16 (`scryptMaxP`); memory: the three buffers of the algorithm together, `128 × r × N + 128 × r × p + 256 × r` bytes, at most 65 MiB (`scryptMaxMemoryBytes`); total work: `N × r × p` at most 4,194,304 (`scryptMaxWork`); salt bytes hashed: 4 × `r` × `p` × salt length at most 64 MiB (`kdfMaxHashedBytes`); `length` 1 to 1024 |
 | `argon2id` | `memoryKiB` from 8 × `parallelism` to 65536 (64 MiB); `iterations` 1 to 64; `parallelism` 1 to 16; total work: `iterations × memoryKiB` at most 1,048,576 (`argon2MaxWork`: 16 passes at 64 MiB); `salt` 8 bytes or more; `length` 4 to 1024 |
 | ML-DSA `context` | 255 bytes |
+| ML-DSA engine | `parameterSet` 44, 65 or 87; `seed` 32 bytes; `secretKey`, `publicKey`: the exact length of the set; `context` 0 to 255 bytes; `data`: 0 to 8 MiB (the message), or the exact digest length of `preHash`, or 64 bytes with `externalMu`. Every length is checked on the text of the parameter before the text is decoded, and again in the engine |
 
 The salt and the info also cost work: PBKDF2 hashes the whole salt once for each block of output, scrypt does the
 same for 4 × `r` × `p` blocks (its first step is a PBKDF2 with 128 × `r` × `p` bytes of output), and HKDF hashes
@@ -242,7 +260,8 @@ result only: both platforms compute the lanes one after the other, so more lanes
 | X25519, Ed25519 | CryptoKit | BouncyCastle |
 | P-256 | CryptoKit (keys, key agreement), Security (`SecKey`: sign, verify) | Platform provider (sign, key agreement), BouncyCastle (public key, verify) |
 | secp256k1 | libsecp256k1 | BouncyCastle |
-| ML-KEM, ML-DSA | CryptoKit (iOS 26 and later) | not available |
+| ML-KEM, ML-DSA (`sign`, `verify`, `kem...`) | CryptoKit (iOS 26 and later) | not available |
+| ML-DSA engine (`mldsa...`) | mldsa-native (`vendor/mldsa-native`), through `Mldsa.c` | The same C files, in `libxamancrypto.so` |
 | ECDSA signature forms (raw / strict DER) | the module | the module |
 
 Libraries:
@@ -253,6 +272,8 @@ Libraries:
 | BouncyCastle `bcprov-jdk18on` 1.76 | MIT | Already in the APK through expo-updates; `android/app/build.gradle` now names it as a direct dependency | No new library: pure Java, no native library (16 KB page size not affected). The APK grows by about 128 KiB, because R8 now keeps the BouncyCastle classes that the primitives use. Only the lightweight API is used; no security provider is registered |
 | scrypt reference implementation (Colin Percival / Tarsnap) | BSD 2-clause | **New, iOS only.** 3 source files of https://github.com/Tarsnap/scrypt at a fixed commit, unchanged, in `ios/Xaman/Libs/Security/Crypto/vendor/scrypt` | About 300 lines of C in the app binary. No pod, no framework |
 | Argon2 reference implementation (PHC winner) | CC0 1.0 or Apache 2.0 | **New, iOS only.** 13 source files of https://github.com/P-H-C/phc-winner-argon2 at a fixed commit, unchanged, in `.../vendor/argon2` | About 3,000 lines of C in the app binary. No pod, no framework |
+
+| mldsa-native (PQCA / Linux Foundation; a fork of the Dilithium reference implementation) | Apache-2.0 or ISC or MIT | **New, iOS and Android.** 36 source files of https://github.com/pq-code-package/mldsa-native at the tag `v2.1.0`, unchanged, in `.../vendor/mldsa-native` | About 14,000 lines of C, compiled as one unit (`Mldsa.c`): about 130 KiB of code for the three sets. See "ML-DSA" |
 
 `ios/Xaman/Libs/Security/Crypto/vendor/README.md` has the commits, the licences, the SHA-256 of every vendored file
 and the two small headers that were written for the app.
@@ -272,6 +293,108 @@ for its copyright notice in what is given with the binary; the notices are in `v
 On Android the ECDSA verification of both curves is done by BouncyCastle and not by the platform provider: a
 verification has no secret value, and the answer is then the same on every Android version.
 
+## ML-DSA
+
+FIPS 204 signatures ("Dilithium") for the three parameter sets, on every OS version the app supports, with the
+options of the standard chosen by JS for each call. The functions are there so that a key type, an encoding and a
+signing rule can come later with an OTA update. Nothing in the app calls them.
+
+**Android, state of this change:** the Android part needs a native library in the app module, and that needs the
+decision of the owner (issue 631, question 2). Until that part is merged an Android build has no engine:
+`getCapabilities()` has no `mldsa` value and the three functions reject with `NOT_SUPPORTED`. The text below
+describes the two platforms as designed; the iOS part and the C engine are what this change holds.
+
+| | ML-DSA-44 | ML-DSA-65 | ML-DSA-87 |
+|---|---|---|---|
+| `parameterSet` | `44` | `65` | `87` |
+| `seed` | 32 bytes | 32 | 32 |
+| `secretKey` (the expanded key) | 2560 bytes | 4032 | 4896 |
+| Public key | 1312 bytes | 1952 | 2592 |
+| Signature | 2420 bytes | 3309 | 4627 |
+
+### The calls
+
+- **The key** is `seed` (the 32 bytes of ML-DSA.KeyGen_internal) or `secretKey` (the expanded key, skEncode of
+  FIPS 204). Exactly one of the two. The engine checks an expanded key before it uses it (the ranges of s1 and s2;
+  t0 and tr against the values calculated again): a key that fails gives `INVALID_KEY`. There is no function that
+  gives the expanded key of a seed: keep the seed.
+- **What is signed** has three forms. The same form and options must be used for `mldsaVerify`.
+
+  | Form | Parameters | `data` |
+  |---|---|---|
+  | ML-DSA (algorithms 2 and 3) | `context?` | The message, 0 bytes to 8 MiB |
+  | HashML-DSA (algorithms 4 and 5) | `preHash`, `context?` | The **digest** of the message, made by the caller with the hash that `preHash` names, with the exact length of that hash. `digest` makes SHA-256 and SHA-512; the other 10 functions of FIPS 204 are JS work |
+  | External mu | `externalMu: true` | The 64-byte message representative mu = SHAKE256(tr \| M', 64), made by the caller. `context` and `preHash` are refused: they are part of M' |
+
+- **`deterministic`**: `true` gives the deterministic variant (the same signature for the same input, on both
+  platforms). `false`, the default, gives the hedged variant: the engine takes 32 new random bytes from the
+  generator of the system for each signature. No parameter gives these bytes, and a Release build has no native
+  function that takes them.
+- **Each new signature is verified** in the engine, with the public key of the signing key, before it is returned.
+  A signature that does not verify gives `OPERATION_FAILED`.
+- **`mldsaVerify`** gives `false` for a signature that is not valid, also one of the wrong length. A public key of
+  the wrong length, and every other parameter outside its limits, gives `INVALID_INPUT`.
+- With **external mu** the public key is not part of what the engine hashes: the caller made mu with tr, the hash
+  of the public key. A verification with a public key that differs in a low bit can then give `true`; that is a
+  property of ML-DSA. A caller that takes mu from another party must make tr from the public key itself.
+
+### How it is built
+
+- **One engine for both platforms:** `ios/Xaman/Libs/Security/Crypto/Mldsa.c` + `Mldsa.h`. It compiles the
+  mldsa-native library three times (one time for each set) as one compilation unit and adds: one entry for each
+  operation with the set as a run-time value, the checks of all limits before any buffer is read, the random
+  bytes, the verification of each new signature, and the wipe of secrets. iOS compiles the file into the app;
+  Android compiles the same file into `libxamancrypto.so`.
+- **Why this library:** it is the implementation of the Post-Quantum Cryptography Alliance (used by AWS-LC, liboqs
+  and Mbed TLS), kept up to date with the final FIPS 204, with the three licences above. Its API has every option
+  that this module gives to JS (context, pre-hash with the 12 hash functions, external mu, the random bytes as a
+  parameter of the "internal" functions, the public key of an expanded key with a check of that key). It builds
+  all sets in one compilation unit with every function `static`. Upstream proves memory safety of the C code with
+  CBMC and tests for secret-dependent branches and memory access with valgrind on each change.
+  Not chosen: the pq-crystals reference implementation (no pre-hash or external mu API, one set per build, two
+  commits in the last half year); PQClean (the same code, no longer developed); liboqs, OpenSSL, BoringSSL (a
+  whole library for one algorithm); wolfSSL (GPL); CryptoKit (no ML-DSA-44, iOS 26 and later only); BouncyCastle
+  on Android (the version in the app has the older round-3 Dilithium; a Java engine would be a second
+  implementation without the constant-time property).
+- **Portable C only.** The assembly backends of the library are not used: every CPU (arm64, 32-bit ARM, x86,
+  x86_64) runs the same C code.
+- **Symbols:** the configuration (`MldsaConfig.h`) makes every function and table of the library `static`. The
+  6 functions of `Mldsa.h` are the only global symbols; on Android they are hidden, and the library exports only
+  its JNI functions. `scripts/crypto-vectors/check-mldsa-symbols.sh` checks an object or a binary.
+- **Threads:** the three functions run on the queue (iOS) / thread (Android) of the long operations, never on the
+  JS thread, the UI thread or the thread that all native modules share. A call uses up to 200 KiB of stack and no
+  heap memory in the engine.
+
+### Secrets
+
+- The engine wipes every buffer that held a secret: the expanded key, the random bytes, and the working buffers of
+  the library (which it clears itself). After each call with a secret the engine also clears 192 KiB of stack
+  below its own frame, because a compiler can leave copies of values in the frames of the functions it called. The
+  host test measures the deepest stack use (125 KiB for ML-DSA-87 on arm64) and fails when it comes within 16 KiB
+  of the cleared size.
+- The native layers decode `seed` and `secretKey` into memory that they clear after the call (iOS: `SecretBytes`;
+  Android: a `byte[]` that is filled with zeros, and a native copy that is wiped). The **text** of the parameter
+  is a string of JS and of the bridge: native code cannot clear it. That is the same for a private key of today.
+- Constant time: the library has no secret-dependent branch or memory access by design (see "Why this library"),
+  and the engine adds none: its own code touches secrets only with `memcpy` and the wipe. The app does **not**
+  measure this. The claim rests on the source of the library and on the compiler; the number of signing attempts
+  (the rejection loop of ML-DSA) depends on secret values, as the standard defines it.
+- No error text and no log line holds a parameter value.
+- **Test functions.** The known-answer cases of the hedged variant give their random bytes, and the key
+  generation cases give the expanded key. The functions for that (`...ForTests` in `Mldsa.h`) exist only in a
+  build with `XAMAN_MLDSA_TEST_HOOKS`: the host programs, the host library of the Android unit tests, and a DEBUG
+  build of the iOS app. `src/common/libs/__tests__/mldsaEngine.test.ts` fails when a source has a test function
+  outside those parts or when a build file of the app turns them on; `check-mldsa-symbols.sh --binary` fails when
+  a Release binary has them.
+
+### What a JS update must do before it enables a key type
+
+- Run known answers of the final ledger specification on the device (seed to public key is deterministic; use
+  `deterministic: true` for a signature) and keep the key type off when one fails.
+- Make the 32-byte seed from the root secret (mnemonic, family seed, secret numbers) with a key derivation
+  function, never from the classic private key.
+- Read `getCapabilities().mldsa`: a build without it has no engine.
+
 ## Tests
 
 | Test | Where | What |
@@ -283,6 +406,9 @@ verification has no secret value, and the answer is then the same on every Andro
 | JS layer | `src/common/libs/__tests__/cryptoPrimitives.test.ts` | Parameters, results, error mapping, not imported by the app |
 | iOS against Android | `scripts/crypto-vectors/compare-outcomes.js` | The same outcome (result or error value) for every vector case |
 | iOS and Android, new keys | `testArtifactsOfTheOtherPlatform` / `artifactsOfTheOtherPlatform` | Each platform writes new signatures, ciphertexts and key agreements to a file; the other platform must accept them |
+| ML-DSA engine, all official cases | `scripts/crypto-vectors/mldsa-host/run.sh` | The C code of the engine, built for the host: 1,335 NIST ACVP cases and 1,138 Wycheproof cases (also with ASan + UBSan), a fuzz of the inputs with ASan + UBSan, stack depth and residue, symbols, the vendored files against a new clone of the library, times |
+| ML-DSA engine on the platforms | `testMldsa...` in `CryptoPrimitivesTest.swift`, `mldsa...` in `CryptoPrimitivesTest.java` | `vectors-mldsa.json` (491 of those cases, the same file on both platforms), round trips of every option, refusals, capabilities, "sign on one platform, verify on the other" |
+| ML-DSA engine, files | `src/common/libs/__tests__/mldsaEngine.test.ts` | The vector file has the cases of every set and option; the vendored files are the ones of the hash list; no test function can reach a shipped build |
 
 The Android JVM tests run AES, HMAC, SHA-2 and the P-256 private-key operations on the providers of the desktop
 JVM. The providers of Android are checked by a run of the same vector files through the native module in a Release

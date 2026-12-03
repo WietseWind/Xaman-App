@@ -9,6 +9,11 @@ directory is part of the app.
 | `vectors-pq.json` | 102 cases: ML-KEM-768 / 1024 and ML-DSA-65 / 87 (a sample of the Wycheproof files, which are several MB each) |
 | `build-vectors.js` | Makes the two files from the Wycheproof files and the hand-written RFC / NIST cases |
 | `compare-outcomes.js` | Compares the outcome files of an iOS run and an Android run |
+| `vectors-mldsa.json` | 491 cases of the ML-DSA engine (`mldsaPublicKey`, `mldsaSign`, `mldsaVerify`): a fixed sample of the NIST ACVP and Wycheproof cases. See "ML-DSA" |
+| `build-mldsa-vectors.js` | Makes `vectors-mldsa.json`, and the file with ALL cases for the host program |
+| `mldsa-host/` | The host proof of the ML-DSA engine: `run.sh` (all steps), `kat.c` (all cases), `fuzz.c`, `stack.c` (stack depth, residue, times) |
+| `check-mldsa-vendor.sh` | Compares the vendored mldsa-native files with a real clone of the library |
+| `check-mldsa-symbols.sh` | Checks the global symbols of the engine in an object, and that a binary has no test function of it |
 | `check-kdf-symbols.sh` | Checks that an iOS binary has no global symbol of the vendored scrypt / Argon2 code without the prefix `xaman_kdf_` |
 
 ## Who reads the files
@@ -79,3 +84,41 @@ The same two test runs also exchange new keys: each one writes `artifacts-<platf
 (signatures, ciphertexts and key agreements of keys made in that run) and checks the file of the other platform when
 it is there. Run iOS, then Android, then iOS again: `peer-check-ios.txt` and `peer-check-android.txt` say how many
 artifacts of the other platform were accepted.
+
+## ML-DSA
+
+The engine is one C file for iOS and Android (`ios/Xaman/Libs/Security/Crypto/Mldsa.c`), so its main proof runs on
+the host:
+
+```sh
+scripts/crypto-vectors/mldsa-host/run.sh        # needs clang, git, curl, Node 24.7 or later
+```
+
+| Source | Licence | Cases |
+|---|---|---|
+| [usnistgov/ACVP-Server](https://github.com/usnistgov/ACVP-Server) `gen-val/json-files`, commit `975de31eb83d87039ec88934fdc47d8c312b892d` (v1.1.0.43): `ML-DSA-keyGen-FIPS204`, `ML-DSA-sigGen-FIPS204`, `ML-DSA-sigGen-FIPS204-tr1`, `ML-DSA-sigVer-FIPS204` | NIST software (public domain in the United States) | 1,335: key generation 75, signature generation 1,080 (deterministic and with given random bytes; seed and expanded key; ML-DSA with context, HashML-DSA with the 12 hash functions, external mu, the internal interface), verification 180 |
+| [C2SP/wycheproof](https://github.com/C2SP/wycheproof) `testvectors_v1`, commit `c0cfeee0654850a5f407628a00381e6e685227cd`: `mldsa_{44,65,87}_{verify,sign_seed,sign_noseed}_test.json` | Apache-2.0 | 1,138: signatures at the limits of the rejection loop, wrong hint encodings, values out of range, wrong lengths, keys that are not valid |
+
+`run.sh` downloads the 17 files (the SHA-256 of each is in the script), and `build-mldsa-vectors.js` checks them
+against a third implementation before it writes a case: OpenSSL 3.5 in Node 24 gives the public key of every key
+generation seed and the answer of every verification case of plain ML-DSA (751 checks).
+
+What the files hold:
+
+- `--host-cases <file>`: all 2,473 cases, one line each, for `mldsa-host/kat.c`. About 30 MB, not in the repository.
+- `vectors-mldsa.json`: the sample for the platform tests (3.1 MB): all 75 key generation cases; 6 cases of each
+  ACVP signature generation group with a seed key and 1 of each group with an expanded key; 6 of each ACVP
+  verification group; the first 2 Wycheproof cases of each flag for each set and file. `run.sh` fails when the file
+  in the repository is not the output of the script.
+
+Format: as above, with these additions. `rh` is the SHA-256 of the expected signature (a signature has up to 4627
+bytes). `rnd` (a hedged case): the random bytes of the case; a test build signs with them through the test function
+of the engine and compares `rh`; a Release build cannot, and checks its own signature with `mldsaVerify`. `skh`
+(key generation): the SHA-256 of the expanded secret key, checked with the test function of a test build.
+
+Two ACVP forms are not parameters of this module and are converted by the script: the "internal" interface with a
+message (no prefix) becomes an external-mu case with mu = SHAKE256(tr | message, 64), and a pre-hash case gets the
+digest of its message as `data`.
+
+Each number of cases has a floor: in the script (it stops below 2,470 cases in total and below 480 in the file),
+in `kat.c` (the floor is an argument of `run.sh`), in the tests of the two platforms and in `mldsaEngine.test.ts`.

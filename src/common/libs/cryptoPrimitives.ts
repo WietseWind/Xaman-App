@@ -2,7 +2,8 @@
  * Crypto primitives of the native crypto module (docs/crypto-module.md).
  *
  * A thin, typed layer over NativeModules.CryptoModule: AES-256-GCM / CBC, SHA-2, HMAC, PBKDF2, HKDF, scrypt,
- * Argon2id, X25519, Ed25519, P-256, secp256k1 and, where the OS has them, ML-KEM and ML-DSA.
+ * Argon2id, X25519, Ed25519, P-256, secp256k1 and, where the OS has them, ML-KEM and ML-DSA; and the ML-DSA
+ * engine of the app (mldsaPublicKey, mldsaSign, mldsaVerify: FIPS 204, sets 44 / 65 / 87, every OS version).
  * The same calls give the same results on iOS and Android; `getCapabilities()` tells what a device can do.
  *
  * Nothing in the app imports this file yet. Transaction signing stays in JS.
@@ -23,6 +24,23 @@ export type CryptoPostQuantumSignature = 'mldsa65' | 'mldsa87';
 export type CryptoKeyAlgorithm = CryptoCurve | CryptoKem | CryptoPostQuantumSignature;
 export type CryptoSignatureAlgorithm = 'ed25519' | 'p256' | 'secp256k1' | CryptoPostQuantumSignature;
 export type CryptoKeyAgreementAlgorithm = 'x25519' | 'p256' | 'secp256k1';
+
+// The ML-DSA engine (docs/crypto-module.md, "ML-DSA")
+export type MldsaParameterSet = 44 | 65 | 87;
+// The pre-hash functions of FIPS 204 for HashML-DSA
+export type MldsaPreHash =
+    | 'sha224'
+    | 'sha256'
+    | 'sha384'
+    | 'sha512'
+    | 'sha512-224'
+    | 'sha512-256'
+    | 'sha3-224'
+    | 'sha3-256'
+    | 'sha3-384'
+    | 'sha3-512'
+    | 'shake128'
+    | 'shake256';
 
 export type CryptoErrorCode =
     // a parameter is missing or has the wrong type, encoding, length or value
@@ -98,6 +116,18 @@ export type CryptoCapabilities = {
     kem: CryptoKem[];
     // the algorithms that give the same signature for the same key and data
     deterministicSignature: CryptoSignatureAlgorithm[];
+    // The ML-DSA engine. Not there in a build without it (then the three mldsa functions give NOT_SUPPORTED).
+    mldsa?: {
+        // name and version of the native implementation
+        engine: string;
+        parameterSets: MldsaParameterSet[];
+        // the forms of the signing key that mldsaPublicKey and mldsaSign take
+        keyForms: ('seed' | 'secretKey')[];
+        preHash: MldsaPreHash[];
+        externalMu: boolean;
+        deterministic: boolean;
+        hedged: boolean;
+    };
     limits: {
         maxDataBytes: number;
         gcmIvMinBytes: number;
@@ -119,6 +149,9 @@ export type CryptoCapabilities = {
         argon2MaxParallelism: number;
         // iterations x memoryKiB
         argon2MaxWork: number;
+        // the ML-DSA engine: the context string and the message of plain ML-DSA
+        mldsaMaxContextBytes?: number;
+        mldsaMaxMessageBytes?: number;
     };
 };
 
@@ -160,6 +193,38 @@ export type VerifyParams = WithEncoding & {
     format?: 'raw' | 'der';
     context?: string;
 };
+
+// The signing key of the ML-DSA engine: the 32-byte seed of FIPS 204, or the expanded secret key
+// (2560 / 4032 / 4896 bytes). Exactly one of the two.
+type MldsaKey = { seed: string; secretKey?: undefined } | { secretKey: string; seed?: undefined };
+
+// What is signed. One of three forms:
+// - ML-DSA: `data` is the message (at most mldsaMaxMessageBytes), `context` is optional.
+// - HashML-DSA: `preHash` names the hash, `data` is the DIGEST of the message, made by the caller with that
+//   hash (`digest` for sha256 / sha512), with the exact length of the hash; `context` is optional.
+// - External mu: `externalMu: true`, `data` is the 64-byte message representative mu of FIPS 204
+//   (SHAKE256(tr | M', 64)). No `context`, no `preHash`: they are part of mu.
+type MldsaMessage = {
+    data: string;
+    // the context string of FIPS 204: at most 255 bytes
+    context?: string;
+    preHash?: MldsaPreHash;
+    externalMu?: boolean;
+};
+
+export type MldsaPublicKeyParams = WithEncoding & { parameterSet: MldsaParameterSet } & MldsaKey;
+
+export type MldsaSignParams = WithEncoding & { parameterSet: MldsaParameterSet } & MldsaKey &
+    MldsaMessage & {
+        // true: the deterministic variant of FIPS 204. false (default): the hedged variant; the native code
+        // makes the 32 random bytes, a caller cannot give them
+        deterministic?: boolean;
+    };
+
+export type MldsaVerifyParams = WithEncoding & { parameterSet: MldsaParameterSet } & MldsaMessage & {
+        publicKey: string;
+        signature: string;
+    };
 
 /* Errors ==================================================================== */
 /**
@@ -316,6 +381,24 @@ const CryptoPrimitives = {
     kemDecapsulate: (
         params: WithEncoding & { algorithm: CryptoKem; privateKey: string; ciphertext: string },
     ): Promise<string> => call('kemDecapsulate', params),
+
+    /**
+     * ML-DSA engine: the public key (1312 / 1952 / 2592 bytes) of a seed or of an expanded secret key.
+     * INVALID_KEY: the expanded secret key is not a consistent key of the set.
+     */
+    mldsaPublicKey: (params: MldsaPublicKeyParams): Promise<string> => call('mldsaPublicKey', params),
+
+    /**
+     * ML-DSA engine: a signature (2420 / 3309 / 4627 bytes). See MldsaSignParams for the forms of the data.
+     * The native code verifies the signature with the public key of the key before it returns it.
+     */
+    mldsaSign: (params: MldsaSignParams): Promise<string> => call('mldsaSign', params),
+
+    /**
+     * ML-DSA engine: true or false. false also for a signature of the wrong length. Rejects when a parameter
+     * is missing or outside its limits (a public key of the wrong length included).
+     */
+    mldsaVerify: (params: MldsaVerifyParams): Promise<boolean> => call('mldsaVerify', params),
 };
 
 /* Export ==================================================================== */

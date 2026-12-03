@@ -23,6 +23,9 @@ const OPERATIONS = [
     'keyAgreement',
     'kemEncapsulate',
     'kemDecapsulate',
+    'mldsaPublicKey',
+    'mldsaSign',
+    'mldsaVerify',
 ];
 
 describe('CryptoPrimitives', () => {
