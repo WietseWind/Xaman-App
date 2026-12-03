@@ -106,8 +106,9 @@ public class CryptoModule extends ReactContextBaseJavaModule {
     // engine and SHAKE are C code in libxamancrypto, loaded at the first call of one of them).
 
     // Two threads of this module, so that no call does its work on the thread that all native modules share:
-    // one for the key derivation and UOV functions (they can take seconds), one for all other primitives (an input of
-    // megabytes takes milliseconds). Each is made at the first call and ends after 30 seconds without work.
+    // one for the key derivation and UOV functions (they can take seconds) and the ML-DSA engine, one for all
+    // other primitives (an input of megabytes takes milliseconds). Each is made at the first call and ends after
+    // 30 seconds without work.
     private static ThreadPoolExecutor heavyExecutor;
     private static ThreadPoolExecutor quickExecutor;
 
@@ -281,5 +282,20 @@ public class CryptoModule extends ReactContextBaseJavaModule {
     @ReactMethod
     public void uovVerify(ReadableMap params, Promise promise) {
         primitive("uovVerify", params, promise);
+    }
+
+    @ReactMethod
+    public void mldsaPublicKey(ReadableMap params, Promise promise) {
+        primitive("mldsaPublicKey", params, promise);
+    }
+
+    @ReactMethod
+    public void mldsaSign(ReadableMap params, Promise promise) {
+        primitive("mldsaSign", params, promise);
+    }
+
+    @ReactMethod
+    public void mldsaVerify(ReadableMap params, Promise promise) {
+        primitive("mldsaVerify", params, promise);
     }
 }

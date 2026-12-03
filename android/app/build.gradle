@@ -429,7 +429,10 @@ tasks.register('buildUovHostLibrary', Exec) {
     def script = new File(rootDir, '../scripts/crypto-vectors/build-uov-host-library.sh')
     inputs.file(script)
     inputs.file(new File(projectDir, 'src/main/cpp/xaman_crypto_jni.c'))
+    inputs.file(new File(projectDir, 'src/main/cpp/xaman_mldsa_jni.c'))
     inputs.files(fileTree(cryptoDir) { include 'Uov.c', 'Uov.h', 'UovSymbols.h', 'vendor/pqov/**' })
+    // the same library holds the ML-DSA engine
+    inputs.files(fileTree(cryptoDir) { include 'Mldsa.c', 'Mldsa.h', 'MldsaConfig.h', 'vendor/mldsa-native/**' })
     outputs.dir(uovHostLibraryDir)
     environment 'JAVA_HOME', System.getProperty('java.home')
     commandLine 'bash', script.absolutePath, uovHostLibraryDir.absolutePath
