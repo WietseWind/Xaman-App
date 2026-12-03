@@ -24,10 +24,11 @@ RCT_EXPORT_MODULE();
   return NO;
 }
 
-// A reload of JS ends this module. A request that is open then has nobody to answer: close its sheet and free
-// the module, so that the first call of the new JS does not get IN_PROGRESS.
+// A reload of JS ends this module instance. A request that this instance started then has nobody to answer: its
+// sheet is closed and the request is ended (within 1 second), so that the new JS is not blocked by it. A request
+// of another instance (the new JS) is not touched.
 - (void)invalidate {
-  [Passkey invalidate];
+  [Passkey invalidate:self];
 }
 
 static void PasskeyFinish(RCTPromiseResolveBlock resolve, RCTPromiseRejectBlock reject,
@@ -76,6 +77,7 @@ RCT_EXPORT_METHOD(create:(NSString *)requestJson
 {
   [Passkey create:requestJson ?: @""
          settings:settings
+            owner:self
        completion:^(NSString *response, NSString *code, NSString *message, NSDictionary *native) {
     PasskeyFinish(resolve, reject, response, code, message, native);
   }];
@@ -88,6 +90,7 @@ RCT_EXPORT_METHOD(get:(NSString *)requestJson
 {
   [Passkey get:requestJson ?: @""
       settings:settings
+         owner:self
     completion:^(NSString *response, NSString *code, NSString *message, NSDictionary *native) {
     PasskeyFinish(resolve, reject, response, code, message, native);
   }];

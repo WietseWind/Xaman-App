@@ -537,31 +537,100 @@ class PasskeyTest: XCTestCase {
     XCTAssertEqual("NOTHING_OPEN", PasskeyEndResult.nothingOpen.rawValue)
   }
 
-  // a reload of JS while a request is open: the request is ended now and the slot is free for the new JS side
-  func testARequestOfAJsSideThatIsGoneIsEndedAtOnce() {
+  // A reload of JS: the old module instance ends the request it started, as cancel() does. The sheet is asked to
+  // close first; the request (and with it the controller) stays until the system answers or the grace time.
+  func testAModuleInstanceEndsItsOwnRequestAfterAReload() {
     let slot = PasskeyRequestSlot()
     let answers = Answers()
-    let old = slot.begin(answers.completion("old"))!
-    var released = 0
-    old.onSettled = { released += 1 }
+    let oldModule = NSObject()
+    let newModule = NSObject()
+    let old = slot.begin(answers.completion("old"), owner: oldModule)!
+    XCTAssertTrue(slot.current(of: oldModule) === old)
+    XCTAssertNil(slot.current(of: newModule))
+
     var closed = 0
-
-    XCTAssertEqual(.ended, slot.abandon(code: PasskeyErrorCode.cancelled, message: "The app reloaded", close: { closed += 1 }))
+    var forcedEnd: (() -> Void)?
+    let result = slot.end(
+      slot.current(of: oldModule),
+      code: PasskeyErrorCode.cancelled,
+      message: "The app reloaded",
+      close: {
+        closed += 1
+        // the request is still open when the system is asked to close the sheet
+        XCTAssertFalse(old.settled)
+        XCTAssertTrue(slot.current === old)
+      },
+      later: { forcedEnd = $0 }
+    )
+    XCTAssertEqual(.ended, result)
     XCTAssertEqual(1, closed)
-    XCTAssertEqual(1, released)
-    XCTAssertEqual(["old: - CANCELLED The app reloaded - by the module on ios"], answers.list)
-    XCTAssertNil(slot.current)
-    // the first call of the new JS side works; the late answer of the old sheet reaches nothing
-    let next = slot.begin(answers.completion("next"))
-    XCTAssertNotNil(next)
-    XCTAssertFalse(slot.finish(old, response: nil, code: PasskeyErrorCode.cancelled, message: "1001", native: nil))
-    XCTAssertFalse(slot.finish(old, response: "{\"late\":true}", code: nil, message: nil, native: nil))
-    XCTAssertEqual(1, answers.list.count)
-    XCTAssertTrue(slot.current === next)
+    // until the answer of the system (or the grace time) the new JS side gets IN_PROGRESS
+    XCTAssertNil(slot.begin(answers.completion("too early"), owner: newModule))
 
-    // nothing open
-    let empty = PasskeyRequestSlot()
-    XCTAssertEqual(.nothingOpen, empty.abandon(code: PasskeyErrorCode.cancelled, message: "x", close: { XCTFail("nothing to close") }))
+    slot.finish(old, response: nil, code: PasskeyErrorCode.cancelled, message: "1001", native: ["tag": "raw"])
+    XCTAssertEqual(["old: - CANCELLED The app reloaded raw by the module on ?"], answers.list)
+    XCTAssertNil(slot.current)
+
+    // The new JS side starts a request. The old instance is torn down late, or again: the new request is not
+    // touched, and the grace timer of the old one finds a request with its answer.
+    let next = slot.begin(answers.completion("next"), owner: newModule)!
+    XCTAssertNil(slot.current(of: oldModule))
+    let late = slot.end(
+      slot.current(of: oldModule),
+      code: PasskeyErrorCode.cancelled,
+      message: "The app reloaded",
+      close: { XCTFail("the request of the new JS side must not be closed") },
+      later: { _ in XCTFail("no forced end") }
+    )
+    XCTAssertEqual(.nothingOpen, late)
+    forcedEnd?()
+    XCTAssertNil(next.endCode)
+    XCTAssertFalse(next.settled)
+    XCTAssertTrue(slot.current === next)
+    XCTAssertTrue(slot.current(of: newModule) === next)
+    XCTAssertEqual(1, answers.list.count)
+  }
+
+  // a request without a module instance (a test), and an instance that is gone, own nothing
+  func testARequestBelongsToTheInstanceThatStartedIt() {
+    let slot = PasskeyRequestSlot()
+    let pending = slot.begin({ _, _, _, _ in })!
+    XCTAssertNil(pending.owner)
+    XCTAssertNil(slot.current(of: NSObject()))
+    slot.finish(pending, response: "{}", code: nil, message: nil, native: nil)
+
+    var module: NSObject? = NSObject()
+    let owned = slot.begin({ _, _, _, _ in }, owner: module)!
+    XCTAssertTrue(slot.current(of: module!) === owned)
+    module = nil
+    // the request does not keep the module instance alive
+    XCTAssertNil(owned.owner)
+  }
+
+  // A stopped timer keeps its block until its time is over. The blocks must not hold the request: when the
+  // request has its answer, it and its promise are free at once, not at the end of the time limit.
+  func testTheTimersOfARequestDoNotKeepItAlive() {
+    final class Token {
+      let gone: () -> Void
+      init(_ gone: @escaping () -> Void) { self.gone = gone }
+      deinit { gone() }
+    }
+    let slot = PasskeyRequestSlot()
+    weak var weakPending: PasskeyPending?
+    var promiseReleased = false
+    autoreleasepool {
+      let token = Token { promiseReleased = true }
+      let pending = slot.begin({ _, _, _, _ in _ = token })!
+      weakPending = pending
+      // the time limit, as the module makes it
+      pending.later(60) { [weak pending] in _ = pending }
+      // the close grace of an end
+      slot.end(pending, code: PasskeyErrorCode.cancelled, message: "x", close: {}, later: { forcedEnd in pending.later(60, forcedEnd) })
+      XCTAssertEqual(2, pending.timersWaiting)
+      slot.finish(pending, response: nil, code: PasskeyErrorCode.cancelled, message: "1001", native: nil)
+    }
+    XCTAssertNil(weakPending, "the request is still alive: a timer block holds it")
+    XCTAssertTrue(promiseReleased)
   }
 
   // the timers of a request (time limit, close grace) are stopped when the request has its answer
@@ -1152,7 +1221,7 @@ class PasskeyTest: XCTestCase {
     for (name, json, settings, expected) in creates {
       let done = expectation(description: name)
       waits.append(done)
-      Passkey.create(json, settings: settings) { response, code, _, native in
+      Passkey.create(json, settings: settings, owner: nil) { response, code, _, native in
         XCTAssertNil(response, name)
         XCTAssertNil(native, name)
         XCTAssertEqual(supported ? expected : PasskeyErrorCode.notSupported, code, name)
@@ -1168,7 +1237,7 @@ class PasskeyTest: XCTestCase {
     for (name, json, settings, expected) in gets {
       let done = expectation(description: name)
       waits.append(done)
-      Passkey.get(json, settings: settings) { response, code, _, native in
+      Passkey.get(json, settings: settings, owner: nil) { response, code, _, native in
         XCTAssertNil(response, name)
         XCTAssertNil(native, name)
         XCTAssertEqual(supported ? expected : PasskeyErrorCode.notSupported, code, name)

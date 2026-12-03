@@ -9,10 +9,14 @@ const zlib = require('node:zlib');
 const DEFAULT_ROOT = path.resolve(__dirname, '..');
 const MANIFEST = 'vendor/tangem/manifest.json';
 const ANDROID_REPO = 'vendor/tangem/android/maven/com/github/tangem/tangem-sdk-android';
+// The one text field component of the iOS SDK (the access code and passcode screens use it).
+const IOS_CODE_FIELD = 'vendor/tangem/ios/TangemSdk/TangemSdk/TangemSdk/UI/Views/Common/FloatingTextField.swift';
 const REQUIRED_FILES = [
     `${ANDROID_REPO}/android/3.7.2/android-3.7.2.aar`,
     `${ANDROID_REPO}/core/3.7.2/core-3.7.2.jar`,
     'vendor/tangem/ios/TangemSdk/TangemSdk.podspec.json',
+    // a snapshot without this file must not pass: the check of its autofill guard would have nothing to read
+    IOS_CODE_FIELD,
 ];
 
 // No autofill on the screens where the user types the access code or the passcode of a card.
@@ -25,8 +29,10 @@ const ANDROID_ARCHIVE = `${ANDROID_REPO}/android/3.7.2/android-3.7.2.aar`;
 const APP_LAYOUTS = 'android/app/src/main/res/layout';
 const CODE_LAYOUTS = ['pin_code_request_layout.xml', 'pin_code_change_layout.xml'];
 const AUTOFILL_ATTRIBUTE = '    android:importantForAutofill="noExcludeDescendants"\n';
-const IOS_CODE_FIELD = 'vendor/tangem/ios/TangemSdk/TangemSdk/TangemSdk/UI/Views/Common/FloatingTextField.swift';
-const IOS_CODE_FIELD_GUARD = /^\s*\.textContentType\(\.oneTimeCode\)\s*$/m;
+// The modifier must be on the field itself: the first modifier after `textField` in the view. A line in a comment,
+// or the modifier on another view of the file, does not count.
+const IOS_CODE_FIELD_GUARD = /\n[ \t]*textField[ \t]*\n[ \t]*\.textContentType\(\.oneTimeCode\)[ \t]*\n/;
+const withoutSwiftComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*\n/gm, '');
 
 // The files of a zip archive (an .aar is one): name -> content. Node has no reader for it.
 function readZip(data) {
@@ -92,7 +98,9 @@ function autofillGuardProblems(root) {
     };
 
     const field = readText(IOS_CODE_FIELD);
-    if (field !== null && !IOS_CODE_FIELD_GUARD.test(field)) {
+    if (field === null) {
+        problems.push(`${IOS_CODE_FIELD}: missing (the code field of the SDK; its autofill guard cannot be checked)`);
+    } else if (!IOS_CODE_FIELD_GUARD.test(withoutSwiftComments(field))) {
         problems.push(`${IOS_CODE_FIELD}: the code field has no .textContentType(.oneTimeCode) (no autofill for a card code)`);
     }
 
@@ -115,9 +123,14 @@ function autofillGuardProblems(root) {
             problems.push(...codeLayoutProblems(name, ofSdk.toString('utf8'), ofApp));
         }
     }
-    // a layout of the SDK with a text field and no copy in the app would be open to autofill
+    // a layout of the SDK with a text field and no copy in the app would be open to autofill; so would a variant of
+    // a code-entry layout in another folder (res/layout-land, ...), which the copy in res/layout does not replace
     for (const name of layouts) {
         const known = CODE_LAYOUTS.some((layout) => name === `res/layout/${layout}`);
+        if (!known && CODE_LAYOUTS.some((layout) => name.endsWith(`/${layout}`))) {
+            problems.push(`${ANDROID_ARCHIVE}: ${name} is a variant of a code-entry layout that the app's copy does not replace`);
+            continue;
+        }
         if (!known && /EditText|TextInputLayout|AutoCompleteTextView/.test(archive[name].toString('utf8'))) {
             problems.push(`${ANDROID_ARCHIVE}: ${name} has a text field and the app has no copy that is closed to autofill`);
         }

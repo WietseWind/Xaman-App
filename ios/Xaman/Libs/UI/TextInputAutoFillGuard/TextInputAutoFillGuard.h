@@ -22,7 +22,7 @@
  */
 @interface TextInputAutoFillGuard : NSObject
 
-/// The text input classes of React Native that have the guard (for a test).
+/// The text input classes of UIKit that have the guard (for a test).
 + (NSArray<NSString *> *)guardedClasses;
 
 /// True when the class has its own edit menu method from this guard.

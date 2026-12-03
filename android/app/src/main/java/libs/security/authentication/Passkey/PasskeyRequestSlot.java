@@ -35,6 +35,8 @@ public final class PasskeyRequestSlot {
     /** One create or get. */
     public static final class Pending {
         private final Answer answer;
+        // the module instance that started the request: after a reload of JS only that instance ends it
+        private final Object owner;
         private boolean settled;
         // set when the module itself ends the request (cancel(), the time limit): the error value JS gets
         private String endCode;
@@ -42,8 +44,9 @@ public final class PasskeyRequestSlot {
         // asks the system to close the sheet of this request; null: the system cannot (Android 9 to 13)
         private Runnable closer;
 
-        private Pending(Answer answer) {
+        private Pending(Answer answer, Object owner) {
             this.answer = answer;
+            this.owner = owner;
         }
 
         // what to do when the request has its answer (stop its timers): each runs once
@@ -81,12 +84,25 @@ public final class PasskeyRequestSlot {
     }
 
     /** A new request. Null: another request is open (IN_PROGRESS). */
-    public synchronized Pending begin(Answer answer) {
+    public Pending begin(Answer answer) {
+        return begin(answer, null);
+    }
+
+    /** A new request of one module instance (the owner). Null: another request is open (IN_PROGRESS). */
+    public synchronized Pending begin(Answer answer, Object owner) {
         if (current != null) {
             return null;
         }
-        current = new Pending(answer);
+        current = new Pending(answer, owner);
         return current;
+    }
+
+    /**
+     * The open request, when this module instance started it; else null. After a reload of JS the old instance
+     * ends its own request only: a request that the new JS side has started by then is not touched.
+     */
+    public synchronized Pending currentOf(Object owner) {
+        return current != null && owner != null && current.owner == owner ? current : null;
     }
 
     private boolean settle(Pending pending) {

@@ -146,7 +146,8 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
      */
     @Override
     public void invalidate() {
-        slot.abandon(slot.current(), PasskeyErrors.CANCELLED, "The app reloaded");
+        // only the request that this instance started: the new JS side can have one of its own by now
+        slot.abandon(slot.currentOf(this), PasskeyErrors.CANCELLED, "The app reloaded");
         super.invalidate();
     }
 
@@ -249,7 +250,7 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
             promise.reject(PasskeyErrors.FAILED, "No activity to show the passkey sheet in");
             return;
         }
-        final PasskeyRequestSlot.Pending request = slot.begin(answer(promise));
+        final PasskeyRequestSlot.Pending request = slot.begin(answer(promise), this);
         if (request == null) {
             promise.reject(PasskeyErrors.IN_PROGRESS, "Another passkey request is open");
             return;
@@ -318,7 +319,7 @@ public class PasskeyModule extends ReactContextBaseJavaModule {
             promise.reject(PasskeyErrors.FAILED, "No activity to show the passkey sheet in");
             return;
         }
-        final PasskeyRequestSlot.Pending request = slot.begin(answer(promise));
+        final PasskeyRequestSlot.Pending request = slot.begin(answer(promise), this);
         if (request == null) {
             promise.reject(PasskeyErrors.IN_PROGRESS, "Another passkey request is open");
             return;

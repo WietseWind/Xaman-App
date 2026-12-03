@@ -10,11 +10,7 @@
 #import <objc/runtime.h>
 
 #import "../Xaman/Libs/UI/TextInputAutoFillGuard/TextInputAutoFillGuard.h"
-
-// A menu builder that records what a text input removes from its edit menu.
-@interface RecordingMenuBuilder : NSObject <UIMenuBuilder>
-@property (nonatomic, strong) NSMutableArray<UIMenuIdentifier> *removed;
-@end
+#import "RecordingMenuBuilder.h"
 
 @implementation RecordingMenuBuilder
 - (instancetype)init {

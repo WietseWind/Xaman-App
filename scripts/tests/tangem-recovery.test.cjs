@@ -3,12 +3,72 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { verifyTangemSdk } = require('../check-tangem-sdk');
+const zlib = require('node:zlib');
+const { verifyTangemSdk, readZip } = require('../check-tangem-sdk');
 
 const source = path.resolve(__dirname, '../..');
 const appLayouts = 'android/app/src/main/res/layout';
 const codeLayouts = ['pin_code_request_layout.xml', 'pin_code_change_layout.xml'];
 const iosCodeField = 'vendor/tangem/ios/TangemSdk/TangemSdk/TangemSdk/UI/Views/Common/FloatingTextField.swift';
+
+const androidArchive = 'vendor/tangem/android/maven/com/github/tangem/tangem-sdk-android/android/3.7.2/android-3.7.2.aar';
+
+// A zip archive (files stored, not packed) from name -> content: to make an SDK archive with one more layout.
+function zipOf(files) {
+    const parts = [];
+    const directory = [];
+    let offset = 0;
+    for (const [name, data] of Object.entries(files)) {
+        const nameBytes = Buffer.from(name);
+        const crc = typeof zlib.crc32 === 'function' ? zlib.crc32(data) : 0;
+        const local = Buffer.alloc(30);
+        local.writeUInt32LE(0x04034b50, 0);
+        local.writeUInt16LE(20, 4);
+        local.writeUInt32LE(crc, 14);
+        local.writeUInt32LE(data.length, 18);
+        local.writeUInt32LE(data.length, 22);
+        local.writeUInt16LE(nameBytes.length, 26);
+        const central = Buffer.alloc(46);
+        central.writeUInt32LE(0x02014b50, 0);
+        central.writeUInt16LE(20, 4);
+        central.writeUInt16LE(20, 6);
+        central.writeUInt32LE(crc, 16);
+        central.writeUInt32LE(data.length, 20);
+        central.writeUInt32LE(data.length, 24);
+        central.writeUInt16LE(nameBytes.length, 28);
+        central.writeUInt32LE(offset, 42);
+        parts.push(local, nameBytes, data);
+        directory.push(central, nameBytes);
+        offset += 30 + nameBytes.length + data.length;
+    }
+    const directoryBytes = Buffer.concat(directory);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(Object.keys(files).length, 8);
+    end.writeUInt16LE(Object.keys(files).length, 10);
+    end.writeUInt32LE(directoryBytes.length, 12);
+    end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...parts, directoryBytes, end]);
+}
+
+// the SDK archive of a fixture with one more file (a newer SDK)
+function addToArchive(root, name, content) {
+    const file = path.join(root, androidArchive);
+    const files = readZip(fs.readFileSync(file));
+    files[name] = Buffer.from(content);
+    fs.writeFileSync(file, zipOf(files));
+}
+
+// a new snapshot comes with a new manifest: make the manifest of a fixture match a changed file
+function acceptInManifest(root, relative) {
+    const manifestFile = path.join(root, 'vendor/tangem/manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+    const entry = manifest.files.find((item) => item.path === relative);
+    const data = fs.readFileSync(path.join(root, relative));
+    entry.bytes = data.length;
+    entry.sha256 = require('node:crypto').createHash('sha256').update(data).digest('hex');
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+}
 
 // change one of the app's code-entry layouts in a fixture
 function editLayout(root, layout, change) {
@@ -236,4 +296,69 @@ test('the Tangem workflow runs when a code-entry layout of the app changes', () 
     for (const layout of codeLayouts) {
         assert.ok(workflow.includes(`'${appLayouts}/${layout}'`), layout);
     }
+});
+
+test('the test archive writer and the reader of the check agree', () => {
+    const files = readZip(fs.readFileSync(path.join(source, androidArchive)));
+    const again = readZip(zipOf(files));
+    assert.deepEqual(Object.keys(again).sort(), Object.keys(files).sort());
+    assert.ok(again['res/layout/pin_code_request_layout.xml'].equals(files['res/layout/pin_code_request_layout.xml']));
+});
+
+test('an SDK archive with another layout that has a text field fails: the app has no closed copy of it', (t) => {
+    const root = fixture(t);
+    addToArchive(root, 'res/layout/new_code_layout.xml', '<LinearLayout><EditText android:id="@+id/etNew" /></LinearLayout>');
+    acceptInManifest(root, androidArchive);
+    assert.throws(() => verifyTangemSdk(root), /res\/layout\/new_code_layout\.xml has a text field and the app has no copy/);
+});
+
+test('an SDK archive with a variant of a code-entry layout in another folder fails', (t) => {
+    const root = fixture(t);
+    const layout = readZip(fs.readFileSync(path.join(root, androidArchive)))['res/layout/pin_code_request_layout.xml'];
+    addToArchive(root, 'res/layout-land/pin_code_request_layout.xml', layout);
+    acceptInManifest(root, androidArchive);
+    assert.throws(() => verifyTangemSdk(root), /res\/layout-land\/pin_code_request_layout\.xml is a variant of a code-entry layout/);
+});
+
+test('an SDK archive with one more layout without a text field passes', (t) => {
+    const root = fixture(t);
+    addToArchive(root, 'res/layout/new_info_layout.xml', '<LinearLayout><TextView /></LinearLayout>');
+    acceptInManifest(root, androidArchive);
+    assert.ok(verifyTangemSdk(root).files > 250);
+});
+
+test('the iOS code field with the content type only in a comment fails', (t) => {
+    const root = fixture(t);
+    const file = path.join(root, iosCodeField);
+    const text = fs.readFileSync(file, 'utf8');
+    const changed = text.replace(/^(\s*)\.textContentType\(\.oneTimeCode\)\n/m, '$1// .textContentType(.oneTimeCode)\n');
+    assert.notEqual(changed, text);
+    fs.writeFileSync(file, changed);
+    acceptInManifest(root, iosCodeField);
+    assert.throws(() => verifyTangemSdk(root), /FloatingTextField\.swift: the code field has no \.textContentType\(\.oneTimeCode\)/);
+});
+
+test('the content type on another view of the file than the field fails', (t) => {
+    const root = fixture(t);
+    const file = path.join(root, iosCodeField);
+    const text = fs.readFileSync(file, 'utf8');
+    const moved = text
+        .replace(/^\s*\.textContentType\(\.oneTimeCode\)\n/m, '')
+        .replace('Button(action: toggleSecured) {', 'Text("x")\n                    .textContentType(.oneTimeCode)\n                Button(action: toggleSecured) {');
+    assert.match(moved, /\.textContentType\(\.oneTimeCode\)/);
+    fs.writeFileSync(file, moved);
+    acceptInManifest(root, iosCodeField);
+    assert.throws(() => verifyTangemSdk(root), /FloatingTextField\.swift: the code field has no \.textContentType\(\.oneTimeCode\)/);
+});
+
+test('a snapshot without the iOS code field file fails, also when its manifest does not list the file', (t) => {
+    const root = fixture(t);
+    fs.unlinkSync(path.join(root, iosCodeField));
+    assert.throws(() => verifyTangemSdk(root), /FloatingTextField\.swift: missing/);
+
+    const manifestFile = path.join(root, 'vendor/tangem/manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+    manifest.files = manifest.files.filter((item) => item.path !== iosCodeField);
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+    assert.throws(() => verifyTangemSdk(root), /FloatingTextField\.swift is not listed/);
 });

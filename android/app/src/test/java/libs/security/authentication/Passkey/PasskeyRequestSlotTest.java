@@ -348,6 +348,46 @@ public class PasskeyRequestSlotTest {
         assertNotNull(slot.begin(new Recorder()));
     }
 
+    // a reload of JS: the old module instance ends only the request that it started
+    @Test
+    public void aModuleInstanceEndsOnlyItsOwnRequestAfterAReload() {
+        PasskeyRequestSlot slot = new PasskeyRequestSlot();
+        Object oldModule = new Object();
+        Object newModule = new Object();
+        Recorder oldAnswers = new Recorder();
+        Closer oldCloser = new Closer();
+        PasskeyRequestSlot.Pending old = slot.begin(oldAnswers, oldModule);
+        old.setCloser(oldCloser);
+        assertSame(old, slot.currentOf(oldModule));
+        assertNull(slot.currentOf(newModule));
+        assertNull(slot.currentOf(null));
+
+        assertEquals(PasskeyRequestSlot.ENDED, slot.abandon(slot.currentOf(oldModule), "CANCELLED", "The app reloaded"));
+        assertEquals(1, oldCloser.asked);
+        assertEquals(1, oldAnswers.answers.size());
+
+        // the new JS side starts a request; the old instance is torn down late, or again
+        Recorder nextAnswers = new Recorder();
+        Closer nextCloser = new Closer();
+        PasskeyRequestSlot.Pending next = slot.begin(nextAnswers, newModule);
+        next.setCloser(nextCloser);
+        assertNull(slot.currentOf(oldModule));
+        assertEquals(PasskeyRequestSlot.NOTHING_OPEN, slot.abandon(slot.currentOf(oldModule), "CANCELLED", "The app reloaded"));
+        assertEquals(0, nextCloser.asked);
+        assertNull(next.getEndCode());
+        assertFalse(next.isSettled());
+        assertSame(next, slot.current());
+        assertSame(next, slot.currentOf(newModule));
+        assertEquals(0, nextAnswers.answers.size());
+
+        // a request without a module instance belongs to nobody
+        slot.resolve(next, "{}");
+        PasskeyRequestSlot.Pending plain = slot.begin(new Recorder());
+        assertNull(slot.currentOf(oldModule));
+        assertNull(slot.currentOf(null));
+        assertSame(plain, slot.current());
+    }
+
     @Test
     public void theTimeLimitIsKeptInsideSafeValues() {
         // no limit
