@@ -44,11 +44,15 @@ import java.util.concurrent.Executors;
  * This class is the Android side only: it turns the calls of JS into calls of {@link NFCTransportCore},
  * which has the session state and every rule, and it gives the core the Android parts
  * ({@link NFCTransportCore.Host}). The NDEF calls are here, because they are Android classes from end to
- * end; each of them is inside a try that catches everything.
+ * end; the core runs each of them and catches everything.
  *
  * React Native makes this object when JS first asks for the module (NFCTransportPackage). It has no
  * constants and no initialize(): nothing runs before the first JS call. The lifecycle listener and the
  * look at the Tangem state exist only while a session is open.
+ *
+ * Threads: React Native calls the asynchronous methods on the native modules thread, and reader mode
+ * changes there only. The UI thread (the lifecycle listener) changes the session state and makes no call
+ * into the NFC service.
  */
 public class NFCTransportModule extends ReactContextBaseJavaModule
         implements NfcAdapter.ReaderCallback, LifecycleEventListener, NFCTransportCore.Host {
@@ -60,8 +64,8 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
     private final Object executorLock = new Object();
     @Nullable
     private ExecutorService io;
-    // UI thread: the activity that reader mode was switched on for
-    private WeakReference<Activity> readerActivity = new WeakReference<>(null);
+    // the activity that reader mode was switched on for
+    private volatile WeakReference<Activity> readerActivity = new WeakReference<>(null);
 
     NFCTransportModule(ReactApplicationContext reactContext) {
         super(reactContext);
@@ -75,7 +79,12 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
 
     @Override
     public void invalidate() {
-        endQuietly(NFCTransportSessionEnd.APP);
+        try {
+            // React Native calls this on the native modules thread: reader mode is made to fit here
+            core.teardown();
+        } catch (Throwable e) {
+            // the session state is "ended" in any case: end() changes it first
+        }
         synchronized (executorLock) {
             if (io != null) {
                 io.shutdown();
@@ -124,15 +133,30 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         }
     }
 
+    /**
+     * The thread that React Native calls every asynchronous module method on, one after the other: the
+     * methods of this module and startSession / stopSession of the Tangem module.
+     */
     @Override
-    public void runOnUi(Runnable work) {
-        // always posted, also from the UI thread: never run in the calling method
-        UiThreadUtil.runOnUiThread(work);
+    public boolean onModulesThread() {
+        return getReactApplicationContext().isOnNativeModulesQueueThread();
     }
 
     @Override
-    public void runOnUiLater(Runnable work, long delayMs) {
-        UiThreadUtil.runOnUiThread(work, delayMs);
+    public void runOnModules(Runnable work) {
+        getReactApplicationContext().runOnNativeModulesQueueThread(work);
+    }
+
+    @Override
+    public void runOnModulesLater(final Runnable work, long delayMs) {
+        // the UI thread is the timer only
+        UiThreadUtil.runOnUiThread(() -> {
+            try {
+                runOnModules(work);
+            } catch (Throwable e) {
+                // the React instance is no more
+            }
+        }, delayMs);
     }
 
     @Override
@@ -315,10 +339,9 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
     @ReactMethod
     public void endSession(ReadableMap options, Promise promise) {
         try {
-            // the sessionEnded event is sent inside end(): JS has it before this answer
-            WritableMap result = Arguments.createMap();
-            result.putBoolean("ended", core.end(NFCTransportSessionEnd.APP, null));
-            promise.resolve(result);
+            // the answer {ended} comes after reader mode is off (or left to the Tangem SDK) and after the
+            // sessionEnded event
+            core.end(NFCTransportSessionEnd.APP, null, reply(promise));
         } catch (Throwable e) {
             reject(promise, NFCTransportFailure.of(e, "endSession"));
         }
@@ -340,7 +363,10 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         endQuietly(NFCTransportSessionEnd.BACKGROUND);
     }
 
-    /** From the UI thread and from the teardown of React Native: nothing may be thrown there. */
+    /**
+     * UI thread: nothing may be thrown there, and nothing may wait there. end() changes the state and
+     * gives reader mode and the tag to the native modules thread.
+     */
     private void endQuietly(String cause) {
         try {
             core.end(cause, null);
@@ -512,20 +538,15 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         }
     }
 
-    /* NDEF ==================================================================== */
+    /* NDEF ====================================================================
+     * NFCTransportCore.ndef() has the order: the wait for an exchange that is going, the session and the
+     * tag of the moment after that wait, the ISO-DEP connection closed for the call and opened after it.
+     * What the work throws comes back as the failure. */
 
     @ReactMethod
     public void ndefRead(final Promise promise) {
         runIo(promise, "ndefRead", false, () -> {
-            Object current = core.tagFor("ndefRead");
-            if (current instanceof NFCTransportFailure) {
-                reject(promise, (NFCTransportFailure) current);
-                return;
-            }
-            core.ioLock().lock();
-            try {
-                core.closeIsoForNdef();
-
+            NFCTransportFailure failure = core.ndef("ndefRead", (current) -> {
                 WritableMap result = Arguments.createMap();
                 Ndef ndef = Ndef.get((Tag) current);
                 if (ndef == null) {
@@ -558,14 +579,12 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
                     result.putString("ndefType", ndef.getType());
                     result.putArray("records", records);
                     promise.resolve(result);
-                } catch (Throwable e) {
-                    reject(promise, NFCTransportFailure.of(e, "ndefRead"));
                 } finally {
                     closeQuietly(ndef);
                 }
-            } finally {
-                core.reconnectIsoAfterNdef();
-                core.ioLock().unlock();
+            });
+            if (failure != null) {
+                reject(promise, failure);
             }
         });
     }
@@ -583,15 +602,7 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
         }
 
         runIo(promise, "ndefWrite", false, () -> {
-            Object current = core.tagFor("ndefWrite");
-            if (current instanceof NFCTransportFailure) {
-                reject(promise, (NFCTransportFailure) current);
-                return;
-            }
-            core.ioLock().lock();
-            try {
-                core.closeIsoForNdef();
-
+            NFCTransportFailure failure = core.ndef("ndefWrite", (current) -> {
                 Ndef ndef = Ndef.get((Tag) current);
                 if (ndef != null) {
                     try {
@@ -609,8 +620,6 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
                         }
                         ndef.writeNdefMessage(message);
                         promise.resolve(Arguments.createMap());
-                    } catch (Throwable e) {
-                        reject(promise, NFCTransportFailure.of(e, "ndefWrite"));
                     } finally {
                         closeQuietly(ndef);
                     }
@@ -626,14 +635,13 @@ public class NFCTransportModule extends ReactContextBaseJavaModule
                     formatable.connect();
                     formatable.format(message);
                     promise.resolve(Arguments.createMap());
-                } catch (Throwable e) {
-                    reject(promise, NFCTransportFailure.of(e, "ndefWrite"));
                 } finally {
                     closeQuietly(formatable);
                 }
-            } finally {
-                core.reconnectIsoAfterNdef();
-                core.ioLock().unlock();
+            });
+            // the session or the tag was not there after the wait for another exchange, or the tag threw
+            if (failure != null) {
+                reject(promise, failure);
             }
         });
     }

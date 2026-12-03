@@ -14,6 +14,8 @@ public final class NFCTransportSessionEnd {
     public static final String APP = "app";
     public static final String BACKGROUND = "background";
     public static final String OTHER_SESSION = "otherSession";
+    // reader mode did not start again (restartPolling): the event has the failure
+    public static final String FAILED = "failed";
 
     /** The cause that JS gets with the sessionEnded event. */
     public final String cause;
@@ -26,7 +28,7 @@ public final class NFCTransportSessionEnd {
     }
 
     /**
-     * @param requested why this module ends its session: app, background or otherSession
+     * @param requested why this module ends its session: app, background, otherSession or failed
      * @param other     the state of the Tangem session at this moment
      */
     public static NFCTransportSessionEnd of(String requested, @Nullable NFCTransportOtherSession other) {

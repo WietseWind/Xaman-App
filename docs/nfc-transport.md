@@ -25,7 +25,7 @@ its React Native module) does not use this module and is not changed.
   `NFC` is the class prefix of Core NFC, and a later class of the OS with the same name would be a duplicate.
 - Android: `NFCTransportPackage` is a `BaseReactPackage` with `needsEagerInit = false`: React Native makes the
   module object when JS first asks for it, not when the app starts. The module has no `initialize()`. Its
-  lifecycle listener and its look at the Tangem state (one time each 500 ms) exist only while a session is
+  lifecycle listener and its look at the Tangem state (one time each 250 ms) exist only while a session is
   open.
 - No new permission, entitlement or manifest entry. iOS: the list of application identifiers in `Info.plist`
   changes (see below).
@@ -50,7 +50,7 @@ is accepted too. Output: upper case.
 | `transceive(apdu)` | `{ response, data, sw1, sw2, sw }`. `response` = data + SW1 SW2. |
 | `transceiveSync(apdu)` | The same, as a blocking call (see "Blocking exchange"). |
 | `setMessage(text)` | iOS: the text of the system sheet. Android: no sheet, resolves `false`. |
-| `restartPolling()` | Lets go of the tag and looks again. A tag that is still there is found again. |
+| `restartPolling()` | Lets go of the tag and looks again. A tag that is still there is found again. Android: when reader mode does not start again, the call rejects and the session ends (`sessionEnded` with reason `failed` and the error). |
 | `endSession({ errorMessage })` | Ends the session. iOS: with `errorMessage` the sheet closes with that text as an error. |
 | `ndefRead()` | `{ status, capacity, records }` |
 | `ndefWrite(records)` | Writes an NDEF message (it takes the place of the message on the tag). |
@@ -113,7 +113,7 @@ The native side connects to a tag only when exactly one is found, and does nothi
 | `tagLost` | `{ sessionId, error }` | Made by the JS wrapper when an exchange fails because the tag is gone. iOS and Android have no event for a tag that leaves the field. |
 | `multipleTags` | `{ sessionId, count }` | iOS. Nothing is connected: call `restartPolling()`. |
 | `tagConnectFailed` | `{ sessionId, error }` | Call `restartPolling()`. |
-| `sessionEnded` | `{ sessionId, reason, error }` | `reason`: `ended` (endSession), `userCancelled`, `timeout` (iOS: 60 seconds), `systemBusy`, `background` (Android), `otherSession` (Android), `failed`. On both platforms the event of `endSession` is sent before `endSession` answers. |
+| `sessionEnded` | `{ sessionId, reason, error }` | `reason`: `ended` (endSession), `userCancelled`, `timeout` (iOS: 60 seconds), `systemBusy`, `background` (Android), `otherSession` (Android), `failed`. On both platforms the event of `endSession` is sent before `endSession` answers. Android: `endSession` answers after reader mode is off (or left to the Tangem SDK). |
 
 Events come for a session that was started through the wrapper. Each event has the `sessionId` of its
 session: the wrapper and `waitForTag` do not act on an event of another session (the end of an older session
@@ -182,6 +182,7 @@ The same call with the same input gives the same result on both platforms, with 
 | Session end by the OS | `userCancelled`, `timeout`, `systemBusy` | `background`, `otherSession` |
 | Tag information | `selectedAid`, `family` | `techs`, `atqa`, `sak`, `maxTransceiveLength`, `extendedLengthSupported` |
 | NDEF on a tag that can be formatted | not known to Core NFC | `status: readWrite`, no records; `ndefWrite` formats the tag |
+| `tagAvailable` of `getStatus()` during an exchange | the state of the tag object | the last answer of the tag: the NFC service is not asked while an exchange is going |
 
 ## One NFC session at a time
 
@@ -191,9 +192,10 @@ The phone has one NFC reader. The rules:
 | --- | --- | --- |
 | This module has a session, `startSession` again | `SESSION_ACTIVE` | `SESSION_ACTIVE` |
 | The Tangem SDK has a session, `startSession` here | `OTHER_SESSION_ACTIVE`, nothing is started | `OTHER_SESSION_ACTIVE`, nothing is started |
-| This module has a session, the Tangem flow starts | The OS allows one session. On an iPhone 12 the Tangem SDK tried its start for 5 seconds and then gave its own error 10006 (`nfcStuck`); the session of this module went on. | The reader mode of the Tangem module takes the place of the reader mode of this module (Android has one reader mode for each activity). This module looks at the Tangem state one time each 500 ms while its session is open, and at every call: it ends its session, `sessionEnded` with reason `otherSession`; a call fails with `OTHER_SESSION_ACTIVE`. |
+| This module has a session, the Tangem flow starts | The OS allows one session. On an iPhone 12 the Tangem SDK tried its start for 5 seconds and then gave its own error 10006 (`nfcStuck`); the session of this module went on. | The reader mode of the Tangem module takes the place of the reader mode of this module (Android has one reader mode for each activity). This module looks at the Tangem state one time each 250 ms while its session is open, and at every call: it ends its session, `sessionEnded` with reason `otherSession`; a call fails with `OTHER_SESSION_ACTIVE`. |
 | A session of this module ends while the Tangem SDK has the reader (`endSession`, app to the background, reload) | The session of this module is its own object: the Tangem session is not touched. | Reader mode is NOT switched off and the tag is NOT closed: they belong to the Tangem prompt now. Every path that ends a session asks the Tangem state first (`NFCTransportSessionEnd`); the reason of `sessionEnded` is `otherSession`. |
-| `startSession` here, and the Tangem flow starts before reader mode is on | not a case: the OS decides | The Tangem state is asked again on the UI thread, directly before reader mode goes on: `OTHER_SESSION_ACTIVE`, reader mode is not touched. |
+| `startSession` here, and the Tangem flow starts before reader mode is on | not a case: the OS decides | The Tangem state is asked again on the native modules thread, directly before reader mode goes on: `OTHER_SESSION_ACTIVE`, reader mode is not touched. |
+| `await endSession()` here, then the Tangem flow starts | The OS needs a moment after a session (see "Limits of the OS") | `endSession` answers after reader mode is off: the reader mode of the Tangem module comes after it and stays on. |
 
 How the module knows about a Tangem session: the Tangem SDK and its React Native module have no API for it,
 and they are not changed. The state is read from their stored properties:
@@ -210,12 +212,33 @@ the end of a session on Android switches reader mode off, as it must when there 
 The look is a look-up of the module in a map and one field read (Android) or three property reads (iOS). On
 Android it is done before every exchange; a JVM test measures it (less than 20 microseconds for one look).
 
-Android: reader mode and the lifecycle listener change on the UI thread only, in one method that makes them
-fit the session state of that moment (`NFCTransportCore.reconcile`). So a start and an end that come close
-together cannot leave reader mode or the listener in the state of a session that is no more. A start
-switches reader mode off and then on (a card that stayed on the phone is found again). A `startSession`
-whose session was ended before it got there starts nothing and rejects with `NO_SESSION`; a start while the
-app is not in front rejects with `NO_ACTIVITY`.
+Android, threads. React Native calls every asynchronous module method on one thread, the native modules
+thread, one call after the other: the methods of this module, and `startSession` / `stopSession` of the
+Tangem module. The Tangem module switches its reader mode on first and sets its flag after that, inside one
+such call. So the rules are:
+
+- Reader mode and the lifecycle listener change on the native modules thread only, in one method that makes
+  them fit the session state of that moment (`NFCTransportCore.reconcile`). On that thread no start or stop
+  of the Tangem module can come between the look at the Tangem state and the reader mode call that follows
+  it. The Tangem SDK and its React Native module are not changed for this.
+- A call from another thread (the UI thread when the app goes to the background, the JS thread of
+  `transceiveSync`, the thread of the exchanges, the thread that brings a tag) changes the session state at
+  once and leaves reader mode, the tag of the session and the `sessionEnded` event to the native modules
+  thread.
+- A start and an end that come close together cannot leave reader mode or the listener in the state of a
+  session that is no more. A start switches reader mode off and then on (a card that stayed on the phone is
+  found again). A `startSession` whose session was ended before reader mode was on, or while it went on,
+  starts nothing and rejects with `NO_SESSION` (no event); a start while the app is not in front rejects
+  with `NO_ACTIVITY`.
+- No call into the NFC service is made on the UI thread. `close()` of a tag runs on a thread of its own:
+  the NFC service can make it wait for an exchange that is going. The native modules thread waits for that
+  close for 250 ms at most (in the usual case the tag is closed before reader mode goes off and before
+  `endSession` answers). `getStatus()` does not ask the tag while an exchange is going.
+
+Limit: the Tangem module tells nobody about its session. A Tangem session that starts and stops between two
+looks (250 ms) and between two calls of this module is not seen: the session of this module stays open
+without a reader. `restartPolling()` (or `waitForTag({ restart: true })`) gives it the reader back. A real
+Tangem flow shows its prompt for longer than that.
 
 Android: a call into a tag can throw at any time. From Android 13 the OS throws a `SecurityException` for a
 tag object of an earlier discovery, also from `isConnected()`. No such exception leaves the module: an
@@ -366,7 +389,7 @@ The check on a phone (below) did this with a temporary hook: shims for the two p
 | jest `nfcTransport.test.ts` | The wrapper: options, APDU structure, error mapping, events, NDEF, `NfcCardConnection`, dormant | `npx jest src/common/libs/__tests__/nfcTransport` |
 | jest `nfcTransport.tangem.test.ts` | The protocol code of the Tangem CLI utility on top of the transport | the same |
 | XCTest `NFCTransportTest` | iOS: hex, APDU structure (and that Core NFC accepts the same commands), NDEF records, error facts, the Core NFC codes the JS mapping uses, the Tangem state look (also on the real `RNTangemSdk` object), the module on a device without a reader | `xcodebuild test … -only-testing:XamanTests/NFCTransportTest` |
-| JVM `libs.nfc.*` | Android: the session code itself (`NFCTransportCore`) with a fake host: start and end in every order, the UI-thread order of reader mode, every Tangem case, a tag that throws at every call (the Android 13 case), the exchange and its time limits, polling, NDEF state. Also hex, APDU structure, NDEF record rules, tag types, error facts, the Tangem state look (and the field of the real `RNTangemSdkModule` class). Not covered: `NFCTransportModule`, the adapter to the Android classes (NFC service, activity, React Native types); it needs a phone. | `cd android && ./gradlew :app:testDebugUnitTest --tests 'libs.nfc.*'` |
+| JVM `libs.nfc.*` | Android: the session code itself (`NFCTransportCore`) with a fake host: start and end in every order and on two real threads at the same time, reader mode on the native modules thread only, every Tangem case with the real order of the Tangem module (reader mode on, then its flag; calls from other threads at the point between the two), the answer of `endSession` after reader mode is off, a tag that throws at every call (the Android 13 case), a session that ends while a tag connects, the exchange and its time limits, no call into the tag on the UI thread or during an exchange, polling (also when reader mode does not come back), the order of an NDEF call. Also hex, APDU structure, NDEF record rules, tag types, error facts, the Tangem state look (and the field of the real `RNTangemSdkModule` class). Not covered: `NFCTransportModule`, the adapter to the Android classes (NFC service, activity, React Native types); it needs a phone. | `cd android && ./gradlew :app:testDebugUnitTest --tests 'libs.nfc.*'` |
 
 The APDU test vectors are the same in the three languages.
 
@@ -407,7 +430,9 @@ the OS reports as gone, and `NFCError` 102 was not `TAG_LOST`.
 
 - Android, on a real phone: everything. First: a session ends while the Tangem SDK has the reader (reader
   mode and the tag stay with the Tangem prompt), and a card that is taken away on Android 13 or later (the
-  tag object throws; the session code has JVM tests for it, the adapter does not).
+  tag object throws; the session code has JVM tests for it, the adapter does not). Also: the times of
+  `getStatus()` and `endSession()` during an exchange without an answer, and what the OS does with a card
+  that stays on the phone after the end of a session (the module does not call `NfcAdapter.ignore`).
 - iOS: the existing Tangem flows (scan, sign) with a real card on a build of this change; the new
   application identifiers with real cards; a Type A card without a listed application (`mifare` path);
   NDEF write.
@@ -443,7 +468,13 @@ for the phone:
 10. Start the Tangem scan of the app while a session of this module is open, and the other way round. Write
     down what each side reports. No crash on either side. Android: with the Tangem prompt open, call
     `endSession()` of this module, then hold the Tangem card: the Tangem scan must still find it.
-11. End: a normal Tangem scan and a sign with the app's own flow on the same build.
+11. Android: start an exchange and take the card away before the answer (`timeoutMs` 10 seconds). During
+    that exchange: `getStatus()` and `endSession()` answer in less than 1 second; a second run: press Home
+    in place of `endSession()`: no "app is not responding", and `sessionEnded` with `background`.
+12. Android: `await endSession()` and directly after it the Tangem scan of the app, 10 times: the Tangem
+    scan finds its card every time. End a session with the card on the phone and leave it there: write down
+    what the OS does (a sound, a system sheet, an app that opens).
+13. End: a normal Tangem scan and a sign with the app's own flow on the same build.
 
 ## Not proven
 
