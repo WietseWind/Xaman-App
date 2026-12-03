@@ -282,8 +282,7 @@ public final class CryptoPrimitives {
                 case "uovPublicKey":
                     return uovPublicKey(in);
                 case "uovSign":
-                    // the salt is always new random bytes: a salt in the parameters of JS is not read
-                    return uovSign(in, null);
+                    return uovSign(in);
                 case "uovVerify":
                     return uovVerify(in);
                 default:
@@ -1035,34 +1034,24 @@ public final class CryptoPrimitives {
         return in.out(publicKey);
     }
 
-    /** For the tests with known answers only: a signature with a given salt. No method of the module calls this. */
-    static Object uovSignWithSalt(Map<String, Object> params, byte[] salt) throws Failure {
-        if (params == null || salt == null) {
-            throw new Failure(INVALID_INPUT, "params, salt: required");
-        }
-        return uovSign(new Input(params), salt);
-    }
-
-    /** A signature. fixedSalt = null (every call of the module): new random bytes. */
-    private static Object uovSign(Input in, byte[] fixedSalt) throws Failure {
+    /**
+     * A signature. The salt is new random bytes for each call: no parameter of JS is a salt, and this class has
+     * no method that takes one. (The tests with known answers call the engine, Uov.nativeSign.)
+     */
+    private static Object uovSign(Input in) throws Failure {
         UovParameters parameters = uovParameters(in);
         byte[] seed = in.bytes("secretSeed", parameters.values[6], parameters.values[6]);
-        byte[] message = in.bytes("message");
-        byte[] publicKey = in.has("publicKey") ? in.bytes("publicKey", parameters.publicKeyBytes, parameters.publicKeyBytes) : null;
-        byte[] salt = fixedSalt;
-        if (salt == null) {
-            salt = new byte[parameters.values[5]];
-            new SecureRandom().nextBytes(salt);
-        } else if (salt.length != parameters.values[5]) {
-            throw new Failure(INVALID_INPUT, "salt: the length of the parameters is required");
-        }
-        byte[] signature = new byte[parameters.signatureBytes];
         try {
+            byte[] message = in.bytes("message");
+            byte[] publicKey = in.has("publicKey") ? in.bytes("publicKey", parameters.publicKeyBytes, parameters.publicKeyBytes) : null;
+            byte[] salt = new byte[parameters.values[5]];
+            new SecureRandom().nextBytes(salt);
+            byte[] signature = new byte[parameters.signatureBytes];
             uovCheck(Uov.nativeSign(parameters.values, seed, message, salt, publicKey, signature), "uovSign");
+            return in.out(signature);
         } finally {
             Arrays.fill(seed, (byte) 0);
         }
-        return in.out(signature);
     }
 
     private static Object uovVerify(Input in) throws Failure {

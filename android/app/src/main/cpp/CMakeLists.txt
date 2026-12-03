@@ -14,12 +14,15 @@ add_library(xamancrypto SHARED
     xaman_crypto_jni.c
     "${XAMAN_CRYPTO_DIR}/Uov.c")
 
-target_include_directories(xamancrypto PRIVATE
-    "${XAMAN_CRYPTO_DIR}"
-    "${XAMAN_CRYPTO_DIR}/vendor/pqov/src"
-    "${XAMAN_CRYPTO_DIR}/vendor/pqov/src/ref"
-    "${XAMAN_CRYPTO_DIR}/vendor/pqov/src/amd64"
-    "${XAMAN_CRYPTO_DIR}/vendor/pqov/utils")
+# -iquote: the vendored files include each other by bare name ("config.h", "params.h"); these folders are
+# searched for such includes before every -I folder.
+target_include_directories(xamancrypto PRIVATE "${XAMAN_CRYPTO_DIR}")
+# ("SHELL:" keeps each pair together: CMake removes a repeated option such as -iquote.)
+target_compile_options(xamancrypto PRIVATE
+    "SHELL:-iquote \"${XAMAN_CRYPTO_DIR}/vendor/pqov/src\""
+    "SHELL:-iquote \"${XAMAN_CRYPTO_DIR}/vendor/pqov/src/ref\""
+    "SHELL:-iquote \"${XAMAN_CRYPTO_DIR}/vendor/pqov/src/amd64\""
+    "SHELL:-iquote \"${XAMAN_CRYPTO_DIR}/vendor/pqov/utils\"")
 
 # -O2 for every build type: a Debug build of the app must not have a slow engine.
 # -fwrapv: one shift in the vendored AES key schedule goes into the sign bit of an int (vendor/README.md).

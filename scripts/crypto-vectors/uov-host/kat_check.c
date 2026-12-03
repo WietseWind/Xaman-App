@@ -74,6 +74,19 @@ int main(int argc, char **argv) {
           if (XamanUovSign(&p, sk, SEED, msg, msgLen, salt, SALT, prevpk, pkLen, mysig, z.signatureBytes) != XAMAN_UOV_KEY_MISMATCH) { printf("#%d sign with another key did not fail\n", count); ok = 0; }
         }
         memcpy(prevpk, pk, pkLen);
+        // the correct public seed (or P1 | P2) with another P3: no signature is given, and the buffer is zero
+        {
+          const size_t p3 = (p.field == 16 ? p.m / 2 : p.m) * ((size_t)p.m * (p.m + 1) / 2);
+          // a different change for each byte: the same change for all bytes (for example ^ 0xff) adds one value
+          // times the sum of the oil products to every equation, and that sum is zero for 1 signature in 256
+          for (size_t i = pkLen - p3; i < pkLen; i++) pk[i] ^= (uint8_t)(((i * 31u + 7u) & 0xff) | 1u);
+          int rr = XamanUovSign(&p, sk, SEED, msg, msgLen, salt, SALT, pk, pkLen, mysig, z.signatureBytes);
+          int zero = 1;
+          for (size_t i = 0; i < z.signatureBytes; i++) zero &= mysig[i] == 0;
+          // a digest of 1 or 2 bytes can be the same by chance
+          if ((rr != XAMAN_UOV_KEY_MISMATCH || !zero) && p.m > 4) { printf("#%d sign with another P3: %d, zero %d\n", count, rr, zero); ok = 0; }
+          for (size_t i = pkLen - p3; i < pkLen; i++) pk[i] ^= (uint8_t)(((i * 31u + 7u) & 0xff) | 1u);
+        }
         if (XamanUovVerify(&p, pk, pkLen, msg, msgLen, sig, sigLen - 1) != XAMAN_UOV_REJECTED) { printf("#%d short signature accepted\n", count); ok = 0; }
       }
       if (!ok) bad++;

@@ -685,16 +685,47 @@ class CryptoPrimitivesTest: XCTestCase {
             "secretSeedBytes": 32, "publicSeedBytes": 16, "keyForm": keyForm]
   }
 
-  /// A signature with a given salt: the internal function of the module, which no method for JS calls.
-  private func uovSign(_ params: [String: Any], salt: String) throws -> String {
-    do {
-      // Crypto.HexToData refuses an empty text; a parameter set can have a salt of 0 bytes
-      let saltBytes = salt.isEmpty ? Data() : try Crypto.HexToData(hexString: salt)
-      let result = try CryptoPrimitives.uovSign(CryptoPrimitives.Input(params), salt: saltBytes)
-      return result as? String ?? ""
-    } catch let failure as CryptoPrimitives.Failure {
-      throw failure.nsError(operation: "uovSign")
+  private func hexData(_ hex: String) throws -> Data {
+    // Crypto.HexToData refuses an empty text; a parameter set can have a salt of 0 bytes
+    return hex.isEmpty ? Data() : try Crypto.HexToData(hexString: hex)
+  }
+
+  /// The parameter set of the JS API as the struct of the C engine.
+  private func engineParams(_ params: [String: Any]) -> XamanUovParams {
+    return XamanUovParams(field: UInt32(params["field"] as! Int), n: UInt32(params["n"] as! Int), m: UInt32(params["m"] as! Int),
+                          hashBits: params["hash"] as! String == "shake128" ? 128 : 256,
+                          expanderRounds: params["expander"] as! String == "aes128ctr" ? 10 : 4,
+                          saltBytes: UInt32(params["saltBytes"] as! Int), secretSeedBytes: UInt32(params["secretSeedBytes"] as! Int),
+                          publicSeedBytes: UInt32(params["publicSeedBytes"] as! Int),
+                          compressedPublicKey: params["keyForm"] as! String == "compressed" ? 1 : 0)
+  }
+
+  /// A signature with a given salt: a direct call of the C engine. No function of the module takes a salt, so
+  /// the tests with known answers go below the module. Returns the result value of the engine and the signature.
+  private func engineSign(_ uovParams: [String: Any], seed: String, message: String, salt: String, publicKey: String? = nil) throws -> (Int32, String) {
+    var params = engineParams(uovParams)
+    var sizes = XamanUovSizes()
+    guard XamanUovCheck(&params, &sizes) == XAMAN_UOV_OK else { return (XAMAN_UOV_INVALID, "") }
+    let seedData = try hexData(seed)
+    let messageData = try hexData(message)
+    let saltData = try hexData(salt)
+    let keyData = try hexData(publicKey ?? "")
+    var signature = [UInt8](repeating: 0, count: sizes.signatureBytes)
+    let status = seedData.withUnsafeBytes { seedBytes in
+      messageData.withUnsafeBytes { messageBytes in
+        saltData.withUnsafeBytes { saltBytes in
+          keyData.withUnsafeBytes { keyBytes in
+            XamanUovSign(&params,
+                         seedBytes.bindMemory(to: UInt8.self).baseAddress, seedData.count,
+                         messageBytes.bindMemory(to: UInt8.self).baseAddress, messageData.count,
+                         saltBytes.bindMemory(to: UInt8.self).baseAddress, saltData.count,
+                         keyData.isEmpty ? nil : keyBytes.bindMemory(to: UInt8.self).baseAddress, keyData.count,
+                         &signature, signature.count)
+          }
+        }
+      }
     }
+    return (status, CryptoPrimitives.hex(Data(signature)))
   }
 
   /// scripts/crypto-vectors/vectors-uov.json: the known answers of the pqov library (README.md there), the SHAKE
@@ -709,6 +740,8 @@ class CryptoPrimitivesTest: XCTestCase {
 
     let environment = ProcessInfo.processInfo.environment
     let limit = Int(environment["XAMAN_UOV_KAT_LIMIT"] ?? "") ?? Int.max
+    // a limit makes the run shorter, never empty: 5 cases of each group or more
+    XCTAssertGreaterThanOrEqual(limit, 5, "XAMAN_UOV_KAT_LIMIT is below 5")
     let url = CryptoPrimitivesTest.repoRoot.appendingPathComponent("scripts/crypto-vectors/vectors-uov.json")
     let file = try JSONSerialization.jsonObject(with: try Data(contentsOf: url)) as! [String: Any]
     var groups = 0
@@ -736,13 +769,13 @@ class CryptoPrimitivesTest: XCTestCase {
               problems.append("\(name): wrong public key")
             }
             // the signature with the salt of the library, with and without the public key of the caller
-            let signature = try uovSign(["params": uovParams, "secretSeed": seed, "message": message], salt: salt)
-            if signature != expected {
-              problems.append("\(name): wrong signature")
+            let (status, signature) = try engineSign(uovParams, seed: seed, message: message, salt: salt)
+            if status != XAMAN_UOV_OK || signature != expected {
+              problems.append("\(name): wrong signature (\(status))")
             }
-            let withKey = try uovSign(["params": uovParams, "secretSeed": seed, "message": message, "publicKey": publicKey], salt: salt)
-            if withKey != expected {
-              problems.append("\(name): wrong signature (with the public key)")
+            let (statusWithKey, withKey) = try engineSign(uovParams, seed: seed, message: message, salt: salt, publicKey: publicKey)
+            if statusWithKey != XAMAN_UOV_OK || withKey != expected {
+              problems.append("\(name): wrong signature with the public key (\(statusWithKey))")
             }
             // verify: the signature of the library, a changed signature, a changed message
             let verify = { (text: String, sig: String) -> Any? in
@@ -782,7 +815,9 @@ class CryptoPrimitivesTest: XCTestCase {
     try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
     let lines = outcomes.keys.sorted().map { "\($0)\t\(outcomes[$0]!)\n" }.joined()
     try lines.write(to: out, atomically: true, encoding: .utf8)
-    print("UOV-VECTORS ios: \(generic) SHAKE and refusal cases, \(groups) groups with \(cases) known-answer cases, \(problems.count) problems")
+    print("UOV-VECTORS ios: \(generic) SHAKE and refusal cases, \(groups) groups with \(cases) known-answer cases"
+      + (limit == Int.max ? "" : " (XAMAN_UOV_KAT_LIMIT \(limit))") + ", \(problems.count) problems")
+    XCTAssertGreaterThanOrEqual(cases, 150, "too few known-answer cases")
     XCTAssertEqual(problems.count, 0, problems.prefix(20).joined(separator: "\n"))
     // the 4 parameter sets of the library, the 6 build options and the 14 other sizes
     XCTAssertEqual(groups, 24)
@@ -821,12 +856,18 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(XamanUovCheck(&gf16, &sizes), XAMAN_UOV_OK)
     XCTAssertEqual(sizes.publicKeyBytes, 16 + 32 * (64 * 65 / 2))
     XCTAssertEqual(sizes.signatureBytes, 80)
-    for (n, m, field) in [(260, 97, 256), (260, 96, 256), (162, 66, 16), (162, 64, 16), (60, 45, 256), (45, 45, 256), (44, 45, 256)] {
+    for (n, m, field) in [(260, 97, 256), (260, 96, 256), (162, 66, 16), (162, 64, 16), (60, 45, 256), (45, 45, 256), (44, 45, 256),
+                              // not more vinegar than oil variables: v = m, v = m - 1 (v is 16 or more in the two)
+                              (90, 45, 256), (89, 45, 256), (128, 64, 16), (192, 96, 256)] {
       var bad = XamanUovParams(field: UInt32(field), n: UInt32(n), m: UInt32(m), hashBits: 256, expanderRounds: 10, saltBytes: 16,
                                secretSeedBytes: 32, publicSeedBytes: 16, compressedPublicKey: 0)
       XCTAssertEqual(XamanUovCheck(&bad, &sizes), XAMAN_UOV_INVALID, "\(field),\(n),\(m)")
     }
     XCTAssertEqual(XamanUovCheck(nil, &sizes), XAMAN_UOV_INVALID)
+    // one more vinegar than oil variables is the first set that the engine takes
+    var smallest = XamanUovParams(field: 256, n: 91, m: 45, hashBits: 256, expanderRounds: 10, saltBytes: 16,
+                                  secretSeedBytes: 32, publicSeedBytes: 16, compressedPublicKey: 1)
+    XCTAssertEqual(XamanUovCheck(&smallest, &sizes), XAMAN_UOV_OK)
   }
 
   /// New seeds: sign and verify for each set and key form, the two encodings, the error values.
@@ -885,8 +926,20 @@ class CryptoPrimitivesTest: XCTestCase {
     var noForm = ip
     noForm["keyForm"] = nil
     XCTAssertEqual(failure("uovPublicKey", ["params": noForm, "secretSeed": seed]), "INVALID_INPUT")
-    // a fixed salt of the wrong length is refused by the internal function
-    XCTAssertThrowsError(try uovSign(["params": ip, "secretSeed": seed, "message": message], salt: "0011"))
+    // the engine refuses a salt of the wrong length
+    XCTAssertEqual(try engineSign(ip, seed: seed, message: message, salt: "0011").0, XAMAN_UOV_INVALID)
+    // a public key with the correct public seed and another P3: no signature is given
+    var otherP3 = [UInt8](try hexData(publicKey))
+    // a different change for each byte (the same change for all bytes can leave the signature valid)
+    for index in 16..<otherP3.count { otherP3[index] ^= UInt8((index * 31 + 7) & 0xff) | 1 }
+    XCTAssertEqual(failure("uovSign", ["params": ip, "secretSeed": seed, "message": message, "publicKey": CryptoPrimitives.hex(Data(otherP3))]), "INVALID_KEY")
+    let (mismatch, wiped) = try engineSign(ip, seed: seed, message: message, salt: String(repeating: "00", count: 16), publicKey: CryptoPrimitives.hex(Data(otherP3)))
+    XCTAssertEqual(mismatch, XAMAN_UOV_KEY_MISMATCH)
+    XCTAssertEqual(wiped, String(repeating: "00", count: 135), "the signature buffer is set to zero")
+    // a parameter set with v <= m is refused by the module
+    var broken = ip
+    broken["n"] = 90
+    XCTAssertEqual(failure("uovPublicKey", ["params": broken, "secretSeed": seed]), "INVALID_INPUT")
 
     // the times of the set of the Xahau proposal on this device
     let clock = { () -> Double in Double(DispatchTime.now().uptimeNanoseconds) / 1e6 }

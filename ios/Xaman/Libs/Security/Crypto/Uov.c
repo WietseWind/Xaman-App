@@ -82,6 +82,15 @@
 #include "vendor/pqov/src/blas_matrix.c"
 #include "vendor/pqov/src/parallel_matrix_op.c"
 
+// The fixed buffers of the vendored GF(16) code must be the limits of Uov.h. _SAVE_MEMORY_ makes the buffers
+// of parallel_matrix_op.c as small as the parameter set of the compilation: never with run-time sizes.
+#ifdef _SAVE_MEMORY_
+#error "_SAVE_MEMORY_ makes the buffers of the vendored code too small for run-time sizes"
+#endif
+#if MAX_O != XAMAN_UOV_GF16_MAX_M || MAX_V != XAMAN_UOV_GF16_MAX_V || MAX_O_BYTE != XAMAN_UOV_GF16_MAX_M / 2
+#error "the GF(16) limits of Uov.h are not the buffer sizes of parallel_matrix_op.c"
+#endif
+
 // Second pass, _USE_GF16 is not set: the GF(256) functions (fixed buffers: 96 oil, 163 vinegar variables).
 // The headers have include guards and declare the functions of the two fields; the three .c files have
 // one half for each field.
@@ -93,6 +102,10 @@
 #include "vendor/pqov/src/ref/blas_matrix_ref.c"
 #include "vendor/pqov/src/blas_matrix.c"
 #include "vendor/pqov/src/parallel_matrix_op.c"
+
+#if MAX_O != XAMAN_UOV_GF256_MAX_M || MAX_V != XAMAN_UOV_GF256_MAX_V || MAX_O_BYTE != XAMAN_UOV_GF256_MAX_M
+#error "the GF(256) limits of Uov.h are not the buffer sizes of parallel_matrix_op.c"
+#endif
 
 // The macros of the parameter set must not be used below this line.
 #undef _V
@@ -116,12 +129,14 @@
 #pragma clang diagnostic pop
 #endif
 
-// The fixed buffers of the vendored code must be the limits of Uov.h.
-#if XAMAN_UOV_GF256_MAX_M != 96 || XAMAN_UOV_GF256_MAX_V != 163
-#error "the GF(256) limits of Uov.h are not the buffer sizes of parallel_matrix_op.c"
+// MAX_H of blas_matrix_ref.c (the linear system: 96 rows for GF(256), 64 for GF(16)) is a macro inside its
+// functions, so it cannot be compared here: the numbers are stated.
+#if XAMAN_UOV_GF256_MAX_M != 96 || XAMAN_UOV_GF16_MAX_M != 64
+#error "the limits of Uov.h are not the MAX_H values of blas_matrix_ref.c"
 #endif
-#if XAMAN_UOV_GF16_MAX_M != 64 || XAMAN_UOV_GF16_MAX_V != 96
-#error "the GF(16) limits of Uov.h are not the buffer sizes of parallel_matrix_op.c"
+// batch_quad_trimat_eval_gf256() of the library needs 15 or more vinegar variables.
+#if XAMAN_UOV_MIN_V < 15 || XAMAN_UOV_MIN_M < 2
+#error "the lower limits of Uov.h are below what the vendored code can take"
 #endif
 #if _BLAS_UNIT_LEN_ != 8
 #error "Uov.c is written for the 64-bit vector unit of blas_u64.h"
@@ -140,6 +155,18 @@
 // zero bytes after a public key in the buffers of this file: the public map reads whole units
 #define UOV_PAD 32
 #define UOV_AES_ROUND_KEY_WORDS 88
+// the stack that one call of the engine can use below its API function, with a margin: the largest frames of
+// the vendored code are 15.7 KB (tmp_Arow), 9.6 KB (the linear system) and 9.2 KB (row), never at the same time
+#define UOV_STACK_SCRUB_BYTES (48 * 1024)
+
+// The buffers of this file that are an exact fit for the limits of Uov.h.
+_Static_assert(UOV_MAX_N >= ((XAMAN_UOV_GF256_MAX_M + XAMAN_UOV_GF256_MAX_V + UOV_UNIT - 1) / UOV_UNIT) * UOV_UNIT,
+               "UOV_MAX_N is below the largest n, in whole units");
+_Static_assert(UOV_MAX_N >= XAMAN_UOV_GF16_MAX_M + XAMAN_UOV_GF16_MAX_V, "UOV_MAX_N is below the largest GF(16) n");
+_Static_assert(UOV_MAX_M_BYTE >= XAMAN_UOV_GF256_MAX_M && UOV_MAX_M_BYTE >= XAMAN_UOV_GF16_MAX_M / 2,
+               "UOV_MAX_M_BYTE is below the largest m");
+_Static_assert(UOV_PAD >= UOV_UNIT, "the padding after a public key is below one unit");
+_Static_assert(XAMAN_UOV_PUBLIC_SEED_BYTES == 16, "the public seed is the AES-128 key");
 
 typedef struct {
   unsigned gf16;
@@ -159,6 +186,19 @@ static void uov_wipe(void *pointer, size_t length) {
   volatile uint8_t *p = (volatile uint8_t *)pointer;
   while (length--) {
     *p++ = 0;
+  }
+}
+
+// Sets the stack below the caller to zero: the functions of the library (and Keccak) keep secret values in
+// their frames (the shifted copy of O, the vinegar values, the linear system, the hash state with the seed).
+// Called at the end of every API function that worked with a secret, at the depth where those frames were.
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void uov_scrub_stack(void) {
+  volatile uint8_t pad[UOV_STACK_SCRUB_BYTES];
+  for (size_t i = 0; i < sizeof(pad); i++) {
+    pad[i] = 0;
   }
 }
 
@@ -185,6 +225,10 @@ static int uov_setup(const XamanUovParams *p, uov_ctx *c) {
   }
   const uint32_t v = p->n - p->m;
   if (v < XAMAN_UOV_MIN_V || v > maxV) {
+    return XAMAN_UOV_INVALID;
+  }
+  // more vinegar than oil variables: a set with v <= m is always broken
+  if (v <= p->m) {
     return XAMAN_UOV_INVALID;
   }
   // GF(16): two elements in one byte, and the matrix code works on pairs
@@ -379,6 +423,9 @@ static int uov_p3(const uov_ctx *c, const uint8_t *O, const uint8_t *P1, const u
 
 #define UOV_TMPVEC_GF16 32
 #define UOV_TMPVEC_GF256 128
+_Static_assert(UOV_TMPVEC_GF16 >= XAMAN_UOV_GF16_MAX_M / 2, "the GF(16) accumulator is below the largest m");
+_Static_assert(UOV_TMPVEC_GF256 >= ((XAMAN_UOV_GF256_MAX_M + UOV_UNIT - 1) / UOV_UNIT) * UOV_UNIT,
+               "the GF(256) accumulator is below the largest m, in whole units");
 
 // accu_eval_quad_gf16() and madd_reduce_gf16(). All values are public.
 static void uov_publicmap_gf16(uint8_t *y, const uint8_t *trimat, const uint8_t *x, unsigned n, unsigned v,
@@ -655,7 +702,9 @@ static int uov_sign_core(const uov_ctx *c, uov_sign_work *w, const uint8_t *secr
   memcpy(signature + c->vByte, w->oil, c->oByte);
   uov_mat_prod(c, w->y, O, c->vByte, c->o, w->oil);
   gf256v_add(signature, w->y, c->vByte);
-  memcpy(signature + c->nByte, salt, c->saltBytes);
+  if (c->saltBytes > 0) {
+    memcpy(signature + c->nByte, salt, c->saltBytes);
+  }
   return XAMAN_UOV_OK;
 }
 
@@ -712,6 +761,8 @@ int XamanUovPublicKey(const XamanUovParams *params,
   if (expanded != NULL) {
     free(expanded);
   }
+  uov_wipe(publicSeed, sizeof(publicSeed));
+  uov_scrub_stack();
   return status;
 }
 
@@ -781,6 +832,7 @@ int XamanUovSign(const XamanUovParams *params,
   if (expanded != NULL) {
     free(expanded);
   }
+  uov_scrub_stack();
   return status;
 }
 
@@ -825,5 +877,7 @@ int XamanXof(uint32_t bits, const uint8_t *input, size_t inputLength, uint8_t *o
   uov_hash_init(&h, bits);
   uov_hash_update(&h, input, inputLength);
   uov_hash_final(&h, output, outputLength);
+  // the input can be a secret (a seed rule of JS)
+  uov_scrub_stack();
   return XAMAN_UOV_OK;
 }

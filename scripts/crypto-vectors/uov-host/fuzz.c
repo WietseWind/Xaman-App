@@ -25,8 +25,12 @@ int main(int argc, char **argv) {
     p.field = (rnd() & 1) ? 16 : 256;
     uint32_t maxM = p.field == 16 ? 64 : 96, maxV = p.field == 16 ? 96 : 163;
     uint32_t m = edge == 0 ? (rnd() & 1 ? 2 : maxM) : range(2, maxM);
-    uint32_t v = edge == 1 ? (rnd() & 1 ? 16 : maxV) : range(16, maxV);
-    if (p.field == 16) { m &= ~1u; v &= ~1u; if (m < 2) m = 2; }
+    if (p.field == 16) { m &= ~1u; if (m < 2) m = 2; }
+    // more vinegar than oil variables, and 16 or more
+    uint32_t minV = m + 1 > 16 ? m + 1 : 16;
+    if (p.field == 16 && (minV & 1)) minV++;
+    uint32_t v = edge == 1 ? (rnd() & 1 ? minV : maxV) : range(minV, maxV);
+    if (p.field == 16) { v &= ~1u; if (v < minV) v = minV; }
     p.m = m; p.n = m + v;
     p.hashBits = (rnd() & 1) ? 128 : 256;
     p.expanderRounds = (rnd() & 1) ? 4 : 10;
@@ -37,7 +41,7 @@ int main(int argc, char **argv) {
     // one time in 4: break one value
     int broken = (rnd() % 4) == 0;
     if (broken) {
-      switch (rnd() % 12) {
+      switch (rnd() % 13) {
         case 0: p.field = rnd() & 1 ? 2 : 65536; break;
         case 1: p.m = rnd() & 1 ? 0 : 1; break;
         case 2: p.m = maxM + 1 + (rnd() & 1); p.n = p.m + v; break;
@@ -49,6 +53,7 @@ int main(int argc, char **argv) {
         case 8: p.saltBytes = 65 + rnd() % 1000; break;
         case 9: p.secretSeedBytes = rnd() & 1 ? rnd() % 16 : 65 + rnd() % 1000; break;
         case 10: p.publicSeedBytes = rnd() & 1 ? 15 : 32; break;
+        case 11: p.m = maxM - (p.field == 16 ? 2 * (rnd() % 20) : rnd() % 40); p.n = p.m + (p.m - (p.field == 16 ? 2 * (rnd() % 3) : rnd() % 3)); if (p.n - p.m < 16) p.n = p.m + 16; break;   // v <= m
         default: p.n = 0xffffffffu - (rnd() % 3); p.m = rnd() & 1 ? 0xfffffffeu : p.m; break;
       }
       if (p.field == 16 && (rnd() & 1)) { p.field = 16; }
@@ -84,8 +89,8 @@ int main(int argc, char **argv) {
         || XamanUovVerify(&p, pk, z.publicKeyBytes - 1, xmsg, msgLen, sig, z.signatureBytes) != XAMAN_UOV_INVALID) { printf("wrong length accepted\n"); bad++; }
     r = XamanUovSign(&p, xseed, p.secretSeedBytes, xmsg, msgLen, xsalt, p.saltBytes, NULL, 0, sig, z.signatureBytes);
     if (r == XAMAN_UOV_FAILED) {
-      signFailed++;   // possible for a set with fewer vinegar than oil variables
-      if (p.n - p.m >= p.m) { printf("sign failed with v >= m: field %u n %u m %u\n", p.field, p.n, p.m); bad++; }
+      signFailed++;   // 256 vinegar vectors without a solution: not expected for any set inside the limits
+      printf("sign failed: field %u n %u m %u\n", p.field, p.n, p.m); bad++;
     } else if (r != 0) { printf("sign error %d\n", r); bad++; }
     else {
       if (XamanUovVerify(&p, pk, z.publicKeyBytes, xmsg, msgLen, sig, z.signatureBytes) != 0) { printf("own signature refused: field %u n %u m %u c %u\n", p.field, p.n, p.m, p.compressedPublicKey); bad++; }

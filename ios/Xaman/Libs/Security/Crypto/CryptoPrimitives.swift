@@ -276,8 +276,7 @@ final class CryptoPrimitives: NSObject {
       case "uovPublicKey":
         return try uovPublicKey(input)
       case "uovSign":
-        // the salt is always new random bytes: a salt in the parameters of JS is not read
-        return try uovSign(input, salt: nil)
+        return try uovSign(input)
       case "uovVerify":
         return try uovVerify(input)
       default:
@@ -1238,7 +1237,8 @@ extension CryptoPrimitives {
     let (checked, sizes) = try uovParameters(input)
     var params = checked
     let seedLength = Int(params.secretSeedBytes)
-    let seed = try input.bytes("secretSeed", seedLength, seedLength)
+    var seed = try input.bytes("secretSeed", seedLength, seedLength)
+    defer { seed.resetBytes(in: 0..<seed.count) }
     var publicKey = [UInt8](repeating: 0, count: sizes.publicKeyBytes)
     let status = seed.withUnsafeBytes { seedBytes in
       XamanUovPublicKey(&params, seedBytes.bindMemory(to: UInt8.self).baseAddress, seed.count, &publicKey, publicKey.count)
@@ -1247,20 +1247,18 @@ extension CryptoPrimitives {
     return input.out(Data(publicKey))
   }
 
-  /// A signature. `salt: nil` (every call of the module): new random bytes. A given salt is for the tests with
-  /// known answers only; no method of the module passes one.
-  static func uovSign(_ input: Input, salt fixedSalt: Data?) throws -> Any {
+  /// A signature. The salt is new random bytes of the system for each call: no parameter of JS is a salt, and
+  /// this file has no function that takes one. (The tests with known answers call the C engine, XamanUovSign.)
+  fileprivate static func uovSign(_ input: Input) throws -> Any {
     let (checked, sizes) = try uovParameters(input)
     var params = checked
     let seedLength = Int(params.secretSeedBytes)
-    let seed = try input.bytes("secretSeed", seedLength, seedLength)
+    var seed = try input.bytes("secretSeed", seedLength, seedLength)
+    defer { seed.resetBytes(in: 0..<seed.count) }
     let message = try input.bytes("message")
     let publicKey = input.has("publicKey") ? try input.bytes("publicKey", sizes.publicKeyBytes, sizes.publicKeyBytes) : Data()
     let saltLength = Int(params.saltBytes)
-    let salt = try fixedSalt ?? (saltLength == 0 ? Data() : randomBytes(saltLength))
-    guard salt.count == saltLength else {
-      throw Failure(invalidInput, "salt: the length of the parameters is required")
-    }
+    let salt = saltLength == 0 ? Data() : try randomBytes(saltLength)
     var signature = [UInt8](repeating: 0, count: sizes.signatureBytes)
     let status = seed.withUnsafeBytes { seedBytes in
       message.withUnsafeBytes { messageBytes in

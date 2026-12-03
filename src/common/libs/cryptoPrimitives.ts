@@ -36,7 +36,7 @@ export type UovParams = {
     field: 16 | 256;
     // the number of variables
     n: number;
-    // the number of equations (= oil variables); n - m is the number of vinegar variables
+    // the number of equations (= oil variables); n - m is the number of vinegar variables, and it must be above m
     m: number;
     hash: CryptoXof;
     // the expander of the public key: AES-128 in counter mode with 10 rounds, or with 4 rounds
@@ -245,6 +245,25 @@ export const uovSizes = (params: UovParams): { publicKeyBytes: number; signature
     };
 };
 
+/**
+ * The parameter set as one text, with every value in a fixed order: the input of `uovSecretSeed`.
+ */
+export const uovCanonicalParams = (params: UovParams): string =>
+    [
+        `field=${params.field}`,
+        `n=${params.n}`,
+        `m=${params.m}`,
+        `hash=${params.hash}`,
+        `expander=${params.expander}`,
+        `saltBytes=${params.saltBytes}`,
+        `secretSeedBytes=${params.secretSeedBytes}`,
+        `publicSeedBytes=${params.publicSeedBytes}`,
+        `keyForm=${params.keyForm}`,
+    ].join(';');
+
+// the first bytes of the hash input of `uovSecretSeed`; a change of the rule gets a new value
+const UOV_SEED_DOMAIN = 'Xaman UOV secret seed v1';
+
 /* Errors ==================================================================== */
 /**
  * The stable value for a native error. The native code gives one of CRYPTO_ERROR_CODES; every other value
@@ -406,8 +425,47 @@ const CryptoPrimitives = {
         call('xof', params),
 
     /**
+     * UOV: the secret seed for ONE parameter set, made from a master secret.
+     *
+     * Rule: one seed, one parameter set. A UOV key pair is a function of the seed only (no parameter value is in
+     * the hash of the seed, as in the pqov library). The same seed with two parameter sets gives related secret
+     * keys: one of the two keys can give away the other one. So a seed must never go to `uovPublicKey` /
+     * `uovSign` with more than one parameter set. This function gives a different seed for each parameter set:
+     *
+     *   SHAKE256( "Xaman UOV secret seed v1" | 00 | canonical parameters | 00 | master ), secretSeedBytes of output
+     *
+     * master: hex, 16 bytes or more (a root secret: never a classic private key, see docs/crypto-module.md).
+     * The result is hex. The rule that a ledger specification gives for its own parameter set comes in place of
+     * this function for that set.
+     */
+    uovSecretSeed: async (params: { params: UovParams; master: string }): Promise<string> => {
+        const values = params?.params;
+        const master = params?.master;
+        const complete =
+            values !== null &&
+            typeof values === 'object' &&
+            ['field', 'n', 'm', 'saltBytes', 'secretSeedBytes', 'publicSeedBytes'].every((name) =>
+                Number.isInteger((values as any)[name]),
+            ) &&
+            ['hash', 'expander', 'keyForm'].every((name) => typeof (values as any)[name] === 'string');
+        if (!complete || typeof master !== 'string' || !/^([0-9a-fA-F]{2}){16,}$/.test(master)) {
+            throw new CryptoPrimitiveError(
+                'INVALID_INPUT',
+                'uovSecretSeed',
+                'params, master: a complete parameter set and a master secret of 16 bytes or more in hex are required',
+                { operation: 'uovSecretSeed' },
+            );
+        }
+        const set = values as UovParams;
+        const text = `${UOV_SEED_DOMAIN}\u0000${uovCanonicalParams(set)}\u0000`;
+        const prefix = Array.from(text, (char) => char.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+        return call('xof', { hash: 'shake256', data: prefix + master.toLowerCase(), length: set.secretSeedBytes });
+    },
+
+    /**
      * UOV: the public key of a secret seed, in the key form of the parameters. The key pair is a function of the
      * seed only. Runs off the JS thread, on the thread of the key derivation functions.
+     * One seed, one parameter set: see `uovSecretSeed`.
      */
     uovPublicKey: (params: WithEncoding & { params: UovParams; secretSeed: string }): Promise<string> =>
         call('uovPublicKey', params),

@@ -426,7 +426,8 @@ tasks.register('buildUovHostLibrary', Exec) {
 }
 tasks.withType(Test).configureEach {
     dependsOn 'buildUovHostLibrary'
-    systemProperty 'java.library.path', uovHostLibraryDir.absolutePath
+    // the folder of the host library first, then the library path that the tests had before
+    systemProperty 'java.library.path', [uovHostLibraryDir.absolutePath, System.getProperty('java.library.path')].findAll { it }.join(File.pathSeparator)
 }
 
 // Do not disable the minify*AndroidTest* tasks: with minifyEnabled they also dex the test APK,

@@ -10,6 +10,7 @@
 # 1. Builds Uov.c with the options of the app (-O2 -fwrapv) and checks the global symbols of the object.
 # 2. Runs every case of every response file through the engine (kat_check.c).
 # 3. Builds Uov.c again with ASan + UBSan and runs 3 cases of each file and the fuzz program (fuzz.c).
+# 4. The failure paths (faults.c): every allocation of a call fails in turn; a sign loop without a solution.
 # Exit 0 when everything is correct.
 set -u
 KAT="${1:?usage: run.sh <kat directory> [limit]}"
@@ -20,7 +21,7 @@ CRYPTO="$ROOT/ios/Xaman/Libs/Security/Crypto"
 [ -f "$KAT/manifest.tsv" ] || { echo "no manifest.tsv in $KAT"; exit 2; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-INC=(-I"$CRYPTO" -I"$CRYPTO/vendor/pqov/src" -I"$CRYPTO/vendor/pqov/src/ref" -I"$CRYPTO/vendor/pqov/src/amd64" -I"$CRYPTO/vendor/pqov/utils")
+INC=(-I"$CRYPTO" -iquote "$CRYPTO/vendor/pqov/src" -iquote "$CRYPTO/vendor/pqov/src/ref" -iquote "$CRYPTO/vendor/pqov/src/amd64" -iquote "$CRYPTO/vendor/pqov/utils")
 SAN=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g)
 CC="${CC:-clang}"
 FAILED=0
@@ -46,5 +47,11 @@ echo "response files: $FILES (each also with 3 cases under ASan + UBSan)"
 
 "$WORK/fuzz_san" 2500 7 || FAILED=1
 "$WORK/fuzz_san" 2500 99 || FAILED=1
+
+# the failure paths: every allocation fails in turn; the sign loop ends without a solution (under ASan + UBSan)
+"$CC" -O1 -fwrapv "${SAN[@]}" "${INC[@]}" -DFAULT_ALLOC "$HERE/faults.c" -o "$WORK/faults_alloc" || exit 2
+"$CC" -O1 -fwrapv "${SAN[@]}" "${INC[@]}" -DXAMAN_UOV_MAX_SIGN_ATTEMPTS=0 "$HERE/faults.c" -o "$WORK/faults_attempts" || exit 2
+"$WORK/faults_alloc" || FAILED=1
+"$WORK/faults_attempts" || FAILED=1
 [ "$FAILED" = 0 ] && echo "host check: correct" || echo "host check: FAILED"
 exit $FAILED

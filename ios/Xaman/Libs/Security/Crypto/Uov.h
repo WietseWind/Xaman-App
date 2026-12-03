@@ -21,7 +21,10 @@ extern "C" {
 #endif
 
 /* Hard limits. They are the sizes of the fixed buffers of the vendored matrix code (MAX_O, MAX_V in
-   parallel_matrix_op.c, MAX_H in blas_matrix_ref.c) and of the buffers of Uov.c. */
+   parallel_matrix_op.c, MAX_H in blas_matrix_ref.c) and of the buffers of Uov.c.
+   One more rule, not a buffer size: the number of vinegar variables (v = n - m) must be above the number of oil
+   variables (m). A set with v <= m is always broken (the secret oil space is found from the public key), and no
+   set of the library has it. */
 #define XAMAN_UOV_MIN_M 2
 #define XAMAN_UOV_MIN_V 16
 #define XAMAN_UOV_GF16_MAX_M 64
@@ -36,8 +39,11 @@ extern "C" {
 /* the heap memory of one call (8 MiB); the largest parameter set inside the limits above needs 4.8 MiB.
    Plain numbers, so that Swift can read the macros. */
 #define XAMAN_UOV_MAX_MEMORY_BYTES 8388608
-/* a signature tries at most this number of vinegar vectors (as the library) */
+/* a signature tries at most this number of vinegar vectors (as the library).
+   The host check builds the engine with 0 here, to run the path "no solution". */
+#ifndef XAMAN_UOV_MAX_SIGN_ATTEMPTS
 #define XAMAN_UOV_MAX_SIGN_ATTEMPTS 256
+#endif
 #define XAMAN_XOF_MAX_OUTPUT_BYTES 1048576
 
 /* Results */
@@ -74,12 +80,17 @@ typedef struct {
 /* XAMAN_UOV_OK and the sizes, or XAMAN_UOV_INVALID. sizes can be NULL. */
 int XamanUovCheck(const XamanUovParams *params, XamanUovSizes *sizes);
 
-/* The public key of a secret seed. publicKeyLength must be publicKeyBytes. */
+/* The public key of a secret seed. publicKeyLength must be publicKeyBytes.
+   ONE SEED, ONE PARAMETER SET: the key pair is a function of the seed only (as in the library: no parameter
+   value goes into the hash of the seed). The same seed with two parameter sets (other n, m, field, hash or
+   expander) gives related secret keys, and one of the two can give away the other. The caller must derive the
+   seed for a set from its secret together with the parameters (docs/crypto-module.md, "UOV"). */
 int XamanUovPublicKey(const XamanUovParams *params,
                       const uint8_t *secretSeed, size_t secretSeedLength,
                       uint8_t *publicKey, size_t publicKeyLength);
 
-/* A signature (w | salt). The caller gives the salt: random bytes for each signature.
+/* A signature (w | salt). The caller gives the salt: random bytes for each signature. (The wrappers of the two
+   platforms make it from the random source of the system; no method for JS takes a salt.)
    The function verifies the signature with the public key before it returns it. publicKey is optional
    (NULL, 0): with it the function does not calculate the public key again; a key that does not belong to the
    seed gives XAMAN_UOV_KEY_MISMATCH. */

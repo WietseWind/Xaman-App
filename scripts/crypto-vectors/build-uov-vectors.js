@@ -352,15 +352,15 @@ for (const build of OPTION_BUILDS) {
 const SIZE_BUILDS = [
     // the parameter set of the round before (the set changed between the rounds of the library)
     { field: 256, n: 112, m: 44, forms: ['classic', 'compressed'] },
-    // the smallest and the largest values of the limits
+    // the smallest and the largest values of the limits (the engine takes only sets with n - m above m)
     { field: 256, n: 18, m: 2, forms: ['classic', 'compressed'] },
     { field: 256, n: 100, m: 37, forms: ['compressed'] },
     { field: 256, n: 179, m: 16, forms: ['compressed'] },
-    { field: 256, n: 112, m: 96, forms: ['compressed'] },
+    { field: 256, n: 193, m: 96, forms: ['compressed'] },
     { field: 16, n: 18, m: 2, forms: ['classic', 'compressed'] },
     { field: 16, n: 112, m: 44, forms: ['compressed'] },
     { field: 16, n: 98, m: 2, forms: ['compressed'] },
-    { field: 16, n: 80, m: 64, forms: ['compressed'] },
+    { field: 16, n: 130, m: 64, forms: ['compressed'] },
     // other seed and salt lengths
     { field: 256, n: 119, m: 45, forms: ['compressed'], seed: 48, salt: 24 },
     { field: 256, n: 119, m: 45, forms: ['compressed'], seed: 64, salt: 64 },
@@ -450,6 +450,12 @@ const pattern = (length) => Buffer.from(Array.from({ length }, (_, index) => (in
         ['n-below-m', { n: 44 }],
         ['v-15', { n: 60 }],
         ['v-164', { n: 209 }],
+        // not more vinegar than oil variables: such a set is always broken
+        ['v-equal-m', { n: 90 }],
+        ['v-below-m', { n: 89 }],
+        ['v-equal-m-largest', { m: 96, n: 192 }],
+        ['gf16-v-equal-m', { field: 16, m: 64, n: 128 }],
+        ['gf16-v-below-m', { field: 16, m: 64, n: 126 }],
         ['n-huge', { n: 4294967295 }],
         ['n-2^32+119', { n: 4294967415 }],
         ['gf16-m-65', { field: 16, m: 65, n: 161 }],

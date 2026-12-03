@@ -1,5 +1,6 @@
 /* eslint-disable max-len */
 
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -10,6 +11,7 @@ import CryptoPrimitives, {
     CRYPTO_ERROR_CODES,
     toCryptoErrorCode,
     UOV_PQOV_SETS,
+    uovCanonicalParams,
     uovSizes,
 } from '../cryptoPrimitives';
 
@@ -56,7 +58,8 @@ describe('CryptoPrimitives', () => {
     };
 
     it('has one function for each native operation, and gives the params and the result unchanged', async () => {
-        expect(Object.keys(CryptoPrimitives).sort()).toEqual([...OPERATIONS, 'getCapabilities'].sort());
+        // uovSecretSeed is a JS rule on top of the native xof
+        expect(Object.keys(CryptoPrimitives).sort()).toEqual([...OPERATIONS, 'getCapabilities', 'uovSecretSeed'].sort());
         for (const operation of OPERATIONS) {
             const native = jest.fn(() => Promise.resolve(`result of ${operation}`));
             install({ [operation]: native });
@@ -236,6 +239,70 @@ describe('CryptoPrimitives', () => {
         }
         // the set of the Xahau proposal (xahaud pull request 892): 46,591 and 135 bytes
         expect(uovSizes({ ...UOV_PQOV_SETS.OV_256_119_45, keyForm: 'compressed' })).toEqual({ publicKeyBytes: 46591, signatureBytes: 135 });
+    });
+
+    it('makes a different secret seed for each parameter set (one seed, one parameter set)', async () => {
+        // the native xof of the test: SHAKE of Node
+        const xof = jest.fn(({ hash, data, length }: any) =>
+            Promise.resolve(crypto.createHash(hash, { outputLength: length }).update(Buffer.from(data, 'hex')).digest('hex')),
+        );
+        install({ xof });
+        const master = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
+        const ledgerSet = { ...UOV_PQOV_SETS.OV_256_119_45, keyForm: 'compressed' as const };
+        expect(uovCanonicalParams(ledgerSet)).toBe(
+            'field=256;n=119;m=45;hash=shake256;expander=aes128ctr;saltBytes=16;secretSeedBytes=32;publicSeedBytes=16;keyForm=compressed',
+        );
+        const seed = await CryptoPrimitives.uovSecretSeed({ params: ledgerSet, master });
+        // the rule, written out
+        const input = Buffer.concat([
+            Buffer.from('Xaman UOV secret seed v1'),
+            Buffer.from([0]),
+            Buffer.from(uovCanonicalParams(ledgerSet)),
+            Buffer.from([0]),
+            Buffer.from(master, 'hex'),
+        ]);
+        expect(seed).toBe(crypto.createHash('shake256', { outputLength: 32 }).update(input).digest('hex'));
+        expect(xof).toHaveBeenCalledWith({ hash: 'shake256', data: input.toString('hex'), length: 32 });
+        // the same master, upper case hex: the same seed
+        expect(await CryptoPrimitives.uovSecretSeed({ params: ledgerSet, master: master.toUpperCase() })).toBe(seed);
+        // every other parameter set gets another seed: n, m, the field, the hash, the expander, the lengths, the key form
+        const others: any[] = [
+            { ...ledgerSet, n: 120 },
+            { ...ledgerSet, m: 44 },
+            { ...ledgerSet, field: 16, n: 118, m: 44 },
+            { ...ledgerSet, hash: 'shake128' },
+            { ...ledgerSet, expander: 'aes128ctr-4r' },
+            { ...ledgerSet, saltBytes: 24 },
+            { ...ledgerSet, keyForm: 'classic' },
+            { ...UOV_PQOV_SETS.OV_256_193_72, keyForm: 'compressed' },
+        ];
+        const seeds = new Set([seed]);
+        for (const params of others) {
+            // eslint-disable-next-line no-await-in-loop
+            seeds.add(await CryptoPrimitives.uovSecretSeed({ params, master }));
+        }
+        expect(seeds.size).toBe(others.length + 1);
+        // the seed has the length of the parameter set, and a shorter one is not the start of a longer one
+        const long = await CryptoPrimitives.uovSecretSeed({ params: { ...ledgerSet, secretSeedBytes: 64 }, master });
+        expect(long).toHaveLength(128);
+        expect(long.startsWith(seed)).toBe(false);
+        // refusals, without a native call
+        xof.mockClear();
+        for (const bad of [
+            { params: ledgerSet, master: '00'.repeat(15) },
+            { params: ledgerSet, master: 'zz'.repeat(32) },
+            { params: ledgerSet },
+            { params: { ...ledgerSet, keyForm: undefined }, master },
+            { params: { ...ledgerSet, n: '119' }, master },
+            { master },
+        ]) {
+            // eslint-disable-next-line no-await-in-loop
+            const error = await rejection(CryptoPrimitives.uovSecretSeed(bad as any));
+            expect(error).toBeInstanceOf(CryptoPrimitiveError);
+            expect(error.code).toBe('INVALID_INPUT');
+            expect(error.message).not.toContain(master);
+        }
+        expect(xof).not.toHaveBeenCalled();
     });
 
     it('gives the parameter set of a UOV call to the native module as it is', async () => {

@@ -21,7 +21,7 @@ esac
 mkdir -p "$OUT"
 "${CC:-cc}" -shared -fPIC -O2 -fwrapv -fvisibility=hidden -Wall -Wextra \
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$PLATFORM" \
-    -I"$CRYPTO" -I"$CRYPTO/vendor/pqov/src" -I"$CRYPTO/vendor/pqov/src/ref" \
-    -I"$CRYPTO/vendor/pqov/src/amd64" -I"$CRYPTO/vendor/pqov/utils" \
+    -I"$CRYPTO" -iquote "$CRYPTO/vendor/pqov/src" -iquote "$CRYPTO/vendor/pqov/src/ref" \
+    -iquote "$CRYPTO/vendor/pqov/src/amd64" -iquote "$CRYPTO/vendor/pqov/utils" \
     "$JNI" "$CRYPTO/Uov.c" -o "$OUT/$NAME"
 echo "$OUT/$NAME"
