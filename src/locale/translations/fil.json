@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Walang partikular na screen ang Xaman para sa ganitong uri ng transaksyon. Suriin ang lahat ng field. Pumirma lamang kung nauunawaan at inaasahan mo ang kahilingang ito. Huminto kung may nangangako ng mga gantimpala.",
     "universalTransactionUnavailable": "Hindi sinusuportahan ng napiling network ang ganitong uri ng transaksyon.",
     "definitionsChanged": "Nagbago ang detalye ng network. Isara ang kahilingan at suriin itong muli.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Ang paghawak ng payload ng ibang kliyente",
     "payloadNotFound": "Magbayad ng karga hindi natagpuan",
     "invalidPayloadResult": "Di-wastong resulta ng pagbabayad",

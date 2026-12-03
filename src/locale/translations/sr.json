@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman нема посебан екран за овај тип трансакције. Проверите сва поља. Потпишите само ако разумете и очекујете овај захтев. Зауставите се ако неко обећава награде.",
     "universalTransactionUnavailable": "Изабрана мрежа не подржава овај тип трансакције.",
     "definitionsChanged": "Подаци мреже су промењени. Затворите захтев и поново га прегледајте.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Уплатом управља други клијент",
     "payloadNotFound": "Уплата није пронађена",
     "invalidPayloadResult": "Неважећи резултат плаћања",
@@ -1857,96 +1858,6 @@
     "existingButtonSupport": "Контактирајте подршку",
     "existingButtonContinue": "Настави"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[danas u] LT",
-      "nextDay": "[sutra u] LT",
-      "lastDay": "[juče u] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "H:mm:ss",
-      "LT": "H:mm",
-      "L": "D. M. YYYY.",
-      "LL": "D. MMMM YYYY.",
-      "LLL": "D. MMMM YYYY. H:mm",
-      "LLLL": "dddd, D. MMMM YYYY. H:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "za %s",
-      "past": "pre %s",
-      "s": "nekoliko sekundi",
-      "d": "dan",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "mesec",
-      "y": "godinu"
-    },
-    "months": [
-      "januar",
-      "februar",
-      "mart",
-      "april",
-      "maj",
-      "jun",
-      "jul",
-      "avgust",
-      "septembar",
-      "oktobar",
-      "novembar",
-      "decembar"
-    ],
-    "monthsShort": [
-      "jan.",
-      "feb.",
-      "mar.",
-      "apr.",
-      "maj",
-      "jun",
-      "jul",
-      "avg.",
-      "sep.",
-      "okt.",
-      "nov.",
-      "dec."
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 7
-    },
-    "weekdays": [
-      "nedelja",
-      "ponedeljak",
-      "utorak",
-      "sreda",
-      "četvrtak",
-      "petak",
-      "subota"
-    ],
-    "weekdaysMin": [
-      "ne",
-      "po",
-      "ut",
-      "sr",
-      "če",
-      "pe",
-      "su"
-    ],
-    "weekdaysShort": [
-      "ned.",
-      "pon.",
-      "uto.",
-      "sre.",
-      "čet.",
-      "pet.",
-      "sub."
-    ],
-    "monthsParseExact": true,
-    "weekdaysParseExact": true,
-    "abbr": "sr"
-  },
   "delegation": {
     "authorisations": "Овлашћења",
     "owner": "Рачун даје дозволе",
@@ -2133,5 +2044,95 @@
     "qrCodeScanned": "QR код је скениран",
     "addressStartsEnds": "Адреса: почетак %{start}, крај %{end}",
     "spellOutAddress": "Спелуј целу адресу"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[danas u] LT",
+      "nextDay": "[sutra u] LT",
+      "lastDay": "[juče u] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "H:mm:ss",
+      "LT": "H:mm",
+      "L": "D. M. YYYY.",
+      "LL": "D. MMMM YYYY.",
+      "LLL": "D. MMMM YYYY. H:mm",
+      "LLLL": "dddd, D. MMMM YYYY. H:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "za %s",
+      "past": "pre %s",
+      "s": "nekoliko sekundi",
+      "d": "dan",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "mesec",
+      "y": "godinu"
+    },
+    "months": [
+      "januar",
+      "februar",
+      "mart",
+      "april",
+      "maj",
+      "jun",
+      "jul",
+      "avgust",
+      "septembar",
+      "oktobar",
+      "novembar",
+      "decembar"
+    ],
+    "monthsShort": [
+      "jan.",
+      "feb.",
+      "mar.",
+      "apr.",
+      "maj",
+      "jun",
+      "jul",
+      "avg.",
+      "sep.",
+      "okt.",
+      "nov.",
+      "dec."
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 7
+    },
+    "weekdays": [
+      "nedelja",
+      "ponedeljak",
+      "utorak",
+      "sreda",
+      "četvrtak",
+      "petak",
+      "subota"
+    ],
+    "weekdaysMin": [
+      "ne",
+      "po",
+      "ut",
+      "sr",
+      "če",
+      "pe",
+      "su"
+    ],
+    "weekdaysShort": [
+      "ned.",
+      "pon.",
+      "uto.",
+      "sre.",
+      "čet.",
+      "pet.",
+      "sub."
+    ],
+    "monthsParseExact": true,
+    "weekdaysParseExact": true,
+    "abbr": "sr"
   }
 }

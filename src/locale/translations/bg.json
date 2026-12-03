@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman няма специален екран за този тип транзакция. Проверете всички полета. Подпишете само ако разбирате и очаквате тази заявка. Спрете, ако някой обещава награди.",
     "universalTransactionUnavailable": "Избраната мрежа не поддържа този тип транзакция.",
     "definitionsChanged": "Данните за мрежата са променени. Затворете заявката и я прегледайте отново.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Payload, обработен от друг клиент",
     "payloadNotFound": "Payload не е намерен",
     "invalidPayloadResult": "Невалиден резултат на payload",
@@ -1857,102 +1858,6 @@
     "existingButtonSupport": "Свържете се с поддръжката",
     "existingButtonContinue": "Продължи"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Днес в] LT",
-      "nextDay": "[Утре в] LT",
-      "nextWeek": "dddd [в] LT",
-      "lastDay": "[Вчера в] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "H:mm:ss",
-      "LT": "H:mm",
-      "L": "D.MM.YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY H:mm",
-      "LLLL": "dddd, D MMMM YYYY H:mm"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "след %s",
-      "past": "преди %s",
-      "s": "няколко секунди",
-      "ss": "%d секунди",
-      "m": "минута",
-      "mm": "%d минути",
-      "h": "час",
-      "hh": "%d часа",
-      "d": "ден",
-      "dd": "%d дена",
-      "w": "седмица",
-      "ww": "%d седмици",
-      "M": "месец",
-      "MM": "%d месеца",
-      "y": "година",
-      "yy": "%d години"
-    },
-    "months": [
-      "януари",
-      "февруари",
-      "март",
-      "април",
-      "май",
-      "юни",
-      "юли",
-      "август",
-      "септември",
-      "октомври",
-      "ноември",
-      "декември"
-    ],
-    "monthsShort": [
-      "яну",
-      "фев",
-      "мар",
-      "апр",
-      "май",
-      "юни",
-      "юли",
-      "авг",
-      "сеп",
-      "окт",
-      "ное",
-      "дек"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 7
-    },
-    "weekdays": [
-      "неделя",
-      "понеделник",
-      "вторник",
-      "сряда",
-      "четвъртък",
-      "петък",
-      "събота"
-    ],
-    "weekdaysMin": [
-      "нд",
-      "пн",
-      "вт",
-      "ср",
-      "чт",
-      "пт",
-      "сб"
-    ],
-    "weekdaysShort": [
-      "нед",
-      "пон",
-      "вто",
-      "сря",
-      "чет",
-      "пет",
-      "съб"
-    ],
-    "abbr": "bg"
-  },
   "delegation": {
     "authorisations": "Разрешения",
     "owner": "Предоставяне на разрешения за акаунт",
@@ -2139,5 +2044,101 @@
     "qrCodeScanned": "QR кодът е сканиран",
     "addressStartsEnds": "Адрес: начало %{start}, край %{end}",
     "spellOutAddress": "Прочети целия адрес буква по буква"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Днес в] LT",
+      "nextDay": "[Утре в] LT",
+      "nextWeek": "dddd [в] LT",
+      "lastDay": "[Вчера в] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "H:mm:ss",
+      "LT": "H:mm",
+      "L": "D.MM.YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY H:mm",
+      "LLLL": "dddd, D MMMM YYYY H:mm"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "след %s",
+      "past": "преди %s",
+      "s": "няколко секунди",
+      "ss": "%d секунди",
+      "m": "минута",
+      "mm": "%d минути",
+      "h": "час",
+      "hh": "%d часа",
+      "d": "ден",
+      "dd": "%d дена",
+      "w": "седмица",
+      "ww": "%d седмици",
+      "M": "месец",
+      "MM": "%d месеца",
+      "y": "година",
+      "yy": "%d години"
+    },
+    "months": [
+      "януари",
+      "февруари",
+      "март",
+      "април",
+      "май",
+      "юни",
+      "юли",
+      "август",
+      "септември",
+      "октомври",
+      "ноември",
+      "декември"
+    ],
+    "monthsShort": [
+      "яну",
+      "фев",
+      "мар",
+      "апр",
+      "май",
+      "юни",
+      "юли",
+      "авг",
+      "сеп",
+      "окт",
+      "ное",
+      "дек"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 7
+    },
+    "weekdays": [
+      "неделя",
+      "понеделник",
+      "вторник",
+      "сряда",
+      "четвъртък",
+      "петък",
+      "събота"
+    ],
+    "weekdaysMin": [
+      "нд",
+      "пн",
+      "вт",
+      "ср",
+      "чт",
+      "пт",
+      "сб"
+    ],
+    "weekdaysShort": [
+      "нед",
+      "пон",
+      "вто",
+      "сря",
+      "чет",
+      "пет",
+      "съб"
+    ],
+    "abbr": "bg"
   }
 }

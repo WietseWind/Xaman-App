@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman har ingen egen skjerm for denne transaksjonstypen. Kontroller alle feltene. Signer bare hvis du forstår og forventet denne forespørselen. Stopp hvis noen lover belønninger.",
     "universalTransactionUnavailable": "Det valgte nettverket støtter ikke denne transaksjonstypen.",
     "definitionsChanged": "Nettverksdetaljene er endret. Lukk forespørselen og se gjennom den på nytt.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Data blir håndtert av en annen klient",
     "payloadNotFound": "Data ikke funnet",
     "invalidPayloadResult": "Ugyldig nyttelast-resultat",
@@ -1857,106 +1858,6 @@
     "existingButtonSupport": "Kontakt support",
     "existingButtonContinue": "Fortsett"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[I dag klokka] LT",
-      "nextDay": "[I morgon klokka] LT",
-      "nextWeek": "dddd [klokka] LT",
-      "lastDay": "[I går klokka] LT",
-      "lastWeek": "[Føregåande] dddd [klokka] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D. MMMM YYYY",
-      "LLL": "D. MMMM YYYY [kl.] H:mm",
-      "LLLL": "dddd D. MMMM YYYY [kl.] HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "om %s",
-      "past": "%s sidan",
-      "s": "nokre sekund",
-      "ss": "%d sekund",
-      "m": "eit minutt",
-      "mm": "%d minutt",
-      "h": "ein time",
-      "hh": "%d timar",
-      "d": "ein dag",
-      "dd": "%d dagar",
-      "w": "ei veke",
-      "ww": "%d veker",
-      "M": "ein månad",
-      "MM": "%d månader",
-      "y": "eit år",
-      "yy": "%d år"
-    },
-    "months": [
-      "januar",
-      "februar",
-      "mars",
-      "april",
-      "mai",
-      "juni",
-      "juli",
-      "august",
-      "september",
-      "oktober",
-      "november",
-      "desember"
-    ],
-    "monthsShort": [
-      "jan.",
-      "feb.",
-      "mars",
-      "apr.",
-      "mai",
-      "juni",
-      "juli",
-      "aug.",
-      "sep.",
-      "okt.",
-      "nov.",
-      "des."
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "sundag",
-      "måndag",
-      "tysdag",
-      "onsdag",
-      "torsdag",
-      "fredag",
-      "laurdag"
-    ],
-    "weekdaysMin": [
-      "su",
-      "må",
-      "ty",
-      "on",
-      "to",
-      "fr",
-      "la"
-    ],
-    "weekdaysShort": [
-      "su.",
-      "må.",
-      "ty.",
-      "on.",
-      "to.",
-      "fr.",
-      "lau."
-    ],
-    "monthsParseExact": true,
-    "weekdaysParseExact": true,
-    "abbr": "nn"
-  },
   "delegation": {
     "authorisations": "Autorisasjoner",
     "owner": "Konto som gir tillatelser",
@@ -2143,5 +2044,105 @@
     "qrCodeScanned": "QR-kode skannet",
     "addressStartsEnds": "Adresse som starter med %{start} og slutter med %{end}",
     "spellOutAddress": "Stav hele adressen"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[I dag klokka] LT",
+      "nextDay": "[I morgon klokka] LT",
+      "nextWeek": "dddd [klokka] LT",
+      "lastDay": "[I går klokka] LT",
+      "lastWeek": "[Føregåande] dddd [klokka] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D. MMMM YYYY",
+      "LLL": "D. MMMM YYYY [kl.] H:mm",
+      "LLLL": "dddd D. MMMM YYYY [kl.] HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "om %s",
+      "past": "%s sidan",
+      "s": "nokre sekund",
+      "ss": "%d sekund",
+      "m": "eit minutt",
+      "mm": "%d minutt",
+      "h": "ein time",
+      "hh": "%d timar",
+      "d": "ein dag",
+      "dd": "%d dagar",
+      "w": "ei veke",
+      "ww": "%d veker",
+      "M": "ein månad",
+      "MM": "%d månader",
+      "y": "eit år",
+      "yy": "%d år"
+    },
+    "months": [
+      "januar",
+      "februar",
+      "mars",
+      "april",
+      "mai",
+      "juni",
+      "juli",
+      "august",
+      "september",
+      "oktober",
+      "november",
+      "desember"
+    ],
+    "monthsShort": [
+      "jan.",
+      "feb.",
+      "mars",
+      "apr.",
+      "mai",
+      "juni",
+      "juli",
+      "aug.",
+      "sep.",
+      "okt.",
+      "nov.",
+      "des."
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "sundag",
+      "måndag",
+      "tysdag",
+      "onsdag",
+      "torsdag",
+      "fredag",
+      "laurdag"
+    ],
+    "weekdaysMin": [
+      "su",
+      "må",
+      "ty",
+      "on",
+      "to",
+      "fr",
+      "la"
+    ],
+    "weekdaysShort": [
+      "su.",
+      "må.",
+      "ty.",
+      "on.",
+      "to.",
+      "fr.",
+      "lau."
+    ],
+    "monthsParseExact": true,
+    "weekdaysParseExact": true,
+    "abbr": "nn"
   }
 }

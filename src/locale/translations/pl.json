@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman nie ma osobnego ekranu dla tego typu transakcji. Sprawdź wszystkie pola. Podpisz tylko wtedy, gdy rozumiesz to żądanie i się go spodziewasz. Przerwij, jeśli ktoś obiecuje nagrody.",
     "universalTransactionUnavailable": "Wybrana sieć nie obsługuje tego typu transakcji.",
     "definitionsChanged": "Dane sieci uległy zmianie. Zamknij żądanie i sprawdź je ponownie.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Zawartość obsługiwana przez innego klienta",
     "payloadNotFound": "Zawartość nie znaleziona",
     "invalidPayloadResult": "Nieprawidłowy wynik dla zawartości",
@@ -1857,80 +1858,6 @@
     "existingButtonSupport": "Kontakt z pomocą",
     "existingButtonContinue": "Kontynuuj"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Dziś o] LT",
-      "nextDay": "[Jutro o] LT",
-      "lastDay": "[Wczoraj o] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY HH:mm",
-      "LLLL": "dddd, D MMMM YYYY HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "za %s",
-      "past": "%s temu",
-      "s": "kilka sekund",
-      "d": "1 dzień",
-      "dd": "%d dni",
-      "w": "tydzień",
-      "M": "miesiąc",
-      "y": "rok"
-    },
-    "monthsShort": [
-      "sty",
-      "lut",
-      "mar",
-      "kwi",
-      "maj",
-      "cze",
-      "lip",
-      "sie",
-      "wrz",
-      "paź",
-      "lis",
-      "gru"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "niedziela",
-      "poniedziałek",
-      "wtorek",
-      "środa",
-      "czwartek",
-      "piątek",
-      "sobota"
-    ],
-    "weekdaysMin": [
-      "Nd",
-      "Pn",
-      "Wt",
-      "Śr",
-      "Cz",
-      "Pt",
-      "So"
-    ],
-    "weekdaysShort": [
-      "ndz",
-      "pon",
-      "wt",
-      "śr",
-      "czw",
-      "pt",
-      "sob"
-    ],
-    "abbr": "pl"
-  },
   "delegation": {
     "authorisations": "Autoryzacje",
     "owner": "Konto nadawane uprawnienia",
@@ -2117,5 +2044,79 @@
     "qrCodeScanned": "Zeskanowano kod QR",
     "addressStartsEnds": "Adres: początek %{start}, koniec %{end}",
     "spellOutAddress": "Przeliteruj cały adres"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Dziś o] LT",
+      "nextDay": "[Jutro o] LT",
+      "lastDay": "[Wczoraj o] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY HH:mm",
+      "LLLL": "dddd, D MMMM YYYY HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "za %s",
+      "past": "%s temu",
+      "s": "kilka sekund",
+      "d": "1 dzień",
+      "dd": "%d dni",
+      "w": "tydzień",
+      "M": "miesiąc",
+      "y": "rok"
+    },
+    "monthsShort": [
+      "sty",
+      "lut",
+      "mar",
+      "kwi",
+      "maj",
+      "cze",
+      "lip",
+      "sie",
+      "wrz",
+      "paź",
+      "lis",
+      "gru"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "niedziela",
+      "poniedziałek",
+      "wtorek",
+      "środa",
+      "czwartek",
+      "piątek",
+      "sobota"
+    ],
+    "weekdaysMin": [
+      "Nd",
+      "Pn",
+      "Wt",
+      "Śr",
+      "Cz",
+      "Pt",
+      "So"
+    ],
+    "weekdaysShort": [
+      "ndz",
+      "pon",
+      "wt",
+      "śr",
+      "czw",
+      "pt",
+      "sob"
+    ],
+    "abbr": "pl"
   }
 }

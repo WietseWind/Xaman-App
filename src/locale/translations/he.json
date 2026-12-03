@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "ל-Xaman אין מסך ייעודי לסוג עסקה זה. בדקו את כל השדות. חתמו רק אם אתם מבינים את הבקשה וציפיתם לה. עצרו אם מישהו מבטיח תגמולים.",
     "universalTransactionUnavailable": "הרשת שנבחרה אינה תומכת בסוג עסקה זה.",
     "definitionsChanged": "פרטי הרשת השתנו. סגרו את הבקשה ובדקו אותה שוב.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "מטען מטופל על ידי לקוח אחר",
     "payloadNotFound": "מטען לא נמצא",
     "invalidPayloadResult": "תוצאת מטען לא חוקית",

@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xamanil ei ole selle tehingutüübi jaoks eraldi vaadet. Kontrolli kõiki välju. Allkirjasta ainult siis, kui mõistad seda taotlust ja ootasid seda. Peatu, kui keegi lubab preemiaid.",
     "universalTransactionUnavailable": "Valitud võrk ei toeta seda tehingutüüpi.",
     "definitionsChanged": "Võrguandmed on muutunud. Sulge päring ja vaata see uuesti üle.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Tasuline koormus teise kliendi poolt",
     "payloadNotFound": "Payload ei leitud",
     "invalidPayloadResult": "Vigane kasuliku tulemuse tulemus",
@@ -1857,93 +1858,6 @@
     "existingButtonSupport": "Võta ühendust toega",
     "existingButtonContinue": "Jätka"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Täna,] LT",
-      "nextDay": "[Homme,] LT",
-      "nextWeek": "[Järgmine] dddd LT",
-      "lastDay": "[Eile,] LT",
-      "lastWeek": "[Eelmine] dddd LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "H:mm:ss",
-      "LT": "H:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D. MMMM YYYY",
-      "LLL": "D. MMMM YYYY H:mm",
-      "LLLL": "dddd, D. MMMM YYYY H:mm"
-    },
-    "invalidDate": "Vigane kuupäev",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "%s pärast",
-      "past": "%s tagasi",
-      "dd": "%d päeva",
-      "w": "nädal",
-      "ww": "%d nädalat"
-    },
-    "months": [
-      "jaanuar",
-      "veebruar",
-      "märts",
-      "aprill",
-      "mai",
-      "juuni",
-      "juuli",
-      "august",
-      "september",
-      "oktoober",
-      "november",
-      "detsember"
-    ],
-    "monthsShort": [
-      "jaan",
-      "veebr",
-      "märts",
-      "apr",
-      "mai",
-      "juuni",
-      "juuli",
-      "aug",
-      "sept",
-      "okt",
-      "nov",
-      "dets"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "pühapäev",
-      "esmaspäev",
-      "teisipäev",
-      "kolmapäev",
-      "neljapäev",
-      "reede",
-      "laupäev"
-    ],
-    "weekdaysMin": [
-      "P",
-      "E",
-      "T",
-      "K",
-      "N",
-      "R",
-      "L"
-    ],
-    "weekdaysShort": [
-      "P",
-      "E",
-      "T",
-      "K",
-      "N",
-      "R",
-      "L"
-    ],
-    "abbr": "et"
-  },
   "delegation": {
     "authorisations": "Volitused",
     "owner": "Konto lubade andmine",
@@ -2130,5 +2044,92 @@
     "qrCodeScanned": "QR-kood skannitud",
     "addressStartsEnds": "Aadress: algus %{start}, lõpp %{end}",
     "spellOutAddress": "Veeri kogu aadress"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Täna,] LT",
+      "nextDay": "[Homme,] LT",
+      "nextWeek": "[Järgmine] dddd LT",
+      "lastDay": "[Eile,] LT",
+      "lastWeek": "[Eelmine] dddd LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "H:mm:ss",
+      "LT": "H:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D. MMMM YYYY",
+      "LLL": "D. MMMM YYYY H:mm",
+      "LLLL": "dddd, D. MMMM YYYY H:mm"
+    },
+    "invalidDate": "Vigane kuupäev",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "%s pärast",
+      "past": "%s tagasi",
+      "dd": "%d päeva",
+      "w": "nädal",
+      "ww": "%d nädalat"
+    },
+    "months": [
+      "jaanuar",
+      "veebruar",
+      "märts",
+      "aprill",
+      "mai",
+      "juuni",
+      "juuli",
+      "august",
+      "september",
+      "oktoober",
+      "november",
+      "detsember"
+    ],
+    "monthsShort": [
+      "jaan",
+      "veebr",
+      "märts",
+      "apr",
+      "mai",
+      "juuni",
+      "juuli",
+      "aug",
+      "sept",
+      "okt",
+      "nov",
+      "dets"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "pühapäev",
+      "esmaspäev",
+      "teisipäev",
+      "kolmapäev",
+      "neljapäev",
+      "reede",
+      "laupäev"
+    ],
+    "weekdaysMin": [
+      "P",
+      "E",
+      "T",
+      "K",
+      "N",
+      "R",
+      "L"
+    ],
+    "weekdaysShort": [
+      "P",
+      "E",
+      "T",
+      "K",
+      "N",
+      "R",
+      "L"
+    ],
+    "abbr": "et"
   }
 }

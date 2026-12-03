@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman ۾ هن قسم جي ٽرانزيڪشن لاءِ مخصوص اسڪرين ناهي. سڀ خانا چيڪ ڪريو. رڳو تڏهن صحيح ڪريو جڏهن توهان هن درخواست کي سمجهو ٿا ۽ ان جي اميد رکندا هئا. جيڪڏهن ڪو انعام جو واعدو ڪري ته روڪيو.",
     "universalTransactionUnavailable": "چونڊيل نيٽ ورڪ هن قسم جي ٽرانزيڪشن کي سپورٽ نٿو ڪري.",
     "definitionsChanged": "نيٽ ورڪ جا تفصيل بدلجي ويا آهن. درخواست بند ڪري ٻيهر جاچيو.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "پيڪي لوڊ ٻئي گراهڪ طرفان ترتيب ڏنل آهي",
     "payloadNotFound": "Payload نه مليو",
     "invalidPayloadResult": "پيڊ لوڊ جو غلط نتيجو",
@@ -1857,104 +1858,6 @@
     "existingButtonSupport": "سپورٽ سان رابطو ڪريو",
     "existingButtonContinue": "جاري رکو"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[اڄ] LT",
-      "nextDay": "[سڀاڻي] LT",
-      "nextWeek": "dddd [اڳين هفتي تي] LT",
-      "lastDay": "[ڪالهه] LT",
-      "lastWeek": "[گزريل هفتي] dddd [تي] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD/MM/YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY HH:mm",
-      "LLLL": "dddd، D MMMM YYYY HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d",
-    "relativeTime": {
-      "future": "%s پوء",
-      "past": "%s اڳ",
-      "s": "چند سيڪنڊ",
-      "ss": "%d سيڪنڊ",
-      "m": "هڪ منٽ",
-      "mm": "%d منٽ",
-      "h": "هڪ ڪلاڪ",
-      "hh": "%d ڪلاڪ",
-      "d": "هڪ ڏينهن",
-      "dd": "%d ڏينهن",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "هڪ مهينو",
-      "MM": "%d مهينا",
-      "y": "هڪ سال",
-      "yy": "%d سال"
-    },
-    "months": [
-      "جنوري",
-      "فيبروري",
-      "مارچ",
-      "اپريل",
-      "مئي",
-      "جون",
-      "جولاءِ",
-      "آگسٽ",
-      "سيپٽمبر",
-      "آڪٽوبر",
-      "نومبر",
-      "ڊسمبر"
-    ],
-    "monthsShort": [
-      "جنوري",
-      "فيبروري",
-      "مارچ",
-      "اپريل",
-      "مئي",
-      "جون",
-      "جولاءِ",
-      "آگسٽ",
-      "سيپٽمبر",
-      "آڪٽوبر",
-      "نومبر",
-      "ڊسمبر"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "آچر",
-      "سومر",
-      "اڱارو",
-      "اربع",
-      "خميس",
-      "جمع",
-      "ڇنڇر"
-    ],
-    "weekdaysMin": [
-      "آچر",
-      "سومر",
-      "اڱارو",
-      "اربع",
-      "خميس",
-      "جمع",
-      "ڇنڇر"
-    ],
-    "weekdaysShort": [
-      "آچر",
-      "سومر",
-      "اڱارو",
-      "اربع",
-      "خميس",
-      "جمع",
-      "ڇنڇر"
-    ],
-    "abbr": "sd"
-  },
   "delegation": {
     "authorisations": "اختيارات",
     "owner": "اڪائونٽ جي اجازت ڏيڻ",
@@ -2141,5 +2044,103 @@
     "qrCodeScanned": "QR ڪوڊ اسڪين ٿيو",
     "addressStartsEnds": "پتو: شروعات %{start}، آخر %{end}",
     "spellOutAddress": "سڄو پتو اکر اکر پڙهو"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[اڄ] LT",
+      "nextDay": "[سڀاڻي] LT",
+      "nextWeek": "dddd [اڳين هفتي تي] LT",
+      "lastDay": "[ڪالهه] LT",
+      "lastWeek": "[گزريل هفتي] dddd [تي] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD/MM/YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY HH:mm",
+      "LLLL": "dddd، D MMMM YYYY HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d",
+    "relativeTime": {
+      "future": "%s پوء",
+      "past": "%s اڳ",
+      "s": "چند سيڪنڊ",
+      "ss": "%d سيڪنڊ",
+      "m": "هڪ منٽ",
+      "mm": "%d منٽ",
+      "h": "هڪ ڪلاڪ",
+      "hh": "%d ڪلاڪ",
+      "d": "هڪ ڏينهن",
+      "dd": "%d ڏينهن",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "هڪ مهينو",
+      "MM": "%d مهينا",
+      "y": "هڪ سال",
+      "yy": "%d سال"
+    },
+    "months": [
+      "جنوري",
+      "فيبروري",
+      "مارچ",
+      "اپريل",
+      "مئي",
+      "جون",
+      "جولاءِ",
+      "آگسٽ",
+      "سيپٽمبر",
+      "آڪٽوبر",
+      "نومبر",
+      "ڊسمبر"
+    ],
+    "monthsShort": [
+      "جنوري",
+      "فيبروري",
+      "مارچ",
+      "اپريل",
+      "مئي",
+      "جون",
+      "جولاءِ",
+      "آگسٽ",
+      "سيپٽمبر",
+      "آڪٽوبر",
+      "نومبر",
+      "ڊسمبر"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "آچر",
+      "سومر",
+      "اڱارو",
+      "اربع",
+      "خميس",
+      "جمع",
+      "ڇنڇر"
+    ],
+    "weekdaysMin": [
+      "آچر",
+      "سومر",
+      "اڱارو",
+      "اربع",
+      "خميس",
+      "جمع",
+      "ڇنڇر"
+    ],
+    "weekdaysShort": [
+      "آچر",
+      "سومر",
+      "اڱارو",
+      "اربع",
+      "خميس",
+      "جمع",
+      "ڇنڇر"
+    ],
+    "abbr": "sd"
   }
 }

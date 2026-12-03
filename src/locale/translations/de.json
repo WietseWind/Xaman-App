@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman hat keine spezielle Ansicht für diesen Transaktionstyp. Prüfe alle Felder. Unterschreibe nur, wenn du diese Anfrage verstehst und erwartet hast. Stoppe, wenn jemand Belohnungen verspricht.",
     "universalTransactionUnavailable": "Das ausgewählte Netzwerk unterstützt diesen Transaktionstyp nicht.",
     "definitionsChanged": "Die Netzwerkdaten haben sich geändert. Schließe die Anfrage und prüfe sie erneut.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Nutzdaten von anderem Clienten abgewickelt",
     "payloadNotFound": "Nutzdaten nicht gefunden",
     "invalidPayloadResult": "Ungültiges Nutzdaten-Ergebnis",
@@ -1857,97 +1858,6 @@
     "existingButtonSupport": "Support kontaktieren",
     "existingButtonContinue": "Weiter"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[heute um] LT [Uhr]",
-      "nextDay": "[morgen um] LT [Uhr]",
-      "nextWeek": "dddd [um] LT [Uhr]",
-      "lastDay": "[gestern um] LT [Uhr]",
-      "lastWeek": "[letzten] dddd [um] LT [Uhr]",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D. MMMM YYYY",
-      "LLL": "D. MMMM YYYY HH:mm",
-      "LLLL": "dddd, D. MMMM YYYY HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "in %s",
-      "past": "vor %s",
-      "s": "ein paar Sekunden",
-      "ss": "%d Sekunden",
-      "mm": "%d Minuten",
-      "hh": "%d Stunden",
-      "ww": "%d Wochen"
-    },
-    "months": [
-      "Januar",
-      "Februar",
-      "März",
-      "April",
-      "Mai",
-      "Juni",
-      "Juli",
-      "August",
-      "September",
-      "Oktober",
-      "November",
-      "Dezember"
-    ],
-    "monthsShort": [
-      "Jan.",
-      "Feb.",
-      "März",
-      "Apr.",
-      "Mai",
-      "Juni",
-      "Juli",
-      "Aug.",
-      "Sep.",
-      "Okt.",
-      "Nov.",
-      "Dez."
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "Sonntag",
-      "Montag",
-      "Dienstag",
-      "Mittwoch",
-      "Donnerstag",
-      "Freitag",
-      "Samstag"
-    ],
-    "weekdaysMin": [
-      "So",
-      "Mo",
-      "Di",
-      "Mi",
-      "Do",
-      "Fr",
-      "Sa"
-    ],
-    "weekdaysShort": [
-      "So.",
-      "Mo.",
-      "Di.",
-      "Mi.",
-      "Do.",
-      "Fr.",
-      "Sa."
-    ],
-    "monthsParseExact": true,
-    "weekdaysParseExact": true,
-    "abbr": "de"
-  },
   "delegation": {
     "authorisations": "Berechtigungen",
     "owner": "Konto, das Berechtigungen erteilt",
@@ -2134,5 +2044,96 @@
     "qrCodeScanned": "QR-Code gescannt",
     "addressStartsEnds": "Adresse beginnt mit %{start}, endet mit %{end}",
     "spellOutAddress": "Ganze Adresse buchstabieren"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[heute um] LT [Uhr]",
+      "nextDay": "[morgen um] LT [Uhr]",
+      "nextWeek": "dddd [um] LT [Uhr]",
+      "lastDay": "[gestern um] LT [Uhr]",
+      "lastWeek": "[letzten] dddd [um] LT [Uhr]",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D. MMMM YYYY",
+      "LLL": "D. MMMM YYYY HH:mm",
+      "LLLL": "dddd, D. MMMM YYYY HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "in %s",
+      "past": "vor %s",
+      "s": "ein paar Sekunden",
+      "ss": "%d Sekunden",
+      "mm": "%d Minuten",
+      "hh": "%d Stunden",
+      "ww": "%d Wochen"
+    },
+    "months": [
+      "Januar",
+      "Februar",
+      "März",
+      "April",
+      "Mai",
+      "Juni",
+      "Juli",
+      "August",
+      "September",
+      "Oktober",
+      "November",
+      "Dezember"
+    ],
+    "monthsShort": [
+      "Jan.",
+      "Feb.",
+      "März",
+      "Apr.",
+      "Mai",
+      "Juni",
+      "Juli",
+      "Aug.",
+      "Sep.",
+      "Okt.",
+      "Nov.",
+      "Dez."
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "Sonntag",
+      "Montag",
+      "Dienstag",
+      "Mittwoch",
+      "Donnerstag",
+      "Freitag",
+      "Samstag"
+    ],
+    "weekdaysMin": [
+      "So",
+      "Mo",
+      "Di",
+      "Mi",
+      "Do",
+      "Fr",
+      "Sa"
+    ],
+    "weekdaysShort": [
+      "So.",
+      "Mo.",
+      "Di.",
+      "Mi.",
+      "Do.",
+      "Fr.",
+      "Sa."
+    ],
+    "monthsParseExact": true,
+    "weekdaysParseExact": true,
+    "abbr": "de"
   }
 }

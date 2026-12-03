@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman nema poseban zaslon za ovu vrstu transakcije. Provjerite sva polja. Potpišite samo ako razumijete i očekivali ste ovaj zahtjev. Zaustavite se ako netko obećava nagrade.",
     "universalTransactionUnavailable": "Odabrana mreža ne podržava ovu vrstu transakcije.",
     "definitionsChanged": "Podaci mreže su se promijenili. Zatvorite zahtjev i ponovno ga pregledajte.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Payload je rukovan od strane drugog klijenta",
     "payloadNotFound": "Payload nije pronađen",
     "invalidPayloadResult": "Nevažeći paylod rezultat",

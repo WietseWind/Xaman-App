@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman het geen spesifieke skerm vir hierdie transaksietipe nie. Kontroleer alle velde. Teken slegs as jy hierdie versoek verstaan en verwag het. Stop as iemand belonings belowe.",
     "universalTransactionUnavailable": "Die gekose netwerk ondersteun nie hierdie transaksietipe nie.",
     "definitionsChanged": "Netwerkbesonderhede het verander. Sluit hierdie versoek en hersien dit weer.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Loonvrag hanteer deur 'n ander kliënt",
     "payloadNotFound": "Loonvrag nie gevind nie",
     "invalidPayloadResult": "Ongeldige loonvraguitslag",
@@ -1857,103 +1858,6 @@
     "existingButtonSupport": "Kontak ondersteuning",
     "existingButtonContinue": "Gaan voort"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Vandag om] LT",
-      "nextDay": "[Môre om] LT",
-      "nextWeek": "dddd [om] LT",
-      "lastDay": "[Gister om] LT",
-      "lastWeek": "[Laas] dddd [om] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD/MM/YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY HH:mm",
-      "LLLL": "dddd, D MMMM YYYY HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "oor %s",
-      "past": "%s gelede",
-      "s": "'n paar sekondes",
-      "ss": "%d sekondes",
-      "m": "'n minuut",
-      "mm": "%d minute",
-      "h": "'n uur",
-      "hh": "%d ure",
-      "d": "'n dag",
-      "dd": "%d dae",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "'n maand",
-      "MM": "%d maande",
-      "y": "'n jaar",
-      "yy": "%d jaar"
-    },
-    "months": [
-      "Januarie",
-      "Februarie",
-      "Maart",
-      "April",
-      "Mei",
-      "Junie",
-      "Julie",
-      "Augustus",
-      "September",
-      "Oktober",
-      "November",
-      "Desember"
-    ],
-    "monthsShort": [
-      "Jan",
-      "Feb",
-      "Mrt",
-      "Apr",
-      "Mei",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Okt",
-      "Nov",
-      "Des"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "Sondag",
-      "Maandag",
-      "Dinsdag",
-      "Woensdag",
-      "Donderdag",
-      "Vrydag",
-      "Saterdag"
-    ],
-    "weekdaysMin": [
-      "So",
-      "Ma",
-      "Di",
-      "Wo",
-      "Do",
-      "Vr",
-      "Sa"
-    ],
-    "weekdaysShort": [
-      "Son",
-      "Maa",
-      "Din",
-      "Woe",
-      "Don",
-      "Vry",
-      "Sat"
-    ],
-    "abbr": "af"
-  },
   "delegation": {
     "authorisations": "Magtigings",
     "owner": "Rekening wat toestemmings verleen",
@@ -2140,5 +2044,102 @@
     "qrCodeScanned": "QR-kode geskandeer",
     "addressStartsEnds": "Adres begin met %{start}, eindig met %{end}",
     "spellOutAddress": "Spel die volle adres"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Vandag om] LT",
+      "nextDay": "[Môre om] LT",
+      "nextWeek": "dddd [om] LT",
+      "lastDay": "[Gister om] LT",
+      "lastWeek": "[Laas] dddd [om] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD/MM/YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY HH:mm",
+      "LLLL": "dddd, D MMMM YYYY HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "oor %s",
+      "past": "%s gelede",
+      "s": "'n paar sekondes",
+      "ss": "%d sekondes",
+      "m": "'n minuut",
+      "mm": "%d minute",
+      "h": "'n uur",
+      "hh": "%d ure",
+      "d": "'n dag",
+      "dd": "%d dae",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "'n maand",
+      "MM": "%d maande",
+      "y": "'n jaar",
+      "yy": "%d jaar"
+    },
+    "months": [
+      "Januarie",
+      "Februarie",
+      "Maart",
+      "April",
+      "Mei",
+      "Junie",
+      "Julie",
+      "Augustus",
+      "September",
+      "Oktober",
+      "November",
+      "Desember"
+    ],
+    "monthsShort": [
+      "Jan",
+      "Feb",
+      "Mrt",
+      "Apr",
+      "Mei",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Okt",
+      "Nov",
+      "Des"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "Sondag",
+      "Maandag",
+      "Dinsdag",
+      "Woensdag",
+      "Donderdag",
+      "Vrydag",
+      "Saterdag"
+    ],
+    "weekdaysMin": [
+      "So",
+      "Ma",
+      "Di",
+      "Wo",
+      "Do",
+      "Vr",
+      "Sa"
+    ],
+    "weekdaysShort": [
+      "Son",
+      "Maa",
+      "Din",
+      "Woe",
+      "Don",
+      "Vry",
+      "Sat"
+    ],
+    "abbr": "af"
   }
 }

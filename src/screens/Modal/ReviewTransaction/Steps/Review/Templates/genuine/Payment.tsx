@@ -34,6 +34,7 @@ import { MPToken, MPTokenIssuance } from '@common/libs/ledger/objects';
 import { ComponentTypes } from '@services/NavigationService';
 import { paymentReceivesAmount, showSpendableNextToSendMax } from './paymentReviewBalance';
 import { showMinimumReceiveFirst } from './paymentAmountPresentation';
+import AmountIssuer, { currencyCodesWithMoreIssuers } from './AmountIssuer';
 import { settleLedgerFetches } from '@screens/Modal/ReviewTransaction/settleLedgerFetches';
 
 /* types ==================================================================== */
@@ -517,6 +518,14 @@ class PaymentTemplate extends Component<Props, State> {
         const displayAmount = minimumReceiveFirst ? transaction.DeliverMin!.value : amount;
         const spendableNextToSendMax =
             minimumReceiveFirst || showSpendableNextToSendMax(transaction.SendMax, Boolean(selectedPath));
+        // the issuer of the amount that is delivered (an MPT amount has its issuer block above)
+        const amountIssuer = this.isMPTAmount() ? undefined : transaction.Amount?.issuer;
+        // the same currency code from two issuers: two different tokens that look the same
+        const sameCodeOtherIssuer = currencyCodesWithMoreIssuers([
+            transaction.Amount,
+            transaction.SendMax,
+            transaction.DeliverMin,
+        ]);
 
         // TODO: better handling this part
         if (!account) {
@@ -551,6 +560,17 @@ class PaymentTemplate extends Component<Props, State> {
                     tag={transaction.DestinationTag}
                     containerStyle={[styles.contentBox, styles.addressContainer]}
                 />
+
+                {sameCodeOtherIssuer.length > 0 && (
+                    <View testID="amount-same-code-warning" style={AppStyles.paddingBottomSml}>
+                        <InfoMessage
+                            type="warning"
+                            label={Localize.t('payload.sameCurrencyCodeDifferentIssuers', {
+                                currency: sameCodeOtherIssuer.join(', '),
+                            })}
+                        />
+                    </View>
+                )}
 
                 {/* Amount */}
                 <>
@@ -607,6 +627,7 @@ class PaymentTemplate extends Component<Props, State> {
                                 </View>
                             )}
                         </TouchableOpacity>
+                        <AmountIssuer issuer={amountIssuer} />
                         {/* <!-- 
                             Todo: native shows equivalent = right
                             non native = show below
@@ -695,6 +716,7 @@ class PaymentTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
+                            <AmountIssuer issuer={transaction.SendMax.issuer} />
                             <View style={[AppStyles.flexEnd, AppStyles.stretchSelf]}>
                                 <Text style={[AppStyles.textRightAligned, SummaryStepStyle.currencyBalance]}>
                                     {Localize.t('global.available')}{': '}
@@ -718,6 +740,7 @@ class PaymentTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
+                            <AmountIssuer issuer={transaction.DeliverMin.issuer} />
                         </View>
                     </>
                 )}
@@ -732,6 +755,7 @@ class PaymentTemplate extends Component<Props, State> {
                                 style={styles.value}
                                 immutable
                             />
+                            <AmountIssuer issuer={amountIssuer} />
                         </View>
                     </>
                 )}

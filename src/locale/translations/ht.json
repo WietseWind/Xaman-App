@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman pa gen yon ekran espesyal pou kalite tranzaksyon sa a. Verifye tout chan yo. Siyen sèlman si ou konprann demann sa a epi ou te atann li. Kanpe si yon moun pwomèt rekonpans.",
     "universalTransactionUnavailable": "Rezo ou chwazi a pa sipòte kalite tranzaksyon sa a.",
     "definitionsChanged": "Detay rezo a chanje. Fèmen demann sa a epi revize li ankò.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Chaj manyen pa yon lòt kliyan",
     "payloadNotFound": "Chaj pa jwenn",
     "invalidPayloadResult": "Rezilta chaj envalid",
@@ -1857,121 +1858,6 @@
     "existingButtonSupport": "Kontakte sipò",
     "existingButtonContinue": "Kontinye"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Today at] LT",
-      "nextDay": "[Tomorrow at] LT",
-      "nextWeek": "dddd [at] LT",
-      "lastDay": "[Yesterday at] LT",
-      "lastWeek": "[Last] dddd [at] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "h:mm:ss A",
-      "LT": "h:mm A",
-      "L": "MM/DD/YYYY",
-      "LL": "MMMM D, YYYY",
-      "LLL": "MMMM D, YYYY h:mm A",
-      "LLLL": "dddd, MMMM D, YYYY h:mm A"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "in %s",
-      "past": "%s ago",
-      "s": "a few seconds",
-      "ss": "%d seconds",
-      "m": "a minute",
-      "mm": "%d minutes",
-      "h": "an hour",
-      "hh": "%d hours",
-      "d": "a day",
-      "dd": "%d days",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "a month",
-      "MM": "%d months",
-      "y": "a year",
-      "yy": "%d years"
-    },
-    "months": [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December"
-    ],
-    "monthsShort": [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec"
-    ],
-    "week": {
-      "dow": 0,
-      "doy": 6
-    },
-    "weekdays": [
-      "Sunday",
-      "Monday",
-      "Tuesday",
-      "Wednesday",
-      "Thursday",
-      "Friday",
-      "Saturday"
-    ],
-    "weekdaysMin": [
-      "Su",
-      "Mo",
-      "Tu",
-      "We",
-      "Th",
-      "Fr",
-      "Sa"
-    ],
-    "weekdaysShort": [
-      "Sun",
-      "Mon",
-      "Tue",
-      "Wed",
-      "Thu",
-      "Fri",
-      "Sat"
-    ],
-    "eras": [
-      {
-        "since": "0001-01-01",
-        "until": null,
-        "offset": 1,
-        "name": "Anno Domini",
-        "narrow": "AD",
-        "abbr": "AD"
-      },
-      {
-        "since": "0000-12-31",
-        "until": null,
-        "offset": 1,
-        "name": "Before Christ",
-        "narrow": "BC",
-        "abbr": "BC"
-      }
-    ],
-    "abbr": "en"
-  },
   "delegation": {
     "authorisations": "Otorizasyon",
     "owner": "Kont akòde otorizasyon",
@@ -2158,5 +2044,120 @@
     "qrCodeScanned": "Kòd QR la eskane",
     "addressStartsEnds": "Adrès ki kòmanse ak %{start} epi ki fini ak %{end}",
     "spellOutAddress": "Eple tout adrès la"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Today at] LT",
+      "nextDay": "[Tomorrow at] LT",
+      "nextWeek": "dddd [at] LT",
+      "lastDay": "[Yesterday at] LT",
+      "lastWeek": "[Last] dddd [at] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "h:mm:ss A",
+      "LT": "h:mm A",
+      "L": "MM/DD/YYYY",
+      "LL": "MMMM D, YYYY",
+      "LLL": "MMMM D, YYYY h:mm A",
+      "LLLL": "dddd, MMMM D, YYYY h:mm A"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "in %s",
+      "past": "%s ago",
+      "s": "a few seconds",
+      "ss": "%d seconds",
+      "m": "a minute",
+      "mm": "%d minutes",
+      "h": "an hour",
+      "hh": "%d hours",
+      "d": "a day",
+      "dd": "%d days",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "a month",
+      "MM": "%d months",
+      "y": "a year",
+      "yy": "%d years"
+    },
+    "months": [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December"
+    ],
+    "monthsShort": [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec"
+    ],
+    "week": {
+      "dow": 0,
+      "doy": 6
+    },
+    "weekdays": [
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday"
+    ],
+    "weekdaysMin": [
+      "Su",
+      "Mo",
+      "Tu",
+      "We",
+      "Th",
+      "Fr",
+      "Sa"
+    ],
+    "weekdaysShort": [
+      "Sun",
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+    ],
+    "eras": [
+      {
+        "since": "0001-01-01",
+        "until": null,
+        "offset": 1,
+        "name": "Anno Domini",
+        "narrow": "AD",
+        "abbr": "AD"
+      },
+      {
+        "since": "0000-12-31",
+        "until": null,
+        "offset": 1,
+        "name": "Before Christ",
+        "narrow": "BC",
+        "abbr": "BC"
+      }
+    ],
+    "abbr": "en"
   }
 }

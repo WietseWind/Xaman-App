@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "A Xaman nem rendelkezik külön képernyővel ehhez a tranzakciótípushoz. Ellenőrizzen minden mezőt. Csak akkor írja alá, ha érti és várta ezt a kérést. Álljon meg, ha valaki jutalmat ígér.",
     "universalTransactionUnavailable": "A kiválasztott hálózat nem támogatja ezt a tranzakciótípust.",
     "definitionsChanged": "A hálózati adatok megváltoztak. Zárd be a kérést, és ellenőrizd újra.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Adattartalom másik kliens által kezelve",
     "payloadNotFound": "Adattartalom nem található",
     "invalidPayloadResult": "Érvénytelen adattartalom eredmény",

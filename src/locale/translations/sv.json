@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "Xaman har ingen särskild skärm för den här transaktionstypen. Kontrollera alla fält. Signera bara om du förstår och förväntade dig denna begäran. Avbryt om någon lovar belöningar.",
     "universalTransactionUnavailable": "Det valda nätverket stöder inte den här transaktionstypen.",
     "definitionsChanged": "Nätverksuppgifterna har ändrats. Stäng begäran och granska den igen.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Nyttolast hanteras av en annan klient",
     "payloadNotFound": "Nyttolast hittades inte",
     "invalidPayloadResult": "Ogiltigt nyttolastresultat",

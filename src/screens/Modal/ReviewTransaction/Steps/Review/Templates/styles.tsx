@@ -198,6 +198,28 @@ const styles = StyleService.create({
         fontSize: AppFonts.subtext.size,
         color: '$grey',
     },
+    // the issuer of an amount, under the amount (AmountIssuer)
+    amountIssuer: {
+        alignSelf: 'stretch',
+        marginTop: AppSizes.paddingExtraSml,
+    },
+    amountIssuerLabel: {
+        fontFamily: AppFonts.subtext.family,
+        fontSize: AppFonts.subtext.size,
+        color: '$grey',
+    },
+    amountIssuerName: {
+        fontFamily: AppFonts.subtext.family,
+        fontSize: AppFonts.subtext.size,
+        fontWeight: 'bold',
+        color: '$textPrimary',
+    },
+    amountIssuerAddress: {
+        fontFamily: AppFonts.base.familyMonoBold,
+        fontWeight: '600',
+        fontSize: AppFonts.subtext.size * 0.9,
+        color: '$textPrimary',
+    },
     logo: {
         width: AppSizes.screen.width * 0.2,
         height: AppSizes.screen.height * 0.1,

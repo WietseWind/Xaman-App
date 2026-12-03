@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "ఈ లావాదేవీ రకానికి Xamanలో ప్రత్యేక స్క్రీన్ లేదు. అన్ని ఫీల్డ్‌లను తనిఖీ చేయండి. ఈ అభ్యర్థనను అర్థం చేసుకొని, ఆశించినప్పుడు మాత్రమే సంతకం చేయండి. ఎవరైనా బహుమతులు ఇస్తామని చెబితే ఆపండి.",
     "universalTransactionUnavailable": "ఎంచుకున్న నెట్‌వర్క్ ఈ లావాదేవీ రకానికి మద్దతు ఇవ్వదు.",
     "definitionsChanged": "నెట్‌వర్క్ వివరాలు మారాయి. అభ్యర్థనను మూసి మళ్లీ సమీక్షించండి.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "పేలోడ్ మరొక క్లయింట్ చేత నిర్వహించబడుతుంది",
     "payloadNotFound": "పేలోడ్ కనుగొనబడలేదు",
     "invalidPayloadResult": "పేలోడ్ ఫలితం చెల్లదు",
@@ -1857,105 +1858,6 @@
     "existingButtonSupport": "సపోర్ట్‌ను సంప్రదించండి",
     "existingButtonContinue": "కొనసాగించు"
   },
-  "moment": {
-    "calendar": {
-      "sameDay": "[నేడు] LT",
-      "nextDay": "[రేపు] LT",
-      "nextWeek": "dddd, LT",
-      "lastDay": "[నిన్న] LT",
-      "lastWeek": "[గత] dddd, LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "A h:mm:ss",
-      "LT": "A h:mm",
-      "L": "DD/MM/YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY, A h:mm",
-      "LLLL": "dddd, D MMMM YYYY, A h:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%dవ",
-    "relativeTime": {
-      "future": "%s లో",
-      "past": "%s క్రితం",
-      "s": "కొన్ని క్షణాలు",
-      "ss": "%d సెకన్లు",
-      "m": "ఒక నిమిషం",
-      "mm": "%d నిమిషాలు",
-      "h": "ఒక గంట",
-      "hh": "%d గంటలు",
-      "d": "ఒక రోజు",
-      "dd": "%d రోజులు",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "ఒక నెల",
-      "MM": "%d నెలలు",
-      "y": "ఒక సంవత్సరం",
-      "yy": "%d సంవత్సరాలు"
-    },
-    "months": [
-      "జనవరి",
-      "ఫిబ్రవరి",
-      "మార్చి",
-      "ఏప్రిల్",
-      "మే",
-      "జూన్",
-      "జులై",
-      "ఆగస్టు",
-      "సెప్టెంబర్",
-      "అక్టోబర్",
-      "నవంబర్",
-      "డిసెంబర్"
-    ],
-    "monthsShort": [
-      "జన.",
-      "ఫిబ్ర.",
-      "మార్చి",
-      "ఏప్రి.",
-      "మే",
-      "జూన్",
-      "జులై",
-      "ఆగ.",
-      "సెప్.",
-      "అక్టో.",
-      "నవ.",
-      "డిసె."
-    ],
-    "week": {
-      "dow": 0,
-      "doy": 6
-    },
-    "weekdays": [
-      "ఆదివారం",
-      "సోమవారం",
-      "మంగళవారం",
-      "బుధవారం",
-      "గురువారం",
-      "శుక్రవారం",
-      "శనివారం"
-    ],
-    "weekdaysMin": [
-      "ఆ",
-      "సో",
-      "మం",
-      "బు",
-      "గు",
-      "శు",
-      "శ"
-    ],
-    "weekdaysShort": [
-      "ఆది",
-      "సోమ",
-      "మంగళ",
-      "బుధ",
-      "గురు",
-      "శుక్ర",
-      "శని"
-    ],
-    "monthsParseExact": true,
-    "abbr": "te"
-  },
   "delegation": {
     "authorisations": "అధికారాలు",
     "owner": "ఖాతా మంజూరు అనుమతులు",
@@ -2142,5 +2044,104 @@
     "qrCodeScanned": "QR కోడ్ స్కాన్ అయింది",
     "addressStartsEnds": "చిరునామా: ప్రారంభం %{start}, ముగింపు %{end}",
     "spellOutAddress": "పూర్తి చిరునామాను అక్షరం అక్షరంగా చదువు"
+  },
+  "moment": {
+    "calendar": {
+      "sameDay": "[నేడు] LT",
+      "nextDay": "[రేపు] LT",
+      "nextWeek": "dddd, LT",
+      "lastDay": "[నిన్న] LT",
+      "lastWeek": "[గత] dddd, LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "A h:mm:ss",
+      "LT": "A h:mm",
+      "L": "DD/MM/YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY, A h:mm",
+      "LLLL": "dddd, D MMMM YYYY, A h:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%dవ",
+    "relativeTime": {
+      "future": "%s లో",
+      "past": "%s క్రితం",
+      "s": "కొన్ని క్షణాలు",
+      "ss": "%d సెకన్లు",
+      "m": "ఒక నిమిషం",
+      "mm": "%d నిమిషాలు",
+      "h": "ఒక గంట",
+      "hh": "%d గంటలు",
+      "d": "ఒక రోజు",
+      "dd": "%d రోజులు",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "ఒక నెల",
+      "MM": "%d నెలలు",
+      "y": "ఒక సంవత్సరం",
+      "yy": "%d సంవత్సరాలు"
+    },
+    "months": [
+      "జనవరి",
+      "ఫిబ్రవరి",
+      "మార్చి",
+      "ఏప్రిల్",
+      "మే",
+      "జూన్",
+      "జులై",
+      "ఆగస్టు",
+      "సెప్టెంబర్",
+      "అక్టోబర్",
+      "నవంబర్",
+      "డిసెంబర్"
+    ],
+    "monthsShort": [
+      "జన.",
+      "ఫిబ్ర.",
+      "మార్చి",
+      "ఏప్రి.",
+      "మే",
+      "జూన్",
+      "జులై",
+      "ఆగ.",
+      "సెప్.",
+      "అక్టో.",
+      "నవ.",
+      "డిసె."
+    ],
+    "week": {
+      "dow": 0,
+      "doy": 6
+    },
+    "weekdays": [
+      "ఆదివారం",
+      "సోమవారం",
+      "మంగళవారం",
+      "బుధవారం",
+      "గురువారం",
+      "శుక్రవారం",
+      "శనివారం"
+    ],
+    "weekdaysMin": [
+      "ఆ",
+      "సో",
+      "మం",
+      "బు",
+      "గు",
+      "శు",
+      "శ"
+    ],
+    "weekdaysShort": [
+      "ఆది",
+      "సోమ",
+      "మంగళ",
+      "బుధ",
+      "గురు",
+      "శుక్ర",
+      "శని"
+    ],
+    "monthsParseExact": true,
+    "abbr": "te"
   }
 }

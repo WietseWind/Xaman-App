@@ -1393,6 +1393,7 @@
     "universalTransactionWarning": "У Xaman немає окремого екрана для цього типу транзакції. Перевірте всі поля. Підписуйте лише якщо розумієте й очікували цей запит. Зупиніться, якщо хтось обіцяє винагороду.",
     "universalTransactionUnavailable": "Вибрана мережа не підтримує цей тип транзакції.",
     "definitionsChanged": "Дані мережі змінилися. Закрийте запит і перевірте його знову.",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "payloadHandledByAnotherClient": "Payload обробляється іншим клієнтом",
     "payloadNotFound": "Payload не знайдено",
     "invalidPayloadResult": "Недійсний результат payload",
@@ -1857,98 +1858,6 @@
     "existingButtonSupport": "Зв'язатися з підтримкою",
     "existingButtonContinue": "Продовжити"
   },
-  "moment": {
-    "calendar": {
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D MMMM YYYY р.",
-      "LLL": "D MMMM YYYY р., HH:mm",
-      "LLLL": "dddd, D MMMM YYYY р., HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "за %s",
-      "past": "%s тому",
-      "s": "декілька секунд",
-      "h": "годину",
-      "d": "день",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "місяць",
-      "y": "рік"
-    },
-    "months": {
-      "format": [
-        "січня",
-        "лютого",
-        "березня",
-        "квітня",
-        "травня",
-        "червня",
-        "липня",
-        "серпня",
-        "вересня",
-        "жовтня",
-        "листопада",
-        "грудня"
-      ],
-      "standalone": [
-        "січень",
-        "лютий",
-        "березень",
-        "квітень",
-        "травень",
-        "червень",
-        "липень",
-        "серпень",
-        "вересень",
-        "жовтень",
-        "листопад",
-        "грудень"
-      ]
-    },
-    "monthsShort": [
-      "січ",
-      "лют",
-      "бер",
-      "квіт",
-      "трав",
-      "черв",
-      "лип",
-      "серп",
-      "вер",
-      "жовт",
-      "лист",
-      "груд"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 7
-    },
-    "weekdaysMin": [
-      "нд",
-      "пн",
-      "вт",
-      "ср",
-      "чт",
-      "пт",
-      "сб"
-    ],
-    "weekdaysShort": [
-      "нд",
-      "пн",
-      "вт",
-      "ср",
-      "чт",
-      "пт",
-      "сб"
-    ],
-    "abbr": "uk"
-  },
   "delegation": {
     "authorisations": "Авторизації",
     "owner": "Надання дозволів для облікового запису",
@@ -2135,5 +2044,97 @@
     "qrCodeScanned": "QR-код відскановано",
     "addressStartsEnds": "Адреса: початок %{start}, кінець %{end}",
     "spellOutAddress": "Прочитати всю адресу по літерах"
+  },
+  "moment": {
+    "calendar": {
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D MMMM YYYY р.",
+      "LLL": "D MMMM YYYY р., HH:mm",
+      "LLLL": "dddd, D MMMM YYYY р., HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "за %s",
+      "past": "%s тому",
+      "s": "декілька секунд",
+      "h": "годину",
+      "d": "день",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "місяць",
+      "y": "рік"
+    },
+    "months": {
+      "format": [
+        "січня",
+        "лютого",
+        "березня",
+        "квітня",
+        "травня",
+        "червня",
+        "липня",
+        "серпня",
+        "вересня",
+        "жовтня",
+        "листопада",
+        "грудня"
+      ],
+      "standalone": [
+        "січень",
+        "лютий",
+        "березень",
+        "квітень",
+        "травень",
+        "червень",
+        "липень",
+        "серпень",
+        "вересень",
+        "жовтень",
+        "листопад",
+        "грудень"
+      ]
+    },
+    "monthsShort": [
+      "січ",
+      "лют",
+      "бер",
+      "квіт",
+      "трав",
+      "черв",
+      "лип",
+      "серп",
+      "вер",
+      "жовт",
+      "лист",
+      "груд"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 7
+    },
+    "weekdaysMin": [
+      "нд",
+      "пн",
+      "вт",
+      "ср",
+      "чт",
+      "пт",
+      "сб"
+    ],
+    "weekdaysShort": [
+      "нд",
+      "пн",
+      "вт",
+      "ср",
+      "чт",
+      "пт",
+      "сб"
+    ],
+    "abbr": "uk"
   }
 }

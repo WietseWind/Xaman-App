@@ -23,6 +23,7 @@ import { AppStyles } from '@theme';
 import styles from '../styles';
 
 import { TemplateProps } from '../types';
+import AmountIssuer, { currencyCodesWithMoreIssuers } from './AmountIssuer';
 /* types ==================================================================== */
 export interface Props extends Omit<TemplateProps, 'transaction'> {
     transaction: OfferCreate;
@@ -112,6 +113,8 @@ class OfferCreateTemplate extends Component<Props, State> {
     render() {
         const { transaction } = this.props;
         const { isLoadingIssuerFee, issuerFee, warning } = this.state;
+        // the same currency code from two issuers: two different tokens that look the same
+        const sameCodeOtherIssuer = currencyCodesWithMoreIssuers([transaction.TakerGets, transaction.TakerPays]);
 
         return (
             <>
@@ -127,6 +130,17 @@ class OfferCreateTemplate extends Component<Props, State> {
                     </View>
                 )}
 
+                {sameCodeOtherIssuer.length > 0 && (
+                    <View testID="amount-same-code-warning" style={AppStyles.paddingBottomSml}>
+                        <InfoMessage
+                            type="warning"
+                            label={Localize.t('payload.sameCurrencyCodeDifferentIssuers', {
+                                currency: sameCodeOtherIssuer.join(', '),
+                            })}
+                        />
+                    </View>
+                )}
+
                 <Text style={styles.label}>{Localize.t('global.selling')}</Text>
                 <View style={styles.contentBox}>
                     <AmountText
@@ -135,6 +149,7 @@ class OfferCreateTemplate extends Component<Props, State> {
                         style={styles.amount}
                         immutable
                     />
+                    <AmountIssuer issuer={transaction.TakerGets!.issuer} />
                 </View>
 
                 <Text style={styles.label}>
@@ -149,6 +164,7 @@ class OfferCreateTemplate extends Component<Props, State> {
                         style={styles.amount}
                         immutable
                     />
+                    <AmountIssuer issuer={transaction.TakerPays!.issuer} />
                 </View>
 
                 <Text style={styles.label}>{Localize.t('global.issuerFee')}</Text>
