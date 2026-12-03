@@ -408,6 +408,53 @@ const call = async <T>(operation: string, ...args: [] | [unknown]): Promise<T> =
     }
 };
 
+/* ML-DSA: parameter names ==================================================================== */
+// The parameter names of the three ML-DSA functions that this JS version knows: version 1 of the native engine
+// (getCapabilities().mldsa.version). The options select WHAT is signed (the form, the context), so a name that
+// is not on the list, or a null value, must never be dropped without a sign: the call would sign or verify
+// another form. The check is here AND in the native code; the native one sees a null only on the old bridge
+// (on the TurboModule path a null is taken out before the native method gets the object), so this one is the
+// check that does not depend on the bridge.
+const MLDSA_KEY_NAMES = ['encoding', 'parameterSet', 'seed', 'secretKey'];
+const MLDSA_MESSAGE_NAMES = ['data', 'context', 'preHash', 'externalMu'];
+export const MLDSA_PARAMETER_NAMES: Record<'mldsaPublicKey' | 'mldsaSign' | 'mldsaVerify', string[]> = {
+    mldsaPublicKey: MLDSA_KEY_NAMES,
+    mldsaSign: [...MLDSA_KEY_NAMES, ...MLDSA_MESSAGE_NAMES, 'deterministic'],
+    mldsaVerify: ['encoding', 'parameterSet', 'publicKey', 'signature', ...MLDSA_MESSAGE_NAMES],
+};
+
+/**
+ * The call of an ML-DSA function. A parameter that is `undefined` is "not there" and is not sent. A parameter
+ * that is `null`, and a name that this version does not know, reject with INVALID_INPUT before any native call.
+ */
+const mldsaCall = async <T>(operation: keyof typeof MLDSA_PARAMETER_NAMES, params: unknown): Promise<T> => {
+    if (params === undefined || params === null || typeof params !== 'object' || Array.isArray(params)) {
+        // not an object: `call` gives the refusal
+        return call<T>(operation, params);
+    }
+    const names = MLDSA_PARAMETER_NAMES[operation];
+    const clean: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(params as Record<string, unknown>)) {
+        if (value !== undefined) {
+            if (!names.includes(name)) {
+                throw new CryptoPrimitiveError(
+                    'INVALID_INPUT',
+                    operation,
+                    'params: a parameter name that this version does not know',
+                    { operation },
+                );
+            }
+            if (value === null) {
+                throw new CryptoPrimitiveError('INVALID_INPUT', operation, `${name}: null is not a value`, {
+                    operation,
+                });
+            }
+            clean[name] = value;
+        }
+    }
+    return call<T>(operation, clean);
+};
+
 /* Lib ==================================================================== */
 const CryptoPrimitives = {
     /**
@@ -581,19 +628,19 @@ const CryptoPrimitives = {
      * ML-DSA engine: the public key (1312 / 1952 / 2592 bytes) of a seed or of an expanded secret key.
      * INVALID_KEY: the expanded secret key is not a consistent key of the set.
      */
-    mldsaPublicKey: (params: MldsaPublicKeyParams): Promise<string> => call('mldsaPublicKey', params),
+    mldsaPublicKey: (params: MldsaPublicKeyParams): Promise<string> => mldsaCall('mldsaPublicKey', params),
 
     /**
      * ML-DSA engine: a signature (2420 / 3309 / 4627 bytes). See MldsaSignParams for the forms of the data.
      * The native code verifies the signature with the public key of the key before it returns it.
      */
-    mldsaSign: (params: MldsaSignParams): Promise<string> => call('mldsaSign', params),
+    mldsaSign: (params: MldsaSignParams): Promise<string> => mldsaCall('mldsaSign', params),
 
     /**
      * ML-DSA engine: true or false. false also for a signature of the wrong length. Rejects when a parameter
      * is missing or outside its limits (a public key of the wrong length included).
      */
-    mldsaVerify: (params: MldsaVerifyParams): Promise<boolean> => call('mldsaVerify', params),
+    mldsaVerify: (params: MldsaVerifyParams): Promise<boolean> => mldsaCall('mldsaVerify', params),
 };
 
 /* Export ==================================================================== */

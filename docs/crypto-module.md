@@ -497,7 +497,10 @@ APK: those are run by a Release app on an emulator (the pull request of this eng
 
 Licence notices: the scrypt code is BSD 2-clause and the Argon2 code is CC0 1.0 / Apache 2.0. The BSD licence asks
 for its copyright notice in what is given with the binary; the notices are in `vendor/scrypt/COPYRIGHT` and
-`vendor/argon2/LICENSE` in the source, and the app has no screen with open-source notices at this time. Android needs no new code for scrypt and Argon2id.
+`vendor/argon2/LICENSE` in the source, and the app has no screen with open-source notices at this time. The
+mldsa-native code (the ML-DSA engine) is Apache-2.0 or ISC or MIT, at the user's option; each of the three asks
+for its notice with the binary, and the notice is `vendor/mldsa-native/LICENSE` in the source. It must ship with
+the app when the engine does. Android needs no new code for scrypt and Argon2id.
 
 On Android the ECDSA verification of both curves is done by BouncyCastle and not by the platform provider: a
 verification has no secret value, and the answer is then the same on every Android version.
@@ -535,8 +538,7 @@ code), and the text below says "iOS" where a fact is true for iOS only.
   | HashML-DSA (algorithms 4 and 5) | `preHash`, `context?` | The **digest** of the message, made by the caller with the hash that `preHash` names, with the exact length of that hash. `digest` makes SHA-256 and SHA-512; the other 10 functions of FIPS 204 are JS work |
   | External mu | `externalMu: true` | The 64-byte message representative mu = SHAKE256(tr \| M', 64), made by the caller. `context` and `preHash` are refused: they are part of M' |
 
-- **`deterministic`**: `true` gives the deterministic variant (the same signature for the same input, on both
-  platforms). `false`, the default, gives the hedged variant: the engine asks the platform layer for 32 new
+- **`deterministic`**: `true` gives the deterministic variant (the same signature for the same input). `false`, the default, gives the hedged variant: the engine asks the platform layer for 32 new
   random bytes of the system generator for each signature (iOS: `SecRandomCopyBytes`). When that fails there is
   no signature (`OPERATION_FAILED`) and no other source. No parameter gives these bytes, and a Release build
   has no native function that takes them.
@@ -577,9 +579,26 @@ not a signature of another form. `getCapabilities().mldsa.version` says which na
 
 A JS update that needs a new option must read the version first: a build with a lower number refuses the call.
 
+What a value does:
+
+| Value of a parameter in JS | Effect |
+|---|---|
+| `undefined` (or the name is not in the object) | The parameter is not there. The JS layer does not send it |
+| `null` | `INVALID_INPUT`. `null` is never "the option is not there": `preHash: null` must not sign the data as a plain message |
+| A name that is not in the table | `INVALID_INPUT`, also when its value is a valid one |
+
+The check is in two places. The JS layer (`mldsaCall` in `cryptoPrimitives.ts`) refuses before the native call;
+this is the check that every call of the three functions goes through. The native code has the same check
+(`Input.allow`), but it **depends on the bridge**: the old bridge gives a `null` to the native method as a null
+object, and the native check refuses it; on the TurboModule path a `null` is taken out of the object before the
+native method gets it, and the native code then sees the same as for `undefined`. So do not call the native
+methods of the three functions directly: use `CryptoPrimitives.mldsa...`. Only the three ML-DSA functions have
+the name check; every other function of the module keeps each name that its JS sends.
+
 ### How it is built
 
-- **One engine for both platforms:** `ios/Xaman/Libs/Security/Crypto/Mldsa.c` + `Mldsa.h`. It compiles the
+- **One engine without platform code** (iOS in this change; Android follows):
+  `ios/Xaman/Libs/Security/Crypto/Mldsa.c` + `Mldsa.h`. It compiles the
   mldsa-native library three times (one time for each set) as one compilation unit and adds: one entry for each
   operation with the set as a run-time value, the checks of all limits before any buffer is read, the request
   for the random bytes, the verification of each new signature, and the wipe of secrets. iOS compiles the file
@@ -604,6 +623,18 @@ A JS update that needs a new option must read the version first: a build with a 
 - **Threads:** the three functions run on the queue of the long operations (iOS), never on the JS thread, the
   UI thread or the method queue of the module. A call uses up to 200 KiB of stack and no heap memory in the
   engine.
+
+### Traps for a JNI layer of this engine
+
+Found in the preparation of the Android part:
+
+- Do not use `_Thread_local` (or `__thread`) in a file of `libxamancrypto.so`. Below API 29 the compiler uses
+  emulated thread-local storage, and the armeabi-v7a library then exports one more symbol
+  (`__emutls_get_address`). To get the `JNIEnv` in a function that the engine calls back
+  (`XamanMldsaPlatformRandom`), keep the `JavaVM` and ask it (`GetEnv`).
+- The Gradle unit-test tasks run the engine as a library for the build machine. That library is an input of the
+  test tasks (`android/app/build.gradle`): without that, a change of C code only leaves `testDebugUnitTest`
+  "up to date" with the result of the old code.
 
 ### Secrets
 
@@ -653,9 +684,10 @@ A JS update that needs a new option must read the version first: a build with a 
 | iOS and Android, new keys | `testArtifactsOfTheOtherPlatform` / `artifactsOfTheOtherPlatform` | Each platform writes new signatures, ciphertexts and key agreements to a file; the other platform must accept them. UOV: a signature of a new seed for each of the 4 sets |
 | UOV known answers | `scripts/crypto-vectors/vectors-uov.json`, read by `testUovKnownAnswerVectors` / `uovKnownAnswerVectors` | The 100 known answers of the `pqov` library for each of its 4 parameter sets, in the two public key forms (the response files have the SHA-256 that the library publishes); 200 cases that the library made for 4-round AES, SHAKE128, other sizes and other seed / salt lengths; SHAKE values; a refusal for every limit |
 | UOV engine on the build machine | `scripts/crypto-vectors/uov-host/run.sh` | All 100 cases of the 35 response files of the library, 3 cases of each and 5,000 random parameter sets under ASan + UBSan; the failure paths: every allocation of a call fails in turn, a sign loop without a solution, a public key with another `P3` |
-| ML-DSA engine, all official cases | `scripts/crypto-vectors/mldsa-host/run.sh` | The C code of the engine, built for the host: 1,335 NIST ACVP cases and 1,138 Wycheproof cases. They run through the object as an app build compiles it (no test functions: 1,927 results compared, 546 hedged signatures verified) and through a build with the test functions (all 2,473 compared), each also with ASan + UBSan. Then: the failure of the random source, a fuzz of the inputs with ASan + UBSan, stack depth and residue, symbols, the vendored files against a new clone of the library, times |
+| ML-DSA engine, all official cases | `scripts/crypto-vectors/mldsa-host/run.sh` | The C code of the engine, built for the host: 1,335 NIST ACVP cases and 1,138 Wycheproof cases. They run through the object as an app build compiles it (no test functions: 1,927 results compared, 546 hedged signatures verified) and through a build with the test functions (all 2,473 compared), each also with ASan + UBSan. Then: the failure of the random source, a fuzz of the inputs with ASan + UBSan, stack depth and residue (the mode without the scrub fails when a wipe is missing; a copy of the engine without one wipe proves it), the symbols and the imports of the object (a fixed list; a copy with a second source of random bytes proves that the check fails), the vendored files against a new clone of the library, times |
 | ML-DSA engine in the iOS app | `testMldsa...` in `CryptoPrimitivesTest.swift` | `vectors-mldsa.json` (491 of those cases, exact numbers), round trips of every option, refusals, unknown names, capabilities, the engine against CryptoKit (iOS 26 and later), the stack margin, artifacts for another platform. The tests also run in the Release configuration (`-configuration Release ENABLE_TESTABILITY=YES`): the parts that need a test function are inside `#if DEBUG`, and that run checks that the binary has no test function |
-| ML-DSA engine, files | `src/common/libs/__tests__/mldsaEngine.test.ts` | The SHA-256 and the exact numbers of cases of the vector file; the vendored files are the ones of the hash list; no test function can reach a shipped build |
+| ML-DSA engine, files | `src/common/libs/__tests__/mldsaEngine.test.ts` | The SHA-256 and the exact numbers of cases of the vector file; the vendored files are the ones of the hash list; no test function can reach a shipped build; the parameter names of the JS check are the ones of the native check |
+| ML-DSA engine, JS layer | `src/common/libs/__tests__/cryptoPrimitives.test.ts` | Unknown names and `null` are refused without a native call; `undefined` is not sent |
 
 The Android JVM tests run AES, HMAC, SHA-2 and the P-256 private-key operations on the providers of the desktop
 JVM. The providers of Android are checked by a run of the same vector files through the native module in a Release

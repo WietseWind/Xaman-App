@@ -14,8 +14,10 @@
 #      b. the engine with the test functions (the hedged cases with their random bytes, the expanded keys)
 #      c. the two again with ASan + UBSan
 #   5. fuzz with ASan + UBSan, without and with the test functions
-#   6. stack depth without the scrub, then the residue check with the scrub
-#   7. symbols: the object of step 4a, and proof that the check finds a test build
+#   6. stack depth without the scrub (fails when a wipe is missing; proved with a copy without one wipe), then
+#      the residue check with the scrub
+#   7. symbols and imports: the object of step 4a; proof that the check finds a test build and a second
+#      source of random bytes
 #   8. times
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -106,24 +108,43 @@ echo "with the test functions:"
 step "6. stack"
 $CC -O2 $FLAGS $HOOKS -DXAMAN_MLDSA_STACK_SCRUB_BYTES=64 "$CRYPTO/Mldsa.c" "$HERE/stack.c" -o "$WORK/build/stack-noscrub"
 $CC -O2 $FLAGS $HOOKS "$CRYPTO/Mldsa.c" "$HERE/stack.c" -o "$WORK/build/stack"
+# without the scrub: the depth, and no secret bytes left by the wipes alone (the mode fails when it finds some)
 "$WORK/build/stack-noscrub" depth | tee "$WORK/build/depth.txt"
 DEPTH="$(awk '/^max-depth/{print $2}' "$WORK/build/depth.txt")"
 "$WORK/build/stack" residue "$DEPTH" | tail -5
+# The check above can fail: a copy of the engine WITHOUT the wipe of the expanded secret key in the signing
+# function (a scratch file in the work directory, never in the repository) must fail it.
+mkdir -p "$WORK/build/scratch"
+sed 's|^  xaman_mldsa_wipe(secretKey, sizeof(secretKey));$|  /* the wipe is removed for this test */|' "$CRYPTO/Mldsa.c" > "$WORK/build/scratch/MldsaNoWipe.c"
+REMOVED=$(diff "$CRYPTO/Mldsa.c" "$WORK/build/scratch/MldsaNoWipe.c" | grep -c '^> ')
+[ "$REMOVED" -eq 2 ] || { echo "FAILED: the test copy must lose 2 wipe lines (public key function, signing function), it lost $REMOVED"; exit 1; }
+$CC -O2 $FLAGS $HOOKS -DXAMAN_MLDSA_STACK_SCRUB_BYTES=64 "$WORK/build/scratch/MldsaNoWipe.c" "$HERE/stack.c" -o "$WORK/build/stack-nowipe"
+if "$WORK/build/stack-nowipe" depth > "$WORK/build/nowipe.txt"; then echo "FAILED: an engine without the wipe of the secret key passed the stack check"; exit 1; fi
+grep "8-byte windows" "$WORK/build/nowipe.txt" | tail -1
+echo "an engine without the wipe of the expanded secret key fails the check (as it must)"
 
-step "7. symbols"
+step "7. symbols and imports"
 $CC -O2 $FLAGS $HOOKS -c "$CRYPTO/Mldsa.c" -o "$WORK/build/Mldsa-test.o"
 "$HERE/../check-mldsa-symbols.sh" --object "$WORK/build/Mldsa.o"
 "$HERE/../check-mldsa-symbols.sh" --object "$WORK/build/Mldsa-test.o" --test-build
 # the check must fail for a test build that is given as a Release build
 if "$HERE/../check-mldsa-symbols.sh" --object "$WORK/build/Mldsa-test.o" >/dev/null; then echo "FAILED: the symbol check accepted a test build"; exit 1; fi
+# The import list can fail: a copy of the engine with a second source of random bytes (a static function that
+# calls arc4random_buf: no new global symbol, one new import) must fail the check.
+{ cat "$CRYPTO/Mldsa.c"; printf '\n#include <stdlib.h>\n__attribute__((used)) static void xaman_mldsa_script_test(uint8_t *out) { arc4random_buf(out, 32); }\n'; } > "$WORK/build/scratch/MldsaSecondRandom.c"
+$CC -O2 $FLAGS -c "$WORK/build/scratch/MldsaSecondRandom.c" -o "$WORK/build/MldsaSecondRandom.o"
+if "$HERE/../check-mldsa-symbols.sh" --object "$WORK/build/MldsaSecondRandom.o" > "$WORK/build/second-random.txt"; then echo "FAILED: the import check accepted a second source of random bytes"; exit 1; fi
+grep "IMPORT THAT IS NOT ON THE LIST" "$WORK/build/second-random.txt"
 "$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/kat-app"
 "$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/kat" --test-build
 if "$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/kat" >/dev/null; then echo "FAILED: the binary check accepted a test build"; exit 1; fi
-# a binary without readable symbols must not pass as checked
-strip -x -o "$WORK/build/kat-app-stripped" "$WORK/build/kat-app" 2>/dev/null || cp "$WORK/build/kat-app" "$WORK/build/kat-app-stripped"
+# A file without readable symbols must not pass as checked (exit 2), and --stripped says that no symbol was
+# checked.
 printf 'not a binary, but with the text mldsa-native v2.1.0 (C)\n' > "$WORK/build/not-a-binary"
-if "$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/not-a-binary" >/dev/null; then echo "FAILED: the binary check passed a file without symbols"; exit 1; fi
-echo "the checks refuse a test build that is given as a Release build, and a file whose symbols cannot be read"
+STATUS=0; "$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/not-a-binary" >/dev/null || STATUS=$?
+[ "$STATUS" -eq 2 ] || { echo "FAILED: a file without symbols gave exit $STATUS, not 2"; exit 1; }
+"$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/not-a-binary" --stripped
+echo "the checks refuse: a test build given as a Release build, a second source of random bytes, a file whose symbols cannot be read"
 
 step "8. times on this machine"
 "$WORK/build/stack" time 300

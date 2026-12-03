@@ -28,8 +28,8 @@
 #define MLD_CONFIG_NO_RANDOMIZED_API
 
 // Not set, on purpose:
-// - MLD_CONFIG_USE_NATIVE_BACKEND_ARITH / _FIPS202: the portable C code is used on every CPU, so that iOS and
-//   Android (arm64, 32-bit ARM, x86, x86_64) run the same code.
+// - MLD_CONFIG_USE_NATIVE_BACKEND_ARITH / _FIPS202: the portable C code is used on every CPU, so that every
+//   platform and ABI runs the same code.
 // - MLD_CONFIG_NO_ASM: the value barriers and the zeroization of the library use inline assembly (clang).
 // - MLD_CONFIG_CUSTOM_ALLOC_FREE: the working buffers are on the stack; Mldsa.c clears the stack after a call.
 // - MLD_CONFIG_KEYGEN_PCT: Mldsa.c verifies every signature before it returns it.

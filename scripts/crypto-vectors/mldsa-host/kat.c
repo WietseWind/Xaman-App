@@ -215,7 +215,7 @@ static void random_source_checks(void) {
 
 int main(int argc, char **argv) {
   if (argc != 3) {
-    fprintf(stderr, "usage: kat <host cases file> <least number of cases>\n");
+    fprintf(stderr, "usage: kat <host cases file> <expected number of cases>\n");
     return 2;
   }
   FILE *file = fopen(argv[1], "r");

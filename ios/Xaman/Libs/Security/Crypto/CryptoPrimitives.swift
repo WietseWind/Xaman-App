@@ -1478,7 +1478,7 @@ final class SecretBytes {
 }
 
 /// mldsaPublicKey, mldsaSign, mldsaVerify: the engine of Mldsa.c (the vendored mldsa-native library, portable C),
-/// the same code as on Android. Parameter sets 44, 65 and 87; plain ML-DSA, HashML-DSA (the caller gives the
+/// with no platform code (iOS in this change; Android follows). Parameter sets 44, 65 and 87; plain ML-DSA, HashML-DSA (the caller gives the
 /// digest) and external mu; deterministic or hedged. The engine checks every limit again, makes the random
 /// bytes of a hedged signature itself and verifies each new signature before it returns it.
 /// CryptoKit (PostQuantum above) stays the engine of `sign` / `verify` with mldsa65 / mldsa87 on iOS 26.
@@ -1536,7 +1536,7 @@ enum Mldsa {
     return (UInt32(XAMAN_MLDSA_KEY_EXPANDED), try input.secret("secretKey", sizes.secretKeyBytes))
   }
 
-  /// What is signed: the mode, the pre-hash number, the context and the data. The same rules as on Android.
+  /// What is signed: the mode, the pre-hash number, the context and the data.
   private struct Message {
     var mode = UInt32(XAMAN_MLDSA_MODE_PURE)
     var preHash: UInt32 = 0

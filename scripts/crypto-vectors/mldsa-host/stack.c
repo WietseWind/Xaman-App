@@ -2,6 +2,10 @@
 //
 //   stack depth            (built with -DXAMAN_MLDSA_STACK_SCRUB_BYTES=64: the engine without its stack scrub)
 //       Prints the deepest stack use of each operation and set, and "max-depth <bytes>".
+//       Also the test of the wipes of the engine and of the library: without the scrub nothing clears the
+//       stack after them, so a buffer with the seed or the secret key that is not wiped stays there. The mode
+//       FAILS when it finds bytes of them (run.sh builds a copy of the engine without one wipe to prove that
+//       this check can fail).
 //   stack residue <max-depth>   (built as the app builds the engine)
 //       Fails when the scrub of the engine does not cover <max-depth> + 16 KiB, or when a copy of the seed or
 //       of the secret part of the expanded key is on the stack after a call.
@@ -195,6 +199,10 @@ int main(int argc, char **argv) {
     printf("runs: %ld; 8-byte windows of the seed left on the stack: %ld; of the secret key: %ld\n", runs, leftSeed, leftKey);
     if (!residue) {
       printf("max-depth %zu\n", deepest);
+      if (leftSeed != 0 || leftKey != 0) {
+        printf("FAILED: secret bytes are on the stack after a call without the scrub: a wipe is missing\n");
+        return 1;
+      }
       return 0;
     }
     printf("scrub of the engine: %zu bytes; deepest stack use without the scrub: %zu bytes; margin: %zu bytes\n", scrub, engineDepth,

@@ -16,6 +16,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
+import { MLDSA_PARAMETER_NAMES } from '../cryptoPrimitives';
+
 const ROOT = path.join(__dirname, '..', '..', '..', '..');
 const CRYPTO_DIR = path.join(ROOT, 'ios', 'Xaman', 'Libs', 'Security', 'Crypto');
 const read = (...parts: string[]) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
@@ -228,8 +230,29 @@ describe('ML-DSA engine: no test function in a shipped build', () => {
         expect(text).not.toMatch(/ForTests/);
         // no method of the React Native module is a test function
         expect(read('ios', 'Xaman', 'Libs', 'Security', 'Crypto', 'Crypto.m')).not.toMatch(/ForTests|rnd/);
-        // the three functions refuse a parameter name that the build does not know
+        // the three functions refuse a parameter name that the build does not know; no other function of the
+        // module has that check (the functions of the other engines keep every name that their JS sends)
         expect(text.match(/try input\.allow\((keyNames|signNames|verifyNames)\)/g)).toHaveLength(3);
+        expect(source.match(/\.allow\(/g)).toHaveLength(3);
+        // the names of the native check are the names of the JS check
+        const set = (name: string) => {
+            const match = new RegExp(`private static let ${name}: Set<String> = \\[([^\\]]*)\\]`).exec(source);
+            return match ? [...match[1].matchAll(/"([A-Za-z]+)"/g)].map((item) => item[1]) : [];
+        };
+        const keyNames = set('keyNames');
+        const messageNames = set('messageNames');
+        expect(keyNames.length).toBe(4);
+        expect(messageNames.length).toBe(4);
+        expect(source).toContain('private static let signNames = keyNames.union(messageNames).union(["deterministic"])');
+        expect(source).toContain(
+            'private static let verifyNames = messageNames.union(["encoding", "parameterSet", "publicKey", "signature"])',
+        );
+        const sorted = (list: string[]) => [...list].sort();
+        expect(sorted(MLDSA_PARAMETER_NAMES.mldsaPublicKey)).toEqual(sorted(keyNames));
+        expect(sorted(MLDSA_PARAMETER_NAMES.mldsaSign)).toEqual(sorted([...keyNames, ...messageNames, 'deterministic']));
+        expect(sorted(MLDSA_PARAMETER_NAMES.mldsaVerify)).toEqual(
+            sorted([...messageNames, 'encoding', 'parameterSet', 'publicKey', 'signature']),
+        );
         // the engine file keeps its per-file flags: -O2 in every configuration (the stack scrub is sized for it)
         expect(read('ios', 'Xaman.xcodeproj', 'project.pbxproj')).toMatch(/Mldsa\.c in Sources \*\/ = \{[^}]*COMPILER_FLAGS = "-O2 -iquote /);
     });
