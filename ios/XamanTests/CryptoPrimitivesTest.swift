@@ -1007,7 +1007,7 @@ extension CryptoPrimitivesTest {
       : URL(fileURLWithPath: target).deletingLastPathComponent()
   }
 
-  private func sha256Hex(_ hex: String) throws -> String {
+  private func sha256OfHex(_ hex: String) throws -> String {
     return CryptoPrimitives.hex(Data(SHA256.hash(data: try Crypto.HexToData(hexString: hex))))
   }
 
@@ -1070,7 +1070,7 @@ extension CryptoPrimitivesTest {
             check["publicKey"] = try perform("mldsaPublicKey", keyParams)
             check["signature"] = hedged
             let verified = try perform("mldsaVerify", check) as? Bool
-            if (try sha256Hex(hedged)) == entry["rh"] as? String || verified != true {
+            if (try sha256OfHex(hedged)) == entry["rh"] as? String || verified != true {
               problems.append("\(name): the hedged signature of the app function is not correct")
             }
             hedgedVerified += 1
@@ -1105,13 +1105,13 @@ extension CryptoPrimitivesTest {
             problems.append("\(name): expected a result, got \(outcomes[name]!)")
           } else if let expected = entry["r"], canonical(expected) != canonical(result!) {
             problems.append("\(name): wrong result")
-          } else if !verifiedOnly, let expectedHash = entry["rh"] as? String, try sha256Hex(result as! String) != expectedHash {
+          } else if !verifiedOnly, let expectedHash = entry["rh"] as? String, try sha256OfHex(result as! String) != expectedHash {
             problems.append("\(name): wrong signature")
           }
           // the key pair of the file that every build can use: the expanded key gives the same public key
           if let secretKey = entry["sk"] as? String {
             let fromSecretKey = try perform("mldsaPublicKey", ["parameterSet": params["parameterSet"]!, "secretKey": secretKey]) as? String
-            let secretKeyHash = try sha256Hex(secretKey)
+            let secretKeyHash = try sha256OfHex(secretKey)
             if fromSecretKey != (result as? String) || secretKeyHash != entry["skh"] as? String {
               problems.append("\(name): the expanded secret key of the file is not the key of the seed")
             }
@@ -1121,7 +1121,7 @@ extension CryptoPrimitivesTest {
           if let expectedHash = entry["skh"] as? String, let seed = params["seed"] as? String {
             let secretKey = Mldsa.secretKeyForTests(parameterSet: UInt32(params["parameterSet"] as! Int), seed: try Crypto.HexToData(hexString: seed))
             secretKeys += 1
-            let secretKeyHash = try secretKey.map { try sha256Hex($0) }
+            let secretKeyHash = try secretKey.map { try sha256OfHex($0) }
             if secretKeyHash != expectedHash {
               problems.append("\(name): wrong expanded secret key")
             } else {
