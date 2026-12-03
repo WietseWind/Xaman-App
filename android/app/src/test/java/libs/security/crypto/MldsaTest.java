@@ -7,6 +7,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import org.junit.Assume;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
@@ -37,6 +39,31 @@ import java.util.TreeMap;
  * the directory of $XAMAN_CRYPTO_OUTCOMES).
  */
 public class MldsaTest {
+    private static final String MLDSA_MISSING = "ML-DSA HOST LIBRARY MISSING: libxamancrypto for this machine was not "
+            + "built (scripts/crypto-vectors/build-uov-host-library.sh needs a C compiler and the JNI headers of the "
+            + "JDK). The ML-DSA unit tests are SKIPPED. Set XAMAN_UOV_HOST_REQUIRED=1 to make this a failure.";
+
+    /**
+     * Every test of this class runs the engine: without the library for this machine each one is skipped (JUnit
+     * assumption) with one clear line, or fails when XAMAN_UOV_HOST_REQUIRED is 1 (the CI run). The same rule as
+     * the UOV tests (CryptoPrimitivesTest).
+     */
+    @Before
+    public void requireEngine() {
+        boolean loaded;
+        try {
+            Uov.load();
+            loaded = true;
+        } catch (UnsatisfiedLinkError error) {
+            if ("1".equals(System.getenv("XAMAN_UOV_HOST_REQUIRED"))) {
+                fail(MLDSA_MISSING + " (" + error.getMessage() + ")");
+            }
+            System.out.println(MLDSA_MISSING);
+            loaded = false;
+        }
+        Assume.assumeTrue(MLDSA_MISSING, loaded);
+    }
+
     // {set, public key bytes, secret key bytes, signature bytes}
     private static final int[][] SETS = {{44, 1312, 2560, 2420}, {65, 1952, 4032, 3309}, {87, 2592, 4896, 4627}};
 

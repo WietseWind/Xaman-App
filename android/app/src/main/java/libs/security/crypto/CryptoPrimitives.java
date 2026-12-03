@@ -177,7 +177,10 @@ public final class CryptoPrimitives {
 
     /* Capabilities ==================================================================== */
 
-    /** What this build can do. ML-KEM and ML-DSA have no implementation on Android. */
+    /**
+     * What this build can do. ML-KEM has no implementation on Android. This call loads libxamancrypto.so (it asks
+     * the ML-DSA engine for its name): the library has no load-time code, so the load only maps the file.
+     */
     public static Map<String, Object> capabilities(int osApiLevel, String osVersion) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("version", 1);

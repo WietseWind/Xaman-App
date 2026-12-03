@@ -103,7 +103,8 @@ public class CryptoModule extends ReactContextBaseJavaModule {
 
     /* Crypto primitives (docs/crypto-module.md) ================================================= */
     // Nothing below runs until JS calls one of these methods. The work is in CryptoPrimitives (Java; the UOV
-    // engine and SHAKE are C code in libxamancrypto, loaded at the first call of one of them).
+    // engine, the ML-DSA engine and SHAKE are C code in libxamancrypto, loaded at the first call of one of them
+    // or of getCapabilities, which asks the ML-DSA engine for its name).
 
     // Two threads of this module, so that no call does its work on the thread that all native modules share:
     // one for the key derivation and UOV functions (they can take seconds) and the ML-DSA engine, one for all

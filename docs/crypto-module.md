@@ -490,7 +490,8 @@ through the Android Gradle plugin, NDK 28, for the 4 ABIs of the app; the CMake 
 (`scripts/crypto-vectors/build-uov-host-library.sh`, made by the Gradle task `buildUovHostLibrary` before every
 unit test task of the app module: it needs a C compiler and the JNI headers of the JDK, and it puts its folder in
 front of `java.library.path` of the tests; on a machine without them the UOV tests skip with the line "UOV HOST
-LIBRARY MISSING" and all other unit tests run, and with `XAMAN_UOV_HOST_REQUIRED=1`, which the CI workflow sets,
+LIBRARY MISSING", the ML-DSA tests skip with the line "ML-DSA HOST LIBRARY MISSING" and all other unit tests run,
+and with `XAMAN_UOV_HOST_REQUIRED=1`, which the CI workflow sets,
 they fail), and the library must be linked for 16 KB pages (it is: the default of
 NDK 28, and the option is stated in the CMake file). The JVM tests run the host library, not the libraries of the
 APK: those are run by a Release app on an emulator (the pull request of this engine has the runs).
@@ -590,6 +591,14 @@ native method gets it, and the native code then sees the same as for `undefined`
 methods of the three functions directly: use `CryptoPrimitives.mldsa...`. Only the three ML-DSA functions have
 the name check; every other function of the module keeps each name that its JS sends.
 
+### Differences between iOS and Android
+
+The two platforms give the same result and the same `code` for the same call. Three facts are different:
+`error.native.osStatus` (the result value of the engine for an `OPERATION_FAILED`) is there on iOS only; the
+length of an encoded value is counted in UTF-8 bytes on iOS and in UTF-16 units on Android, so for text that is
+not ASCII the message of the `INVALID_INPUT` can be different (the code is the same); and an Android build
+without the native library answers `NOT_SUPPORTED` before it checks the parameter names.
+
 ### How it is built
 
 - **One engine for both platforms:** `ios/Xaman/Libs/Security/Crypto/Mldsa.c` + `Mldsa.h`. It compiles the
@@ -601,7 +610,9 @@ the name check; every other function of the module keeps each name that its JS s
 - **Android: in the native library of the app module, not a Java engine.** `Mldsa.c` and its JNI layer
   (`xaman_mldsa_jni.c`, for `libs.security.crypto.Mldsa`) are two more source files of `libxamancrypto.so`,
   the library of the UOV engine (`android/app/src/main/cpp/CMakeLists.txt`): no second library and no new
-  build step. The library is loaded at the first call of an engine (`Uov.load`). With the two engines it is
+  build step. The library is loaded at the first call of an engine or of `getCapabilities` (`Uov.load`): the
+  capabilities ask the ML-DSA engine for its name, so on Android `getCapabilities` is not pure Java from this
+  engine on. The library has no load-time code. With the two engines it is
   178 KiB for arm64-v8a and 136 KiB for armeabi-v7a (the ML-DSA part is about 128 KiB / 94 KiB), has LOAD
   segments with 16 KiB alignment, needs only libc, libm and libdl, and exports only its 12 JNI functions. The
   JVM unit tests run the same sources as a library for the build machine (the Gradle task
