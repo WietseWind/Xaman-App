@@ -439,8 +439,8 @@ tasks.register('buildUovHostLibrary', Exec) {
     ignoreExitValue true
     doLast {
         if (executionResult.get().exitValue != 0) {
-            logger.warn('UOV HOST LIBRARY NOT BUILT (no C compiler or no JNI headers?): the UOV unit tests will skip, '
-                    + 'or fail with XAMAN_UOV_HOST_REQUIRED=1. All other unit tests run.')
+            logger.warn('UOV HOST LIBRARY NOT BUILT (no C compiler or no JNI headers?): the UOV and ML-DSA unit tests '
+                    + 'will skip, or fail with XAMAN_UOV_HOST_REQUIRED=1. All other unit tests run.')
             // no old library of an earlier build must be loaded in its place
             delete fileTree(uovHostLibraryDir)
         }
