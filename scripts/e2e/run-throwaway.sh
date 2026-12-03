@@ -510,6 +510,15 @@ failed_count() {
     { grep -o ':[0-9][0-9]*' "$1/rerun.txt" || true; } | wc -l | tr -d ' '
 }
 
+# More than one scenario failed: the first of them can be the cause of the ones after it (a later
+# scenario signs with the passphrase that an earlier one did not set). Said in the outcome, so that one
+# fault is not counted as several; the error.txt of each later failure names the first one.
+one_story_note() {
+    [ "${1:-0}" -gt 1 ] || return 0
+    echo "  (the suite is one story: the first of these can be the cause of the ones after it;"
+    echo "   look at the first one first, the error.txt of each later failure names it)"
+}
+
 # The feature files of this run, in order, up to and including the last one with a failed scenario.
 # The suite is one story: a feature needs the state the features before it left behind.
 story_until_last_failure() {
@@ -597,6 +606,7 @@ fi
         echo
         echo "failed every attempt in the first run:"
         sed 's/^/  /' "$ART/rerun.txt"
+        one_story_note "$FAILED"
         echo
     fi
     if [ -f "$ART/rerun/summary.txt" ]; then
@@ -609,6 +619,7 @@ fi
         if [ -s "$ART/rerun/rerun.txt" ]; then
             echo "failed every attempt in the rerun:"
             sed 's/^/  /' "$ART/rerun/rerun.txt"
+            one_story_note "$(failed_count "$ART/rerun")"
             echo
         fi
     fi
