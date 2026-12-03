@@ -33,6 +33,9 @@ final class CryptoPrimitives: NSObject {
   static let gcmIvMax = 64
   static let gcmTagBytes = 16
   static let kdfMaxOutput = 1024
+  // The salt (pbkdf2, scrypt) or the info (hkdf) is hashed again for each block of output. The bytes of it
+  // that one call hashes in total: output blocks x length of the salt / info. 64 MiB.
+  static let kdfMaxHashedBytes = 64 * 1024 * 1024
   static let pbkdf2MaxIterations = 10_000_000
   // the total work of one call: iterations x output blocks (a block = one hash length of output)
   static let pbkdf2MaxWork = 10_000_000
@@ -147,6 +150,7 @@ final class CryptoPrimitives: NSObject {
         "gcmIvMinBytes": gcmIvMin,
         "gcmIvMaxBytes": gcmIvMax,
         "kdfMaxOutputBytes": kdfMaxOutput,
+        "kdfMaxHashedBytes": kdfMaxHashedBytes,
         "pbkdf2MaxIterations": pbkdf2MaxIterations,
         "pbkdf2MaxWork": pbkdf2MaxWork,
         "scryptMaxMemoryBytes": scryptMaxMemory,
@@ -494,8 +498,13 @@ final class CryptoPrimitives: NSObject {
     let iterations = try input.integer("iterations", 1, pbkdf2MaxIterations)
     let length = try input.integer("length", 1, kdfMaxOutput)
     let hashLength = hash == "sha256" ? 32 : 64
-    guard iterations * ((length + hashLength - 1) / hashLength) <= pbkdf2MaxWork else {
+    let blocks = (length + hashLength - 1) / hashLength
+    guard iterations * blocks <= pbkdf2MaxWork else {
       throw Failure(invalidInput, "iterations, length: more work than the limit")
+    }
+    // each block of output hashes the whole salt once
+    guard blocks * salt.count <= kdfMaxHashedBytes else {
+      throw Failure(invalidInput, "salt, length: more bytes to hash than the limit")
     }
     return input.out(try pbkdf2(hash, password: password, salt: salt, iterations: iterations, length: length))
   }
@@ -503,12 +512,16 @@ final class CryptoPrimitives: NSObject {
   static func pbkdf2(_ hash: String, password: Data, salt: Data, iterations: Int, length: Int) throws -> Data {
     var output = [UInt8](repeating: 0, count: length)
     let prf = CCPseudoRandomAlgorithm(hash == "sha256" ? kCCPRFHmacAlgSHA256 : kCCPRFHmacAlgSHA512)
+    // an empty Data has no base address: give CommonCrypto a pointer that is not NULL for a salt of 0 bytes
+    let empty: [UInt8] = [0]
     let status = password.withUnsafeBytes { passwordBytes in
       salt.withUnsafeBytes { saltBytes in
-        CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2),
-                             passwordBytes.bindMemory(to: Int8.self).baseAddress, password.count,
-                             saltBytes.bindMemory(to: UInt8.self).baseAddress, salt.count,
-                             prf, UInt32(iterations), &output, length)
+        empty.withUnsafeBufferPointer { emptyBytes in
+          CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2),
+                               passwordBytes.bindMemory(to: Int8.self).baseAddress, password.count,
+                               saltBytes.bindMemory(to: UInt8.self).baseAddress ?? emptyBytes.baseAddress, salt.count,
+                               prf, UInt32(iterations), &output, length)
+        }
       }
     }
     guard status == kCCSuccess else {
@@ -525,6 +538,10 @@ final class CryptoPrimitives: NSObject {
     let hashLength = hash == "sha256" ? 32 : 64
     // the limit of RFC 5869
     let length = try input.integer("length", 1, 255 * hashLength)
+    // each block of output hashes the whole info once
+    guard ((length + hashLength - 1) / hashLength) * info.count <= kdfMaxHashedBytes else {
+      throw Failure(invalidInput, "info, length: more bytes to hash than the limit")
+    }
     let key = SymmetricKey(data: ikm)
     let derived = hash == "sha256"
       ? HKDF<SHA256>.deriveKey(inputKeyMaterial: key, salt: salt, info: info, outputByteCount: length)
@@ -552,6 +569,10 @@ final class CryptoPrimitives: NSObject {
     }
     guard n * r * p <= scryptMaxWork else {
       throw Failure(invalidInput, "N, r, p: more work than the limit")
+    }
+    // the first step of scrypt is PBKDF2 with 128 x r x p bytes of output: 4 x r x p blocks, each hashes the salt
+    guard 4 * r * p * salt.count <= kdfMaxHashedBytes else {
+      throw Failure(invalidInput, "salt, r, p: more bytes to hash than the limit")
     }
     var output = [UInt8](repeating: 0, count: length)
     let status = password.withUnsafeBytes { passwordBytes in

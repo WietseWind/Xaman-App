@@ -167,7 +167,7 @@ When the native module does not have a function (a JS bundle on an older native 
   keyPair: [...], signature: [...], keyAgreement: ['x25519', 'p256', 'secp256k1'], kem: [...],
   deterministicSignature: [...],
   limits: { maxDataBytes: 8388608, gcmIvMinBytes: 12, gcmIvMaxBytes: 64, kdfMaxOutputBytes: 1024,
-            pbkdf2MaxIterations: 10000000, pbkdf2MaxWork: 10000000,
+            kdfMaxHashedBytes: 67108864, pbkdf2MaxIterations: 10000000, pbkdf2MaxWork: 10000000,
             scryptMaxMemoryBytes: 68157440, scryptMaxR: 64, scryptMaxP: 16, scryptMaxWork: 4194304,
             argon2MaxMemoryKiB: 65536, argon2MaxIterations: 64, argon2MaxParallelism: 16, argon2MaxWork: 1048576 },
 }
@@ -193,11 +193,18 @@ with `NOT_SUPPORTED`.
 | AES key | 32 bytes (AES-256 only) |
 | AES-GCM `iv` | 12 to 64 bytes; `tag` 16 bytes |
 | AES-CBC `iv` | 16 bytes |
-| `pbkdf2` | `iterations` 1 to 10,000,000; `length` 1 to 1024; total work: `iterations` × output blocks at most 10,000,000 (`pbkdf2MaxWork`; a block is 32 bytes of output for SHA-256, 64 for SHA-512) |
-| `hkdf` | `length` 1 to 255 × hash length (RFC 5869) |
-| `scrypt` | `N` a power of 2; with `r = 1`, `N` below 65536 (RFC 7914: `N` is less than 2^(128 × r / 8)); `r` 1 to 64 (`scryptMaxR`); `p` 1 to 16 (`scryptMaxP`); memory: the three buffers of the algorithm together, `128 × r × N + 128 × r × p + 256 × r` bytes, at most 65 MiB (`scryptMaxMemoryBytes`); total work: `N × r × p` at most 4,194,304 (`scryptMaxWork`); `length` 1 to 1024 |
+| `pbkdf2` | `iterations` 1 to 10,000,000; `length` 1 to 1024; total work: `iterations` × output blocks at most 10,000,000 (`pbkdf2MaxWork`; a block is 32 bytes of output for SHA-256, 64 for SHA-512); salt bytes hashed: output blocks × salt length at most 64 MiB (`kdfMaxHashedBytes`) |
+| `hkdf` | `length` 1 to 255 × hash length (RFC 5869); info bytes hashed: output blocks × info length at most 64 MiB (`kdfMaxHashedBytes`) |
+| `scrypt` | `N` a power of 2; with `r = 1`, `N` below 65536 (RFC 7914: `N` is less than 2^(128 × r / 8)); `r` 1 to 64 (`scryptMaxR`); `p` 1 to 16 (`scryptMaxP`); memory: the three buffers of the algorithm together, `128 × r × N + 128 × r × p + 256 × r` bytes, at most 65 MiB (`scryptMaxMemoryBytes`); total work: `N × r × p` at most 4,194,304 (`scryptMaxWork`); salt bytes hashed: 4 × `r` × `p` × salt length at most 64 MiB (`kdfMaxHashedBytes`); `length` 1 to 1024 |
 | `argon2id` | `memoryKiB` from 8 × `parallelism` to 65536 (64 MiB); `iterations` 1 to 64; `parallelism` 1 to 16; total work: `iterations × memoryKiB` at most 1,048,576 (`argon2MaxWork`: 16 passes at 64 MiB); `salt` 8 bytes or more; `length` 4 to 1024 |
 | ML-DSA `context` | 255 bytes |
+
+The salt and the info also cost work: PBKDF2 hashes the whole salt once for each block of output, scrypt does the
+same for 4 × `r` × `p` blocks (its first step is a PBKDF2 with 128 × `r` × `p` bytes of output), and HKDF hashes
+the whole `info` once for each block. A salt or info can be 8 MiB, so the bytes of it that one call hashes are
+limited: output blocks × length of the salt / info at most 64 MiB (`kdfMaxHashedBytes`). A salt of 16 to 64 bytes
+is 5 orders of magnitude below this limit with every parameter set; the largest salt for the largest scrypt setting
+(`r = 64, p = 16`) is 16 KiB, for `r = 8, p = 1` it is 2 MiB.
 
 A call above a limit rejects with `INVALID_INPUT` before any work starts. The work limits are there because a key
 derivation call cannot be cancelled and the calls run one at a time: the largest PBKDF2 call is 10,000,000 HMAC
@@ -207,7 +214,7 @@ passes over 64 MiB.
 scrypt: `N = 16384, r = 8` uses 16 MiB; `N = 65536, r = 8` uses 64 MiB for its largest buffer and is the largest
 common setting (the limit is 65 MiB so that it fits with the two small buffers). `r` is limited to 64 on both
 platforms: BouncyCastle (Android) fails for `r` above 512, the parameter sets in use have `r` of 8 to 32, and with
-this limit the two small buffers are at most 147 KiB.
+this limit the two small buffers are at most 147,456 bytes (144 KiB).
 
 Android heap: the buffers of scrypt and Argon2id are Java arrays. The app does not ask for a large heap
 (`largeHeap` is not in the manifest), so on a device whose heap limit for an app is below the memory of a call,
@@ -253,8 +260,10 @@ and the two small headers that were written for the app.
 The vendored C code is one compilation unit (`Kdf.c`). Its global functions have short, common names
 (`initialize`, `blake2b`, `argon2id_ctx`, ...), and the pods of the app are static libraries, so `KdfSymbols.h`
 gives each of them the prefix `xaman_kdf_` (a `#define` before the vendored files are included; the files are not
-changed). `scripts/crypto-vectors/check-kdf-symbols.sh <binary>` and the XCTest `testVendoredCodeHasPrefixedSymbols`
-check that the app binary has none of the plain names.
+changed). `scripts/crypto-vectors/check-kdf-symbols.sh` and the XCTest `testVendoredCodeHasPrefixedSymbols` check the
+result: with `--object <Kdf.o>` every global symbol of the object must have the prefix or be one of the two entry
+functions (a new global function of a vendor update fails the check); for an app binary none of the plain names
+can be a global symbol. The script fails when it could not read the file or found no prefixed symbol.
 
 Licence notices: the scrypt code is BSD 2-clause and the Argon2 code is CC0 1.0 / Apache 2.0. The BSD licence asks
 for its copyright notice in what is given with the binary; the notices are in `vendor/scrypt/COPYRIGHT` and
@@ -267,7 +276,7 @@ verification has no secret value, and the answer is then the same on every Andro
 
 | Test | Where | What |
 |---|---|---|
-| Known-answer vectors | `scripts/crypto-vectors/` ([README](../scripts/crypto-vectors/README.md)) | 4,033 cases from Wycheproof, the RFCs, NIST documents and the Argon2 reference implementation |
+| Known-answer vectors | `scripts/crypto-vectors/` ([README](../scripts/crypto-vectors/README.md)) | 4,050 cases from Wycheproof, the RFCs, NIST documents and the Argon2 reference implementation |
 | iOS | `ios/XamanTests/CryptoPrimitivesTest.swift` | The vectors, round trips with new keys, refusals, error facts, capabilities, signature forms |
 | Android (JVM) | `android/app/src/test/java/libs/security/crypto/CryptoPrimitivesTest.java` | The same |
 | Vector files against Node | `src/common/libs/__tests__/cryptoVectors.test.ts` | The expected values agree with OpenSSL |

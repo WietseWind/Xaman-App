@@ -326,6 +326,25 @@ add(groups, 'RFC 4231', 'hmac', {}, [
     { id: 'rfc4231-2-sha512', p: { hash: 'sha512', key: utf8('Jefe'), data: utf8('what do ya want for nothing?') }, x: 'valid', r: '164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737' },
 ]);
 
+// HKDF (RFC 5869) with HMAC of Node: crypto.hkdfSync does not take an info above 1024 bytes
+const plainHkdf = (hash, ikm, salt, info, length) => {
+    const hashLength = hash === 'sha256' ? 32 : 64;
+    const prk = crypto.createHmac(hash, salt.length ? salt : Buffer.alloc(hashLength)).update(ikm).digest();
+    const blocks = [];
+    let previous = Buffer.alloc(0);
+    for (let i = 1; blocks.length * hashLength < length; i++) {
+        previous = crypto.createHmac(hash, prk).update(previous).update(info).update(Buffer.from([i])).digest();
+        blocks.push(previous);
+    }
+    return Buffer.concat(blocks).subarray(0, length).toString('hex');
+};
+if (plainHkdf('sha256', Buffer.from('0b'.repeat(22), 'hex'), Buffer.from('000102030405060708090a0b0c', 'hex'), Buffer.from('f0f1f2f3f4f5f6f7f8f9', 'hex'), 42) !== '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865') {
+    throw new Error('plainHkdf does not give RFC 5869 test case 1');
+}
+add(groups, 'the limits of the module', 'hkdf', { hash: 'sha256' }, [
+    { id: 'hkdf-info-hashed-at-limit', p: { ikm: rep('0b', 22), info: rep('a5', 263172), length: 8160 }, x: 'valid', r: plainHkdf('sha256', Buffer.alloc(22, 0x0b), Buffer.alloc(0), Buffer.alloc(263172, 0xa5), 8160), n: '255 blocks x info length = 67,108,860 bytes: inside the 64 MiB of the module' },
+    { id: 'hkdf-info-hashed-over-limit', p: { ikm: rep('0b', 22), info: rep('a5', 263173), length: 8160 }, x: 'invalid', n: '255 blocks x info length above 64 MiB' },
+]);
 add(groups, 'RFC 5869', 'hkdf', { hash: 'sha256' }, [
     { id: 'rfc5869-a1', p: { ikm: rep('0b', 22), salt: '000102030405060708090a0b0c', info: 'f0f1f2f3f4f5f6f7f8f9', length: 42 }, x: 'valid', r: '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865' },
     { id: 'rfc5869-a3', p: { ikm: rep('0b', 22), salt: '', info: '', length: 42 }, x: 'valid', r: '8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8' },
@@ -360,6 +379,16 @@ add(groups, 'RFC 7914 section 12', 'scrypt', {}, [
     { id: 'scrypt-memory-over-limit-r-9', p: { password: utf8('pass'), salt: utf8('salt'), N: 65536, r: 9, p: 1, length: 32 }, x: 'invalid', n: '72 MiB: above the memory limit of the module' },
     { id: 'scrypt-memory-over-limit-r-64', p: { password: utf8('pass'), salt: utf8('salt'), N: 16384, r: 64, p: 1, length: 32 }, x: 'invalid', n: '128 MiB: above the memory limit of the module' },
     { id: 'scrypt-empty-salt', p: { password: utf8('pass'), salt: '', N: 16, r: 8, p: 1, length: 64 }, x: 'valid', r: nodeScrypt('pass', '', 16, 8, 1, 64) },
+    // the edges of the limits of the module, with the values of Node
+    { id: 'scrypt-n-2', p: { password: utf8('pass'), salt: utf8('salt'), N: 2, r: 8, p: 1, length: 32 }, x: 'valid', r: nodeScrypt('pass', 'salt', 2, 8, 1, 32) },
+    { id: 'scrypt-n-262144-r-2', p: { password: utf8('pass'), salt: utf8('salt'), N: 262144, r: 2, p: 1, length: 32 }, x: 'valid', r: nodeScrypt('pass', 'salt', 262144, 2, 1, 32), n: 'the largest N of the module' },
+    { id: 'scrypt-65536-8-8', p: { password: utf8('pass'), salt: utf8('salt'), N: 65536, r: 8, p: 8, length: 32 }, x: 'valid', r: nodeScrypt('pass', 'salt', 65536, 8, 8, 32), n: 'at the memory limit and at the work limit' },
+    { id: 'scrypt-8192-64-8', p: { password: utf8('pass'), salt: utf8('salt'), N: 8192, r: 64, p: 8, length: 32 }, x: 'valid', r: nodeScrypt('pass', 'salt', 8192, 64, 8, 32), n: 'the largest memory that the module accepts (67,190,784 bytes)' },
+    { id: 'scrypt-length-1', p: { password: utf8('pass'), salt: utf8('salt'), N: 16, r: 8, p: 1, length: 1 }, x: 'valid', r: nodeScrypt('pass', 'salt', 16, 8, 1, 1) },
+    { id: 'scrypt-length-1024', p: { password: utf8('pass'), salt: utf8('salt'), N: 16, r: 8, p: 1, length: 1024 }, x: 'valid', r: nodeScrypt('pass', 'salt', 16, 8, 1, 1024) },
+    { id: 'scrypt-password-65-bytes', p: { password: utf8('p'.repeat(65)), salt: utf8('salt'), N: 16, r: 8, p: 1, length: 32 }, x: 'valid', r: nodeScrypt('p'.repeat(65), 'salt', 16, 8, 1, 32), n: 'a password above the block size of SHA-256' },
+    { id: 'scrypt-salt-hashed-at-limit', p: { password: utf8('pass'), salt: rep('5a', 16384), N: 2, r: 64, p: 16, length: 32 }, x: 'valid', r: crypto.scryptSync(Buffer.from('pass'), Buffer.alloc(16384, 0x5a), 32, { N: 2, r: 64, p: 16, maxmem: 256 * 1024 * 1024 }).toString('hex'), n: '4 x r x p x salt length = 64 MiB: the limit of the module for the salt bytes that are hashed' },
+    { id: 'scrypt-salt-hashed-over-limit', p: { password: utf8('pass'), salt: rep('5a', 16385), N: 2, r: 64, p: 16, length: 32 }, x: 'invalid', n: '4 x r x p x salt length above 64 MiB' },
     { id: 'scrypt-empty-password', p: { password: '', salt: '', N: 16, r: 1, p: 1, length: 64 }, x: 'invalid', n: 'RFC 7914 case 1 has an empty password: outside the limits of the module' },
 ]);
 
@@ -437,6 +466,29 @@ add(groups, 'RFC 7914 section 12', 'scrypt', {}, [
             .toString('hex');
         cases.push({ id: `node-t2-m256-p1-length-${length}`, p: { ...base, length }, x: 'valid', r: tag });
     }
+    // the edges of the parameters, with the values of Node 24
+    const node = (id, change, note) => {
+        const p = { ...base, ...change };
+        const tag = crypto
+            .argon2Sync('argon2id', {
+                message: Buffer.from(p.password, 'hex'),
+                nonce: Buffer.from(p.salt, 'hex'),
+                parallelism: p.parallelism,
+                tagLength: p.length,
+                memory: p.memoryKiB,
+                passes: p.iterations,
+                ...(p.secret ? { secret: Buffer.from(p.secret, 'hex') } : {}),
+                ...(p.associatedData ? { associatedData: Buffer.from(p.associatedData, 'hex') } : {}),
+            })
+            .toString('hex');
+        cases.push({ id, p, x: 'valid', r: tag, ...(note ? { n: note } : {}) });
+    };
+    node('node-parallelism-16-memory-128', { parallelism: 16, memoryKiB: 128 }, 'the largest parallelism, with the smallest memory for it (8 x parallelism)');
+    node('node-memory-not-a-multiple-of-4p', { parallelism: 3, memoryKiB: 37 }, 'the algorithm rounds the memory down to a multiple of 4 x parallelism');
+    node('node-iterations-64', { iterations: 64, memoryKiB: 64 }, 'the largest number of passes');
+    node('node-secret-only', { secret: rep('03', 8) });
+    node('node-associated-data-only', { associatedData: rep('04', 12) });
+    node('node-parallelism-4-length-128', { parallelism: 4, memoryKiB: 64, length: 128 });
     add(groups, 'RFC 9106 section 5.3 and the Argon2 reference implementation', 'argon2id', {}, cases);
 }
 
@@ -680,6 +732,16 @@ for (const set of ['65', '87']) {
         }
         add(pqGroups, `wycheproof mldsa_${set}_sign_seed_test`, 'getPublicKey', { algorithm }, publicCases);
         add(pqGroups, `wycheproof mldsa_${set}_sign_seed_test`, 'verify', { algorithm }, verifyCases);
+    }
+}
+
+// A key derivation case that the module refuses: the refusal is INVALID_INPUT (the test runners check it, so
+// that an exception of a library is not taken for the refusal of the module).
+for (const group of groups) {
+    if (['pbkdf2', 'hkdf', 'scrypt', 'argon2id'].includes(group.op)) {
+        for (const entry of group.cases) {
+            if (entry.x === 'invalid') entry.e = 'INVALID_INPUT';
+        }
     }
 }
 

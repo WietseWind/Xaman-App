@@ -48,6 +48,14 @@ public class CryptoPrimitivesTest {
         throw new IllegalStateException(relative + " not found above " + System.getProperty("user.dir"));
     }
 
+    private static String repeat(String text, int count) {
+        StringBuilder out = new StringBuilder(text.length() * count);
+        for (int i = 0; i < count; i++) {
+            out.append(text);
+        }
+        return out.toString();
+    }
+
     private static Map<String, Object> params(Object... pairs) {
         Map<String, Object> map = new HashMap<>();
         for (int i = 0; i < pairs.length; i += 2) {
@@ -149,6 +157,12 @@ public class CryptoPrimitivesTest {
                     case "invalid":
                         if (!failed) {
                             problems.add(name + ": expected a refusal, got a result");
+                        } else if (failure != null && CryptoPrimitives.OPERATION_FAILED.equals(failure.code)) {
+                            // a refusal is INVALID_INPUT, INVALID_KEY or DECRYPT_FAILED (or verify = false): never
+                            // a failure of the native code that the module did not see coming
+                            problems.add(name + ": refused with OPERATION_FAILED");
+                        } else if (entry.get("e") != null && (failure == null || !entry.get("e").equals(failure.code))) {
+                            problems.add(name + ": expected " + entry.get("e") + ", got " + outcome);
                         }
                         break;
                     case "either":
@@ -453,6 +467,19 @@ public class CryptoPrimitivesTest {
         assertEquals(in, failure("pbkdf2", "hash", "sha256", "password", "70", "salt", "00", "iterations", 312501.0, "length", 1024.0));
         assertEquals(2048, ((String) CryptoPrimitives.perform("pbkdf2", params("hash", "sha256", "password", "70", "salt", "00",
                 "iterations", 312500.0, "length", 1024.0))).length());
+        // the salt bytes that one call hashes: output blocks x salt length, at most 64 MiB (32 blocks x 2 MiB)
+        String salt2MiB = repeat("5a", 2 * 1024 * 1024);
+        String data8MiB = repeat("5a", 8 * 1024 * 1024);
+        assertEquals(2048, ((String) CryptoPrimitives.perform("pbkdf2", params("hash", "sha256", "password", "70", "salt", salt2MiB,
+                "iterations", 1.0, "length", 1024.0))).length());
+        assertEquals(in, failure("pbkdf2", "hash", "sha256", "password", "70", "salt", salt2MiB + "5a", "iterations", 1.0, "length", 1024.0));
+        assertEquals(in, failure("pbkdf2", "hash", "sha256", "password", "70", "salt", data8MiB, "iterations", 1.0, "length", 1024.0));
+        assertEquals(512, ((String) CryptoPrimitives.perform("pbkdf2", params("hash", "sha256", "password", "70", "salt", data8MiB,
+                "iterations", 1.0, "length", 256.0))).length());
+        // the same for the salt of scrypt (4 x r x p blocks) and the info of hkdf
+        assertEquals(in, failure("scrypt", "password", "70", "salt", data8MiB, "N", 2.0, "r", 64.0, "p", 16.0, "length", 32.0));
+        assertEquals(in, failure("hkdf", "hash", "sha256", "ikm", "00", "info", data8MiB, "length", 8160.0));
+        assertEquals(512, ((String) CryptoPrimitives.perform("hkdf", params("hash", "sha256", "ikm", "00", "info", data8MiB, "length", 256.0))).length());
         assertEquals(in, failure("hkdf", "hash", "sha256", "ikm", "", "length", 32.0));
         assertEquals(in, failure("hkdf", "hash", "sha256", "ikm", "00", "length", 0.0));
         assertEquals(in, failure("scrypt", "password", "70", "salt", "00", "N", 3.0, "r", 8.0, "p", 1.0, "length", 32.0));
@@ -584,6 +611,7 @@ public class CryptoPrimitivesTest {
         }
         assertEquals(65536, limits.get("argon2MaxMemoryKiB"));
         assertEquals(10000000.0, limits.get("pbkdf2MaxWork"));
+        assertEquals(64.0 * 1024 * 1024, limits.get("kdfMaxHashedBytes"));
         assertEquals(16, limits.get("scryptMaxP"));
         assertEquals(64, limits.get("scryptMaxR"));
         assertEquals(65.0 * 1024 * 1024, limits.get("scryptMaxMemoryBytes"));

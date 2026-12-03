@@ -130,6 +130,7 @@
 		5E589A110000000000C5E003 /* Secp256k1.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Secp256k1.h; sourceTree = "<group>"; };
 		5E589A110000000000C5E004 /* Secp256k1.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Secp256k1.m; sourceTree = "<group>"; };
 		5E589A110000000000C5E008 /* Kdf.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Kdf.h; sourceTree = "<group>"; };
+		5E589A110000000000C5E00C /* KdfSymbols.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = KdfSymbols.h; sourceTree = "<group>"; };
 		5E589A110000000000C5E009 /* Kdf.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Kdf.c; sourceTree = "<group>"; };
 		5E589A110000000000C5E00B /* vendor */ = {isa = PBXFileReference; lastKnownFileType = folder; path = vendor; sourceTree = "<group>"; };
 		A248635C28229379004633C9 /* BiometricModule.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = BiometricModule.m; sourceTree = "<group>"; };
@@ -548,6 +549,7 @@
 				5E589A110000000000C5E003 /* Secp256k1.h */,
 				5E589A110000000000C5E004 /* Secp256k1.m */,
 				5E589A110000000000C5E008 /* Kdf.h */,
+				5E589A110000000000C5E00C /* KdfSymbols.h */,
 				5E589A110000000000C5E009 /* Kdf.c */,
 				5E589A110000000000C5E00B /* vendor */,
 			);

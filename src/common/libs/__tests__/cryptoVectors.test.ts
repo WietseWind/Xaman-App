@@ -85,8 +85,11 @@ const reference = (op: string, p: Record<string, any>): any => {
         }
         case 'pbkdf2':
             return crypto.pbkdf2Sync(hex(p.password), hex(p.salt), p.iterations, p.length, p.hash).toString('hex');
-        case 'hkdf':
+        case 'hkdf': {
+            // crypto.hkdfSync takes an info of at most 1024 bytes: the cases above that are not checked here
+            if ((p.info || '').length > 2048) return SKIP;
             return Buffer.from(crypto.hkdfSync(p.hash, hex(p.ikm), hex(p.salt || ''), hex(p.info || ''), p.length)).toString('hex');
+        }
         case 'scrypt':
             return crypto
                 .scryptSync(hex(p.password), hex(p.salt), p.length, { N: p.N, r: p.r, p: p.p, maxmem: 128 * 1024 * 1024 })

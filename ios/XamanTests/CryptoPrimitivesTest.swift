@@ -139,6 +139,12 @@ class CryptoPrimitivesTest: XCTestCase {
         case "invalid":
           if !failed {
             problems.append("\(name): expected a refusal, got a result")
+          } else if code == CryptoPrimitives.operationFailed {
+            // a refusal is INVALID_INPUT, INVALID_KEY or DECRYPT_FAILED (or verify = false): never a failure of
+            // the native code that the module did not see coming
+            problems.append("\(name): refused with OPERATION_FAILED")
+          } else if let wanted = entry["e"] as? String, code != wanted {
+            problems.append("\(name): expected \(wanted), got \(outcome)")
           }
         case "either":
           if !failed, !isVerify, let expected = expected, canonical(expected) != canonical(result!) {
@@ -409,6 +415,16 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["hash": "sha512", "iterations": 5_000_001, "length": 65]) { $1 }), input)
     XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["iterations": 312_501, "length": 1024]) { $1 }), input)
     XCTAssertNoThrow(try perform("pbkdf2", pbkdf2.merging(["iterations": 312_500, "length": 1024]) { $1 }))
+    // the salt bytes that one call hashes: output blocks x salt length, at most 64 MiB (32 blocks x 2 MiB)
+    let salt2MiB = String(repeating: "5a", count: 2 * 1024 * 1024)
+    XCTAssertNoThrow(try perform("pbkdf2", pbkdf2.merging(["salt": salt2MiB, "length": 1024]) { $1 }))
+    XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["salt": salt2MiB + "5a", "length": 1024]) { $1 }), input)
+    XCTAssertEqual(failure("pbkdf2", pbkdf2.merging(["salt": String(repeating: "5a", count: 8 * 1024 * 1024), "length": 1024]) { $1 }), input)
+    XCTAssertNoThrow(try perform("pbkdf2", pbkdf2.merging(["salt": String(repeating: "5a", count: 8 * 1024 * 1024), "length": 256]) { $1 }))
+    // the same for the salt of scrypt (4 x r x p blocks) and the info of hkdf
+    XCTAssertEqual(failure("scrypt", ["password": "70", "salt": String(repeating: "5a", count: 8 * 1024 * 1024), "N": 2, "r": 64, "p": 16, "length": 32]), input)
+    XCTAssertEqual(failure("hkdf", ["hash": "sha256", "ikm": "00", "info": String(repeating: "5a", count: 8 * 1024 * 1024), "length": 8160]), input)
+    XCTAssertNoThrow(try perform("hkdf", ["hash": "sha256", "ikm": "00", "info": String(repeating: "5a", count: 8 * 1024 * 1024), "length": 256]))
     XCTAssertEqual(failure("hkdf", ["hash": "sha256", "ikm": "", "length": 32]), input)
     XCTAssertEqual(failure("hkdf", ["hash": "sha256", "ikm": "00", "length": 0]), input)
     let scrypt: [String: Any] = ["password": "70", "salt": "00", "N": 16, "r": 8, "p": 1, "length": 32]
@@ -543,6 +559,7 @@ class CryptoPrimitivesTest: XCTestCase {
                    ["ed25519", "p256", "secp256k1"] + (postQuantum ? ["mldsa65", "mldsa87"] : []))
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["maxDataBytes"] as? Int, 8 * 1024 * 1024)
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["pbkdf2MaxWork"] as? Int, 10_000_000)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["kdfMaxHashedBytes"] as? Int, 64 * 1024 * 1024)
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxP"] as? Int, 16)
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxR"] as? Int, 64)
     XCTAssertEqual((capabilities["limits"] as? [String: Any])?["scryptMaxMemoryBytes"] as? Int, 65 * 1024 * 1024)
