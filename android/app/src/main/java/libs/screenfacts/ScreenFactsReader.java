@@ -46,6 +46,13 @@ public final class ScreenFactsReader {
          * public SDK.
          */
         boolean isPublicApi(Class<?> type, String name, Runnable lookUp);
+
+        /**
+         * The answer for the member that a look-up found (`member`: its full signature). `publicNow` is what
+         * `isPublicApi` said for that look-up. A member that was marked once stays marked, also when a later
+         * look-up reaches it by another name (`type` and `getType`) and the system does not tell it again.
+         */
+        boolean isPublicMember(String member, boolean publicNow);
     }
 
     /** A check that takes every member: for the JVM tests, where every class is one of the test. */
@@ -59,6 +66,11 @@ public final class ScreenFactsReader {
         public boolean isPublicApi(Class<?> type, String name, Runnable lookUp) {
             lookUp.run();
             return true;
+        }
+
+        @Override
+        public boolean isPublicMember(String member, boolean publicNow) {
+            return publicNow;
         }
     };
 
@@ -304,6 +316,11 @@ public final class ScreenFactsReader {
                     }
                 }
             });
+            if (found.field != null) {
+                publicApi = memberCheck.isPublicMember(found.field.toGenericString(), publicApi);
+            } else if (found.method != null) {
+                publicApi = memberCheck.isPublicMember(found.method.toGenericString(), publicApi);
+            }
             if (!publicApi) {
                 // nothing of the object was called
                 return refused(REASON_NOT_PUBLIC_API, null);

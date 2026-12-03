@@ -284,7 +284,18 @@ public class ScreenFactsReaderTest {
         public boolean isPublicApi(Class<?> type, String name, Runnable lookUp) {
             asked.add(type.getSimpleName() + "#" + name);
             lookUp.run();
-            return !marked.contains(name);
+            // as the system: a member is told once, not again for a second look-up a moment later
+            return !marked.remove(name);
+        }
+
+        final Set<String> markedMembers = new HashSet<>();
+
+        @Override
+        public boolean isPublicMember(String member, boolean publicNow) {
+            if (!publicNow) {
+                markedMembers.add(member);
+            }
+            return !markedMembers.contains(member);
         }
     }
 
@@ -543,9 +554,16 @@ public class ScreenFactsReaderTest {
         // a member that is not marked is read
         assertEquals("a title", checked.read(target, "title").get("value"));
         assertEquals(Arrays.asList("Target#rotation", "Target#count", "Target#broken", "Target#title"), check.asked);
+        // The system tells a member once: a second look-up of the same member, by its other name or by the same
+        // one, is not told again. The member stays refused, and is still not called.
+        for (String name : new String[]{"getRotation", "rotation", "getBroken", "broken", "count"}) {
+            assertRefused(checked.read(target, name), ScreenFactsReader.REASON_NOT_PUBLIC_API, name);
+        }
+        assertEquals(0, target.calls);
+        assertEquals("a title", checked.read(target, "title").get("value"));
+        check.asked.clear();
 
         // the check runs for the class that the caller names
-        check.asked.clear();
         assertEquals(4.0, checked.read(new HiddenShape(), Shape.class, "sides").get("value"));
         assertEquals(Collections.singletonList("Shape#sides"), check.asked);
 

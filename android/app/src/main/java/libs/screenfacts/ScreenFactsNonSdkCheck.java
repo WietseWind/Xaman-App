@@ -5,7 +5,9 @@ import android.os.StrictMode;
 import android.os.strictmode.NonSdkApiUsedViolation;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -17,11 +19,24 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * A member that the system tells this way is refused, and nothing of the object is called. The system does not
  * give a member of its block list to a look-up at all (the app targets API 36): that one is "not a property".
  *
- * The answer for a member is kept: the policy changes once per class and name, not at each read.
+ * The answer for a class and name is kept: the policy changes once per class and name, not at each read.
+ * The answer is also kept per member: the system tells the same member at most once in a second, so a member
+ * that was told for one name (`type`) is not told again for another name of it (`getType`) a moment later.
  * Before API 28 the system cannot tell: nothing is read there.
  */
 final class ScreenFactsNonSdkCheck implements ScreenFactsReader.MemberCheck {
     private final Map<String, Boolean> answers = new HashMap<>();
+    private final Set<String> markedMembers = new HashSet<>();
+
+    @Override
+    public boolean isPublicMember(String member, boolean publicNow) {
+        synchronized (answers) {
+            if (!publicNow) {
+                markedMembers.add(member);
+            }
+            return !markedMembers.contains(member);
+        }
+    }
 
     @Override
     public boolean isSupported() {
