@@ -426,6 +426,10 @@ and OPEN_SESSION went to the card.
 Two faults were found and corrected with this check: `waitForTag` did not look again for a connected tag that
 the OS reports as gone, and `NFCError` 102 was not `TAG_LOST`.
 
+2026-12-03, the same phone, a development-signed Release build of commit `f4ff08cde` without a hook (the 8
+application identifiers in `Info.plist`), the normal app: the import of a Tangem card and a transaction
+signed with the Tangem card work as before (checked by the owner).
+
 ### Not done
 
 - Android, on a real phone: everything. First: a session ends while the Tangem SDK has the reader (reader
@@ -433,9 +437,8 @@ the OS reports as gone, and `NFCError` 102 was not `TAG_LOST`.
   tag object throws; the session code has JVM tests for it, the adapter does not). Also: the times of
   `getStatus()` and `endSession()` during an exchange without an answer, and what the OS does with a card
   that stays on the phone after the end of a session (the module does not call `NfcAdapter.ignore`).
-- iOS: the existing Tangem flows (scan, sign) with a real card on a build of this change; the new
-  application identifiers with real cards; a Type A card without a listed application (`mifare` path);
-  NDEF write.
+- iOS: the new application identifiers with real cards; a Type A card without a listed application
+  (`mifare` path); NDEF write.
 
 ### Steps
 
