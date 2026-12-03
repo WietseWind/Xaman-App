@@ -375,7 +375,7 @@ The guard has two parts:
   login of `xaman.app`. It is not a secret of the user, and nothing is saved. See the run below; a real phone is
   still to check.
 - The screens of the Tangem SDK where the user types the access code or passcode of a card are not React Native
-  fields. This guard does not reach them (see "The Tangem code screens").
+  fields. They have their own guard (see "The Tangem code screens").
 - xApps run in a web view; this guard is about the app's own fields.
 
 What a run on a device showed (iOS 26.5 simulator, Settings → General → AutoFill & Passwords: "AutoFill
@@ -416,17 +416,25 @@ where the bar above the keyboard can show more than the simulator did.
 ### The Tangem code screens
 
 The access code and the passcode of a Tangem card are typed on screens of the Tangem SDK, not in React Native
-fields. A test build that shows these screens without a card gave (iOS 26.5 and 27.2 simulator; Android 16
-emulator with the autofill service of Google, no account):
+fields. They have their own guard:
 
-| Screen | Now | With a guard (tried in the test build only) |
+| Platform | Guard | Where |
 | --- | --- | --- |
-| iOS "Enter access code", "Change access code" (both fields) | the "Passwords" key above the keyboard; "AutoFill" in the edit menu. No "save password" question after "Continue" | content type `oneTimeCode` on the field of the SDK: no key; "AutoFill" stays in the edit menu (the edit-menu guard is on React Native fields only) |
-| Android access code dialog, change dialog | the fields are important for autofill with the hint `passwordAuto`: a password manager gets them and can offer to fill and to save | the two layouts of the SDK with `importantForAutofill="noExcludeDescendants"`: the fields are not important for autofill, as the app's own fields |
+| iOS | The field of the SDK has the text content type `oneTimeCode` (one more modifier in the vendored source; the hash list has the new hash). | `vendor/tangem/ios/TangemSdk/TangemSdk/TangemSdk/UI/Views/Common/FloatingTextField.swift`, `vendor/tangem/manifest.json` |
+| Android | The app has its own copy of the two code-entry layouts of the SDK with `android:importantForAutofill="noExcludeDescendants"` on the root. A layout of the app takes the place of a library layout with the same name; the vendored archive is not changed. | `android/app/src/main/res/layout/pin_code_request_layout.xml`, `pin_code_change_layout.xml`; `android/app/src/main/java/com/xrpllabs/xumm/__tests__/tangemCodeLayouts.test.ts` keeps them equal to the layouts of the archive in everything else |
 
-These screens are not guarded in this change: the iOS part is a change in the vendored SDK source, the Android
-part an override of two layouts of the SDK.
+A test build that shows these screens without a card gave (iOS 26.5 and 27.2 simulator; Android 16 emulator with
+the autofill service of Google, no account):
 
+| Screen | Without the guard | With the guard |
+| --- | --- | --- |
+| iOS "Enter access code", "Change access code" (both fields): shown, focus, second tap, typed, "Continue" | the "Passwords" key above the keyboard; "AutoFill" in the edit menu. No "save password" question after "Continue" | no key above the keyboard, no question. "AutoFill" stays in the edit menu: the edit-menu guard is on React Native fields only |
+| Android access code dialog, change dialog | the fields are important for autofill, with the hint `passwordAuto`: they are in the view structure that a password manager gets | the fields are not important for autofill, as the app's own fields |
+
+Android 14 and later still send the autofill service a request when a password field gets the focus, also for
+a field that is not important for autofill (seen in the system log, for the Tangem field and by the same rule
+for the app's own secret fields). The view structure of that request has only the views that are important, so
+the service is not given the field or its text. Not shown with a password manager that has an account.
 
 ## Server files (not part of the app)
 
@@ -499,6 +507,7 @@ The relation `delegate_permission/common.get_login_creds` is what passkeys need.
 | `ios/XamanTests/TextInputAutoFillGuardTest.m` | iOS: the edit menu of the app's text inputs has no "AutoFill" item. |
 | `android/app/src/test/.../PasskeyErrorsTest.java`, `PasskeyRequestSlotTest.java` | Android (JVM, `./gradlew :app:testDebugUnitTest`): the error value for every Credential Manager exception type and message; the one-request state machine. |
 | `src/components/General/__tests__/secretFieldGuard.test.tsx` | Render: the native field of each field component has the guard. Source scan: every text field element of the app, one JSX element at a time (also under another import name or the React Native namespace), must be in the list of secret fields or in the list of fields without a secret; a secret field has the guard as its last spread with no guarded prop after it; a new text field, a text field of another package, `require('react-native')` or a wrapper made from the React Native `TextInput` fails the test until the lists change on purpose. |
+| `android/app/src/main/java/com/xrpllabs/xumm/__tests__/tangemCodeLayouts.test.ts` | Android: the two code-entry layouts of the app are the layouts of the Tangem SDK archive plus the autofill attribute, and the archive has no other layout with a text field. |
 | `android/.../Passkey/__tests__/passkeyErrors.test.ts` | The same table in Jest (compiles and runs `PasskeyErrors.java`), and: Java and JS have the same error values. |
 
 ### What ran on a device
