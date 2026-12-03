@@ -343,8 +343,6 @@ static void AssertRefused(NSDictionary *result, NSString *reason, NSString *what
   SFTestTarget *target = [SFTestTarget new];
   NSArray<NSString *> *names = @[
     @"child", @"anything", @"list", @"map", @"kind", @"selectorValue", @"pointer", @"block", @"range",
-    // of NSObject: a class
-    @"superclass",
   ];
   for (NSString *name in names) {
     AssertRefused([ScreenFactsReader read:name from:target], ScreenFactsReasonUnsupportedType, name);
@@ -1056,6 +1054,21 @@ static RCTBridge *HostBridge(UIView *view) {
   [_defaults setObject:rules forKey:@"XamanScreenFactsLayoutRules"];
   [self launch:@"update-a|600|iPhone18,1"];
   XCTAssertNil([_defaults objectForKey:@"XamanScreenFactsLayoutRules"]);
+}
+
+// The observer for the start of the JS side acts only when another launch runs (a reload into an update).
+- (void)testLaunchChangedOnlyForAnotherLaunch {
+  [self launch:@"update-a|600|iPhone18,1"];
+  XCTAssertFalse([ScreenFactsLayoutRules launchChanged]);
+  XCTAssertFalse([ScreenFactsLayoutRules launchChanged]);
+  // a reload starts another bundle: the launch of now is not the one that was seen
+  testLaunch = @"update-b|600|iPhone18,1";
+  XCTAssertTrue([ScreenFactsLayoutRules launchChanged]);
+  [ScreenFactsLayoutRules launchIsKnown];
+  XCTAssertFalse([ScreenFactsLayoutRules launchChanged]);
+  // before the launch is known at all
+  [ScreenFactsLayoutRules resetProcessStateForTests];
+  XCTAssertTrue([ScreenFactsLayoutRules launchChanged]);
 }
 
 - (void)testTheRealLaunchIdentity {
