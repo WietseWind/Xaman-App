@@ -105,6 +105,9 @@ one it sent to this JS instance: there is no event without a change. The rules a
   reach the app.
 - On Android the parts that are fixed are read once: the system features and the device for the life of the
   process, the supported modes of a display until a display signal.
+- The cost, seen with `getStats()` on simulators and emulators with a listener on: at rest no signal, no look and
+  no event in 60 s on both platforms. While the user types, iOS gives no signal; Android gives layout signals of
+  the window, which the gate turns into 3 to 4 looks a second (10 to 18 ms each on an emulator) and no event.
 
 Signals that the module listens to while JS has a listener:
 
@@ -372,6 +375,14 @@ change them.
 `{ found: false }` for a tag that is not a tag, or that has no view. The other fields are `null` for a view that is
 not in a window.
 
+- React Native takes a view that only groups other views out of the native view tree on Android ("view
+  flattening"): such a tag has no view, so the answer is `{ found: false }`. Give the view `collapsable={false}`.
+- `frameInWindow` counts from the top of the window on both platforms. On Android, React Native's own
+  `measureInWindow` leaves the status bar out (its `y` is less by the height of the status bar); on iOS the two
+  give the same rectangle.
+- A screen in an overlay of react-native-navigation is in a window of its own on iOS: the rectangle is in that
+  window.
+
 ## Read by name
 
 `read(root, name)` reads one public property of the OS by its name. Its purpose: a property that a later OS
@@ -381,7 +392,8 @@ version adds can be read without a store build.
 iOS cannot tell a public name from a name that is not in its documentation: the native side refuses every name
 that starts with an underscore and every getter without a property declaration, but the caller is the one who must
 make sure that the name is public. An app that calls API that is not public can be refused by the stores. Android
-can tell (API 28): a member that is not part of the public SDK is refused (`notPublicApi`).
+can tell (API 28): a member that is not part of the public SDK is refused (`notPublicApi`), under each of its names
+(`type` and `getType`).
 
 `root` is one of a fixed list (`getRoots()`): objects of the screen, the window, the scene, the traits and the
 views only. The application, the device, the process and the view controllers are no roots.
@@ -405,8 +417,10 @@ views only. The application, the device, the process and the view controllers ar
 Android: the object of a root can be of a class of the system that is not public (the window of an activity is a
 `PhoneWindow`). The member is looked up on the public class of the table, never on the class of the object. The
 look-up runs with the detection of StrictMode for "non-SDK interface" use on (`detectNonSdkApiUsage`, API 28), for
-that one call; the policy of the process from before the call is put back after it, and the answer for a class and
-name is kept. A member that the system tells this way is refused, and nothing of the object is called. Before
+that one call; the policy of the process from before the call is put back after it, and the answer is kept for the
+class and name and for the member itself (the system tells one member at most once in a second, so a second name of
+the same member is not told again). A member that the system tells this way is refused, and nothing of the object
+is called. Before
 API 28 the system cannot tell: `read` gives `unsupportedOs` for every name there.
 
 What the native side takes as a property, and what it gives:
