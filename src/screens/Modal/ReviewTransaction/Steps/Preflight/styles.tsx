@@ -25,6 +25,17 @@ const styles = StyleService.create({
         fontSize: AppFonts.base.size,
         color: '$white',
     },
+    // The message with an account list: the bottom room of contentContainer (padding * 5) is split in a fixed
+    // part and a spacer under the box. When all fits, the content is at the same position as before. When it
+    // does not fit, the spacer gives its room first (its flexShrink is much larger than that of the box), and
+    // only then the box and its account list get smaller.
+    accountsContentContainer: {
+        paddingBottom: AppSizes.paddingSml,
+    },
+    accountsBottomRoom: {
+        height: AppSizes.padding * 5 - AppSizes.paddingSml,
+        flexShrink: 100000,
+    },
     // same look as the InfoMessage box, but it can get smaller: only the account list in it scrolls
     messageContainer: {
         alignSelf: 'stretch',

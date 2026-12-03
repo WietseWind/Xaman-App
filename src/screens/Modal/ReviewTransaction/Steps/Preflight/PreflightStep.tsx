@@ -515,7 +515,7 @@ class PreflightStep extends Component<Props, State> {
             .map((part: string) => part?.trim());
 
         return (
-            <View testID={testID} style={styles.contentContainer}>
+            <View testID={testID} style={[styles.contentContainer, styles.accountsContentContainer]}>
                 <Icon name="IconInfo" style={styles.infoIcon} size={80} />
                 <Spacer size={18} />
                 <Text style={AppStyles.h5}>{Localize.t('global.noAccountConfigured')}</Text>
@@ -549,6 +549,7 @@ class PreflightStep extends Component<Props, State> {
                         roundedSmallBlock
                     />
                 </View>
+                <View testID="preflight-accounts-bottom-room" style={styles.accountsBottomRoom} />
             </View>
         );
     };

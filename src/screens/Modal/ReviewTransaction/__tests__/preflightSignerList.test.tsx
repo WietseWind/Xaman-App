@@ -156,6 +156,30 @@ describe('issue 617: multi sign request that no account in the app can sign', ()
         }
     });
 
+    it('the bottom room is as before when all fits, and it is given first when the list needs room', () => {
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: signersOf(32) });
+        const { box } = screen(root);
+        const container = byTestId(root, 'preflight-multi-sign-signers');
+        const room = byTestId(root, 'preflight-accounts-bottom-room');
+
+        // the spacer is the last part of the content, under the message box (host views, in order)
+        const hostContainer = container.findAll(
+            (node) => typeof node.type === 'string' && node.props.testID === 'preflight-multi-sign-signers',
+        )[0];
+        const parts = (hostContainer.children as ReactTestInstance[]).map((node) => node.props.testID);
+        expect(parts.slice(-2)).toStrictEqual(['preflight-accounts-message', 'preflight-accounts-bottom-room']);
+        expect(isInside(room, box)).toBe(false);
+
+        // fixed bottom padding + spacer = the bottom padding of before (padding * 5 = 150)
+        const { paddingBottom } = StyleSheet.flatten(container.props.style);
+        const { height, flexShrink } = StyleSheet.flatten(room.props.style);
+        expect(Number(paddingBottom) + Number(height)).toBe(150);
+
+        // the spacer shrinks first: its shrink weight is much larger than that of the box (32 blocks high)
+        expect(Number(flexShrink) * Number(height)).toBeGreaterThan(1000 * 32 * 80);
+        expect(StyleSheet.flatten(box.props.style).flexShrink).toBe(1);
+    });
+
     it('the add account button closes the review and opens Add account', async () => {
         const { Navigator } = jest.requireMock('@common/helpers/navigator');
         const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: signersOf(8) });
