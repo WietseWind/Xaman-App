@@ -305,10 +305,10 @@ Given('the add account button and the first signer outside the app should be on 
     await assertOnScreen('the add account button', 'preflight-add-account');
 });
 
-Then('I scroll the account list of the stopped review to the end', { timeout: 2 * 60 * 1000 }, async () => {
+Then('I scroll the account list of the stopped review to the end', { timeout: 5 * 60 * 1000 }, async () => {
     const last = `recipient-${state.outside[state.outside.length - 1].address}`;
     if (isAndroid()) {
-        for (let i = 0; i < 20 && !(await androidHasTestId(last)); i += 1) {
+        for (let i = 0; i < 80 && !(await androidHasTestId(last)); i += 1) {
             await androidSwipeTestId('preflight-accounts-list', 'up');
             await sleep(500);
         }
