@@ -5,7 +5,13 @@ import path from 'path';
 
 import { NativeModules } from 'react-native';
 
-import CryptoPrimitives, { CryptoPrimitiveError, CRYPTO_ERROR_CODES, toCryptoErrorCode } from '../cryptoPrimitives';
+import CryptoPrimitives, {
+    CryptoPrimitiveError,
+    CRYPTO_ERROR_CODES,
+    toCryptoErrorCode,
+    UOV_PQOV_SETS,
+    uovSizes,
+} from '../cryptoPrimitives';
 
 const OPERATIONS = [
     'digest',
@@ -23,6 +29,10 @@ const OPERATIONS = [
     'keyAgreement',
     'kemEncapsulate',
     'kemDecapsulate',
+    'xof',
+    'uovPublicKey',
+    'uovSign',
+    'uovVerify',
 ];
 
 describe('CryptoPrimitives', () => {
@@ -207,6 +217,38 @@ describe('CryptoPrimitives', () => {
         }
         expect(toCryptoErrorCode({})).toBe('OPERATION_FAILED');
         expect(toCryptoErrorCode({ code: '-1' })).toBe('OPERATION_FAILED');
+    });
+
+    it('has the parameter sets of the pqov library as data, with their sizes', () => {
+        // public key bytes (classic, compressed) and signature bytes of the 4 sets (the pqov documentation)
+        const expected: Record<string, [number, number, number]> = {
+            OV_16_160_64: [412160, 66576, 96],
+            OV_256_119_45: [321300, 46591, 135],
+            OV_256_193_72: [1347912, 189232, 209],
+            OV_256_259_96: [3232320, 446992, 275],
+        };
+        expect(Object.keys(UOV_PQOV_SETS).sort()).toEqual(Object.keys(expected).sort());
+        for (const [name, [classic, compressed, signature]] of Object.entries(expected)) {
+            const set = (UOV_PQOV_SETS as any)[name];
+            expect(set).toMatchObject({ hash: 'shake256', expander: 'aes128ctr', saltBytes: 16, secretSeedBytes: 32, publicSeedBytes: 16 });
+            expect(uovSizes({ ...set, keyForm: 'classic' })).toEqual({ publicKeyBytes: classic, signatureBytes: signature });
+            expect(uovSizes({ ...set, keyForm: 'compressed' })).toEqual({ publicKeyBytes: compressed, signatureBytes: signature });
+        }
+        // the set of the Xahau proposal (xahaud pull request 892): 46,591 and 135 bytes
+        expect(uovSizes({ ...UOV_PQOV_SETS.OV_256_119_45, keyForm: 'compressed' })).toEqual({ publicKeyBytes: 46591, signatureBytes: 135 });
+    });
+
+    it('gives the parameter set of a UOV call to the native module as it is', async () => {
+        const native = jest.fn(() => Promise.resolve('00'));
+        install({ uovSign: native });
+        const call = { params: { ...UOV_PQOV_SETS.OV_256_119_45, keyForm: 'compressed' as const }, secretSeed: '00'.repeat(32), message: 'ff' };
+        expect(await CryptoPrimitives.uovSign(call)).toBe('00');
+        expect(native).toHaveBeenCalledWith(call);
+        // a native build before the UOV engine: NOT_SUPPORTED without a native call
+        NativeModules.CryptoModule = { ...original, digest: jest.fn() };
+        const missing = await rejection(CryptoPrimitives.uovSign(call));
+        expect(missing.code).toBe('NOT_SUPPORTED');
+        expect((await rejection(CryptoPrimitives.xof({ hash: 'shake256', data: '', length: 32 }))).code).toBe('NOT_SUPPORTED');
     });
 
     it('does not change the functions that the app uses today', () => {
