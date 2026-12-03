@@ -19,7 +19,7 @@
  *
  * The script needs Node 24.7 or later: it checks the input against a third implementation (OpenSSL 3.5 in
  * Node): every key generation case, and every verification case of plain ML-DSA. It stops when a number of
- * cases is below the floor of FLOORS, so that a changed input cannot silently give a smaller file.
+ * cases is not the number of EXPECTED, so that a changed input cannot silently give another file.
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -47,8 +47,9 @@ const SAMPLE = {
     wycheproofPerFlag: 2,
 };
 
-// The fewest cases that a correct input gives (the real numbers are printed).
-const FLOORS = { hostTotal: 2470, hostAcvp: 1335, hostWycheproof: 1135, file: 480 };
+// The numbers of cases that the input of the commits of README.md gives. A changed input, or a changed SAMPLE,
+// must change these numbers here (and in the tests that pin them): the script stops when a number is another one.
+const EXPECTED = { all: 2473, acvp: 1335, wycheproof: 1138, file: 491, fileKeys: 75, fileSign: 270, fileVerify: 146 };
 
 /* Names ==================================================================== */
 // name of the JS API -> [number of the engine (Mldsa.h), ACVP name, Node name, output bytes]
@@ -149,15 +150,15 @@ const acvpMessage = (group, test, publicKeyHex) => {
 
 for (const { group, tests } of acvp('ML-DSA-keyGen-FIPS204')) {
     const set = setOf(group.parameterSet);
-    for (const { test, result } of tests) {
+    tests.forEach(({ test, result }, index) => {
         const seed = lower(test.seed);
         if (opensslPublicKeyOfSeed(set, seed) !== lower(result.pk)) throw new Error(`keyGen ${test.tcId}: OpenSSL gives another public key`);
         checks.opensslKeys += 1;
         cases.push({
             source: 'acvp ML-DSA-keyGen-FIPS204', sample: true, id: `keyGen#${group.tgId}/${test.tcId}`,
-            kind: 'K', set, seed, publicKey: lower(result.pk), secretKey: lower(result.sk),
+            kind: 'K', set, seed, publicKey: lower(result.pk), secretKey: lower(result.sk), withSecretKey: index === 0,
         });
-    }
+    });
 }
 
 for (const directory of ['ML-DSA-sigGen-FIPS204', 'ML-DSA-sigGen-FIPS204-tr1']) {
@@ -312,6 +313,9 @@ for (const entry of cases) {
         out.r = entry.publicKey;
         // SHA-256 of the expanded secret key: a test build checks it with the test function of the engine
         out.skh = sha256(entry.secretKey);
+        // the first case of each set also has the expanded secret key itself: a seed and its expanded key that
+        // every build can use (a build without the test functions cannot make the expanded key of a seed)
+        if (entry.withSecretKey) out.sk = entry.secretKey;
         groupOf(entry.source, 'mldsaPublicKey', common).cases.push(out);
     } else if (entry.kind === 'S') {
         out.p = { ...messageParams(entry), [entry.keyForm === 'seed' ? 'seed' : 'secretKey']: entry.key, deterministic: entry.deterministic };
@@ -343,22 +347,25 @@ const sampleList = cases.filter((entry) => entry.sample);
 console.log(`all cases: ${cases.length} (ACVP ${acvpCount}, Wycheproof ${wycheproofCount}): key generation ${count('K', cases)}, sign ${count('S', cases)}, verify ${count('V', cases)}`);
 console.log(`vectors-mldsa.json: ${sampled} cases: key generation ${count('K', sampleList)}, sign ${count('S', sampleList)}, verify ${count('V', sampleList)}`);
 console.log(`checked against OpenSSL ${process.versions.openssl}: ${checks.opensslKeys} public keys, ${checks.opensslVerify} verifications`);
-const floor = (name, value, least) => {
-    if (value < least) {
-        console.error(`FAILED: ${name} = ${value}, below the floor ${least}`);
+const exactly = (name, value, wanted) => {
+    if (value !== wanted) {
+        console.error(`FAILED: ${name} = ${value}, expected ${wanted}`);
         process.exit(1);
     }
 };
-floor('all cases', cases.length, FLOORS.hostTotal);
-floor('ACVP cases', acvpCount, FLOORS.hostAcvp);
-floor('Wycheproof cases', wycheproofCount, FLOORS.hostWycheproof);
-floor('cases of vectors-mldsa.json', sampled, FLOORS.file);
+exactly('all cases', cases.length, EXPECTED.all);
+exactly('ACVP cases', acvpCount, EXPECTED.acvp);
+exactly('Wycheproof cases', wycheproofCount, EXPECTED.wycheproof);
+exactly('cases of vectors-mldsa.json', sampled, EXPECTED.file);
+exactly('key generation cases of vectors-mldsa.json', count('K', sampleList), EXPECTED.fileKeys);
+exactly('sign cases of vectors-mldsa.json', count('S', sampleList), EXPECTED.fileSign);
+exactly('verify cases of vectors-mldsa.json', count('V', sampleList), EXPECTED.fileVerify);
 for (const set of [44, 65, 87]) {
-    for (const kind of ['K', 'S', 'V']) {
-        floor(`sample ML-DSA-${set} ${kind}`, sampleList.filter((entry) => entry.set === set && entry.kind === kind).length, 20);
-    }
     for (const mode of ['pure', 'prehash', 'mu']) {
-        floor(`sample ML-DSA-${set} ${mode}`, sampleList.filter((entry) => entry.set === set && entry.mode === mode).length, 10);
+        if (sampleList.filter((entry) => entry.set === set && entry.mode === mode).length < 10) {
+            console.error(`FAILED: fewer than 10 cases of ML-DSA-${set} ${mode} in the sample`);
+            process.exit(1);
+        }
     }
 }
 

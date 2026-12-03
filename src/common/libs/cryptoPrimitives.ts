@@ -120,6 +120,9 @@ export type CryptoCapabilities = {
     mldsa?: {
         // name and version of the native implementation
         engine: string;
+        // the set of parameter names and options that this build knows. A build refuses a name that it does
+        // not know (INVALID_INPUT): read this number before a call with a parameter of a later version
+        version: number;
         parameterSets: MldsaParameterSet[];
         // the forms of the signing key that mldsaPublicKey and mldsaSign take
         keyForms: ('seed' | 'secretKey')[];

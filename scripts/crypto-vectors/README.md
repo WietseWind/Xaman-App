@@ -11,7 +11,7 @@ directory is part of the app.
 | `compare-outcomes.js` | Compares the outcome files of an iOS run and an Android run |
 | `vectors-mldsa.json` | 491 cases of the ML-DSA engine (`mldsaPublicKey`, `mldsaSign`, `mldsaVerify`): a fixed sample of the NIST ACVP and Wycheproof cases. See "ML-DSA" |
 | `build-mldsa-vectors.js` | Makes `vectors-mldsa.json`, and the file with ALL cases for the host program |
-| `mldsa-host/` | The host proof of the ML-DSA engine: `run.sh` (all steps), `kat.c` (all cases), `fuzz.c`, `stack.c` (stack depth, residue, times) |
+| `mldsa-host/` | The host proof of the ML-DSA engine: `run.sh` (all steps), `kat.c` (all cases, the failure of the random source), `fuzz.c`, `stack.c` (stack depth, residue, times) |
 | `check-mldsa-vendor.sh` | Compares the vendored mldsa-native files with a real clone of the library |
 | `check-mldsa-symbols.sh` | Checks the global symbols of the engine in an object, and that a binary has no test function of it |
 | `check-kdf-symbols.sh` | Checks that an iOS binary has no global symbol of the vendored scrypt / Argon2 code without the prefix `xaman_kdf_` |
@@ -106,7 +106,7 @@ generation seed and the answer of every verification case of plain ML-DSA (751 c
 What the files hold:
 
 - `--host-cases <file>`: all 2,473 cases, one line each, for `mldsa-host/kat.c`. About 30 MB, not in the repository.
-- `vectors-mldsa.json`: the sample for the platform tests (3.1 MB): all 75 key generation cases; 6 cases of each
+- `vectors-mldsa.json`: the sample for the platform tests (3.2 MB): all 75 key generation cases; 6 cases of each
   ACVP signature generation group with a seed key and 1 of each group with an expanded key; 6 of each ACVP
   verification group; the first 2 Wycheproof cases of each flag for each set and file. `run.sh` fails when the file
   in the repository is not the output of the script.
@@ -114,11 +114,19 @@ What the files hold:
 Format: as above, with these additions. `rh` is the SHA-256 of the expected signature (a signature has up to 4627
 bytes). `rnd` (a hedged case): the random bytes of the case; a test build signs with them through the test function
 of the engine and compares `rh`; a Release build cannot, and checks its own signature with `mldsaVerify`. `skh`
-(key generation): the SHA-256 of the expanded secret key, checked with the test function of a test build.
+(key generation): the SHA-256 of the expanded secret key, checked with the test function of a test build. `sk`
+(the first key generation case of each set): the expanded secret key itself, so that a build without the test
+functions has a seed with its expanded key.
 
 Two ACVP forms are not parameters of this module and are converted by the script: the "internal" interface with a
 message (no prefix) becomes an external-mu case with mu = SHAKE256(tr | message, 64), and a pre-hash case gets the
 digest of its message as `data`.
 
-Each number of cases has a floor: in the script (it stops below 2,470 cases in total and below 480 in the file),
-in `kat.c` (the floor is an argument of `run.sh`), in the tests of the two platforms and in `mldsaEngine.test.ts`.
+The numbers of cases are exact, not floors: the script stops when the input gives another number than 2,473
+cases in total (1,335 + 1,138) or 491 in the file (75 + 270 + 146); `kat.c` gets 2,473 from `run.sh` and fails
+on another number; the iOS test compares the number of each set, operation and option; `mldsaEngine.test.ts`
+has the SHA-256 of `vectors-mldsa.json`. A new input commit or a new sample must change these numbers on purpose.
+
+`kat.c` runs two times in `run.sh`: linked with the object of the engine as an app build compiles it (no test
+functions; the hedged cases cannot give their random bytes, so the engine's own signature is verified), and
+with the test functions (every case compared).

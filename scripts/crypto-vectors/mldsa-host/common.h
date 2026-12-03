@@ -88,4 +88,22 @@ __attribute__((unused)) static void rng_fill(uint8_t *out, size_t length) {
   }
 }
 
+// The random bytes of the platform layer (Mldsa.h), for the host programs: the generator of this machine.
+// platform_random_fail makes it fail (the failure test); platform_random_calls counts the calls.
+static int platform_random_fail = 0;
+static long platform_random_calls = 0;
+int XamanMldsaPlatformRandom(uint8_t *out, size_t length) {
+  platform_random_calls++;
+  if (platform_random_fail == 1) {
+    return -1;
+  }
+  if (platform_random_fail == 2) {
+    // "success" without bytes: the engine must refuse 32 zero bytes
+    memset(out, 0, length);
+    return 0;
+  }
+  arc4random_buf(out, length);
+  return 0;
+}
+
 #endif

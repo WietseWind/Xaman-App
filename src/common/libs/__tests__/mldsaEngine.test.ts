@@ -21,7 +21,7 @@ const CRYPTO_DIR = path.join(ROOT, 'ios', 'Xaman', 'Libs', 'Security', 'Crypto')
 const read = (...parts: string[]) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
 const exists = (...parts: string[]) => fs.existsSync(path.join(ROOT, ...parts));
 
-type VectorCase = { id: string; p: Record<string, any>; x: string; r?: any; rh?: string; e?: string | null; rnd?: string; skh?: string };
+type VectorCase = { id: string; p: Record<string, any>; x: string; r?: any; rh?: string; e?: string | null; rnd?: string; skh?: string; sk?: string };
 type VectorGroup = { source: string; op: string; common: Record<string, any>; cases: VectorCase[] };
 
 const HASH_BYTES: Record<string, number> = {
@@ -48,41 +48,58 @@ describe('ML-DSA vector file', () => {
     const { groups }: { groups: VectorGroup[] } = JSON.parse(read('scripts', 'crypto-vectors', 'vectors-mldsa.json'));
     const all = groups.flatMap((group) => group.cases.map((entry) => ({ group, entry, params: { ...group.common, ...entry.p } })));
 
-    it('has the cases of every parameter set, operation and option', () => {
-        const count = (filter: (item: (typeof all)[number]) => boolean) => all.filter(filter).length;
-        expect(all.length).toBeGreaterThanOrEqual(480);
-        for (const set of [44, 65, 87]) {
-            const ofSet = (op: string) => (item: (typeof all)[number]) => item.group.op === op && item.params.parameterSet === set;
-            expect(count(ofSet('mldsaPublicKey'))).toBeGreaterThanOrEqual(25);
-            expect(count(ofSet('mldsaSign'))).toBeGreaterThanOrEqual(60);
-            expect(count(ofSet('mldsaVerify'))).toBeGreaterThanOrEqual(30);
-            const sign = all.filter(ofSet('mldsaSign'));
-            // deterministic and hedged (with the random bytes of the case), seed and expanded key
-            expect(sign.filter((item) => item.params.deterministic === true && item.entry.rh).length).toBeGreaterThanOrEqual(30);
-            expect(sign.filter((item) => item.params.deterministic === false && item.entry.rnd).length).toBeGreaterThanOrEqual(20);
-            expect(sign.filter((item) => item.params.seed).length).toBeGreaterThanOrEqual(40);
-            expect(sign.filter((item) => item.params.secretKey).length).toBeGreaterThanOrEqual(15);
-            // the options, for sign and for verify
-            for (const op of ['mldsaSign', 'mldsaVerify']) {
-                const list = all.filter(ofSet(op));
-                expect(list.filter((item) => item.params.preHash).length).toBeGreaterThanOrEqual(6);
-                expect(list.filter((item) => item.params.externalMu).length).toBeGreaterThanOrEqual(10);
-                expect(list.filter((item) => item.params.context).length).toBeGreaterThanOrEqual(10);
-                expect(list.filter((item) => item.entry.x === 'invalid').length).toBeGreaterThanOrEqual(2);
+    // The file is pinned: a file that lost a case, or got another one, fails here. To change the file on
+    // purpose: scripts/crypto-vectors/build-mldsa-vectors.js (its EXPECTED numbers), then this hash and the
+    // numbers below and in ios/XamanTests/CryptoPrimitivesTest.swift.
+    it('is the file of the pinned SHA-256', () => {
+        const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'scripts', 'crypto-vectors', 'vectors-mldsa.json'))).digest('hex');
+        expect(hash).toBe('203f649ff4beddf04c0bc77a9ee81a273cde8f3628cfc125dddf9011f1a9be02');
+    });
+
+    it('has the exact numbers of cases of every parameter set, operation, option and source', () => {
+        const numbers: Record<string, number> = {};
+        const add = (name: string) => {
+            numbers[name] = (numbers[name] || 0) + 1;
+        };
+        for (const { group, entry, params } of all) {
+            add('all');
+            add(`${group.op} ${params.parameterSet}`);
+            add(group.source.startsWith('wycheproof') ? 'wycheproof' : group.source);
+            for (const option of ['preHash', 'externalMu', 'context', 'secretKey']) {
+                if (params[option] !== undefined) add(option);
             }
-            expect(all.filter(ofSet('mldsaVerify')).filter((item) => item.entry.x === 'valid').length).toBeGreaterThanOrEqual(10);
+            if (group.op === 'mldsaSign' && entry.x === 'valid') add(params.deterministic ? 'sign deterministic' : 'sign hedged');
+            if (entry.x === 'invalid') add(`${group.op} invalid`);
+            if (entry.sk) add('key pair with the expanded key');
         }
-        // the official sources
-        const sources: Record<string, number> = {
+        expect(numbers).toEqual({
+            all: 491,
+            'mldsaPublicKey 44': 25,
+            'mldsaPublicKey 65': 25,
+            'mldsaPublicKey 87': 25,
+            'mldsaSign 44': 90,
+            'mldsaSign 65': 90,
+            'mldsaSign 87': 90,
+            'mldsaVerify 44': 48,
+            'mldsaVerify 65': 48,
+            'mldsaVerify 87': 50,
             'acvp ML-DSA-keyGen-FIPS204': 75,
             'acvp ML-DSA-sigGen-FIPS204': 24,
-            'acvp ML-DSA-sigGen-FIPS204-tr1': 160,
-            'acvp ML-DSA-sigVer-FIPS204': 70,
-        };
-        for (const [source, least] of Object.entries(sources)) {
-            expect(`${source}: ${count((item) => item.group.source === source) >= least}`).toBe(`${source}: true`);
-        }
-        expect(count((item) => item.group.source.startsWith('wycheproof'))).toBeGreaterThanOrEqual(90);
+            'acvp ML-DSA-sigGen-FIPS204-tr1': 168,
+            'acvp ML-DSA-sigVer-FIPS204': 72,
+            wycheproof: 152,
+            preHash: numbers.preHash,
+            externalMu: numbers.externalMu,
+            context: numbers.context,
+            secretKey: numbers.secretKey,
+            'sign deterministic': numbers['sign deterministic'],
+            'sign hedged': 102,
+            'mldsaSign invalid': numbers['mldsaSign invalid'],
+            'mldsaVerify invalid': numbers['mldsaVerify invalid'],
+            'key pair with the expanded key': 3,
+        });
+        // the same numbers as the iOS test
+        expect([numbers.preHash, numbers.externalMu, numbers.context, numbers.secretKey]).toEqual([66, 144, 131, 90]);
         // every pre-hash function of FIPS 204 has a case
         const hashes = new Set(all.map((item) => item.params.preHash).filter(Boolean));
         expect([...hashes].sort()).toEqual(Object.keys(HASH_BYTES).sort());
@@ -102,6 +119,10 @@ describe('ML-DSA vector file', () => {
             if (group.op === 'mldsaPublicKey') {
                 expect(entry.r.length).toBe(SIZES[params.parameterSet].publicKey * 2);
                 expect(entry.skh).toMatch(/^[0-9a-f]{64}$/);
+                if (entry.sk) {
+                    expect(entry.sk.length).toBe(SIZES[params.parameterSet].secretKey * 2);
+                    expect(crypto.createHash('sha256').update(Buffer.from(entry.sk, 'hex')).digest('hex')).toBe(entry.skh);
+                }
             }
             if (group.op === 'mldsaSign' && entry.x === 'valid') {
                 expect(entry.rh).toMatch(/^[0-9a-f]{64}$/);
@@ -190,6 +211,10 @@ describe('ML-DSA engine: no test function in a shipped build', () => {
         const header = fs.readFileSync(path.join(CRYPTO_DIR, 'Mldsa.h'), 'utf8');
         const declaration = /int XamanMldsaSign\(([^;]*)\);/.exec(header)![1];
         expect(declaration).not.toMatch(/rnd|random/i);
+        // the random bytes come from the platform layer inside the engine, with the failure checked
+        const engine = fs.readFileSync(path.join(CRYPTO_DIR, 'Mldsa.c'), 'utf8');
+        expect(engine).toContain('XamanMldsaPlatformRandom(out, MLDSA_RNDBYTES) != 0');
+        expect(engine).not.toMatch(/arc4random|getentropy|\brand\(|\/dev\/urandom/);
         // only a DEBUG build of the iOS app turns the test functions on by itself
         expect(header).toContain('#if !defined(XAMAN_MLDSA_TEST_HOOKS) && defined(__APPLE__) && defined(DEBUG) && DEBUG');
         expect(header.match(/#define XAMAN_MLDSA_TEST_HOOKS/g)).toHaveLength(1);
@@ -203,6 +228,10 @@ describe('ML-DSA engine: no test function in a shipped build', () => {
         expect(text).not.toMatch(/ForTests/);
         // no method of the React Native module is a test function
         expect(read('ios', 'Xaman', 'Libs', 'Security', 'Crypto', 'Crypto.m')).not.toMatch(/ForTests|rnd/);
+        // the three functions refuse a parameter name that the build does not know
+        expect(text.match(/try input\.allow\((keyNames|signNames|verifyNames)\)/g)).toHaveLength(3);
+        // the engine file keeps its per-file flags: -O2 in every configuration (the stack scrub is sized for it)
+        expect(read('ios', 'Xaman.xcodeproj', 'project.pbxproj')).toMatch(/Mldsa\.c in Sources \*\/ = \{[^}]*COMPILER_FLAGS = "-O2 -iquote /);
     });
 
     it('no build file of the app turns the test functions on', () => {

@@ -25,7 +25,9 @@ static const uint32_t SETS[3] = {44, 65, 87};
 
 // the inputs of a call are on the heap, never on the measured stack
 typedef struct {
-  int operation; // 0 public key of a seed, 1 sign with a seed, 2 sign with the expanded key, 3 verify
+  // 0 public key of a seed, 1 sign with a seed, 2 sign with the expanded key, 3 verify,
+  // 4 sign a digest (HashML-DSA, SHA-512) with a context, 5 sign with external mu
+  int operation;
   uint32_t set;
   uint8_t *seed, *secretKey, *publicKey, *signature, *message;
   XamanMldsaSizes sizes;
@@ -40,11 +42,23 @@ static void *run_job(void *argument) {
   request.mode = XAMAN_MLDSA_MODE_PURE;
   request.message = j->message;
   request.messageLength = 32;
+  if (j->operation == 4) {
+    request.mode = XAMAN_MLDSA_MODE_PREHASH;
+    request.preHash = XAMAN_MLDSA_HASH_SHA2_512;
+    request.messageLength = 64;
+    request.context = j->message;
+    request.contextLength = 17;
+  } else if (j->operation == 5) {
+    request.mode = XAMAN_MLDSA_MODE_EXTERNAL_MU;
+    request.messageLength = 64;
+  }
   switch (j->operation) {
     case 0:
       j->status = XamanMldsaPublicKey(j->set, XAMAN_MLDSA_KEY_SEED, j->seed, 32, j->publicKey, j->sizes.publicKeyBytes);
       break;
     case 1:
+    case 4:
+    case 5:
       j->status = XamanMldsaSign(&request, XAMAN_MLDSA_KEY_SEED, j->seed, 32, 0, j->signature, j->sizes.signatureBytes);
       break;
     case 2:
@@ -63,12 +77,12 @@ static job job_new(uint32_t set) {
   j.set = set;
   (void)XamanMldsaGetSizes(set, &j.sizes);
   j.seed = (uint8_t *)malloc(32);
-  j.message = (uint8_t *)malloc(32);
+  j.message = (uint8_t *)malloc(64);
   j.secretKey = (uint8_t *)malloc(j.sizes.secretKeyBytes);
   j.publicKey = (uint8_t *)malloc(j.sizes.publicKeyBytes);
   j.signature = (uint8_t *)malloc(j.sizes.signatureBytes);
   rng_fill(j.seed, 32);
-  rng_fill(j.message, 32);
+  rng_fill(j.message, 64);
   if (XamanMldsaKeyPairForTests(set, j.seed, j.publicKey, j.sizes.publicKeyBytes, j.secretKey, j.sizes.secretKeyBytes) != XAMAN_MLDSA_OK) {
     fprintf(stderr, "key pair failed\n");
     exit(2);
@@ -123,7 +137,8 @@ static int compare_double(const void *a, const void *b) {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-static const char *NAMES[4] = {"public key (seed)", "sign (seed)", "sign (expanded key)", "verify"};
+static const char *NAMES[6] = {"public key (seed)", "sign (seed)", "sign (expanded key)", "verify",
+                               "sign (pre-hash, context)", "sign (external mu)"};
 
 int main(int argc, char **argv) {
   const char *mode = argc > 1 ? argv[1] : "";
@@ -148,10 +163,10 @@ int main(int argc, char **argv) {
     size_t deepest = 0;
     long leftSeed = 0, leftKey = 0, runs = 0;
     for (int s = 0; s < 3; s++) {
-      for (int operation = 0; operation < 4; operation++) {
+      for (int operation = 0; operation < 6; operation++) {
         size_t depth = 0;
         // sign: the number of attempts depends on the message and the random bytes, so more runs
-        for (int run = 0; run < (operation == 1 || operation == 2 ? 30 : 4); run++) {
+        for (int run = 0; run < (operation == 0 || operation == 3 ? 4 : 30); run++) {
           job j = job_new(SETS[s]);
           if (operation == 3) {
             j.operation = 1;
@@ -173,7 +188,7 @@ int main(int argc, char **argv) {
           }
           free(j.seed); free(j.message); free(j.secretKey); free(j.publicKey); free(j.signature);
         }
-        printf("ML-DSA-%u %-20s stack %zu bytes\n", SETS[s], NAMES[operation], depth);
+        printf("ML-DSA-%u %-24s stack %zu bytes\n", SETS[s], NAMES[operation], depth);
         deepest = depth > deepest ? depth : deepest;
       }
     }
@@ -182,7 +197,17 @@ int main(int argc, char **argv) {
       printf("max-depth %zu\n", deepest);
       return 0;
     }
-    printf("scrub of the engine: %zu bytes; deepest stack use without the scrub: %zu bytes\n", scrub, engineDepth);
+    printf("scrub of the engine: %zu bytes; deepest stack use without the scrub: %zu bytes; margin: %zu bytes\n", scrub, engineDepth,
+           scrub > engineDepth ? scrub - engineDepth : 0);
+    // the measurement of the engine's own test function (the one that the tests of the two platforms use)
+    for (int s = 0; s < 3; s++) {
+      const size_t own = XamanMldsaStackDepthForTests(SETS[s]);
+      printf("ML-DSA-%u XamanMldsaStackDepthForTests: %zu bytes\n", SETS[s], own);
+      if (own < 20000 || own + 16 * 1024 > scrub) {
+        printf("FAILED: the test function of the engine gives a depth outside the expected range\n");
+        return 1;
+      }
+    }
     if (scrub < engineDepth + 16 * 1024) {
       printf("FAILED: the scrub does not cover the stack use + 16 KiB\n");
       return 1;

@@ -9,7 +9,8 @@
 // XAMAN_MLDSA_INVALID; a refused signature leaves an all-zero buffer; a signature of the engine verifies, and
 // does not verify after a change of one bit of the signature, the message, the context or the public key
 // (the public key: not with external mu, see below).
-// Not part of the app.
+// run.sh builds it with the test functions (half of the expanded keys are real keys) and without them (the
+// code of an app build; every expanded key is random bytes). Not part of the app.
 
 #include "common.h"
 
@@ -83,6 +84,7 @@ int main(int argc, char **argv) {
     // an expanded key that is a real key in half of the runs (a random one is refused as not valid)
     blob seed = blob_new(32);
     rng_fill(seed.bytes, 32);
+#if defined(XAMAN_MLDSA_TEST_HOOKS)
     if (knownSet && keyForm == XAMAN_MLDSA_KEY_EXPANDED && keyLength == sizes.secretKeyBytes && pick(2)) {
       blob pk = blob_new(sizes.publicKeyBytes);
       if (XamanMldsaKeyPairForTests(set, seed.bytes, pk.bytes, pk.length, key.bytes, key.length) != XAMAN_MLDSA_OK) {
@@ -90,6 +92,13 @@ int main(int argc, char **argv) {
       }
       blob_free(&pk);
     }
+#else
+    // without the test functions there is no expanded key of a seed: the same random draw, and the expanded
+    // keys of this build are random bytes (refused as not valid)
+    if (knownSet && keyForm == XAMAN_MLDSA_KEY_EXPANDED && keyLength == sizes.secretKeyBytes) {
+      (void)pick(2);
+    }
+#endif
 
     XamanMldsaRequest request;
     memset(&request, 0, sizeof(request));

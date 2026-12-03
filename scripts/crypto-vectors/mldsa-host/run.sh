@@ -9,10 +9,13 @@
 #   1. the vendored files are the files of the upstream commit (a new clone + check-mldsa-vendor.sh)
 #   2. the official vectors: NIST ACVP-Server and Wycheproof at fixed commits, SHA-256 of each file checked
 #   3. build-mldsa-vectors.js: all cases for the host, and vectors-mldsa.json must be the file of the repository
-#   4. kat: all cases through the engine (floor on the number of cases), also with ASan + UBSan
-#   5. fuzz with ASan + UBSan
+#   4. kat: all cases through the engine, with the exact number of cases:
+#      a. the object of the engine as an app build compiles it (no test functions): the code that ships
+#      b. the engine with the test functions (the hedged cases with their random bytes, the expanded keys)
+#      c. the two again with ASan + UBSan
+#   5. fuzz with ASan + UBSan, without and with the test functions
 #   6. stack depth without the scrub, then the residue check with the scrub
-#   7. symbols: the object of a Release-like build, and proof that the check finds a test build
+#   7. symbols: the object of step 4a, and proof that the check finds a test build
 #   8. times
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -23,7 +26,7 @@ CC="${CC:-clang}"
 MLDSA_NATIVE_COMMIT="$(sed -n 's/.*pq-code-package\/mldsa-native, commit `\([0-9a-f]\{40\}\)`.*/\1/p' "$CRYPTO/vendor/README.md" | head -1)"
 ACVP_COMMIT=975de31eb83d87039ec88934fdc47d8c312b892d        # ACVP-Server v1.1.0.43
 WYCHEPROOF_COMMIT=c0cfeee0654850a5f407628a00381e6e685227cd  # the commit of the other vector files
-LEAST_CASES=2470
+CASES=2473
 mkdir -p "$WORK/acvp" "$WORK/wycheproof" "$WORK/build"
 step() { echo; echo "== $1"; }
 
@@ -72,37 +75,55 @@ node "$HERE/../build-mldsa-vectors.js" "$WORK/acvp" "$WORK/wycheproof" --host-ca
 [ "$(shasum -a 256 "$HERE/../vectors-mldsa.json" | awk '{print $1}')" = "$BEFORE" ] || { echo "FAILED: vectors-mldsa.json of the repository was not the output of build-mldsa-vectors.js (it is now)"; exit 1; }
 echo "vectors-mldsa.json is the output of the script"
 
-FLAGS="-Wall -Wextra -I$CRYPTO -I$HERE"
+FLAGS="-Wall -Wextra -iquote $CRYPTO -iquote $HERE"
 SANITIZE="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+HOOKS="-DXAMAN_MLDSA_TEST_HOOKS"
 step "4. known answers: all cases"
-$CC -O2 $FLAGS -DXAMAN_MLDSA_TEST_HOOKS "$CRYPTO/Mldsa.c" "$HERE/kat.c" -o "$WORK/build/kat"
-"$WORK/build/kat" "$WORK/build/host-cases.txt" $LEAST_CASES
-$CC $SANITIZE $FLAGS -DXAMAN_MLDSA_TEST_HOOKS "$CRYPTO/Mldsa.c" "$HERE/kat.c" -o "$WORK/build/kat-sanitize"
+# a. the object as an app build compiles it: -O2, no test functions. kat is linked with THIS object, and
+#    step 7 checks the symbols of the same file.
+$CC -O2 $FLAGS -c "$CRYPTO/Mldsa.c" -o "$WORK/build/Mldsa.o"
+$CC -O2 $FLAGS "$WORK/build/Mldsa.o" "$HERE/kat.c" -o "$WORK/build/kat-app"
+"$WORK/build/kat-app" "$WORK/build/host-cases.txt" $CASES
+# b. with the test functions
+$CC -O2 $FLAGS $HOOKS "$CRYPTO/Mldsa.c" "$HERE/kat.c" -o "$WORK/build/kat"
+"$WORK/build/kat" "$WORK/build/host-cases.txt" $CASES | tail -2
+# c. with ASan + UBSan
+$CC $SANITIZE $FLAGS "$CRYPTO/Mldsa.c" "$HERE/kat.c" -o "$WORK/build/kat-app-sanitize"
+$CC $SANITIZE $FLAGS $HOOKS "$CRYPTO/Mldsa.c" "$HERE/kat.c" -o "$WORK/build/kat-sanitize"
 echo "with ASan + UBSan:"
-"$WORK/build/kat-sanitize" "$WORK/build/host-cases.txt" $LEAST_CASES | tail -1
+"$WORK/build/kat-app-sanitize" "$WORK/build/host-cases.txt" $CASES | tail -2
+"$WORK/build/kat-sanitize" "$WORK/build/host-cases.txt" $CASES | tail -2
 
 step "5. fuzz with ASan + UBSan"
-$CC $SANITIZE $FLAGS -DXAMAN_MLDSA_TEST_HOOKS "$CRYPTO/Mldsa.c" "$HERE/fuzz.c" -o "$WORK/build/fuzz"
+$CC $SANITIZE $FLAGS "$CRYPTO/Mldsa.c" "$HERE/fuzz.c" -o "$WORK/build/fuzz-app"
+$CC $SANITIZE $FLAGS $HOOKS "$CRYPTO/Mldsa.c" "$HERE/fuzz.c" -o "$WORK/build/fuzz"
+echo "without the test functions:"
+"$WORK/build/fuzz-app" 20000
+echo "with the test functions:"
 "$WORK/build/fuzz" 20000
 "$WORK/build/fuzz" 10000 0x1234567
 
 step "6. stack"
-$CC -O2 $FLAGS -DXAMAN_MLDSA_TEST_HOOKS -DXAMAN_MLDSA_STACK_SCRUB_BYTES=64 "$CRYPTO/Mldsa.c" "$HERE/stack.c" -o "$WORK/build/stack-noscrub"
-$CC -O2 $FLAGS -DXAMAN_MLDSA_TEST_HOOKS "$CRYPTO/Mldsa.c" "$HERE/stack.c" -o "$WORK/build/stack"
+$CC -O2 $FLAGS $HOOKS -DXAMAN_MLDSA_STACK_SCRUB_BYTES=64 "$CRYPTO/Mldsa.c" "$HERE/stack.c" -o "$WORK/build/stack-noscrub"
+$CC -O2 $FLAGS $HOOKS "$CRYPTO/Mldsa.c" "$HERE/stack.c" -o "$WORK/build/stack"
 "$WORK/build/stack-noscrub" depth | tee "$WORK/build/depth.txt"
 DEPTH="$(awk '/^max-depth/{print $2}' "$WORK/build/depth.txt")"
-"$WORK/build/stack" residue "$DEPTH" | tail -2
+"$WORK/build/stack" residue "$DEPTH" | tail -5
 
 step "7. symbols"
-$CC -O2 $FLAGS -c "$CRYPTO/Mldsa.c" -o "$WORK/build/Mldsa.o"
-$CC -O2 $FLAGS -DXAMAN_MLDSA_TEST_HOOKS -c "$CRYPTO/Mldsa.c" -o "$WORK/build/Mldsa-test.o"
+$CC -O2 $FLAGS $HOOKS -c "$CRYPTO/Mldsa.c" -o "$WORK/build/Mldsa-test.o"
 "$HERE/../check-mldsa-symbols.sh" --object "$WORK/build/Mldsa.o"
 "$HERE/../check-mldsa-symbols.sh" --object "$WORK/build/Mldsa-test.o" --test-build
 # the check must fail for a test build that is given as a Release build
 if "$HERE/../check-mldsa-symbols.sh" --object "$WORK/build/Mldsa-test.o" >/dev/null; then echo "FAILED: the symbol check accepted a test build"; exit 1; fi
+"$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/kat-app"
 "$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/kat" --test-build
 if "$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/kat" >/dev/null; then echo "FAILED: the binary check accepted a test build"; exit 1; fi
-echo "the checks refuse a test build that is given as a Release build"
+# a binary without readable symbols must not pass as checked
+strip -x -o "$WORK/build/kat-app-stripped" "$WORK/build/kat-app" 2>/dev/null || cp "$WORK/build/kat-app" "$WORK/build/kat-app-stripped"
+printf 'not a binary, but with the text mldsa-native v2.1.0 (C)\n' > "$WORK/build/not-a-binary"
+if "$HERE/../check-mldsa-symbols.sh" --binary "$WORK/build/not-a-binary" >/dev/null; then echo "FAILED: the binary check passed a file without symbols"; exit 1; fi
+echo "the checks refuse a test build that is given as a Release build, and a file whose symbols cannot be read"
 
 step "8. times on this machine"
 "$WORK/build/stack" time 300

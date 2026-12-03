@@ -114,10 +114,12 @@ int XamanMldsaPublicKey(uint32_t parameterSet, uint32_t keyForm, const uint8_t *
                         uint8_t *publicKey, size_t publicKeyLength);
 
 /// A signature. deterministic 1: the deterministic variant of FIPS 204 (rnd = 32 zero bytes). deterministic 0:
-/// the hedged variant; the 32 random bytes come from the generator of the system inside this function, and
-/// no caller can give them. The function verifies the new signature with the public key of the signing key
-/// before it returns it. signatureLength must be the signature size of the set.
-/// On every result that is not XAMAN_MLDSA_OK the signature buffer is all zero.
+/// the hedged variant; the 32 random bytes come from XamanMldsaPlatformRandom inside this function, and no
+/// caller can give them; when that function fails the result is XAMAN_MLDSA_FAILED (there is no other source).
+/// The function verifies the new signature with the public key of the signing key before it returns it.
+/// signatureLength must be the signature size of the set.
+/// On every result that is not XAMAN_MLDSA_OK the signature buffer is all zero, when the buffer is usable
+/// (not NULL, and signatureLength at most XAMAN_MLDSA_MAX_SIGNATURE_BYTES; a longer buffer is not written).
 int XamanMldsaSign(const XamanMldsaRequest *request, uint32_t keyForm, const uint8_t *key, size_t keyLength,
                    uint32_t deterministic, uint8_t *signature, size_t signatureLength);
 
@@ -128,6 +130,12 @@ int XamanMldsaVerify(const XamanMldsaRequest *request, const uint8_t *publicKey,
 
 /// The name and version of the engine, for getCapabilities(): "mldsa-native v2.1.0 (C)".
 const char *XamanMldsaEngine(void);
+
+/// NOT part of the engine: the platform layer gives this function, one for each platform, and the engine calls
+/// it for the 32 random bytes of a hedged signature. iOS: SecRandomCopyBytes (Crypto.m). Android:
+/// java.security.SecureRandom through JNI (xaman_mldsa_jni.c). Returns 0 when `out` holds `length` new random
+/// bytes of the system generator, another value when it could not get them.
+int XamanMldsaPlatformRandom(uint8_t *out, size_t length);
 
 #if defined(XAMAN_MLDSA_TEST_HOOKS)
 /// TEST BUILDS ONLY (the host test programs, the host library of the Android unit tests, a DEBUG build of the
@@ -144,6 +152,11 @@ int XamanMldsaKeyPairForTests(uint32_t parameterSet, const uint8_t *seed, uint8_
 
 /// TEST BUILDS ONLY. The number of bytes that the engine clears below its frame after a call.
 size_t XamanMldsaStackScrubBytesForTests(void);
+
+/// TEST BUILDS ONLY. The stack bytes that one signature with a seed uses (key expansion, signature and
+/// verification, without the scrub), measured on a thread with a stack of its own that is filled with a
+/// pattern before the call. 0 when the measurement failed. The scrub must cover this value with a margin.
+size_t XamanMldsaStackDepthForTests(uint32_t parameterSet);
 #endif
 
 #ifdef __cplusplus

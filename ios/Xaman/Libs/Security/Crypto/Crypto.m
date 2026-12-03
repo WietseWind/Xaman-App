@@ -9,8 +9,21 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <CommonCrypto/CommonKeyDerivation.h>
 
+#import <Security/Security.h>
+
 #import "Crypto.h"
+#import "Mldsa.h"
 #import "Xaman-Swift.h"
+
+// The random bytes of the platform layer for the ML-DSA engine (Mldsa.h): the engine calls this function for
+// the 32 random bytes of a hedged signature. The generator of the system, as for the rest of the module; a
+// failure is given back to the engine, which then gives no signature.
+int XamanMldsaPlatformRandom(uint8_t *out, size_t length) {
+  if (out == NULL || length == 0) {
+    return -1;
+  }
+  return SecRandomCopyBytes(kSecRandomDefault, length, out) == errSecSuccess ? 0 : -1;
+}
 
 
 @implementation CryptoModule

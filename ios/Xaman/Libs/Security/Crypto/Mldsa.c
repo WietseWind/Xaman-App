@@ -10,8 +10,9 @@
 //  What this file adds to the library:
 //  - one entry per operation with the parameter set as a run-time value (the library has one function per set);
 //  - a check of every parameter against the limits of Mldsa.h before any buffer is read or written;
-//  - the random bytes of a hedged signature, from the generator of the system, with no way for a caller to
-//    give them (a Release build has no entry with caller-given random bytes);
+//  - the random bytes of a hedged signature: asked from the platform layer (XamanMldsaPlatformRandom) inside
+//    the signing function, with the failure checked and no other source, and with no way for a caller to give
+//    them (a Release build has no entry with caller-given random bytes);
 //  - a verification of every new signature with the public key of the signing key;
 //  - the wipe of every secret buffer of this file, and of the stack that the library used.
 //
@@ -20,6 +21,12 @@
 
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(XAMAN_MLDSA_TEST_HOOKS)
+// for XamanMldsaStackDepthForTests only
+#include <pthread.h>
+#include <sys/mman.h>
+#endif
 
 #pragma mark - The vendored library, three parameter sets
 
@@ -109,6 +116,9 @@ _Static_assert(MLD_DOMAIN_SEPARATION_MAX_BYTES >= 2 + XAMAN_MLDSA_MAX_CONTEXT_BY
 // largest set are 107,200 bytes: MLD_TOTAL_ALLOC_87_SIGN; scripts/crypto-vectors/mldsa-host/stack.c measures
 // the real depth and fails when it comes near this value). The engine clears this number of bytes below its
 // frame after each call with a secret. Only that test program sets another value (to measure the depth).
+// The depth depends on the optimization level: iOS and Android compile this file with -O2 in every build
+// type (a per-file flag in the Xcode project, a compile option in CMakeLists.txt). Do not remove that flag
+// without a new measurement.
 #if !defined(XAMAN_MLDSA_STACK_SCRUB_BYTES)
 #define XAMAN_MLDSA_STACK_SCRUB_BYTES (192u * 1024u)
 #endif
@@ -132,11 +142,20 @@ XAMAN_MLDSA_NOINLINE static void xaman_mldsa_scrub_stack(void) {
   xaman_mldsa_wipe(pad, sizeof(pad));
 }
 
-// 32 new random bytes from the generator of the system. arc4random_buf has no failure result: iOS (the kernel
-// generator) and Android (bionic: ChaCha20 with a seed of the kernel) stop the process when they cannot give
-// random bytes.
-static void xaman_mldsa_random(uint8_t out[MLDSA_RNDBYTES]) {
-  arc4random_buf(out, MLDSA_RNDBYTES);
+// 32 new random bytes from the platform layer (Mldsa.h). Returns 0 only when the platform function gave them;
+// 32 zero bytes are refused too, because they would make the signature the deterministic one without a sign
+// of it. There is no fallback to another source.
+static int xaman_mldsa_random(uint8_t out[MLDSA_RNDBYTES]) {
+  uint8_t any = 0;
+  memset(out, 0, MLDSA_RNDBYTES);
+  if (XamanMldsaPlatformRandom(out, MLDSA_RNDBYTES) != 0) {
+    memset(out, 0, MLDSA_RNDBYTES);
+    return -1;
+  }
+  for (size_t i = 0; i < MLDSA_RNDBYTES; i++) {
+    any |= out[i];
+  }
+  return any != 0 ? 0 : -1;
 }
 
 static const uint8_t xaman_mldsa_empty[1] = {0};
@@ -364,10 +383,11 @@ XAMAN_MLDSA_NOINLINE static int xaman_mldsa_sign(const XamanMldsaRequest *reques
       memcpy(random, testRandom, sizeof(random));
     } else
 #endif
-    if (!deterministic) {
-      xaman_mldsa_random(random);
+    if (!deterministic && xaman_mldsa_random(random) != 0) {
+      status = XAMAN_MLDSA_FAILED;
     }
-
+  }
+  if (status == XAMAN_MLDSA_OK) {
     int engine;
     switch (request->mode) {
       case XAMAN_MLDSA_MODE_PURE: {
@@ -483,6 +503,73 @@ int XamanMldsaKeyPairForTests(uint32_t parameterSet, const uint8_t *seed, uint8_
 size_t XamanMldsaStackScrubBytesForTests(void) {
   xaman_mldsa_touch_marker();
   return XAMAN_MLDSA_STACK_SCRUB_BYTES;
+}
+
+// The measurement of XamanMldsaStackDepthForTests: the signing function (without the scrub) on a thread whose
+// stack is this file's own memory, filled with a pattern before the call.
+#define XAMAN_MLDSA_TEST_STACK_BYTES (1024u * 1024u)
+
+typedef struct {
+  uint32_t parameterSet;
+  int status;
+  uint8_t seed[XAMAN_MLDSA_SEED_BYTES];
+  uint8_t message[32];
+  uint8_t signature[XAMAN_MLDSA_MAX_SIGNATURE_BYTES];
+} xaman_mldsa_depth_job;
+
+static void *xaman_mldsa_depth_thread(void *argument) {
+  xaman_mldsa_depth_job *job = (xaman_mldsa_depth_job *)argument;
+  XamanMldsaRequest request;
+  XamanMldsaSizes sizes;
+  memset(&request, 0, sizeof(request));
+  request.parameterSet = job->parameterSet;
+  request.mode = XAMAN_MLDSA_MODE_PURE;
+  request.message = job->message;
+  request.messageLength = sizeof(job->message);
+  (void)XamanMldsaGetSizes(job->parameterSet, &sizes);
+  job->status = xaman_mldsa_sign(&request, XAMAN_MLDSA_KEY_SEED, job->seed, sizeof(job->seed), 1, NULL,
+                                 job->signature, &sizes);
+  return NULL;
+}
+
+size_t XamanMldsaStackDepthForTests(uint32_t parameterSet) {
+  XamanMldsaSizes sizes;
+  xaman_mldsa_touch_marker();
+  if (XamanMldsaGetSizes(parameterSet, &sizes) != XAMAN_MLDSA_OK) {
+    return 0;
+  }
+  uint8_t *stack = (uint8_t *)mmap(NULL, XAMAN_MLDSA_TEST_STACK_BYTES, PROT_READ | PROT_WRITE,
+                                   MAP_PRIVATE | MAP_ANON, -1, 0);
+  xaman_mldsa_depth_job *job = (xaman_mldsa_depth_job *)calloc(1, sizeof(xaman_mldsa_depth_job));
+  size_t depth = 0;
+  if (stack != MAP_FAILED && job != NULL) {
+    pthread_attr_t attributes;
+    pthread_t thread;
+    job->parameterSet = parameterSet;
+    job->status = -1;
+    memset(job->seed, 0x5A, sizeof(job->seed));
+    memset(job->message, 0xC3, sizeof(job->message));
+    memset(stack, 0xA5, XAMAN_MLDSA_TEST_STACK_BYTES);
+    if (pthread_attr_init(&attributes) == 0) {
+      if (pthread_attr_setstack(&attributes, stack, XAMAN_MLDSA_TEST_STACK_BYTES) == 0
+          && pthread_create(&thread, &attributes, xaman_mldsa_depth_thread, job) == 0) {
+        pthread_join(thread, NULL);
+        if (job->status == XAMAN_MLDSA_OK) {
+          size_t untouched = 0;
+          while (untouched < XAMAN_MLDSA_TEST_STACK_BYTES && stack[untouched] == 0xA5) {
+            untouched++;
+          }
+          depth = XAMAN_MLDSA_TEST_STACK_BYTES - untouched;
+        }
+      }
+      pthread_attr_destroy(&attributes);
+    }
+  }
+  if (stack != MAP_FAILED) {
+    munmap(stack, XAMAN_MLDSA_TEST_STACK_BYTES);
+  }
+  free(job);
+  return depth;
 }
 
 #endif /* XAMAN_MLDSA_TEST_HOOKS */
