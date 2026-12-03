@@ -193,7 +193,7 @@ The phone has one NFC reader. The rules:
 | This module has a session, `startSession` again | `SESSION_ACTIVE` | `SESSION_ACTIVE` |
 | The Tangem SDK has a session, `startSession` here | `OTHER_SESSION_ACTIVE`, nothing is started | `OTHER_SESSION_ACTIVE`, nothing is started |
 | This module has a session, the Tangem flow starts | The OS allows one session. On an iPhone 12 the Tangem SDK tried its start for 5 seconds and then gave its own error 10006 (`nfcStuck`); the session of this module went on. | The reader mode of the Tangem module takes the place of the reader mode of this module (Android has one reader mode for each activity). This module looks at the Tangem state one time each 250 ms while its session is open, and at every call: it ends its session, `sessionEnded` with reason `otherSession`; a call fails with `OTHER_SESSION_ACTIVE`. |
-| A session of this module ends while the Tangem SDK has the reader (`endSession`, app to the background, reload) | The session of this module is its own object: the Tangem session is not touched. | Reader mode is NOT switched off and the tag is NOT closed: they belong to the Tangem prompt now. Every path that ends a session asks the Tangem state first (`NFCTransportSessionEnd`); the reason of `sessionEnded` is `otherSession`. |
+| A session of this module ends while the Tangem SDK has the reader (`endSession`, app to the background, reload) | The session of this module is its own object: the Tangem session is not touched. | Reader mode is NOT switched off and the tag is NOT closed: they belong to the Tangem prompt now. Every path that ends a session comes to one place (`NFCTransportCore`, its pass on the native modules thread), which looks at the Tangem state first; the reason of `sessionEnded` is `otherSession`. |
 | `startSession` here, and the Tangem flow starts before reader mode is on | not a case: the OS decides | The Tangem state is asked again on the native modules thread, directly before reader mode goes on: `OTHER_SESSION_ACTIVE`, reader mode is not touched. |
 | `await endSession()` here, then the Tangem flow starts | The OS needs a moment after a session (see "Limits of the OS") | `endSession` answers after reader mode is off: the reader mode of the Tangem module comes after it and stays on. |
 
@@ -234,6 +234,24 @@ such call. So the rules are:
   the NFC service can make it wait for an exchange that is going. The native modules thread waits for that
   close for 250 ms at most (in the usual case the tag is closed before reader mode goes off and before
   `endSession` answers). `getStatus()` does not ask the tag while an exchange is going.
+- Only the close is off the native modules thread. The reader mode calls (`enableReaderMode`,
+  `disableReaderMode`) are made on it, and they can wait for an exchange too (see the limits below).
+
+Limits, not measured on a phone (the check with numbers is issue 630):
+
+- **A reader mode call during an exchange that gets no answer.** In the NFC service of Android (read in the
+  source of Android 11 and 13: `setReaderMode` → `applyRouting` → `isTagPresent`) a reader mode call takes
+  the lock of the tag, which a running exchange holds. So `endSession()`, `restartPolling()`, or the app
+  that goes to the background, DURING an exchange with a card that does not answer, can wait until that
+  exchange ends. The wait is on the native modules thread: every native module call of the app waits
+  behind it (the UI thread does not). What bounds it is the time limit of the exchange: `timeoutMs`, 10
+  seconds by default, 600 seconds at most. For JS that uses this module: keep `timeoutMs` short (the
+  default or less), and do not give a long limit to a command that a card can leave without an answer.
+- **A close that takes longer than 250 ms** (for the same reason: an exchange is going) is done after
+  `endSession()` answered. When the Tangem flow starts directly after that answer, this late close can come
+  during the Tangem session; on Android 8 to 12 a close of a tag object of an earlier discovery can reset
+  the connection that the Tangem SDK has to the same card. Without an exchange that is going the close
+  takes a few milliseconds and is done before the answer.
 
 Limit: the Tangem module tells nobody about its session. A Tangem session that starts and stops between two
 looks (250 ms) and between two calls of this module is not seen: the session of this module stays open
@@ -284,6 +302,10 @@ Android:
 - Reader mode works only while the activity is in front: when the app goes to the background the session ends
   (`sessionEnded`, reason `background`).
 - No system sheet: the app must show its own UI.
+- `endSession()`, `restartPolling()` or the app that goes to the background, during an exchange that gets no
+  answer, can wait until that exchange ends (its `timeoutMs`); a close of the tag that takes longer than
+  250 ms is done after `endSession()` answered. See "One NFC session at a time" (limits, not measured on a
+  phone) and issue 630. Keep `timeoutMs` short.
 - One connection to a tag at a time: for an NDEF call the module closes the ISO-DEP connection and opens it
   again after the call. A card can lose its selected application by this. The tag stays "available"
   (`tagAvailable: true`), as on iOS.
@@ -471,9 +493,11 @@ for the phone:
 10. Start the Tangem scan of the app while a session of this module is open, and the other way round. Write
     down what each side reports. No crash on either side. Android: with the Tangem prompt open, call
     `endSession()` of this module, then hold the Tangem card: the Tangem scan must still find it.
-11. Android: start an exchange and take the card away before the answer (`timeoutMs` 10 seconds). During
-    that exchange: `getStatus()` and `endSession()` answer in less than 1 second; a second run: press Home
-    in place of `endSession()`: no "app is not responding", and `sessionEnded` with `background`.
+11. Android: the times of `getStatus()`, `endSession()`, `restartPolling()` and Home during an exchange
+    that gets no answer. A card that is taken away is not that case (Android reports it at once). The
+    plan, how to make a card not answer, and the numbers for a pass and a fail are in issue 630. Expected
+    from the code: `getStatus()` answers at once; `endSession()` and `restartPolling()` can wait for the
+    reader mode call until the exchange ends; Home does not block the screen.
 12. Android: `await endSession()` and directly after it the Tangem scan of the app, 10 times: the Tangem
     scan finds its card every time. End a session with the card on the phone and leave it there: write down
     what the OS does (a sound, a system sheet, an app that opens).

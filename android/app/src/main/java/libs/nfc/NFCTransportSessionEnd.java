@@ -3,12 +3,16 @@ package libs.nfc;
 import androidx.annotation.Nullable;
 
 /**
- * What the end of a session of this module does to reader mode.
+ * The cause that JS gets for the end of a session of this module.
  *
  * Android has one reader mode for each activity. When the Tangem SDK has the reader (its reader mode took
- * the place of the one of this module), this module must leave reader mode as it is: switching it off
- * would take the reader away from the Tangem prompt. EVERY path that ends a session goes through here.
- * JVM tests: android/app/src/test/java/libs/nfc/NFCTransportSessionEndTest.java
+ * the place of the one of this module), the session of this module ended because of that session, whatever
+ * asked for the end: the cause is "otherSession".
+ *
+ * What the end does to reader mode and to the tag is NOT decided here: NFCTransportCore does that in its
+ * pass on the native modules thread, from one look at the Tangem state (no reader mode off and no close of
+ * the tag while the Tangem SDK has the reader). Its tests are in NFCTransportCoreTest.
+ * JVM tests of this class: android/app/src/test/java/libs/nfc/NFCTransportSessionEndTest.java
  */
 public final class NFCTransportSessionEnd {
     public static final String APP = "app";
@@ -19,12 +23,9 @@ public final class NFCTransportSessionEnd {
 
     /** The cause that JS gets with the sessionEnded event. */
     public final String cause;
-    /** False: the reader belongs to the Tangem SDK now, do not touch reader mode. */
-    public final boolean disableReaderMode;
 
-    private NFCTransportSessionEnd(String cause, boolean disableReaderMode) {
+    private NFCTransportSessionEnd(String cause) {
         this.cause = cause;
-        this.disableReaderMode = disableReaderMode;
     }
 
     /**
@@ -33,8 +34,8 @@ public final class NFCTransportSessionEnd {
      */
     public static NFCTransportSessionEnd of(String requested, @Nullable NFCTransportOtherSession other) {
         if (OTHER_SESSION.equals(requested) || (other != null && other.isTangem())) {
-            return new NFCTransportSessionEnd(OTHER_SESSION, false);
+            return new NFCTransportSessionEnd(OTHER_SESSION);
         }
-        return new NFCTransportSessionEnd(requested, true);
+        return new NFCTransportSessionEnd(requested);
     }
 }

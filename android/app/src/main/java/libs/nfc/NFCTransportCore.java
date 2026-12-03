@@ -33,8 +33,13 @@ import java.util.concurrent.locks.ReentrantLock;
  *   and leaves reader mode to the modules thread.
  * - Android has one reader mode for each activity. When the Tangem SDK has the reader, this class does
  *   not switch reader mode off and does not touch the tag.
- * - No call into the NFC service is made on the UI thread, and none that can wait for a running exchange
- *   is made on the modules thread: close() runs on a thread of its own.
+ * - No call into the NFC service is made on the UI thread. close() of a tag runs on a thread of its own,
+ *   and the status does not ask the tag while an exchange is going.
+ * - The reader mode calls themselves ARE made on the modules thread, and they can wait: in the NFC service
+ *   of Android (read in the source of Android 11 and 13: setReaderMode, applyRouting, isTagPresent) they
+ *   take the lock of the tag, which a running exchange holds. So the end of a session, restartPolling or a
+ *   pause DURING an exchange with a card that does not answer can wait until that exchange ends, at most
+ *   its time limit (timeoutMs), and every module call of the app waits behind it. Not measured on a phone.
  */
 public final class NFCTransportCore {
     public static final int DEFAULT_TIMEOUT_MS = 10000;

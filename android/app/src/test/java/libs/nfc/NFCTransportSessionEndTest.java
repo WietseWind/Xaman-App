@@ -1,7 +1,6 @@
 package libs.nfc;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -9,8 +8,8 @@ import org.junit.Test;
 /**
  * JVM tests (no device): ./gradlew :app:testDebugUnitTest --tests 'libs.nfc.*'
  *
- * Android has one reader mode for each activity. When the Tangem SDK has the reader, the end of a session
- * of this module (for any cause) must not switch reader mode off: the Tangem prompt would not find its card.
+ * The cause that JS gets for the end of a session. What the end does to reader mode and to the tag is
+ * decided in NFCTransportCore: NFCTransportCoreTest has those tests.
  */
 public class NFCTransportSessionEndTest {
     private static class TangemLike {
@@ -24,39 +23,34 @@ public class NFCTransportSessionEndTest {
 
     private static final String[] CAUSES = {
             NFCTransportSessionEnd.APP, NFCTransportSessionEnd.BACKGROUND, NFCTransportSessionEnd.OTHER_SESSION,
+            NFCTransportSessionEnd.FAILED,
     };
 
     @Test
-    public void theTangemSdkHasTheReaderNoCauseSwitchesReaderModeOff() {
+    public void theTangemSdkHasTheReaderEveryEndIsBecauseOfTheOtherSession() {
         NFCTransportOtherSession tangem = NFCTransportOtherSession.of(new TangemLike(true));
         assertTrue(tangem.isTangem());
         for (String cause : CAUSES) {
-            NFCTransportSessionEnd end = NFCTransportSessionEnd.of(cause, tangem);
-            assertFalse(cause, end.disableReaderMode);
-            assertEquals(cause, "otherSession", end.cause);
+            assertEquals(cause, "otherSession", NFCTransportSessionEnd.of(cause, tangem).cause);
         }
     }
 
     @Test
-    public void noTangemSessionReaderModeGoesOffAndTheCauseStays() {
+    public void noTangemSessionTheCauseStays() {
         NFCTransportOtherSession[] idle = {
                 NFCTransportOtherSession.of(new TangemLike(false)),
                 NFCTransportOtherSession.of(null),
                 null,
         };
         for (NFCTransportOtherSession other : idle) {
-            NFCTransportSessionEnd app = NFCTransportSessionEnd.of(NFCTransportSessionEnd.APP, other);
-            assertTrue(app.disableReaderMode);
-            assertEquals("app", app.cause);
-
-            NFCTransportSessionEnd background = NFCTransportSessionEnd.of(NFCTransportSessionEnd.BACKGROUND, other);
-            assertTrue(background.disableReaderMode);
-            assertEquals("background", background.cause);
+            assertEquals("app", NFCTransportSessionEnd.of(NFCTransportSessionEnd.APP, other).cause);
+            assertEquals("background", NFCTransportSessionEnd.of(NFCTransportSessionEnd.BACKGROUND, other).cause);
+            assertEquals("failed", NFCTransportSessionEnd.of(NFCTransportSessionEnd.FAILED, other).cause);
         }
     }
 
     @Test
-    public void aSessionThatEndsBecauseOfTheOtherSessionNeverSwitchesReaderModeOff() {
+    public void anEndBecauseOfTheOtherSessionKeepsThatCause() {
         // the module saw the Tangem session at an earlier call; the state at this moment does not matter
         NFCTransportOtherSession[] any = {
                 NFCTransportOtherSession.of(new TangemLike(false)),
@@ -65,39 +59,31 @@ public class NFCTransportSessionEndTest {
                 null,
         };
         for (NFCTransportOtherSession other : any) {
-            NFCTransportSessionEnd end = NFCTransportSessionEnd.of(NFCTransportSessionEnd.OTHER_SESSION, other);
-            assertFalse(end.disableReaderMode);
-            assertEquals("otherSession", end.cause);
+            assertEquals("otherSession", NFCTransportSessionEnd.of(NFCTransportSessionEnd.OTHER_SESSION, other).cause);
         }
     }
 
     @Test
-    public void anUnknownTangemStateSwitchesReaderModeOff() {
-        // the look did not work: this module ends its own reader mode, as it must without a Tangem session
-        NFCTransportSessionEnd end = NFCTransportSessionEnd.of(
-                NFCTransportSessionEnd.APP, NFCTransportOtherSession.unknown("fieldNotFound"));
-        assertTrue(end.disableReaderMode);
-        assertEquals("app", end.cause);
+    public void anUnknownTangemStateKeepsTheCause() {
+        // the look did not work: it is not a Tangem session
+        assertEquals("app", NFCTransportSessionEnd.of(
+                NFCTransportSessionEnd.APP, NFCTransportOtherSession.unknown("fieldNotFound")).cause);
     }
 
     @Test
-    public void theOrderOfAScanThatStartsDuringASession() {
-        // 1. this module has a session, no Tangem session: an end switches reader mode off
+    public void theCausesOfAScanThatStartsDuringASession() {
+        // 1. this module has a session, no Tangem session
         TangemLike tangem = new TangemLike(false);
-        assertTrue(NFCTransportSessionEnd.of(NFCTransportSessionEnd.APP, NFCTransportOtherSession.of(tangem)).disableReaderMode);
+        assertEquals("app", NFCTransportSessionEnd.of(NFCTransportSessionEnd.APP, NFCTransportOtherSession.of(tangem)).cause);
 
         // 2. the Tangem flow starts (its reader mode takes the place of this one); the feature cleans up
-        //    and calls endSession: reader mode stays on for the Tangem prompt
+        //    and calls endSession, or the app goes to the background
         tangem.sessionStarted = true;
-        NFCTransportSessionEnd cleanUp = NFCTransportSessionEnd.of(NFCTransportSessionEnd.APP, NFCTransportOtherSession.of(tangem));
-        assertFalse(cleanUp.disableReaderMode);
-        assertEquals("otherSession", cleanUp.cause);
+        assertEquals("otherSession", NFCTransportSessionEnd.of(NFCTransportSessionEnd.APP, NFCTransportOtherSession.of(tangem)).cause);
+        assertEquals("otherSession", NFCTransportSessionEnd.of(NFCTransportSessionEnd.BACKGROUND, NFCTransportOtherSession.of(tangem)).cause);
 
-        // 3. the same for the app that goes to the background and for a reload
-        assertFalse(NFCTransportSessionEnd.of(NFCTransportSessionEnd.BACKGROUND, NFCTransportOtherSession.of(tangem)).disableReaderMode);
-
-        // 4. the Tangem flow ended: the next session of this module ends as in 1
+        // 3. the Tangem flow ended: the next session of this module ends with its own cause
         tangem.sessionStarted = false;
-        assertTrue(NFCTransportSessionEnd.of(NFCTransportSessionEnd.APP, NFCTransportOtherSession.of(tangem)).disableReaderMode);
+        assertEquals("app", NFCTransportSessionEnd.of(NFCTransportSessionEnd.APP, NFCTransportOtherSession.of(tangem)).cause);
     }
 }
