@@ -504,6 +504,61 @@ class CryptoPrimitivesTest: XCTestCase {
     }
   }
 
+  /// randomBytes: the length that was asked for, in both encodings; the refusals; a generator that does not
+  /// work is an error, never a short result.
+  func testRandomBytes() throws {
+    for length in [0, 1, 32, 65536] {
+      let hex = try perform("randomBytes", ["length": length]) as! String
+      XCTAssertEqual(hex.count, length * 2)
+      XCTAssertNil(hex.range(of: "[^0-9a-f]", options: .regularExpression))
+      let base64 = try perform("randomBytes", ["length": length, "encoding": "base64"]) as! String
+      XCTAssertEqual(Data(base64Encoded: base64)?.count, length)
+    }
+    // two calls differ, and the bytes are not all zero
+    let first = try perform("randomBytes", ["length": 32]) as! String
+    let second = try perform("randomBytes", ["length": 32]) as! String
+    XCTAssertNotEqual(first, second)
+    XCTAssertNotEqual(first, String(repeating: "0", count: 64))
+
+    let input = "INVALID_INPUT"
+    XCTAssertEqual(failure("randomBytes", [:]), input)
+    XCTAssertEqual(failure("randomBytes", ["length": -1]), input)
+    XCTAssertEqual(failure("randomBytes", ["length": 1.5]), input)
+    XCTAssertEqual(failure("randomBytes", ["length": 65537]), input)
+    XCTAssertEqual(failure("randomBytes", ["length": "16"]), input)
+    XCTAssertEqual(failure("randomBytes", ["length": true]), input)
+    XCTAssertEqual(failure("randomBytes", ["length": Double.nan]), input)
+    XCTAssertEqual(failure("randomBytes", ["length": Double.infinity]), input)
+    XCTAssertEqual(failure("randomBytes", ["length": 16, "encoding": "utf8"]), input)
+
+    // A check for a generator that is stuck or cut off, on 1 MiB. It is no proof of quality.
+    var counts = [Int](repeating: 0, count: 256)
+    var ones = 0
+    for _ in 0..<16 {
+      for byte in try CryptoPrimitives.randomBytes(65536) {
+        counts[Int(byte)] += 1
+        ones += byte.nonzeroBitCount
+      }
+    }
+    // each byte value: 4096 expected, standard deviation 64
+    XCTAssertGreaterThan(counts.min()!, 4096 - 512)
+    XCTAssertLessThan(counts.max()!, 4096 + 512)
+    let ratio = Double(ones) / Double(8 * 16 * 65536)
+    XCTAssertEqual(ratio, 0.5, accuracy: 0.002)
+
+    // the system generator fails: an error with the status, never bytes
+    CryptoPrimitives.randomStatusForTests = errSecAllocate
+    defer { CryptoPrimitives.randomStatusForTests = nil }
+    XCTAssertEqual(failure("randomBytes", ["length": 32]), "OPERATION_FAILED")
+    XCTAssertEqual(failure("randomBytes", ["length": 0]), "OPERATION_FAILED")
+    do {
+      _ = try perform("randomBytes", ["length": 32])
+      XCTFail("no failure")
+    } catch {
+      XCTAssertEqual((error as NSError).userInfo["osStatus"] as? Int, Int(errSecAllocate))
+    }
+  }
+
   func testErrorTextHasNoKeyMaterial() {
     XCTAssertEqual(CryptoPrimitives.scrub("key 000102030405060708090a0b0c0d0e0f refused"), "key [hex] refused")
     XCTAssertEqual(CryptoPrimitives.scrub("key 000102030405060708090A0B0C0D0E0F101112131415161718191a1b1c1d1e1f refused"), "key [hex] refused")
@@ -549,6 +604,8 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertEqual(capabilities["encodings"] as? [String], ["hex", "base64"])
     XCTAssertEqual(capabilities["aes"] as? [String], ["gcm", "cbc"])
     XCTAssertEqual(capabilities["argon2id"] as? Bool, true)
+    XCTAssertEqual(capabilities["random"] as? Bool, true)
+    XCTAssertEqual((capabilities["limits"] as? [String: Any])?["randomMaxBytes"] as? Int, 65536)
     XCTAssertEqual(capabilities["scrypt"] as? Bool, true)
     XCTAssertEqual(capabilities["keyAgreement"] as? [String], ["x25519", "p256", "secp256k1"])
     XCTAssertEqual(capabilities["deterministicSignature"] as? [String], ["secp256k1"])

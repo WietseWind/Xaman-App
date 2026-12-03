@@ -188,6 +188,31 @@ public class CryptoModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
+    public void randomBytes(ReadableMap params, Promise promise) {
+        primitive("randomBytes", params, promise);
+    }
+
+    /**
+     * The blocking form of randomBytes, for crypto.getRandomValues in JS (that function has no promise).
+     * Returns the bytes as text (hex or base64), or null for a parameter that is not valid or a failure of
+     * the system generator: never a shorter or empty text for a length above 0.
+     */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    public String randomBytesSync(double length, String encoding) {
+        try {
+            HashMap<String, Object> values = new HashMap<>();
+            values.put("length", length);
+            if (encoding != null) {
+                values.put("encoding", encoding);
+            }
+            Object result = CryptoPrimitives.perform("randomBytes", values);
+            return result instanceof String ? (String) result : null;
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    @ReactMethod
     public void digest(ReadableMap params, Promise promise) {
         primitive("digest", params, promise);
     }

@@ -543,6 +543,72 @@ public class CryptoPrimitivesTest {
         assertEquals(CryptoPrimitives.NOT_SUPPORTED, failure("verify", "algorithm", "mldsa65", "publicKey", key32, "data", "00", "signature", "00"));
     }
 
+    /**
+     * randomBytes: the length that was asked for, in both encodings; the refusals; a generator that does not
+     * work is an error, never a short result.
+     */
+    @Test
+    public void randomBytes() throws Exception {
+        for (int length : new int[] {0, 1, 32, 65536}) {
+            String hex = (String) CryptoPrimitives.perform("randomBytes", params("length", (double) length));
+            assertEquals(length * 2, hex.length());
+            assertTrue(hex.matches("[0-9a-f]*"));
+            String base64 = (String) CryptoPrimitives.perform("randomBytes", params("length", (double) length, "encoding", "base64"));
+            assertEquals(length, Base64.getDecoder().decode(base64).length);
+        }
+        // two calls differ, and the bytes are not all zero
+        String first = (String) CryptoPrimitives.perform("randomBytes", params("length", 32.0));
+        String second = (String) CryptoPrimitives.perform("randomBytes", params("length", 32.0));
+        assertFalse(first.equals(second));
+        assertFalse(first.equals(repeat("0", 64)));
+
+        String in = CryptoPrimitives.INVALID_INPUT;
+        assertEquals(in, failure("randomBytes"));
+        assertEquals(in, failure("randomBytes", "length", -1.0));
+        assertEquals(in, failure("randomBytes", "length", 1.5));
+        assertEquals(in, failure("randomBytes", "length", 65537.0));
+        assertEquals(in, failure("randomBytes", "length", "16"));
+        assertEquals(in, failure("randomBytes", "length", true));
+        assertEquals(in, failure("randomBytes", "length", Double.NaN));
+        assertEquals(in, failure("randomBytes", "length", Double.POSITIVE_INFINITY));
+        assertEquals(in, failure("randomBytes", "length", 16.0, "encoding", "utf8"));
+
+        // A check for a generator that is stuck or cut off, on 1 MiB. It is no proof of quality.
+        int[] counts = new int[256];
+        long ones = 0;
+        for (int round = 0; round < 16; round++) {
+            for (byte value : CryptoPrimitives.randomBytes(65536)) {
+                counts[value & 0xff]++;
+                ones += Integer.bitCount(value & 0xff);
+            }
+        }
+        // each byte value: 4096 expected, standard deviation 64
+        for (int count : counts) {
+            assertTrue("count " + count, count > 4096 - 512 && count < 4096 + 512);
+        }
+        double ratio = ones / (8.0 * 16 * 65536);
+        assertTrue("ratio " + ratio, Math.abs(ratio - 0.5) < 0.002);
+
+        // the generator fails: an error with the class of the exception, never bytes
+        CryptoPrimitives.randomSourceForTests = bytes -> {
+            throw new java.security.ProviderException("no generator");
+        };
+        try {
+            assertEquals(CryptoPrimitives.OPERATION_FAILED, failure("randomBytes", "length", 32.0));
+            try {
+                CryptoPrimitives.perform("randomBytes", params("length", 32.0));
+                fail("no failure");
+            } catch (CryptoPrimitives.Failure failure) {
+                assertEquals("java.security.ProviderException", failure.nativeClass);
+            }
+        } finally {
+            CryptoPrimitives.randomSourceForTests = null;
+        }
+        // the test seam is off in the app: the source is the system generator
+        assertEquals(null, CryptoPrimitives.randomSourceForTests);
+        assertEquals(64, ((String) CryptoPrimitives.perform("randomBytes", params("length", 32.0))).length());
+    }
+
     @Test
     public void errorTextHasNoKeyMaterial() {
         assertEquals("key [hex] refused", CryptoPrimitives.scrub("key 000102030405060708090a0b0c0d0e0f refused"));
@@ -612,6 +678,8 @@ public class CryptoPrimitivesTest {
         assertEquals(65536, limits.get("argon2MaxMemoryKiB"));
         assertEquals(10000000.0, limits.get("pbkdf2MaxWork"));
         assertEquals(64.0 * 1024 * 1024, limits.get("kdfMaxHashedBytes"));
+        assertEquals(65536, limits.get("randomMaxBytes"));
+        assertEquals(true, capabilities.get("random"));
         assertEquals(16, limits.get("scryptMaxP"));
         assertEquals(64, limits.get("scryptMaxR"));
         assertEquals(65.0 * 1024 * 1024, limits.get("scryptMaxMemoryBytes"));

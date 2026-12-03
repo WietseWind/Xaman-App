@@ -150,6 +150,23 @@ RCT_EXPORT_METHOD(getCapabilities:(RCTPromiseResolveBlock)resolve
     XamanCryptoPerform(@#name, params, resolve, reject);                               \
   }
 
+XAMAN_CRYPTO_PRIMITIVE(randomBytes)
+
+// The blocking form of randomBytes, for crypto.getRandomValues in JS (that function has no promise).
+// Returns the bytes as text (hex or base64), or nil (null in JS) for a parameter that is not valid or a failure
+// of the system generator: never a shorter or empty text for a length above 0.
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(randomBytesSync:(id)length encoding:(id)encoding) {
+  NSMutableDictionary *params = [NSMutableDictionary dictionary];
+  if (length != nil) params[@"length"] = length;
+  if (encoding != nil) params[@"encoding"] = encoding;
+  NSError *error = nil;
+  id result = [CryptoPrimitives perform:@"randomBytes" params:params error:&error];
+  if (error != nil || ![result isKindOfClass:[NSString class]]) {
+    return nil;
+  }
+  return result;
+}
+
 XAMAN_CRYPTO_PRIMITIVE(digest)
 XAMAN_CRYPTO_PRIMITIVE(hmac)
 XAMAN_CRYPTO_PRIMITIVE(aesEncrypt)
