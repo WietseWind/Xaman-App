@@ -1036,6 +1036,28 @@ final class PasskeyPending {
   fileprivate var endMessage: String?
   // runs when the request has its answer (the owner lets go of the system objects)
   var onSettled: (() -> Void)?
+  // the timers of this request (time limit, close grace): stopped when the request has its answer, so that they
+  // keep nothing alive
+  private var timers: [DispatchWorkItem] = []
+
+  // Runs the task after the delay, unless the request has its answer by then.
+  func later(_ delay: TimeInterval, _ task: @escaping () -> Void) {
+    guard !settled else {
+      return
+    }
+    let item = DispatchWorkItem(block: task)
+    timers.append(item)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+  }
+
+  fileprivate func stopTimers() {
+    timers.forEach { $0.cancel() }
+    timers.removeAll()
+  }
+
+  var timersWaiting: Int {
+    return timers.filter { !$0.isCancelled }.count
+  }
 
   fileprivate init(completion: @escaping PasskeyCompletion) {
     self.completion = completion
@@ -1075,6 +1097,7 @@ final class PasskeyRequestSlot {
     if current === pending {
       current = nil
     }
+    pending.stopTimers()
     pending.onSettled?()
     pending.onSettled = nil
     // an error after the module asked for the end is that end (CANCELLED, TIMED_OUT), with the raw system values
@@ -1115,6 +1138,25 @@ final class PasskeyRequestSlot {
     later { [weak self] in
       _ = self?.finish(pending, response: nil, code: code, message: message, native: nil)
     }
+    return .ended
+  }
+}
+
+extension PasskeyRequestSlot {
+  // The JS side that asked is gone (a reload of JS): nobody waits for the answer of the open request. It is
+  // answered now (to the old JS side, where it reaches nobody) and the slot is free, so that the new JS side can
+  // start a request at once. `close` asks the system to close the sheet; its late answer is dropped.
+  @discardableResult
+  func abandon(code: String, message: String, close: () -> Void) -> PasskeyEndResult {
+    guard let pending = current, !pending.settled else {
+      return .nothingOpen
+    }
+    if pending.endCode == nil {
+      pending.endCode = code
+      pending.endMessage = message
+    }
+    finish(pending, response: nil, code: code, message: message, native: nil)
+    close()
     return .ended
   }
 }
@@ -1189,7 +1231,7 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
 
     // the time limit of JS: for a sheet that stays open, and for a system that never answers
     if let timeout = timeout, timeout > 0 {
-      DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+      pending.later(timeout) {
         // its own request only: a newer request is not touched
         end(pending, code: PasskeyErrorCode.timedOut, message: "No answer within the time limit")
       }
@@ -1204,8 +1246,15 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
       code: code,
       message: message,
       close: { active?.controller?.cancel() },
-      later: { forcedEnd in DispatchQueue.main.asyncAfter(deadline: .now() + closeGrace, execute: forcedEnd) }
+      later: { forcedEnd in pending?.later(closeGrace, forcedEnd) }
     )
+  }
+
+  // A reload of JS ended the module: see PasskeyRequestSlot.abandon.
+  static func abandon() {
+    // finish() lets go of the controller: take it first
+    let controller = active?.controller
+    slot.abandon(code: PasskeyErrorCode.cancelled, message: "The app reloaded", close: { controller?.cancel() })
   }
 
   private static func keyWindow() -> UIWindow? {
@@ -1456,6 +1505,19 @@ struct PasskeySettings: Equatable {
         message: "Cancelled by the app"
       )
       completion(result.rawValue)
+    }
+  }
+
+  // The JS side is gone (a reload): end the open request and free the module for the new JS side.
+  @objc static func invalidate() {
+    guard #available(iOS 16.0, *) else {
+      return
+    }
+    let work = { PasskeyAuthorization.abandon() }
+    if Thread.isMainThread {
+      work()
+    } else {
+      DispatchQueue.main.async(execute: work)
     }
   }
 

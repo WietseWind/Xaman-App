@@ -1,5 +1,8 @@
 package libs.security.authentication.Passkey;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The open request of the passkey module: at most one, answered once.
  *
@@ -43,8 +46,22 @@ public final class PasskeyRequestSlot {
             this.answer = answer;
         }
 
+        // what to do when the request has its answer (stop its timers): each runs once
+        private final List<Runnable> whenSettled = new ArrayList<>();
+
         public synchronized void setCloser(Runnable closer) {
             this.closer = closer;
+        }
+
+        /** Runs the task when the request has its answer; at once when it has one already. */
+        public void whenSettled(Runnable task) {
+            synchronized (this) {
+                if (!settled) {
+                    whenSettled.add(task);
+                    return;
+                }
+            }
+            task.run();
         }
 
         public synchronized boolean isSettled() {
@@ -82,6 +99,18 @@ public final class PasskeyRequestSlot {
             }
             if (current == pending) {
                 current = null;
+            }
+        }
+        final List<Runnable> tasks;
+        synchronized (pending) {
+            tasks = new ArrayList<>(pending.whenSettled);
+            pending.whenSettled.clear();
+        }
+        for (Runnable task : tasks) {
+            try {
+                task.run();
+            } catch (Throwable e) {
+                // a timer that cannot be stopped does no harm: it finds a request with its answer
             }
         }
         return true;
@@ -164,6 +193,43 @@ public final class PasskeyRequestSlot {
         }
         later.run(() -> reject(pending, code, message, null));
         return ENDED;
+    }
+
+    /**
+     * The JS side that asked is gone (a reload of JS): nobody waits for the answer of this request.
+     *
+     * ENDED: the system can close the sheet of this request. It is asked to, and the request is answered now (to
+     * the old JS side, where it reaches nobody), so that the new JS side can start a request at once.
+     * CANNOT_CLOSE: the system cannot close the sheet (Android 9 to 13). The request stays the open one until
+     * the sheet ends, so that no second sheet can start over it; a forced end can free it.
+     * NOTHING_OPEN: no open request.
+     */
+    public String abandon(Pending pending, String code, String message) {
+        final Runnable closer;
+        synchronized (this) {
+            if (pending == null || current != pending) {
+                return NOTHING_OPEN;
+            }
+            synchronized (pending) {
+                if (pending.settled) {
+                    return NOTHING_OPEN;
+                }
+                closer = pending.closer;
+                if (closer == null) {
+                    return CANNOT_CLOSE;
+                }
+                if (pending.endCode == null) {
+                    pending.endCode = code;
+                    pending.endMessage = message;
+                }
+            }
+        }
+        try {
+            closer.run();
+        } catch (Throwable e) {
+            // the request is answered below in any case
+        }
+        return reject(pending, code, message, null) ? ENDED : NOTHING_OPEN;
     }
 
     /**

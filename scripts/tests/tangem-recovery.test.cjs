@@ -6,6 +6,15 @@ const path = require('node:path');
 const { verifyTangemSdk } = require('../check-tangem-sdk');
 
 const source = path.resolve(__dirname, '../..');
+const appLayouts = 'android/app/src/main/res/layout';
+const codeLayouts = ['pin_code_request_layout.xml', 'pin_code_change_layout.xml'];
+const iosCodeField = 'vendor/tangem/ios/TangemSdk/TangemSdk/TangemSdk/UI/Views/Common/FloatingTextField.swift';
+
+// change one of the app's code-entry layouts in a fixture
+function editLayout(root, layout, change) {
+    const file = path.join(root, appLayouts, layout);
+    fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8')));
+}
 
 function fixture(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xaman-tangem-recovery-'));
@@ -13,6 +22,11 @@ function fixture(t) {
     fs.cpSync(path.join(source, 'vendor/tangem'), path.join(root, 'vendor/tangem'), { recursive: true });
     for (const file of ['package.json', 'package-lock.json']) {
         fs.copyFileSync(path.join(source, file), path.join(root, file));
+    }
+    // the app's copies of the two code-entry layouts of the SDK
+    fs.mkdirSync(path.join(root, appLayouts), { recursive: true });
+    for (const layout of codeLayouts) {
+        fs.copyFileSync(path.join(source, appLayouts, layout), path.join(root, appLayouts, layout));
     }
     return root;
 }
@@ -151,4 +165,75 @@ test('post-install and both native build paths enforce recovery integrity', () =
     assert.match(text('ios/Podfile'), /check-tangem-sdk\.js/);
     assert.match(text('ios/Podfile'), /pod 'TangemSdk', :path => '\.\.\/vendor\/tangem\/ios\/TangemSdk'/);
     assert.match(text('.gitattributes'), /vendor\/tangem\/\*\* -text -filter/);
+});
+
+// No autofill on the screens for the code of a card ==========================================================
+test('the code-entry layouts of the app are the layouts of the SDK plus the autofill attribute', (t) => {
+    const root = fixture(t);
+    assert.ok(verifyTangemSdk(root).files > 250);
+});
+
+test('a code-entry layout of the app that loses an id fails: the SDK looks every id up', (t) => {
+    const root = fixture(t);
+    editLayout(root, 'pin_code_request_layout.xml', (xml) => {
+        assert.ok(xml.includes('android:id="@+id/etPinCode"'));
+        return xml.replace('android:id="@+id/etPinCode"', 'android:id="@+id/etCode"');
+    });
+    assert.throws(() => verifyTangemSdk(root), /pin_code_request_layout\.xml: differs from the layout of the SDK archive \(ids not in the copy: etPinCode\)/);
+});
+
+test('a code-entry layout of the app with another view type fails', (t) => {
+    const root = fixture(t);
+    editLayout(root, 'pin_code_change_layout.xml', (xml) => {
+        assert.ok(xml.includes('com.google.android.material.textfield.TextInputEditText'));
+        return xml.replace('com.google.android.material.textfield.TextInputEditText', 'EditText');
+    });
+    assert.throws(() => verifyTangemSdk(root), /pin_code_change_layout\.xml: differs from the layout of the SDK archive \(the views differ\)/);
+});
+
+test('a code-entry layout of the app that loses the autofill attribute fails', (t) => {
+    const root = fixture(t);
+    editLayout(root, 'pin_code_request_layout.xml', (xml) =>
+        xml.replace('    android:importantForAutofill="noExcludeDescendants"\n', ''));
+    assert.throws(() => verifyTangemSdk(root), /pin_code_request_layout\.xml: the root must have android:importantForAutofill/);
+});
+
+test('the autofill attribute on another element than the root fails', (t) => {
+    const root = fixture(t);
+    editLayout(root, 'pin_code_request_layout.xml', (xml) => {
+        const moved = xml.replace('    android:importantForAutofill="noExcludeDescendants"\n', '');
+        return moved.replace('        android:id="@+id/flLayout"\n', '        android:id="@+id/flLayout"\n    android:importantForAutofill="noExcludeDescendants"\n');
+    });
+    assert.throws(() => verifyTangemSdk(root), /the root must have android:importantForAutofill/);
+});
+
+test('a missing code-entry layout of the app fails: the SDK layout would be open to autofill again', (t) => {
+    const root = fixture(t);
+    fs.unlinkSync(path.join(root, appLayouts, 'pin_code_change_layout.xml'));
+    assert.throws(() => verifyTangemSdk(root), /pin_code_change_layout\.xml: missing/);
+});
+
+test('the iOS code field without the content type fails, also with a manifest that matches', (t) => {
+    const root = fixture(t);
+    const file = path.join(root, iosCodeField);
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /\.textContentType\(\.oneTimeCode\)/);
+    const changed = text.replace(/^\s*\.textContentType\(\.oneTimeCode\)\n/m, '');
+    assert.notEqual(changed, text);
+    fs.writeFileSync(file, changed);
+    // a new snapshot comes with a new manifest: the hash check alone would pass
+    const manifestFile = path.join(root, 'vendor/tangem/manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+    const entry = manifest.files.find((item) => item.path === iosCodeField);
+    entry.bytes = Buffer.byteLength(changed);
+    entry.sha256 = require('node:crypto').createHash('sha256').update(changed).digest('hex');
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+    assert.throws(() => verifyTangemSdk(root), /FloatingTextField\.swift: the code field has no \.textContentType\(\.oneTimeCode\)/);
+});
+
+test('the Tangem workflow runs when a code-entry layout of the app changes', () => {
+    const workflow = fs.readFileSync(path.join(source, '.github/workflows/tangem-sdk-recovery.yml'), 'utf8');
+    for (const layout of codeLayouts) {
+        assert.ok(workflow.includes(`'${appLayouts}/${layout}'`), layout);
+    }
 });

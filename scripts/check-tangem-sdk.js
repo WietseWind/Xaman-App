@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 const DEFAULT_ROOT = path.resolve(__dirname, '..');
 const MANIFEST = 'vendor/tangem/manifest.json';
@@ -13,6 +14,116 @@ const REQUIRED_FILES = [
     `${ANDROID_REPO}/core/3.7.2/core-3.7.2.jar`,
     'vendor/tangem/ios/TangemSdk/TangemSdk.podspec.json',
 ];
+
+// No autofill on the screens where the user types the access code or the passcode of a card.
+//   iOS: the one text field component of the SDK has the text content type oneTimeCode (a change in the vendored
+//        source; the manifest holds its hash, but a new snapshot with a new manifest would drop the line unseen).
+//   Android: the app has its own copy of the two code-entry layouts of the SDK, with importantForAutofill off on
+//        the root. A layout of the app takes the place of the layout with the same name in the archive, so a copy
+//        that loses an id or a view makes the SDK fail at the moment the user must type the code.
+const ANDROID_ARCHIVE = `${ANDROID_REPO}/android/3.7.2/android-3.7.2.aar`;
+const APP_LAYOUTS = 'android/app/src/main/res/layout';
+const CODE_LAYOUTS = ['pin_code_request_layout.xml', 'pin_code_change_layout.xml'];
+const AUTOFILL_ATTRIBUTE = '    android:importantForAutofill="noExcludeDescendants"\n';
+const IOS_CODE_FIELD = 'vendor/tangem/ios/TangemSdk/TangemSdk/TangemSdk/UI/Views/Common/FloatingTextField.swift';
+const IOS_CODE_FIELD_GUARD = /^\s*\.textContentType\(\.oneTimeCode\)\s*$/m;
+
+// The files of a zip archive (an .aar is one): name -> content. Node has no reader for it.
+function readZip(data) {
+    // the "end of central directory" record is at the end, before an optional comment
+    let end = data.length - 22;
+    while (end >= 0 && data.readUInt32LE(end) !== 0x06054b50) end -= 1;
+    if (end < 0) throw new Error('not a zip archive');
+    const count = data.readUInt16LE(end + 10);
+    let entry = data.readUInt32LE(end + 16);
+    const files = {};
+    for (let i = 0; i < count; i++) {
+        if (data.readUInt32LE(entry) !== 0x02014b50) throw new Error('bad zip directory');
+        const method = data.readUInt16LE(entry + 10);
+        const packedSize = data.readUInt32LE(entry + 20);
+        const nameLength = data.readUInt16LE(entry + 28);
+        const extraLength = data.readUInt16LE(entry + 30);
+        const commentLength = data.readUInt16LE(entry + 32);
+        const local = data.readUInt32LE(entry + 42);
+        const name = data.toString('utf8', entry + 46, entry + 46 + nameLength);
+        // the local header has its own name and extra lengths
+        const start = local + 30 + data.readUInt16LE(local + 26) + data.readUInt16LE(local + 28);
+        const packed = data.subarray(start, start + packedSize);
+        if (method === 0) files[name] = Buffer.from(packed);
+        else if (method === 8) files[name] = zlib.inflateRawSync(packed);
+        entry += 46 + nameLength + extraLength + commentLength;
+    }
+    return files;
+}
+
+const idsOf = (xml) => [...xml.matchAll(/android:id="@\+id\/([A-Za-z0-9_]+)"/g)].map((match) => match[1]);
+const viewsOf = (xml) => [...xml.matchAll(/<([A-Za-z][A-Za-z0-9_.]*)/g)].map((match) => match[1]);
+
+// What is wrong with the app's copy of one code-entry layout, against the layout of the SDK archive.
+function codeLayoutProblems(name, ofSdk, ofApp) {
+    const problems = [];
+    const file = `${APP_LAYOUTS}/${name}`;
+    const withoutComment = ofApp.replace(/<!--[\s\S]*?-->\n?/g, '');
+    const afterDeclaration = withoutComment.indexOf('?>') + 2;
+    const root = withoutComment.slice(afterDeclaration, withoutComment.indexOf('>', afterDeclaration));
+    if (withoutComment.split(AUTOFILL_ATTRIBUTE).length - 1 !== 1 || !root.includes(AUTOFILL_ATTRIBUTE)) {
+        problems.push(`${file}: the root must have android:importantForAutofill="noExcludeDescendants", once`);
+    }
+    if (withoutComment.replace(AUTOFILL_ATTRIBUTE, '') !== ofSdk) {
+        const missing = idsOf(ofSdk).filter((id) => !idsOf(withoutComment).includes(id));
+        const views = viewsOf(ofSdk).join(' ') === viewsOf(withoutComment).join(' ');
+        const detail = [
+            missing.length ? `ids not in the copy: ${missing.join(', ')}` : null,
+            views ? null : 'the views differ',
+        ].filter(Boolean).join('; ');
+        problems.push(`${file}: differs from the layout of the SDK archive${detail ? ` (${detail})` : ''}`);
+    }
+    return problems;
+}
+
+function autofillGuardProblems(root) {
+    const problems = [];
+    const readText = (relative) => {
+        try {
+            return fs.readFileSync(path.join(root, relative), 'utf8');
+        } catch (error) {
+            return null;
+        }
+    };
+
+    const field = readText(IOS_CODE_FIELD);
+    if (field !== null && !IOS_CODE_FIELD_GUARD.test(field)) {
+        problems.push(`${IOS_CODE_FIELD}: the code field has no .textContentType(.oneTimeCode) (no autofill for a card code)`);
+    }
+
+    let archive;
+    try {
+        archive = readZip(fs.readFileSync(path.join(root, ANDROID_ARCHIVE)));
+    } catch (error) {
+        // a missing or broken archive is a problem of the manifest check
+        return problems;
+    }
+    const layouts = Object.keys(archive).filter((name) => /^res\/layout[^/]*\/.+\.xml$/.test(name));
+    for (const name of CODE_LAYOUTS) {
+        const ofSdk = archive[`res/layout/${name}`];
+        const ofApp = readText(`${APP_LAYOUTS}/${name}`);
+        if (!ofSdk) {
+            problems.push(`${ANDROID_ARCHIVE}: no res/layout/${name}; review the code-entry layouts of the app`);
+        } else if (ofApp === null) {
+            problems.push(`${APP_LAYOUTS}/${name}: missing (the copy of the SDK layout that is closed to autofill)`);
+        } else {
+            problems.push(...codeLayoutProblems(name, ofSdk.toString('utf8'), ofApp));
+        }
+    }
+    // a layout of the SDK with a text field and no copy in the app would be open to autofill
+    for (const name of layouts) {
+        const known = CODE_LAYOUTS.some((layout) => name === `res/layout/${layout}`);
+        if (!known && /EditText|TextInputLayout|AutoCompleteTextView/.test(archive[name].toString('utf8'))) {
+            problems.push(`${ANDROID_ARCHIVE}: ${name} has a text field and the app has no copy that is closed to autofill`);
+        }
+    }
+    return problems;
+}
 
 function verifyTangemSdk(root = DEFAULT_ROOT, { requireInstalled = false } = {}) {
     const problems = [];
@@ -72,6 +183,8 @@ function verifyTangemSdk(root = DEFAULT_ROOT, { requireInstalled = false } = {})
         }
     }
 
+    problems.push(...autofillGuardProblems(root));
+
     const packageJson = JSON.parse(read('package.json'));
     const lock = JSON.parse(read('package-lock.json'));
     const wrapperVersion = manifest.wrapper.version;
@@ -115,4 +228,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { verifyTangemSdk };
+module.exports = { verifyTangemSdk, readZip, codeLayoutProblems };

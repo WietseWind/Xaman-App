@@ -23,7 +23,8 @@ await Passkey.isLargeBlobSupported();  // boolean, never rejects
 const registration = await Passkey.create(creationOptions, { authenticators: 'platform' });
 const assertion = await Passkey.get(requestOptions, { preferImmediatelyAvailableCredentials: true });
 const done = await Passkey.cancel();   // ends the open request; that call rejects with CANCELLED
-                                       // 'ENDED' | 'CANNOT_CLOSE' | 'FORCED' | 'NOTHING_OPEN', never rejects
+                                       // 'ENDED' | 'CANNOT_CLOSE' | 'FORCED' | 'NOTHING_OPEN' | 'FAILED',
+                                       // never rejects
 await Passkey.cancel({ force: true }); // Android 9 to 13: end a request whose sheet the app cannot close
 ```
 
@@ -212,6 +213,18 @@ answered once.
 - After a forced end of a `create` a passkey can exist that JS did not get (the user confirmed in that last second).
   The server sees it only when the user uses it; a flow that ended a `create` this way should start over.
 
+A request has its own timers (the time limit, the 1 second after a close). They are stopped when the request has
+its answer, so that a long time limit keeps nothing alive after the request ended.
+
+A reload of JS (an over-the-air update that starts, a reload in development) ends the native module while a
+request can be open. The old JS side is gone, so nobody waits for the answer:
+
+- iOS, and Android 14 and later: the module closes the sheet and ends the request at once. The first call of the
+  new JS side works (it does not get `IN_PROGRESS`).
+- Android 9 to 13: the sheet cannot be closed. The request stays the open one until the user ends the sheet, so
+  that no second sheet can start over the first; until then the new JS side gets `IN_PROGRESS`, and it can end
+  the request with `cancel({ force: true })`. (The open request is kept for the app, not for one module instance.)
+
 `cancel()` says what it did:
 
 | Value | Meaning | Where |
@@ -220,6 +233,7 @@ answered once.
 | `CANNOT_CLOSE` | A request is open and the app cannot close its sheet. Nothing was done: the request stays open until the user ends the sheet, and its real result reaches JS. | Android 9 to 13, `cancel()` without `force` |
 | `FORCED` | The open call was rejected with `CANCELLED` now, and the next request can start. The sheet stays on the screen. | Android 9 to 13, `cancel({ force: true })` |
 | `NOTHING_OPEN` | No request is open. | all |
+| `FAILED` | The call to the native module failed, or it gave a value this JS does not know: whether a request is open is not known. (An app binary without the module has no request: `NOTHING_OPEN`.) | all, made in JS |
 
 Android 9 to 13 is different: the sheet is the one of Google Play services, and the library gives the app no way
 to close it (`androidx.credentials` 1.3.0 looks at the cancellation signal only before it starts and before it
@@ -427,7 +441,14 @@ fields. They have their own guard:
 | Platform | Guard | Where |
 | --- | --- | --- |
 | iOS | The field of the SDK has the text content type `oneTimeCode` (one more modifier in the vendored source; the hash list has the new hash). | `vendor/tangem/ios/TangemSdk/TangemSdk/TangemSdk/UI/Views/Common/FloatingTextField.swift`, `vendor/tangem/manifest.json` |
-| Android | The app has its own copy of the two code-entry layouts of the SDK with `android:importantForAutofill="noExcludeDescendants"` on the root. A layout of the app takes the place of a library layout with the same name; the vendored archive is not changed. | `android/app/src/main/res/layout/pin_code_request_layout.xml`, `pin_code_change_layout.xml`; `android/app/src/main/java/com/xrpllabs/xumm/__tests__/tangemCodeLayouts.test.ts` keeps them equal to the layouts of the archive in everything else |
+| Android | The app has its own copy of the two code-entry layouts of the SDK with `android:importantForAutofill="noExcludeDescendants"` on the root. A layout of the app takes the place of a library layout with the same name; the vendored archive is not changed. | `android/app/src/main/res/layout/pin_code_request_layout.xml`, `pin_code_change_layout.xml` |
+
+Both guards are checked by `scripts/check-tangem-sdk.js`, which runs in the Gradle build, in `pod install` and in
+the Tangem workflow (also when one of the two layouts changes): each copy must be the layout of the archive, to
+the byte, plus that one attribute on the root (so every id and every view of the SDK is there: the SDK looks each
+id up when it shows the screen); the archive must have no other layout with a text field; and the iOS field must
+have the `.textContentType(.oneTimeCode)` line (the hash list alone would not see a new snapshot without it).
+`scripts/tests/tangem-recovery.test.cjs` has the failure cases.
 
 A test build that shows these screens without a card gave (iOS 26.5 and 27.2 simulator; Android 16 emulator with
 the autofill service of Google, no account; a Samsung SM-M215F with Android 12 and the autofill service of Google
@@ -517,7 +538,7 @@ The relation `delegate_permission/common.get_login_creds` is what passkeys need.
 | `ios/XamanTests/TextInputAutoFillGuardTest.m` | iOS: the edit menu of every native text field has no "AutoFill" item: the UIKit classes, the React Native classes, a search field, a secure field, the field of an alert; a subclass has no edit menu method of its own; a view that is no text field is not touched. |
 | `android/app/src/test/.../PasskeyErrorsTest.java`, `PasskeyRequestSlotTest.java` | Android (JVM, `./gradlew :app:testDebugUnitTest`): the error value for every Credential Manager exception type and message; the one-request state machine. |
 | `src/components/General/__tests__/secretFieldGuard.test.tsx` | Render: the native field of each field component has the guard. Source scan: every text field element of the app, one JSX element at a time (also under another import name or the React Native namespace), must be in the list of secret fields or in the list of fields without a secret; a secret field has the guard as its last spread with no guarded prop after it; a new text field, a text field of another package, `require('react-native')` or a wrapper made from the React Native `TextInput` fails the test until the lists change on purpose. |
-| `android/app/src/main/java/com/xrpllabs/xumm/__tests__/tangemCodeLayouts.test.ts` | Android: the two code-entry layouts of the app are the layouts of the Tangem SDK archive plus the autofill attribute, and the archive has no other layout with a text field. |
+| `scripts/tests/tangem-recovery.test.cjs` (`node --test`), `android/.../__tests__/tangemCodeLayouts.test.ts` (Jest) | The checks of `scripts/check-tangem-sdk.js` for the Tangem code screens: a layout copy that loses an id, a view or the autofill attribute fails; a missing copy fails; the iOS code field without the content type fails, also with a manifest that matches. |
 | `android/.../Passkey/__tests__/passkeyErrors.test.ts` | The same table in Jest (compiles and runs `PasskeyErrors.java`), and: Java and JS have the same error values. |
 
 ### What ran on a device
@@ -568,6 +589,8 @@ Not run on a device:
 - Android 9 to 13: a late result that is a passkey (the user finishes the sheet after a forced end). The run on
   the Samsung had no passkey for the app, so the late result was a cancel; that a late result of any kind is
   dropped is in the JVM tests of the request slot.
+- A reload of JS with a request open, on a device: the rule is in the unit tests of the request slot (both
+  platforms); no device run made a reload under an open sheet.
 - A system that never answers (iOS): the forced end is tested in the unit tests of the state machine; on the
   simulator the system always answered within the second.
 - iOS 15 to 18 and Android 8 (no simulator or emulator image for them on the build Mac); the "no passkey" rule

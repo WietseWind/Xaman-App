@@ -24,6 +24,12 @@ RCT_EXPORT_MODULE();
   return NO;
 }
 
+// A reload of JS ends this module. A request that is open then has nobody to answer: close its sheet and free
+// the module, so that the first call of the new JS does not get IN_PROGRESS.
+- (void)invalidate {
+  [Passkey invalidate];
+}
+
 static void PasskeyFinish(RCTPromiseResolveBlock resolve, RCTPromiseRejectBlock reject,
                           NSString *response, NSString *code, NSString *message, NSDictionary *native) {
   if (response != nil) {

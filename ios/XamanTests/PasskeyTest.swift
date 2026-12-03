@@ -537,6 +537,61 @@ class PasskeyTest: XCTestCase {
     XCTAssertEqual("NOTHING_OPEN", PasskeyEndResult.nothingOpen.rawValue)
   }
 
+  // a reload of JS while a request is open: the request is ended now and the slot is free for the new JS side
+  func testARequestOfAJsSideThatIsGoneIsEndedAtOnce() {
+    let slot = PasskeyRequestSlot()
+    let answers = Answers()
+    let old = slot.begin(answers.completion("old"))!
+    var released = 0
+    old.onSettled = { released += 1 }
+    var closed = 0
+
+    XCTAssertEqual(.ended, slot.abandon(code: PasskeyErrorCode.cancelled, message: "The app reloaded", close: { closed += 1 }))
+    XCTAssertEqual(1, closed)
+    XCTAssertEqual(1, released)
+    XCTAssertEqual(["old: - CANCELLED The app reloaded - by the module on ios"], answers.list)
+    XCTAssertNil(slot.current)
+    // the first call of the new JS side works; the late answer of the old sheet reaches nothing
+    let next = slot.begin(answers.completion("next"))
+    XCTAssertNotNil(next)
+    XCTAssertFalse(slot.finish(old, response: nil, code: PasskeyErrorCode.cancelled, message: "1001", native: nil))
+    XCTAssertFalse(slot.finish(old, response: "{\"late\":true}", code: nil, message: nil, native: nil))
+    XCTAssertEqual(1, answers.list.count)
+    XCTAssertTrue(slot.current === next)
+
+    // nothing open
+    let empty = PasskeyRequestSlot()
+    XCTAssertEqual(.nothingOpen, empty.abandon(code: PasskeyErrorCode.cancelled, message: "x", close: { XCTFail("nothing to close") }))
+  }
+
+  // the timers of a request (time limit, close grace) are stopped when the request has its answer
+  func testTheTimersOfARequestStopWhenItHasItsAnswer() {
+    let slot = PasskeyRequestSlot()
+    let pending = slot.begin({ _, _, _, _ in })!
+    var fired = 0
+    pending.later(0.05) { fired += 1 }
+    pending.later(30) { fired += 1 }
+    XCTAssertEqual(2, pending.timersWaiting)
+
+    slot.finish(pending, response: "{}", code: nil, message: nil, native: nil)
+    XCTAssertEqual(0, pending.timersWaiting)
+    // a timer asked after the answer is not made
+    pending.later(0.01) { fired += 1 }
+    XCTAssertEqual(0, pending.timersWaiting)
+
+    let waited = expectation(description: "the time of the first timer is over")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { waited.fulfill() }
+    wait(for: [waited], timeout: 5)
+    XCTAssertEqual(0, fired)
+
+    // a timer of an open request does fire
+    let open = slot.begin({ _, _, _, _ in })!
+    let done = expectation(description: "timer")
+    open.later(0.05) { done.fulfill() }
+    wait(for: [done], timeout: 5)
+    slot.finish(open, response: "{}", code: nil, message: nil, native: nil)
+  }
+
   // the time limit of an old request fires while a newer request is open: the newer one is not touched
   func testATimeLimitActsOnItsOwnRequestOnly() {
     let slot = PasskeyRequestSlot()
