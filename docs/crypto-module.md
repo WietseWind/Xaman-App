@@ -4,10 +4,11 @@ The native crypto module (`CryptoModule`) exports a set of crypto primitives to 
 limits, the same results and the same error values on iOS and Android.
 
 - JS: [`src/common/libs/cryptoPrimitives.ts`](../src/common/libs/cryptoPrimitives.ts)
-- iOS: `ios/Xaman/Libs/Security/Crypto/` (`CryptoPrimitives.swift`, `Secp256k1.m`, `Kdf.c` + `vendor/`, the
-  methods in `Crypto.m`)
-- Android: `android/app/src/main/java/libs/security/crypto/` (`CryptoPrimitives.java`, `EcdsaSignature.java`, the
-  methods in `CryptoModule.java`)
+- iOS: `ios/Xaman/Libs/Security/Crypto/` (`CryptoPrimitives.swift`, `Secp256k1.m`, `Kdf.c` + `vendor/`, `Uov.c` +
+  `vendor/pqov`, `Mldsa.c` + `vendor/mldsa-native`, the methods in `Crypto.m`)
+- Android: `android/app/src/main/java/libs/security/crypto/` (`CryptoPrimitives.java`, `EcdsaSignature.java`,
+  `Uov.java`, the methods in `CryptoModule.java`) and `android/app/src/main/cpp/` (`libxamancrypto.so`: the UOV
+  engine, the same C source as on iOS)
 
 Nothing in the app uses these functions yet: they are there so that a feature can be built in JS and can change
 with an OTA update. Transaction signing stays in JS. The functions that the app used before (`sha1`, `sha256`,
@@ -26,7 +27,8 @@ with an OTA update. Transaction signing stays in JS. The functions that the app 
   key derivation call makes the worker thread / queue.
 - Keys that go through this API are in JS memory. For a key that must not leave the hardware, use the hardware-bound
   keys of the vault store ([vault-store.md](vault-store.md)).
-- Key derivation (`pbkdf2`, `scrypt`, `argon2id`) runs on its own serial thread (Android) / queue (iOS), one call at
+- Key derivation (`pbkdf2`, `scrypt`, `argon2id`) and the UOV functions (`uovPublicKey`, `uovSign`, `uovVerify`) run
+  on their own serial thread (Android) / queue (iOS), one call at
   a time; a call cannot be cancelled, so a running call holds up the key derivation calls after it. The limits on the
   total work of one call ("Limits") keep that time to seconds.
 - The other functions run one at a time on a second thread of the module (Android) / the method queue of the module
@@ -63,6 +65,14 @@ promise.
 | `keyAgreement` | `algorithm`, `privateKey`, `publicKey` | The shared secret (32 bytes) |
 | `kemEncapsulate` | `algorithm`, `publicKey` | `{ ciphertext, sharedSecret }` |
 | `kemDecapsulate` | `algorithm`, `privateKey`, `ciphertext` | The shared secret (32 bytes) |
+| `xof` | `hash` (`'shake128'` or `'shake256'`), `data`, `length` (1 to 1,048,576) | `length` bytes of SHAKE output |
+| `uovSecretSeed` | `params`, `master` (hex, 16 bytes or more) | The secret seed for that one parameter set (a JS rule on top of `xof`), see "UOV" |
+| `uovPublicKey` | `params`, `secretSeed` | The public key, see "UOV" |
+| `uovSign` | `params`, `secretSeed`, `message`, `publicKey?` | The signature |
+| `uovVerify` | `params`, `publicKey`, `message`, `signature` | `true` or `false` |
+| `mldsaPublicKey` | `parameterSet`, `seed` or `secretKey` | The public key. See "ML-DSA" |
+| `mldsaSign` | `parameterSet`, `seed` or `secretKey`, `data`, `context?`, `preHash?`, `externalMu?`, `deterministic?` | The signature |
+| `mldsaVerify` | `parameterSet`, `publicKey`, `data`, `signature`, `context?`, `preHash?`, `externalMu?` | `true` or `false` |
 
 `hash`: `'sha256'` or `'sha512'`.
 
@@ -93,7 +103,11 @@ promise.
     `verify` accepts only signatures with low S.
   - `p256`: the system libraries make a new random nonce for each signature.
 - `mldsa65`, `mldsa87`: `data` is the message, `context` the optional context string (at most 255 bytes). Signatures
-  are randomized ("hedged").
+  are randomized ("hedged"). This is CryptoKit, iOS 26 and later only. **Use the functions of "ML-DSA" for new
+  work:** they are the same on every device and OS version, have ML-DSA-44 and all options. The two
+  implementations give the same public key for a seed and accept the signatures of each other (the test
+  `testMldsaEngineAgainstCryptoKit`, which needs an iOS 26 or later simulator: the CI simulator is iOS 18, so
+  that test and the CryptoKit path do not run in CI).
 - `verify` gives `false` for a signature or a public key of the correct length that is not valid. It rejects only when
   a parameter is missing or has the wrong form, or when the public key has the wrong length (`INVALID_INPUT`). A
   signature of the wrong length is `false`.
@@ -108,6 +122,165 @@ promise.
 - `p256`, `secp256k1`: the 32-byte x coordinate of the shared point. A public key that is not on the curve is refused
   with `INVALID_KEY`.
 - The result is not a key: put it through `hkdf`.
+
+## UOV
+
+UOV (Unbalanced Oil and Vinegar) is a post-quantum signature scheme. The Xahau proposal for post-quantum
+transaction signatures (Xahau/xahaud pull request 892, not final) uses it with the parameter set OV(256,119,45)
+and a compressed public key: a secret seed of 32 bytes, a public key of 46,591 bytes, a signature of 135 bytes.
+
+The native part is an engine without a built-in parameter set: **JS gives the parameters with each call**. A
+parameter set, a key form, a seed or salt length, the rule that makes the seed, and all encodings (key type byte,
+address, `SigningPubKey`) are JS, so they can change with an OTA update. Native code can change only with a store
+build. The engine is the same C code on iOS and Android: the field arithmetic and the constant-time matrix
+functions of the `pqov` library (unchanged files), and a top level that has the sizes as run-time values
+(`Uov.c`; the library has them as compile-time macros).
+
+```ts
+import CryptoPrimitives, { UOV_PQOV_SETS } from '@common/libs/cryptoPrimitives';
+
+const params = { ...UOV_PQOV_SETS.OV_256_119_45, keyForm: 'compressed' };
+// = { field: 256, n: 119, m: 45, hash: 'shake256', expander: 'aes128ctr', saltBytes: 16,
+//     secretSeedBytes: 32, publicSeedBytes: 16, keyForm: 'compressed' }
+const secretSeed = await CryptoPrimitives.uovSecretSeed({ params, master });   // one seed, one parameter set
+const publicKey = await CryptoPrimitives.uovPublicKey({ params, secretSeed });
+const signature = await CryptoPrimitives.uovSign({ params, secretSeed, message, publicKey });
+const valid = await CryptoPrimitives.uovVerify({ params, publicKey, message, signature });
+```
+
+### Parameters
+
+Every value of `params` is required; the native code has no default.
+
+| Value | Meaning | Accepted |
+|---|---|---|
+| `field` | The field GF(16) or GF(256) | `16`, `256` |
+| `n` | Number of variables | `m` + 16 to `m` + the largest `v` |
+| `m` | Number of equations (= oil variables). `v = n − m` is the number of vinegar variables | GF(256): `m` 2 to 96, `v` 16 to 163. GF(16): `m` 2 to 64, `v` 16 to 96, the two even. Always `v` above `m` |
+| `hash` | The hash of the scheme | `'shake128'`, `'shake256'` |
+| `expander` | The expander of the public key: AES-128 in counter mode with 10 rounds, or with 4 rounds | `'aes128ctr'`, `'aes128ctr-4r'` |
+| `saltBytes` | Length of the salt of a signature | 0 to 64 |
+| `secretSeedBytes` | Length of the secret seed | 16 to 64 |
+| `publicSeedBytes` | Length of the public seed: the AES-128 key | 16 |
+| `keyForm` | `'classic'`: the public key is `P1 \| P2 \| P3`. `'compressed'`: the public key is `public seed \| P3` | `'classic'`, `'compressed'` |
+
+Sizes in bytes (`uovSizes(params)` in JS gives them; `b(x)` is `x` for GF(256) and `x / 2` for GF(16)):
+signature `b(n) + saltBytes`; classic public key `b(m) × n (n + 1) / 2`; compressed public key
+`publicSeedBytes + b(m) × m (m + 1) / 2`.
+
+The 4 parameter sets of `pqov` (round 3) are in JS as data, `UOV_PQOV_SETS`:
+
+| Set | Classic public key | Compressed public key | Signature |
+|---|---|---|---|
+| `OV_16_160_64` (GF(16), n 160, m 64) | 412,160 | 66,576 | 96 |
+| `OV_256_119_45` (the set of the Xahau proposal) | 321,300 | 46,591 | 135 |
+| `OV_256_193_72` | 1,347,912 | 189,232 | 209 |
+| `OV_256_259_96` | 3,232,320 | 446,992 | 275 |
+
+### One seed, one parameter set
+
+**A secret seed must be used with one parameter set only.** The key pair is a function of the seed only: the
+hash of the seed gives the public seed and the secret matrix `O`, and no parameter value goes into that hash
+(this is the rule of the library, and thus of a ledger that uses the library). A shorter SHAKE output is the start
+of a longer one. So the same seed with two parameter sets gives related secret keys:
+
+- Other `n` / `m`: the matrix `O` of the smaller set is a part of `O` of the larger one. When one of the two sets
+  is weak, its public key gives away a part of the secret key of the other.
+- Another `expander` or another field with the same `n` / `m`: the same secret oil space under two public maps.
+
+The native engine has no memory of seeds and cannot refuse this, and a different hash input in the native code
+would give other keys than the library and the ledger. So the rule is a rule for JS:
+
+- `uovSecretSeed({ params, master })` makes the seed for one parameter set from a master secret:
+  `SHAKE256("Xaman UOV secret seed v1" | 00 | canonical parameters | 00 | master)`, `secretSeedBytes` of output
+  (`master`: hex, 16 bytes or more). Every value of the parameter set is in the hash input (`uovCanonicalParams`),
+  the key form included, so another set always gets another seed.
+- A feature that gets the seed rule from a ledger specification uses that rule for that parameter set, and never
+  gives the same seed to a second set.
+- The master secret must come from the root secret of the user (mnemonic seed, family seed entropy), not from a
+  classic private key: a quantum computer can calculate that key from a public key that is in the ledger.
+
+The engine also refuses every set with `n − m` not above `m`: such a set is always broken (the secret oil space is
+found from the public key), and no real set has it. This is a necessary rule, not a sufficient one: JS chooses
+the set, and a set with `n − m` only a little above `m` is weak too.
+
+### The three functions
+
+- `uovPublicKey`: the key pair is a function of the secret seed only (no random value): the hash of the seed gives
+  the public seed and the secret matrix, the expander of the public seed gives `P1 | P2`, and `P3` is calculated
+  from them.
+- `uovSign`: the signature is `w | salt`.
+  - The salt is new random bytes of the system for each call (iOS: `SecRandomCopyBytes`, Android: `SecureRandom`).
+    JS cannot give a salt: the module has no function that takes one (the Swift and Java code make the salt and
+    give it to the C engine; the tests with known answers call the C engine). Two signatures of the same message
+    are different; the two are valid.
+  - The native code verifies the signature with the public key before it returns it. Without `publicKey` it
+    calculates the public key of the seed for that check (most of the time of a call). With `publicKey` (the result
+    of `uovPublicKey`, which JS can keep) it uses that key: a key that does not belong to the seed, or with which
+    the signature does not verify, rejects with `INVALID_KEY`. The public seed (compressed form) or `P1 | P2`
+    (classic form) of the key is compared with the one of the seed; `P3` is checked by the verification of the
+    signature, not by a comparison. A call never returns a signature that did not verify with the key in use.
+  - The vinegar values come from a hash of the message, the salt, the secret seed and a counter, as in the library.
+    A linear system without a solution gives a new try with the next counter value, at most 256 times; after that
+    the call rejects with `OPERATION_FAILED` (the chance that one try has no solution is about 1 in 255 for
+    GF(256) and 1 in 15 for GF(16)).
+- `uovVerify`: `false` for a signature that is not valid, also with the wrong length. A public key of the wrong
+  length rejects with `INVALID_INPUT`. Every byte string of the correct length is a public key.
+- `message` is at most 8 MiB (`maxDataBytes`). The scheme hashes the message with the salt; JS gives the bytes that
+  the specification signs (for example a prefix and a transaction, or their hash).
+
+### Times
+
+The engine alone (a small program with `Uov.c`, built with the compiler options of the app; median of 5 to 15
+runs), in ms, on an iPhone 12 (A14, iOS 27.2.1) and on a Pixel 5 (Snapdragon 765G, Android 14). "Slow core" is a
+Cortex-A55 at 1.8 GHz, the class of core of a low-cost phone; "fast core" is a Cortex-A76 at 2.4 GHz.
+
+| Set, compressed public key | Device | `uovPublicKey` | `uovSign` | `uovSign` with `publicKey` | `uovVerify` |
+|---|---|---|---|---|---|
+| OV(256,119,45) | iPhone 12 | 12 | 13 | 3 | 3 |
+| OV(256,119,45) | Pixel 5, fast core | 31 | 33 | 6 | 4 |
+| OV(256,119,45) | Pixel 5, slow core | 73 | 77 | 13 | 9 |
+| OV(16,160,64) | iPhone 12 | 11 | 11 | 4 | 3 |
+| OV(16,160,64) | Pixel 5, slow core | 53 | 55 | 13 | 10 |
+| OV(256,193,72) | iPhone 12 | 73 | 75 | 13 | 11 |
+| OV(256,193,72) | Pixel 5, slow core | 424 | 441 | 51 | 35 |
+| OV(256,259,96) | iPhone 12 | 224 | 230 | 32 | 26 |
+| OV(256,259,96) | Pixel 5, slow core | 1,324 | 1,362 | 122 | 85 |
+
+The 32-bit ARM build (`armeabi-v7a`) is about 2 times slower. A verification with a classic public key has no
+expander step: below 1 ms for OV(256,119,45). A call through the React Native bridge adds the conversion of the
+key to and from a hex or base64 string (about 93,000 characters for the compressed key of OV(256,119,45)).
+
+### What the native code keeps secret
+
+The secret seed goes from JS to the native code as the private key of every other signature function does. In
+the native code the secret-dependent work (the secret matrix, the vinegar values, the solution of the linear
+system) is done by the constant-time functions of the library. Before a call returns, the heap buffers with
+secret values are set to zero, and so is the stack that the call used: each API function with a secret is a
+thin wrapper around a function that is never inlined, and it sets 48 KB of stack below itself to zero after
+that function returns (the functions of the library and of SHAKE keep secret values in their frames). The Swift
+and Java code set their decoded copy of a secret to zero: the seed of `uovPublicKey` / `uovSign`, and the input
+and the output bytes of `xof` (the master secret and the new seed of `uovSecretSeed` go through `xof`), also
+when the value is refused (a wrong length, a character that is not hex). Not covered: the text of a secret and
+of a result in JS and in the bridge (a string cannot be set to zero), the buffer inside the base64 decoder of
+the system, and the string that the module makes for a result. The public key, the expander of the
+public key and a verification have no secret value. The retry after a linear system without a solution depends
+on the vinegar values (rejection sampling, as in the library). Constant time is a property of the source code
+of the library; the compiled code was not measured.
+
+### What a JS update must do before it uses a parameter set
+
+1. Read `getCapabilities()`: `uov` must be there (a native build before this engine does not have it; the
+   functions then reject with `NOT_SUPPORTED`), and the parameters must be inside `limits`.
+2. Run known answers of the final specification on the device: `uovPublicKey` of a known seed must give the known
+   public key, and `uovVerify` must accept a known signature. Then `uovSign` with that seed, and `uovVerify` of
+   the result (a signature has a random salt, so its bytes cannot be compared with a known answer through the
+   module). A device that fails does not get the key type.
+3. Keep the rule "one seed, one parameter set": make the seed with the rule of the specification for its set,
+   or with `uovSecretSeed`, and never give one seed to two parameter sets. A set that is not the set of the
+   specification gets its own seed.
+4. Choose the parameter set with care: the engine refuses only sets with `n − m` not above `m`. That rule is
+   necessary, not sufficient: a set with `n − m` only a little above `m`, or with small sizes, is weak too.
 
 ## Errors
 
@@ -166,12 +339,33 @@ When the native module does not have a function (a JS bundle on an older native 
   scrypt: true, argon2id: true,
   keyPair: [...], signature: [...], keyAgreement: ['x25519', 'p256', 'secp256k1'], kem: [...],
   deterministicSignature: [...],
+  xof: ['shake128', 'shake256'],
+  uov: { fields: [16, 256], hash: ['shake128', 'shake256'], expander: ['aes128ctr', 'aes128ctr-4r'],
+         keyForms: ['classic', 'compressed'] },
   limits: { maxDataBytes: 8388608, gcmIvMinBytes: 12, gcmIvMaxBytes: 64, kdfMaxOutputBytes: 1024,
             kdfMaxHashedBytes: 67108864, pbkdf2MaxIterations: 10000000, pbkdf2MaxWork: 10000000,
             scryptMaxMemoryBytes: 68157440, scryptMaxR: 64, scryptMaxP: 16, scryptMaxWork: 4194304,
-            argon2MaxMemoryKiB: 65536, argon2MaxIterations: 64, argon2MaxParallelism: 16, argon2MaxWork: 1048576 },
+            argon2MaxMemoryKiB: 65536, argon2MaxIterations: 64, argon2MaxParallelism: 16, argon2MaxWork: 1048576,
+            xofMaxOutputBytes: 1048576, uovMinM: 2, uovMinV: 16, uovGf16MaxM: 64, uovGf16MaxV: 96,
+            uovGf256MaxM: 96, uovGf256MaxV: 163, uovMaxSaltBytes: 64, uovMinSecretSeedBytes: 16,
+            uovMaxSecretSeedBytes: 64, uovPublicSeedBytes: 16, uovMaxMemoryBytes: 8388608,
+            uovMaxSignAttempts: 256 },
 }
 ```
+
+`mldsa` (the ML-DSA engine, the same on every device that has it) and its two limits:
+
+```ts
+  mldsa: { engine: 'mldsa-native v2.1.0 (C)', version: 1, parameterSets: [44, 65, 87], keyForms: ['seed', 'secretKey'],
+           preHash: ['sha224', 'sha256', 'sha384', 'sha512', 'sha512-224', 'sha512-256', 'sha3-224', 'sha3-256',
+                     'sha3-384', 'sha3-512', 'shake128', 'shake256'],
+           externalMu: true, deterministic: true, hedged: true },
+  limits: { ..., mldsaMaxContextBytes: 255, mldsaMaxMessageBytes: 8388608 }
+```
+
+A build without the engine has no `mldsa` value, and the three functions reject with `NOT_SUPPORTED`.
+`mldsa.version` is the number of the set of parameter names and options that the build knows (see "ML-DSA",
+"Parameter names").
 
 What depends on the platform and OS version:
 
@@ -183,7 +377,8 @@ What depends on the platform and OS version:
 | `deterministicSignature` | `secp256k1` | `secp256k1` | `ed25519`, `secp256k1` |
 
 All other values are the same on every device. A function for something that the capabilities do not name rejects
-with `NOT_SUPPORTED`.
+with `NOT_SUPPORTED`. `xof`, `uov` and the `uov...` limits are not there on a native build before the UOV engine;
+`capabilities.version` is 1 on the two.
 
 ## Limits
 
@@ -198,6 +393,10 @@ with `NOT_SUPPORTED`.
 | `scrypt` | `N` a power of 2; with `r = 1`, `N` below 65536 (RFC 7914: `N` is less than 2^(128 × r / 8)); `r` 1 to 64 (`scryptMaxR`); `p` 1 to 16 (`scryptMaxP`); memory: the three buffers of the algorithm together, `128 × r × N + 128 × r × p + 256 × r` bytes, at most 65 MiB (`scryptMaxMemoryBytes`); total work: `N × r × p` at most 4,194,304 (`scryptMaxWork`); salt bytes hashed: 4 × `r` × `p` × salt length at most 64 MiB (`kdfMaxHashedBytes`); `length` 1 to 1024 |
 | `argon2id` | `memoryKiB` from 8 × `parallelism` to 65536 (64 MiB); `iterations` 1 to 64; `parallelism` 1 to 16; total work: `iterations × memoryKiB` at most 1,048,576 (`argon2MaxWork`: 16 passes at 64 MiB); `salt` 8 bytes or more; `length` 4 to 1024 |
 | ML-DSA `context` | 255 bytes |
+| `xof` | `length` 1 to 1,048,576 (`xofMaxOutputBytes`) |
+| UOV `params` | GF(256): `m` 2 to 96, `n − m` 16 to 163. GF(16): `m` 2 to 64, `n − m` 16 to 96, the two even. `n − m` above `m` (not a value of `limits`: a fixed rule). `saltBytes` 0 to 64, `secretSeedBytes` 16 to 64, `publicSeedBytes` 16 (the `uov...` values of `limits`) |
+| UOV memory | The heap memory of one call is at most 8 MiB (`uovMaxMemoryBytes`); the largest parameter set inside the limits (GF(256), n 259, m 96) needs 4.8 MiB |
+| ML-DSA engine | `parameterSet` 44, 65 or 87; `seed` 32 bytes; `secretKey`, `publicKey`: the exact length of the set; `context` 0 to 255 bytes; `data`: 0 to 8 MiB (the message), or the exact digest length of `preHash`, or 64 bytes with `externalMu`. Every length is checked on the text of the parameter before the text is decoded, and again in the engine |
 
 The salt and the info also cost work: PBKDF2 hashes the whole salt once for each block of output, scrypt does the
 same for 4 × `r` × `p` blocks (its first step is a PBKDF2 with 128 × `r` × `p` bytes of output), and HKDF hashes
@@ -205,6 +404,12 @@ the whole `info` once for each block. A salt or info can be 8 MiB, so the bytes 
 limited: output blocks × length of the salt / info at most 64 MiB (`kdfMaxHashedBytes`). A salt of 16 to 64 bytes
 is 5 orders of magnitude below this limit with every parameter set; the largest salt for the largest scrypt setting
 (`r = 64, p = 16`) is 16 KiB, for `r = 8, p = 1` it is 2 MiB.
+
+The UOV limits are the sizes of the fixed buffers of the vendored matrix code (96 / 163 for GF(256) and 64 / 96 for
+GF(16) are the largest sets of the library) and of `Uov.c`; the C engine checks them again for every call, so no
+parameter value can make it read or write outside a buffer. `Uov.c` fails to compile when a limit of `Uov.h` is
+not the buffer size of the vendored code. The rule "`n − m` above `m`" is the one security rule of the engine;
+all other limits are there for the memory, not for the security of a set: JS chooses the set.
 
 A call above a limit rejects with `INVALID_INPUT` before any work starts. The work limits are there because a key
 derivation call cannot be cancelled and the calls run one at a time: the largest PBKDF2 call is 10,000,000 HMAC
@@ -242,7 +447,9 @@ result only: both platforms compute the lanes one after the other, so more lanes
 | X25519, Ed25519 | CryptoKit | BouncyCastle |
 | P-256 | CryptoKit (keys, key agreement), Security (`SecKey`: sign, verify) | Platform provider (sign, key agreement), BouncyCastle (public key, verify) |
 | secp256k1 | libsecp256k1 | BouncyCastle |
-| ML-KEM, ML-DSA | CryptoKit (iOS 26 and later) | not available |
+| ML-KEM, ML-DSA (`sign`, `verify`, `kem...`) | CryptoKit (iOS 26 and later) | not available |
+| UOV, SHAKE | The engine `Uov.c` with the `pqov` code (`vendor/pqov`), compiled into the app | The same C source, in `libxamancrypto.so` (JNI: `Uov.java`) |
+| ML-DSA engine (`mldsa...`) | mldsa-native (`vendor/mldsa-native`), through `Mldsa.c` | Not in this change (see "ML-DSA") |
 | ECDSA signature forms (raw / strict DER) | the module | the module |
 
 Libraries:
@@ -253,6 +460,8 @@ Libraries:
 | BouncyCastle `bcprov-jdk18on` 1.76 | MIT | Already in the APK through expo-updates; `android/app/build.gradle` now names it as a direct dependency | No new library: pure Java, no native library (16 KB page size not affected). The APK grows by about 128 KiB, because R8 now keeps the BouncyCastle classes that the primitives use. Only the lightweight API is used; no security provider is registered |
 | scrypt reference implementation (Colin Percival / Tarsnap) | BSD 2-clause | **New, iOS only.** 3 source files of https://github.com/Tarsnap/scrypt at a fixed commit, unchanged, in `ios/Xaman/Libs/Security/Crypto/vendor/scrypt` | About 300 lines of C in the app binary. No pod, no framework |
 | Argon2 reference implementation (PHC winner) | CC0 1.0 or Apache 2.0 | **New, iOS only.** 13 source files of https://github.com/P-H-C/phc-winner-argon2 at a fixed commit, unchanged, in `.../vendor/argon2` | About 3,000 lines of C in the app binary. No pod, no framework |
+| pqov (UOV signatures) | CC0 or Apache-2.0 (one file comes from MIT code, see `vendor/README.md`) | **iOS and Android.** 19 source files of https://github.com/pqov/pqov at the commit that the Xahau proposal names, unchanged, in `.../vendor/pqov` | About 5,100 lines of C. iOS: in the app binary, no pod, no framework. Android: the first native library that the app module builds, `libxamancrypto.so` (C only, no C++ library, linked for 16 KB pages) |
+| mldsa-native (PQCA / Linux Foundation; a fork of the Dilithium reference implementation) | Apache-2.0 or ISC or MIT | **New.** iOS in this change; the Android library is planned with the same files. 35 source files and the licence file of https://github.com/pq-code-package/mldsa-native at the tag `v2.1.0`, unchanged, in `.../vendor/mldsa-native` | About 14,000 lines of C, compiled as one unit (`Mldsa.c`): about 130 KiB of code for the three sets. See "ML-DSA" |
 
 `ios/Xaman/Libs/Security/Crypto/vendor/README.md` has the commits, the licences, the SHA-256 of every vendored file
 and the two small headers that were written for the app.
@@ -265,12 +474,202 @@ result: with `--object <Kdf.o>` every global symbol of the object must have the 
 functions (a new global function of a vendor update fails the check); for an app binary none of the plain names
 can be a global symbol. The script fails when it could not read the file or found no prefixed symbol.
 
+The UOV engine is one compilation unit too (`Uov.c`), with the prefix `xaman_uov_` for every global function of the
+vendored code (`UovSymbols.h`); `scripts/crypto-vectors/check-uov-symbols.sh` and the XCTest
+`testUovCodeHasPrefixedSymbols` check the result. `Uov.c` is compiled with `-O2 -fwrapv` in every build
+configuration (a Debug build has the speed of a Release build; `vendor/README.md` says why `-fwrapv`). The
+folders of the vendored files are `-iquote` paths: the files include each other by bare name (`config.h`,
+`params.h`), and such a path is searched before the header folders of the pods.
+
+**Android, why a native library and not a Java port:** the secret-dependent work must be the constant-time code of
+the library, and Java gives no such property (the JIT compiler, array bounds checks, no control over secret values
+in the heap); a port would also be a second engine to prove and to keep the same as the first one. With the native
+library the two platforms compile the same files. The cost: the app module builds C code for the first time (CMake
+through the Android Gradle plugin, NDK 28, for the 4 ABIs of the app; the CMake file reads the C files from the
+`ios/` folder), the JVM unit tests need the same code as a library for the build machine
+(`scripts/crypto-vectors/build-uov-host-library.sh`, made by the Gradle task `buildUovHostLibrary` before every
+unit test task of the app module: it needs a C compiler and the JNI headers of the JDK, and it puts its folder in
+front of `java.library.path` of the tests; on a machine without them the UOV tests skip with the line "UOV HOST
+LIBRARY MISSING" and all other unit tests run, and with `XAMAN_UOV_HOST_REQUIRED=1`, which the CI workflow sets,
+they fail), and the library must be linked for 16 KB pages (it is: the default of
+NDK 28, and the option is stated in the CMake file). The JVM tests run the host library, not the libraries of the
+APK: those are run by a Release app on an emulator (the pull request of this engine has the runs).
+
 Licence notices: the scrypt code is BSD 2-clause and the Argon2 code is CC0 1.0 / Apache 2.0. The BSD licence asks
 for its copyright notice in what is given with the binary; the notices are in `vendor/scrypt/COPYRIGHT` and
-`vendor/argon2/LICENSE` in the source, and the app has no screen with open-source notices at this time. Android needs no new code for scrypt and Argon2id.
+`vendor/argon2/LICENSE` in the source, and the app has no screen with open-source notices at this time. The
+mldsa-native code (the ML-DSA engine) is Apache-2.0 or ISC or MIT, at the user's option; each of the three asks
+for its notice with the binary, and the notice is `vendor/mldsa-native/LICENSE` in the source. It must ship with
+the app when the engine does. Android needs no new code for scrypt and Argon2id.
 
 On Android the ECDSA verification of both curves is done by BouncyCastle and not by the platform provider: a
 verification has no secret value, and the answer is then the same on every Android version.
+
+## ML-DSA
+
+FIPS 204 signatures ("Dilithium") for the three parameter sets, on every OS version the app supports, with the
+options of the standard chosen by JS for each call. The functions are there so that a key type, an encoding and a
+signing rule can come later with an OTA update. Nothing in the app calls them.
+
+**Android is not in this change.** It needs a native library in the app module, and that needs the decision of
+the owner (issue 631, question 2). An Android build has no engine: `getCapabilities()` has no `mldsa` value and
+the three functions reject with `NOT_SUPPORTED`. The C engine is written for the two platforms (it has no iOS
+code), and the text below says "iOS" where a fact is true for iOS only.
+
+| | ML-DSA-44 | ML-DSA-65 | ML-DSA-87 |
+|---|---|---|---|
+| `parameterSet` | `44` | `65` | `87` |
+| `seed` | 32 bytes | 32 | 32 |
+| `secretKey` (the expanded key) | 2560 bytes | 4032 | 4896 |
+| Public key | 1312 bytes | 1952 | 2592 |
+| Signature | 2420 bytes | 3309 | 4627 |
+
+### The calls
+
+- **The key** is `seed` (the 32 bytes of ML-DSA.KeyGen_internal) or `secretKey` (the expanded key, skEncode of
+  FIPS 204). Exactly one of the two. The engine checks an expanded key before it uses it (the ranges of s1 and s2;
+  t0 and tr against the values calculated again): a key that fails gives `INVALID_KEY`. There is no function that
+  gives the expanded key of a seed: keep the seed.
+- **What is signed** has three forms. The same form and options must be used for `mldsaVerify`.
+
+  | Form | Parameters | `data` |
+  |---|---|---|
+  | ML-DSA (algorithms 2 and 3) | `context?` | The message, 0 bytes to 8 MiB |
+  | HashML-DSA (algorithms 4 and 5) | `preHash`, `context?` | The **digest** of the message, made by the caller with the hash that `preHash` names, with the exact length of that hash. `digest` makes SHA-256 and SHA-512; the other 10 functions of FIPS 204 are JS work |
+  | External mu | `externalMu: true` | The 64-byte message representative mu = SHAKE256(tr \| M', 64), made by the caller. `context` and `preHash` are refused: they are part of M' |
+
+- **`deterministic`**: `true` gives the deterministic variant (the same signature for the same input). `false`, the default, gives the hedged variant: the engine asks the platform layer for 32 new
+  random bytes of the system generator for each signature (iOS: `SecRandomCopyBytes`). When that fails there is
+  no signature (`OPERATION_FAILED`) and no other source. No parameter gives these bytes, and a Release build
+  has no native function that takes them.
+  **Use the hedged variant unless the ledger rule asks for the deterministic one.** The deterministic variant is
+  the weaker choice against fault attacks (a fault in one of two signatures of the same message can give away
+  key material) and against some side channels; FIPS 204 names the hedged variant as the default for that
+  reason. The deterministic variant is there for known-answer checks and for a rule that needs it.
+- **`preHash`** is not a free choice of the app: HashML-DSA and ML-DSA signatures are different signatures, and
+  so are two pre-hash functions. The choice must be the rule of the ledger. The engine does not check that
+  `data` is a digest of anything: it signs the bytes it gets, under the name of the hash.
+- **Each new signature is verified** in the engine, with the public key of the signing key, before it is returned.
+  A signature that does not verify gives `OPERATION_FAILED`.
+- **`mldsaVerify`** gives `false` for a signature that is not valid, also one of the wrong length. A public key of
+  the wrong length, and every other parameter outside its limits, gives `INVALID_INPUT`.
+
+### External mu is a sharp tool
+
+`externalMu: true` signs **any 64 bytes**. The context string, the domain separation of ML-DSA / HashML-DSA and
+the link to the public key (tr) are all inside mu, so the engine can check none of them:
+
+- JS must compute mu itself, from data that the user reviewed: mu = SHAKE256(tr | M', 64), with
+  tr = SHAKE256(public key, 64) and M' = `00 | context length | context | message` (ML-DSA). Never sign a mu
+  that another party gives: that is a signature on a message that nobody saw.
+- With external mu the public key is not part of what the engine hashes. A verification with a public key that
+  differs in a low bit can then give `true`; that is a property of ML-DSA. A verifier must make tr from the
+  public key that it trusts, and must make mu itself.
+- Use it only when the ledger rule needs it (for example a message that is too large for one call).
+
+### Parameter names
+
+The three functions refuse a parameter name that the build does not know, and a `null` value, with
+`INVALID_INPUT`. A wrong spelling (`contex`, `prehash`) or an option of a later version is then an error, and
+not a signature of another form. `getCapabilities().mldsa.version` says which names a build knows:
+
+| `version` | Names |
+|---|---|
+| 1 | `encoding`, `parameterSet`; `seed`, `secretKey`; `data`, `context`, `preHash`, `externalMu`; `deterministic` (sign); `publicKey`, `signature` (verify) |
+
+A JS update that needs a new option must read the version first: a build with a lower number refuses the call.
+
+What a value does:
+
+| Value of a parameter in JS | Effect |
+|---|---|
+| `undefined` (or the name is not in the object) | The parameter is not there. The JS layer does not send it |
+| `null` | `INVALID_INPUT`. `null` is never "the option is not there": `preHash: null` must not sign the data as a plain message |
+| A name that is not in the table | `INVALID_INPUT`, also when its value is a valid one |
+
+The check is in two places. The JS layer (`mldsaCall` in `cryptoPrimitives.ts`) refuses before the native call;
+this is the check that every call of the three functions goes through. The native code has the same check
+(`Input.allow`), but it **depends on the bridge**: the old bridge gives a `null` to the native method as a null
+object, and the native check refuses it; on the TurboModule path a `null` is taken out of the object before the
+native method gets it, and the native code then sees the same as for `undefined`. So do not call the native
+methods of the three functions directly: use `CryptoPrimitives.mldsa...`. Only the three ML-DSA functions have
+the name check; every other function of the module keeps each name that its JS sends.
+
+### How it is built
+
+- **One engine without platform code** (iOS in this change; Android follows):
+  `ios/Xaman/Libs/Security/Crypto/Mldsa.c` + `Mldsa.h`. It compiles the
+  mldsa-native library three times (one time for each set) as one compilation unit and adds: one entry for each
+  operation with the set as a run-time value, the checks of all limits before any buffer is read, the request
+  for the random bytes, the verification of each new signature, and the wipe of secrets. iOS compiles the file
+  into the app with the per-file flags `-O2` (every configuration: the stack use depends on it) and `-iquote`
+  of its directory.
+- **Why this library:** it is the implementation of the Post-Quantum Cryptography Alliance (used by AWS-LC, liboqs
+  and Mbed TLS), kept up to date with the final FIPS 204, with the three licences above. Its API has every option
+  that this module gives to JS (context, pre-hash with the 12 hash functions, external mu, the random bytes as a
+  parameter of the "internal" functions, the public key of an expanded key with a check of that key). It builds
+  all sets in one compilation unit with every function `static`. Upstream proves memory safety of the C code with
+  CBMC and tests for secret-dependent branches and memory access with valgrind on each change.
+  Not chosen: the pq-crystals reference implementation (no pre-hash or external mu API, one set per build, two
+  commits in the last half year); PQClean (the same code, no longer developed); liboqs, OpenSSL, BoringSSL (a
+  whole library for one algorithm); wolfSSL (GPL); CryptoKit (no ML-DSA-44, iOS 26 and later only); BouncyCastle
+  on Android (the version in the app has the older round-3 Dilithium; a Java engine would be a second
+  implementation without the constant-time property).
+- **Portable C only.** The assembly backends of the library are not used: every CPU runs the same C code.
+- **Symbols:** the configuration (`MldsaConfig.h`) makes every function and table of the library `static`. The
+  6 functions of `Mldsa.h` are the only global symbols of the object. The engine needs one function from the
+  platform layer, `XamanMldsaPlatformRandom` (iOS: in `Crypto.m`).
+  `scripts/crypto-vectors/check-mldsa-symbols.sh` checks an object or a binary.
+- **Threads:** the three functions run on the queue of the long operations (iOS), never on the JS thread, the
+  UI thread or the method queue of the module. A call uses up to 200 KiB of stack and no heap memory in the
+  engine.
+
+### Traps for a JNI layer of this engine
+
+Found in the preparation of the Android part:
+
+- Do not use `_Thread_local` (or `__thread`) in a file of `libxamancrypto.so`. Below API 29 the compiler uses
+  emulated thread-local storage, and the armeabi-v7a library then exports one more symbol
+  (`__emutls_get_address`). To get the `JNIEnv` in a function that the engine calls back
+  (`XamanMldsaPlatformRandom`), keep the `JavaVM` and ask it (`GetEnv`).
+- The Gradle unit-test tasks run the engine as a library for the build machine. That library is an input of the
+  test tasks (`android/app/build.gradle`): without that, a change of C code only leaves `testDebugUnitTest`
+  "up to date" with the result of the old code.
+
+### Secrets
+
+- The engine wipes every buffer that held a secret: the expanded key, the random bytes, and the working buffers of
+  the library (which it clears itself). After each call with a secret the engine also clears 192 KiB of stack
+  below its own frame, because a compiler can leave copies of values in the frames of the functions it called. The
+  host test measures the deepest stack use (125 KiB for ML-DSA-87 on arm64) and fails when it comes within 16 KiB
+  of the cleared size; the iOS test `testMldsaStackDepthAndScrub` measures the same in the app (a DEBUG build)
+  and prints the margin. The residue check of the host looks for bytes of the seed and of the packed secret key
+  after signatures in the three modes (message, pre-hash with context, external mu).
+- The iOS layer decodes `seed` and `secretKey` straight into memory that it clears after the call
+  (`SecretBytes`), and keeps that memory alive until the engine returns. The **text** of the parameter is a
+  string of JS and of the bridge: native code cannot clear it. That is the same for a private key of today.
+- Constant time: the library has no secret-dependent branch or memory access by design (see "Why this library"),
+  and the engine adds none: its own code touches secrets only with `memcpy` and the wipe. The app does **not**
+  measure this. The claim rests on the source of the library and on the compiler; the number of signing attempts
+  (the rejection loop of ML-DSA) depends on secret values, as the standard defines it.
+- No error text and no log line holds a parameter value.
+- **Test functions.** The known-answer cases of the hedged variant give their random bytes, and the key
+  generation cases give the expanded key. The functions for that (`...ForTests` in `Mldsa.h`) exist only in a
+  build with `XAMAN_MLDSA_TEST_HOOKS`: the host programs and a DEBUG build of the iOS app. `src/common/libs/__tests__/mldsaEngine.test.ts` fails when a source has a test function
+  outside those parts or when a build file of the app turns them on; `check-mldsa-symbols.sh --binary` fails when
+  a Release binary has them; the XCTest `testMldsaSymbols`, run in the Release configuration, fails when the
+  binary has one of the four functions.
+
+### What a JS update must do before it enables a key type
+
+- Run known answers of the final ledger specification on the device (seed to public key is deterministic; use
+  `deterministic: true` for a signature) and keep the key type off when one fails.
+- Make the 32-byte seed from the root secret (mnemonic, family seed, secret numbers) with a key derivation
+  function, never from the classic private key.
+- Read `getCapabilities().mldsa`: a build without it has no engine, and `mldsa.version` says which parameter
+  names the build knows.
+- Compute mu in JS when the rule needs external mu, and choose `preHash` and `deterministic` by the rule of the
+  ledger, not by convenience.
 
 ## Tests
 
@@ -282,7 +681,13 @@ verification has no secret value, and the answer is then the same on every Andro
 | Vector files against Node | `src/common/libs/__tests__/cryptoVectors.test.ts` | The expected values agree with OpenSSL |
 | JS layer | `src/common/libs/__tests__/cryptoPrimitives.test.ts` | Parameters, results, error mapping, not imported by the app |
 | iOS against Android | `scripts/crypto-vectors/compare-outcomes.js` | The same outcome (result or error value) for every vector case |
-| iOS and Android, new keys | `testArtifactsOfTheOtherPlatform` / `artifactsOfTheOtherPlatform` | Each platform writes new signatures, ciphertexts and key agreements to a file; the other platform must accept them |
+| iOS and Android, new keys | `testArtifactsOfTheOtherPlatform` / `artifactsOfTheOtherPlatform` | Each platform writes new signatures, ciphertexts and key agreements to a file; the other platform must accept them. UOV: a signature of a new seed for each of the 4 sets |
+| UOV known answers | `scripts/crypto-vectors/vectors-uov.json`, read by `testUovKnownAnswerVectors` / `uovKnownAnswerVectors` | The 100 known answers of the `pqov` library for each of its 4 parameter sets, in the two public key forms (the response files have the SHA-256 that the library publishes); 200 cases that the library made for 4-round AES, SHAKE128, other sizes and other seed / salt lengths; SHAKE values; a refusal for every limit |
+| UOV engine on the build machine | `scripts/crypto-vectors/uov-host/run.sh` | All 100 cases of the 35 response files of the library, 3 cases of each and 5,000 random parameter sets under ASan + UBSan; the failure paths: every allocation of a call fails in turn, a sign loop without a solution, a public key with another `P3` |
+| ML-DSA engine, all official cases | `scripts/crypto-vectors/mldsa-host/run.sh` | The C code of the engine, built for the host: 1,335 NIST ACVP cases and 1,138 Wycheproof cases. They run through the object as an app build compiles it (no test functions: 1,927 results compared, 546 hedged signatures verified) and through a build with the test functions (all 2,473 compared), each also with ASan + UBSan. Then: the failure of the random source, a fuzz of the inputs with ASan + UBSan, stack depth and residue (the mode without the scrub fails when a wipe is missing; a copy of the engine without one wipe proves it), the symbols and the imports of the object (a fixed list; a copy with a second source of random bytes proves that the check fails), the vendored files against a new clone of the library, times |
+| ML-DSA engine in the iOS app | `testMldsa...` in `CryptoPrimitivesTest.swift` | `vectors-mldsa.json` (491 of those cases, exact numbers), round trips of every option, refusals, unknown names, capabilities, the engine against CryptoKit (iOS 26 and later), the stack margin, artifacts for another platform. The tests also run in the Release configuration (`-configuration Release ENABLE_TESTABILITY=YES`): the parts that need a test function are inside `#if DEBUG`, and that run checks that the binary has no test function |
+| ML-DSA engine, files | `src/common/libs/__tests__/mldsaEngine.test.ts` | The SHA-256 and the exact numbers of cases of the vector file; the vendored files are the ones of the hash list; no test function can reach a shipped build; the parameter names of the JS check are the ones of the native check |
+| ML-DSA engine, JS layer | `src/common/libs/__tests__/cryptoPrimitives.test.ts` | Unknown names and `null` are refused without a native call; `undefined` is not sent |
 
 The Android JVM tests run AES, HMAC, SHA-2 and the P-256 private-key operations on the providers of the desktop
 JVM. The providers of Android are checked by a run of the same vector files through the native module in a Release

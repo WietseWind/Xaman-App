@@ -9,7 +9,17 @@ directory is part of the app.
 | `vectors-pq.json` | 102 cases: ML-KEM-768 / 1024 and ML-DSA-65 / 87 (a sample of the Wycheproof files, which are several MB each) |
 | `build-vectors.js` | Makes the two files from the Wycheproof files and the hand-written RFC / NIST cases |
 | `compare-outcomes.js` | Compares the outcome files of an iOS run and an Android run |
+| `vectors-mldsa.json` | 491 cases of the ML-DSA engine (`mldsaPublicKey`, `mldsaSign`, `mldsaVerify`): a fixed sample of the NIST ACVP and Wycheproof cases. See "ML-DSA" |
+| `build-mldsa-vectors.js` | Makes `vectors-mldsa.json`, and the file with ALL cases for the host program |
+| `mldsa-host/` | The host proof of the ML-DSA engine: `run.sh` (all steps), `kat.c` (all cases, the failure of the random source), `fuzz.c`, `stack.c` (stack depth, residue, times) |
+| `check-mldsa-vendor.sh` | Compares the vendored mldsa-native files with a real clone of the library |
+| `check-mldsa-symbols.sh` | Checks the global symbols of the engine in an object, and that a binary has no test function of it |
 | `check-kdf-symbols.sh` | Checks that an iOS binary has no global symbol of the vendored scrypt / Argon2 code without the prefix `xaman_kdf_` |
+| `vectors-uov.json` | 882 cases of the UOV engine and SHAKE, see "UOV" |
+| `build-uov-vectors.js` | Makes `vectors-uov.json` from the `pqov` library |
+| `uov-host/` | A check of the UOV engine on the build machine: all cases of the response files of the library, sanitizers, a fuzz program, the failure paths, a timing program |
+| `build-uov-host-library.sh` | Builds the UOV engine + its JNI layer for the build machine, for the Android JVM unit tests |
+| `check-uov-symbols.sh` | Checks that the object of `Uov.c` / an iOS binary has no global symbol of the vendored `pqov` code without the prefix `xaman_uov_` |
 
 ## Who reads the files
 
@@ -79,3 +89,89 @@ The same two test runs also exchange new keys: each one writes `artifacts-<platf
 (signatures, ciphertexts and key agreements of keys made in that run) and checks the file of the other platform when
 it is there. Run iOS, then Android, then iOS again: `peer-check-ios.txt` and `peer-check-android.txt` say how many
 artifacts of the other platform were accepted.
+
+## UOV
+
+`vectors-uov.json` holds the known answers of the UOV engine ([docs/crypto-module.md](../../docs/crypto-module.md),
+"UOV"). The readers are the two native tests (`testUovKnownAnswerVectors`, `uovKnownAnswerVectors`; outcome files
+`uov-ios.txt` / `uov-android.txt` for `compare-outcomes.js`) and `cryptoVectors.test.ts` (the form of the cases,
+and the SHAKE values against Node). `XAMAN_UOV_KAT_LIMIT=<n>` (5 or more) runs only the first n cases of each
+group: below 100 that is a reduced run, which prints "REDUCED RUN" and fails unless `XAMAN_UOV_KAT_REDUCED_OK=1`
+is set too. The programs of `uov-host/` are run by hand (`run.sh`), not by a test task.
+
+| Groups | Cases | Source |
+|---|---|---|
+| `uovKat`, "pqov KAT OV(...)" | 4 × 100 | The KAT program of the `pqov` library (`PQCgenKAT_sign`) for its 4 parameter sets. Each response file has the SHA-256 that the library publishes in its file `SHA256SUMS` (12 files: 4 sets × 3 key forms) |
+| `uovKat`, "pqov build option ..." | 6 × 10 | The same program, built with the options of the library that have no published file: 4-round AES, SHAKE128 |
+| `uovKat`, "pqov with sizes ..." | 14 × 10 | The same program from a scratch copy of the library whose `params.h` takes n, m, the field, the seed length and the salt length from `-D` macros (no other change): the set of the round before (256,112,44), the smallest and the largest values of the limits ((256,18,2), (256,193,96), (16,18,2), (16,130,64), ...), seeds of 16 / 48 / 64 bytes, salts of 0 / 1 / 8 / 24 / 64 bytes |
+| `xof` | 157 | SHAKE128 / SHAKE256 values of Node (OpenSSL), with the two FIPS 202 values of an empty input as a check of Node; the output limit |
+| `uovPublicKey`, `uovSign`, `uovVerify`, "module rule" | 125 | A refusal (`INVALID_INPUT`) for every limit of the parameters (a set with `n − m` not above `m` included) and for wrong lengths |
+
+A `uovKat` group is `{ source, op: "uovKat", common: { params }, forms, cases: [{ id, seed, msg, salt, sig, pk }] }`.
+For each key form in `forms`: `uovPublicKey(params + keyForm, seed)` has the SHA-256 `pk[form]`; a signature of
+`msg` with `salt` is `sig`; `uovVerify` accepts it. The salt is the last bytes of the signature of the library. The
+module has no function with a given salt (it makes a random one): for these cases the tests call the engine below
+the module (`XamanUovSign` of `Uov.h` on iOS, `Uov.nativeSign` on Android).
+
+A case of another group can have `rh` in place of `r`: the SHA-256 of the result bytes (1 MiB of SHAKE output).
+
+Licence of the source: `pqov` is CC0 or Apache-2.0.
+
+Make the file again (about 5 minutes; needs make, a C compiler and OpenSSL 3):
+
+```sh
+git clone https://github.com/pqov/pqov /tmp/pqov
+git -C /tmp/pqov checkout fac2ec1fe6d8ea508eab4b98eb5341e1eed930a4
+node scripts/crypto-vectors/build-uov-vectors.js /tmp/pqov --openssl "$(brew --prefix openssl@3)" --work /tmp/uov-work
+# the engine on this machine: every case of the 35 response files, sanitizers, fuzz, failure paths
+bash scripts/crypto-vectors/uov-host/run.sh /tmp/uov-work/kat
+```
+
+The script also checks that the vendored files (`ios/Xaman/Libs/Security/Crypto/vendor/pqov`) are byte for byte
+the files of the checkout.
+
+## ML-DSA
+
+The engine is one C file for iOS and Android (`ios/Xaman/Libs/Security/Crypto/Mldsa.c`), so its main proof runs on
+the host:
+
+```sh
+scripts/crypto-vectors/mldsa-host/run.sh        # needs clang, git, curl, Node 24.7 or later
+```
+
+| Source | Licence | Cases |
+|---|---|---|
+| [usnistgov/ACVP-Server](https://github.com/usnistgov/ACVP-Server) `gen-val/json-files`, commit `975de31eb83d87039ec88934fdc47d8c312b892d` (v1.1.0.43): `ML-DSA-keyGen-FIPS204`, `ML-DSA-sigGen-FIPS204`, `ML-DSA-sigGen-FIPS204-tr1`, `ML-DSA-sigVer-FIPS204` | NIST software (public domain in the United States) | 1,335: key generation 75, signature generation 1,080 (deterministic and with given random bytes; seed and expanded key; ML-DSA with context, HashML-DSA with the 12 hash functions, external mu, the internal interface), verification 180 |
+| [C2SP/wycheproof](https://github.com/C2SP/wycheproof) `testvectors_v1`, commit `c0cfeee0654850a5f407628a00381e6e685227cd`: `mldsa_{44,65,87}_{verify,sign_seed,sign_noseed}_test.json` | Apache-2.0 | 1,138: signatures at the limits of the rejection loop, wrong hint encodings, values out of range, wrong lengths, keys that are not valid |
+
+`run.sh` downloads the 17 files (the SHA-256 of each is in the script), and `build-mldsa-vectors.js` checks them
+against a third implementation before it writes a case: OpenSSL 3.5 in Node 24 gives the public key of every key
+generation seed and the answer of every verification case of plain ML-DSA (751 checks).
+
+What the files hold:
+
+- `--host-cases <file>`: all 2,473 cases, one line each, for `mldsa-host/kat.c`. About 30 MB, not in the repository.
+- `vectors-mldsa.json`: the sample for the platform tests (3.2 MB): all 75 key generation cases; 6 cases of each
+  ACVP signature generation group with a seed key and 1 of each group with an expanded key; 6 of each ACVP
+  verification group; the first 2 Wycheproof cases of each flag for each set and file. `run.sh` fails when the file
+  in the repository is not the output of the script.
+
+Format: as above, with these additions. `rh` is the SHA-256 of the expected signature (a signature has up to 4627
+bytes). `rnd` (a hedged case): the random bytes of the case; a test build signs with them through the test function
+of the engine and compares `rh`; a Release build cannot, and checks its own signature with `mldsaVerify`. `skh`
+(key generation): the SHA-256 of the expanded secret key, checked with the test function of a test build. `sk`
+(the first key generation case of each set): the expanded secret key itself, so that a build without the test
+functions has a seed with its expanded key.
+
+Two ACVP forms are not parameters of this module and are converted by the script: the "internal" interface with a
+message (no prefix) becomes an external-mu case with mu = SHAKE256(tr | message, 64), and a pre-hash case gets the
+digest of its message as `data`.
+
+The numbers of cases are exact, not floors: the script stops when the input gives another number than 2,473
+cases in total (1,335 + 1,138) or 491 in the file (75 + 270 + 146); `kat.c` gets 2,473 from `run.sh` and fails
+on another number; the iOS test compares the number of each set, operation and option; `mldsaEngine.test.ts`
+has the SHA-256 of `vectors-mldsa.json`. A new input commit or a new sample must change these numbers on purpose.
+
+`kat.c` runs two times in `run.sh`: linked with the object of the engine as an app build compiles it (no test
+functions; the hedged cases cannot give their random bytes, so the engine's own signature is verified), and
+with the test functions (every case compared).
