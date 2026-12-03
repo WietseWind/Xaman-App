@@ -424,17 +424,21 @@ fields. They have their own guard:
 | Android | The app has its own copy of the two code-entry layouts of the SDK with `android:importantForAutofill="noExcludeDescendants"` on the root. A layout of the app takes the place of a library layout with the same name; the vendored archive is not changed. | `android/app/src/main/res/layout/pin_code_request_layout.xml`, `pin_code_change_layout.xml`; `android/app/src/main/java/com/xrpllabs/xumm/__tests__/tangemCodeLayouts.test.ts` keeps them equal to the layouts of the archive in everything else |
 
 A test build that shows these screens without a card gave (iOS 26.5 and 27.2 simulator; Android 16 emulator with
-the autofill service of Google, no account):
+the autofill service of Google, no account; a Samsung SM-M215F with Android 12 and the autofill service of Google
+with an account):
 
 | Screen | Without the guard | With the guard |
 | --- | --- | --- |
 | iOS "Enter access code", "Change access code" (both fields): shown, focus, second tap, typed, "Continue" | the "Passwords" key above the keyboard; "AutoFill" in the edit menu. No "save password" question after "Continue" | no key above the keyboard, no question. "AutoFill" stays in the edit menu: the edit-menu guard is on React Native fields only |
 | Android access code dialog, change dialog | the fields are important for autofill, with the hint `passwordAuto`: they are in the view structure that a password manager gets | the fields are not important for autofill, as the app's own fields |
+| Samsung (Android 12): the same two dialogs, a code typed in every field, the dialog closed | the system opens an autofill session for the fields (the service of Google gets them). It showed no offer to fill and no question to save in this run | no autofill session, no offer, no question |
 
-Android 14 and later still send the autofill service a request when a password field gets the focus, also for
-a field that is not important for autofill (seen in the system log, for the Tangem field and by the same rule
-for the app's own secret fields). The view structure of that request has only the views that are important, so
-the service is not given the field or its text. Not shown with a password manager that has an account.
+Android 16 (seen on the emulator) still sends the autofill service a request when a password field gets the
+focus, also for a field that is not important for autofill; by the same rule that is so for the app's own secret
+fields. The view structure of that request has only the views that are important, so the service is not given
+the field or its text. Android 12 (the Samsung) starts no session at all for such a field. Not shown: Android 14
+and later with a password manager that has an account; the iOS screens on a real iPhone; a real card (the test
+build shows the screens of the SDK without one, the code never goes to a card).
 
 ## Server files (not part of the app)
 
@@ -531,9 +535,12 @@ One request at a time:
 
 | Device | Step | Result |
 | --- | --- | --- |
-| iOS 26.5 simulator | `create` (security key) and `get` with `timeoutMs: 6000` | the sheet closes, `TIMED_OUT` after 6.3 s |
-| iOS 26.5 simulator | a second request while a sheet is open; then `cancel()`; then `cancel()` again | `IN_PROGRESS`; the request is ended, and the first request ends with `CANCELLED`; nothing open; the next request works. (Run with the build before `cancel()` gave a value: it gave `true`, then `false`. The values `ENDED` / `NOTHING_OPEN` are in the unit tests; the device run is not repeated.) |
+| iOS 26.5 simulator | `create` (security key) and `get` with `timeoutMs: 6000` | the sheet closes, `TIMED_OUT` after 6.3 s. The raw values have `endedBy: 'module'` and the answer of iOS to the close (1001); the value stays `TIMED_OUT`, also for the `get` |
+| iOS 26.5 simulator | `cancel()` with nothing open; a second request while a sheet is open; then `cancel()`; then `cancel()` again at once | `NOTHING_OPEN`; `IN_PROGRESS`; `ENDED`, and the first request ends with `CANCELLED`; `ENDED` again (the end is under way) |
 | Android 16 emulator (API 36) | `create` (security key) and `get` with `timeoutMs: 6000`, screen not touched | the system replaces its sheet by "Request cancelled by Xaman" and goes back to the app; `TIMED_OUT` after about 7 s. The system gives no answer to the request after the cancel (system log: "Cancellation invoked from the client"), so the answer is the forced end of the module |
+| Samsung SM-M215F (Android 12, Google Play services, Google account) | `get`: the sheet "Sign in another way" of Google Play services is open and not touched. `cancel()`, then `cancel({ force: true })`, then `cancel()` | `CANNOT_CLOSE`, and the sheet stays; `FORCED`, and the `get` ends at once with `CANCELLED` (raw values `endedBy: 'module'`); `NOTHING_OPEN`. The sheet was still on the screen; it was closed by hand after that, its late result reached nothing, and the app went on |
+| Samsung SM-M215F | `get` with `timeoutMs: 6000` and `forceTimeout: true`, sheet not touched | `TIMED_OUT` after 6.1 s (`endedBy: 'module'`); the sheet stays until it is closed by hand |
+| Samsung SM-M215F | `get` with `timeoutMs: 6000` only, sheet closed by hand after 11 s | the request stays open after the 6 s; its real result comes when the sheet is closed: `CANCELLED` (`TYPE_USER_CANCELED`) after 11.7 s |
 
 On Android 16 the message "Request cancelled by Xaman" stays for about 4 seconds. A request that starts in that
 time can end at once with an error of the system; start the next request after it.
@@ -552,16 +559,11 @@ Not run on a device:
 - A real passkey on a phone (iPhone, Android), and a real security key.
 - A largeBlob that the provider stores; PRF of a security key; `skippedExtensions` in a real result (iOS 26.5 can do
   every extension of a platform passkey).
-- Android 9 to 13 with a sheet open: that `cancel()` gives `CANNOT_CLOSE` and leaves the sheet, that the result
-  still comes, and that `cancel({ force: true })` / `forceTimeout` end the request and drop the late result (the
-  emulator image has an old Google Play services that shows no sheet for this build). The JVM tests of the
-  request slot run these cases without a device. The rule there comes from the code of `androidx.credentials`
-  1.3.0, which looks at the cancellation signal only before it starts and before it gives the result.
-- The values of `cancel()` (`ENDED`, `NOTHING_OPEN`) and the `endedBy` mark on a device: unit tests only.
+- Android 9 to 13: a late result that is a passkey (the user finishes the sheet after a forced end). The run on
+  the Samsung had no passkey for the app, so the late result was a cancel; that a late result of any kind is
+  dropped is in the JVM tests of the request slot.
 - A system that never answers (iOS): the forced end is tested in the unit tests of the state machine; on the
   simulator the system always answered within the second.
-- `cancel()` from JS on Android with a sheet open (no JS timer runs then; the time limit, which is the same native
-  path, was run).
 - iOS 15 to 18 and Android 8 (no simulator or emulator image for them on the build Mac); the "no passkey" rule
   with a security key; what Google Password Manager does for a security key request and for largeBlob.
 
