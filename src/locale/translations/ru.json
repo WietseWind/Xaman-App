@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Выбранная сеть не поддерживает этот тип транзакции.",
     "definitionsChanged": "Данные сети изменились. Закройте запрос и проверьте его заново.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Payload обрабатывается другим клиентом ",
     "payloadNotFound": "Payload не найден",
     "invalidPayloadResult": "Недействительный результат payload",
@@ -1858,6 +1860,137 @@
     "existingButtonSupport": "Связаться с поддержкой",
     "existingButtonContinue": "Продолжить"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Сегодня, в] LT",
+      "nextDay": "[Завтра, в] LT",
+      "lastDay": "[Вчера, в] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "H:mm:ss",
+      "LT": "H:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D MMMM YYYY г.",
+      "LLL": "D MMMM YYYY г., H:mm",
+      "LLLL": "dddd, D MMMM YYYY г., H:mm"
+    },
+    "invalidDate": "Неверная дата",
+    "relativeTime": {
+      "future": "через %s",
+      "past": "%s назад",
+      "s": "несколько секунд",
+      "h": "час",
+      "d": "день",
+      "w": "неделя",
+      "M": "месяц",
+      "y": "год"
+    },
+    "months": {
+      "format": [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря"
+      ],
+      "standalone": [
+        "январь",
+        "февраль",
+        "март",
+        "апрель",
+        "май",
+        "июнь",
+        "июль",
+        "август",
+        "сентябрь",
+        "октябрь",
+        "ноябрь",
+        "декабрь"
+      ]
+    },
+    "monthsShort": {
+      "format": [
+        "янв.",
+        "февр.",
+        "мар.",
+        "апр.",
+        "мая",
+        "июня",
+        "июля",
+        "авг.",
+        "сент.",
+        "окт.",
+        "нояб.",
+        "дек."
+      ],
+      "standalone": [
+        "янв.",
+        "февр.",
+        "март",
+        "апр.",
+        "май",
+        "июнь",
+        "июль",
+        "авг.",
+        "сент.",
+        "окт.",
+        "нояб.",
+        "дек."
+      ]
+    },
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": {
+      "standalone": [
+        "воскресенье",
+        "понедельник",
+        "вторник",
+        "среда",
+        "четверг",
+        "пятница",
+        "суббота"
+      ],
+      "format": [
+        "воскресенье",
+        "понедельник",
+        "вторник",
+        "среду",
+        "четверг",
+        "пятницу",
+        "субботу"
+      ],
+      "isFormat": "/\\[ ?[Вв] ?(?:прошлую|следующую|эту)? ?] ?dddd/"
+    },
+    "weekdaysMin": [
+      "вс",
+      "пн",
+      "вт",
+      "ср",
+      "чт",
+      "пт",
+      "сб"
+    ],
+    "weekdaysShort": [
+      "вс",
+      "пн",
+      "вт",
+      "ср",
+      "чт",
+      "пт",
+      "сб"
+    ],
+    "abbr": "ru"
+  },
   "delegation": {
     "authorisations": "Разрешения",
     "owner": "Разрешения на предоставление учетной записи",
@@ -2044,136 +2177,5 @@
     "qrCodeScanned": "QR-код отсканирован",
     "addressStartsEnds": "Адрес: начало %{start}, конец %{end}",
     "spellOutAddress": "Прочитать весь адрес по буквам"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Сегодня, в] LT",
-      "nextDay": "[Завтра, в] LT",
-      "lastDay": "[Вчера, в] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "H:mm:ss",
-      "LT": "H:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D MMMM YYYY г.",
-      "LLL": "D MMMM YYYY г., H:mm",
-      "LLLL": "dddd, D MMMM YYYY г., H:mm"
-    },
-    "invalidDate": "Неверная дата",
-    "relativeTime": {
-      "future": "через %s",
-      "past": "%s назад",
-      "s": "несколько секунд",
-      "h": "час",
-      "d": "день",
-      "w": "неделя",
-      "M": "месяц",
-      "y": "год"
-    },
-    "months": {
-      "format": [
-        "января",
-        "февраля",
-        "марта",
-        "апреля",
-        "мая",
-        "июня",
-        "июля",
-        "августа",
-        "сентября",
-        "октября",
-        "ноября",
-        "декабря"
-      ],
-      "standalone": [
-        "январь",
-        "февраль",
-        "март",
-        "апрель",
-        "май",
-        "июнь",
-        "июль",
-        "август",
-        "сентябрь",
-        "октябрь",
-        "ноябрь",
-        "декабрь"
-      ]
-    },
-    "monthsShort": {
-      "format": [
-        "янв.",
-        "февр.",
-        "мар.",
-        "апр.",
-        "мая",
-        "июня",
-        "июля",
-        "авг.",
-        "сент.",
-        "окт.",
-        "нояб.",
-        "дек."
-      ],
-      "standalone": [
-        "янв.",
-        "февр.",
-        "март",
-        "апр.",
-        "май",
-        "июнь",
-        "июль",
-        "авг.",
-        "сент.",
-        "окт.",
-        "нояб.",
-        "дек."
-      ]
-    },
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": {
-      "standalone": [
-        "воскресенье",
-        "понедельник",
-        "вторник",
-        "среда",
-        "четверг",
-        "пятница",
-        "суббота"
-      ],
-      "format": [
-        "воскресенье",
-        "понедельник",
-        "вторник",
-        "среду",
-        "четверг",
-        "пятницу",
-        "субботу"
-      ],
-      "isFormat": "/\\[ ?[Вв] ?(?:прошлую|следующую|эту)? ?] ?dddd/"
-    },
-    "weekdaysMin": [
-      "вс",
-      "пн",
-      "вт",
-      "ср",
-      "чт",
-      "пт",
-      "сб"
-    ],
-    "weekdaysShort": [
-      "вс",
-      "пн",
-      "вт",
-      "ср",
-      "чт",
-      "пт",
-      "сб"
-    ],
-    "abbr": "ru"
   }
 }

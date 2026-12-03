@@ -11,7 +11,6 @@ import { AccountModel, TrustLineModel } from '@store/models';
 import { OfferCreate } from '@common/libs/ledger/transactions';
 
 import { AmountText, InfoMessage } from '@components/General';
-import { AccountElement } from '@components/Modules';
 
 import { FormatDate } from '@common/utils/date';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
@@ -118,12 +117,6 @@ class OfferCreateTemplate extends Component<Props, State> {
 
         return (
             <>
-                <Text style={styles.label}>{Localize.t('global.issuer')}</Text>
-                <AccountElement
-                    address={transaction.TakerGets!.issuer || transaction.TakerPays!.issuer}
-                    containerStyle={[styles.contentBox, styles.addressContainer]}
-                />
-
                 {warning && (
                     <View style={AppStyles.paddingBottomSml}>
                         <InfoMessage type="warning" label={warning} />
@@ -149,7 +142,7 @@ class OfferCreateTemplate extends Component<Props, State> {
                         style={styles.amount}
                         immutable
                     />
-                    <AmountIssuer issuer={transaction.TakerGets!.issuer} />
+                    <AmountIssuer row="takergets" issuer={transaction.TakerGets!.issuer} />
                 </View>
 
                 <Text style={styles.label}>
@@ -164,7 +157,7 @@ class OfferCreateTemplate extends Component<Props, State> {
                         style={styles.amount}
                         immutable
                     />
-                    <AmountIssuer issuer={transaction.TakerPays!.issuer} />
+                    <AmountIssuer row="takerpays" issuer={transaction.TakerPays!.issuer} />
                 </View>
 
                 <Text style={styles.label}>{Localize.t('global.issuerFee')}</Text>

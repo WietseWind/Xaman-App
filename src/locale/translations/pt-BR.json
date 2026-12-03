@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "A rede selecionada não oferece suporte a este tipo de transação.",
     "definitionsChanged": "Os dados da rede mudaram. Feche a solicitação e revise-a novamente.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Payload gerido por outro cliente",
     "payloadNotFound": "Payload não encontrado",
     "invalidPayloadResult": "Resultado de payload inválido",
@@ -1858,6 +1860,104 @@
     "existingButtonSupport": "Contatar suporte",
     "existingButtonContinue": "Continuar"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Hoje às] LT",
+      "nextDay": "[Amanhã às] LT",
+      "nextWeek": "dddd [às] LT",
+      "lastDay": "[Ontem às] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD/MM/YYYY",
+      "LL": "D [de] MMMM [de] YYYY",
+      "LLL": "D [de] MMMM [de] YYYY [às] HH:mm",
+      "LLLL": "dddd, D [de] MMMM [de] YYYY [às] HH:mm"
+    },
+    "invalidDate": "Data inválida",
+    "ordinal": "%dº",
+    "relativeTime": {
+      "future": "em %s",
+      "past": "há %s",
+      "s": "poucos segundos",
+      "ss": "%d segundos",
+      "m": "um minuto",
+      "mm": "%d minutos",
+      "h": "uma hora",
+      "hh": "%d horas",
+      "d": "um dia",
+      "dd": "%d dias",
+      "w": "uma semana",
+      "ww": "%d semanas",
+      "M": "um mês",
+      "MM": "%d meses",
+      "y": "um ano",
+      "yy": "%d anos"
+    },
+    "months": [
+      "janeiro",
+      "fevereiro",
+      "março",
+      "abril",
+      "maio",
+      "junho",
+      "julho",
+      "agosto",
+      "setembro",
+      "outubro",
+      "novembro",
+      "dezembro"
+    ],
+    "monthsShort": [
+      "jan",
+      "fev",
+      "mar",
+      "abr",
+      "mai",
+      "jun",
+      "jul",
+      "ago",
+      "set",
+      "out",
+      "nov",
+      "dez"
+    ],
+    "week": {
+      "dow": 0,
+      "doy": 6
+    },
+    "weekdays": [
+      "domingo",
+      "segunda-feira",
+      "terça-feira",
+      "quarta-feira",
+      "quinta-feira",
+      "sexta-feira",
+      "sábado"
+    ],
+    "weekdaysMin": [
+      "do",
+      "2ª",
+      "3ª",
+      "4ª",
+      "5ª",
+      "6ª",
+      "sá"
+    ],
+    "weekdaysShort": [
+      "dom",
+      "seg",
+      "ter",
+      "qua",
+      "qui",
+      "sex",
+      "sáb"
+    ],
+    "weekdaysParseExact": true,
+    "abbr": "pt-br"
+  },
   "delegation": {
     "authorisations": "Autorizações",
     "owner": "Conta concedendo permissões",
@@ -2044,103 +2144,5 @@
     "qrCodeScanned": "Código QR escaneado",
     "addressStartsEnds": "Endereço que começa com %{start} e termina com %{end}",
     "spellOutAddress": "Soletrar o endereço completo"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Hoje às] LT",
-      "nextDay": "[Amanhã às] LT",
-      "nextWeek": "dddd [às] LT",
-      "lastDay": "[Ontem às] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD/MM/YYYY",
-      "LL": "D [de] MMMM [de] YYYY",
-      "LLL": "D [de] MMMM [de] YYYY [às] HH:mm",
-      "LLLL": "dddd, D [de] MMMM [de] YYYY [às] HH:mm"
-    },
-    "invalidDate": "Data inválida",
-    "ordinal": "%dº",
-    "relativeTime": {
-      "future": "em %s",
-      "past": "há %s",
-      "s": "poucos segundos",
-      "ss": "%d segundos",
-      "m": "um minuto",
-      "mm": "%d minutos",
-      "h": "uma hora",
-      "hh": "%d horas",
-      "d": "um dia",
-      "dd": "%d dias",
-      "w": "uma semana",
-      "ww": "%d semanas",
-      "M": "um mês",
-      "MM": "%d meses",
-      "y": "um ano",
-      "yy": "%d anos"
-    },
-    "months": [
-      "janeiro",
-      "fevereiro",
-      "março",
-      "abril",
-      "maio",
-      "junho",
-      "julho",
-      "agosto",
-      "setembro",
-      "outubro",
-      "novembro",
-      "dezembro"
-    ],
-    "monthsShort": [
-      "jan",
-      "fev",
-      "mar",
-      "abr",
-      "mai",
-      "jun",
-      "jul",
-      "ago",
-      "set",
-      "out",
-      "nov",
-      "dez"
-    ],
-    "week": {
-      "dow": 0,
-      "doy": 6
-    },
-    "weekdays": [
-      "domingo",
-      "segunda-feira",
-      "terça-feira",
-      "quarta-feira",
-      "quinta-feira",
-      "sexta-feira",
-      "sábado"
-    ],
-    "weekdaysMin": [
-      "do",
-      "2ª",
-      "3ª",
-      "4ª",
-      "5ª",
-      "6ª",
-      "sá"
-    ],
-    "weekdaysShort": [
-      "dom",
-      "seg",
-      "ter",
-      "qua",
-      "qui",
-      "sex",
-      "sáb"
-    ],
-    "weekdaysParseExact": true,
-    "abbr": "pt-br"
   }
 }

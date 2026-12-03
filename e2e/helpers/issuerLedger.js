@@ -40,7 +40,9 @@ const token = (issuer, value) => ({ currency: CURRENCY, issuer: issuer.address, 
 
 /**
  * sender       holds 110 USD of issuer A and 110 USD of issuer B
- * issuerA / B  two accounts that both issue "USD". Issuer B also has an offer: it sells its USD for USD of A.
+ * issuerA / B  two accounts that both issue "USD". Issuer B has a trust line to A (it takes USD of A) and an
+ *              offer that sells its USD for USD of A: the cross-issuer payment needs the trust line, and the
+ *              ledger may use either way.
  * destination  takes USD of issuer B only
  */
 const prepareIssuerAccounts = async () => {

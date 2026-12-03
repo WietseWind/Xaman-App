@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Hautatutako sareak ez du transakzio mota hau onartzen.",
     "definitionsChanged": "Sareko datuak aldatu dira. Itxi eskaera eta berrikusi berriro.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Beste bezero batek kudeatzen duen karga",
     "payloadNotFound": "Karga ez da aurkitu",
     "invalidPayloadResult": "Kargaren emaitza baliogabea",
@@ -1858,6 +1860,110 @@
     "existingButtonSupport": "Jarri harremanetan laguntzarekin",
     "existingButtonContinue": "Jarraitu"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[gaur] LT[etan]",
+      "nextDay": "[bihar] LT[etan]",
+      "nextWeek": "dddd LT[etan]",
+      "lastDay": "[atzo] LT[etan]",
+      "lastWeek": "[aurreko] dddd LT[etan]",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "YYYY-MM-DD",
+      "LL": "YYYY[ko] MMMM[ren] D[a]",
+      "LLL": "YYYY[ko] MMMM[ren] D[a] HH:mm",
+      "LLLL": "dddd, YYYY[ko] MMMM[ren] D[a] HH:mm",
+      "l": "YYYY-M-D",
+      "ll": "YYYY[ko] MMM D[a]",
+      "lll": "YYYY[ko] MMM D[a] HH:mm",
+      "llll": "ddd, YYYY[ko] MMM D[a] HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "%s barru",
+      "past": "duela %s",
+      "s": "segundo batzuk",
+      "ss": "%d segundo",
+      "m": "minutu bat",
+      "mm": "%d minutu",
+      "h": "ordu bat",
+      "hh": "%d ordu",
+      "d": "egun bat",
+      "dd": "%d egun",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "hilabete bat",
+      "MM": "%d hilabete",
+      "y": "urte bat",
+      "yy": "%d urte"
+    },
+    "months": [
+      "urtarrila",
+      "otsaila",
+      "martxoa",
+      "apirila",
+      "maiatza",
+      "ekaina",
+      "uztaila",
+      "abuztua",
+      "iraila",
+      "urria",
+      "azaroa",
+      "abendua"
+    ],
+    "monthsShort": [
+      "urt.",
+      "ots.",
+      "mar.",
+      "api.",
+      "mai.",
+      "eka.",
+      "uzt.",
+      "abu.",
+      "ira.",
+      "urr.",
+      "aza.",
+      "abe."
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 7
+    },
+    "weekdays": [
+      "igandea",
+      "astelehena",
+      "asteartea",
+      "asteazkena",
+      "osteguna",
+      "ostirala",
+      "larunbata"
+    ],
+    "weekdaysMin": [
+      "ig",
+      "al",
+      "ar",
+      "az",
+      "og",
+      "ol",
+      "lr"
+    ],
+    "weekdaysShort": [
+      "ig.",
+      "al.",
+      "ar.",
+      "az.",
+      "og.",
+      "ol.",
+      "lr."
+    ],
+    "monthsParseExact": true,
+    "weekdaysParseExact": true,
+    "abbr": "eu"
+  },
   "delegation": {
     "authorisations": "Baimenak",
     "owner": "Kontua emateko baimenak",
@@ -2044,109 +2150,5 @@
     "qrCodeScanned": "QR kodea eskaneatuta",
     "addressStartsEnds": "Helbidea: hasiera %{start}, amaiera %{end}",
     "spellOutAddress": "Letreiatu helbide osoa"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[gaur] LT[etan]",
-      "nextDay": "[bihar] LT[etan]",
-      "nextWeek": "dddd LT[etan]",
-      "lastDay": "[atzo] LT[etan]",
-      "lastWeek": "[aurreko] dddd LT[etan]",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "YYYY-MM-DD",
-      "LL": "YYYY[ko] MMMM[ren] D[a]",
-      "LLL": "YYYY[ko] MMMM[ren] D[a] HH:mm",
-      "LLLL": "dddd, YYYY[ko] MMMM[ren] D[a] HH:mm",
-      "l": "YYYY-M-D",
-      "ll": "YYYY[ko] MMM D[a]",
-      "lll": "YYYY[ko] MMM D[a] HH:mm",
-      "llll": "ddd, YYYY[ko] MMM D[a] HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "%s barru",
-      "past": "duela %s",
-      "s": "segundo batzuk",
-      "ss": "%d segundo",
-      "m": "minutu bat",
-      "mm": "%d minutu",
-      "h": "ordu bat",
-      "hh": "%d ordu",
-      "d": "egun bat",
-      "dd": "%d egun",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "hilabete bat",
-      "MM": "%d hilabete",
-      "y": "urte bat",
-      "yy": "%d urte"
-    },
-    "months": [
-      "urtarrila",
-      "otsaila",
-      "martxoa",
-      "apirila",
-      "maiatza",
-      "ekaina",
-      "uztaila",
-      "abuztua",
-      "iraila",
-      "urria",
-      "azaroa",
-      "abendua"
-    ],
-    "monthsShort": [
-      "urt.",
-      "ots.",
-      "mar.",
-      "api.",
-      "mai.",
-      "eka.",
-      "uzt.",
-      "abu.",
-      "ira.",
-      "urr.",
-      "aza.",
-      "abe."
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 7
-    },
-    "weekdays": [
-      "igandea",
-      "astelehena",
-      "asteartea",
-      "asteazkena",
-      "osteguna",
-      "ostirala",
-      "larunbata"
-    ],
-    "weekdaysMin": [
-      "ig",
-      "al",
-      "ar",
-      "az",
-      "og",
-      "ol",
-      "lr"
-    ],
-    "weekdaysShort": [
-      "ig.",
-      "al.",
-      "ar.",
-      "az.",
-      "og.",
-      "ol.",
-      "lr."
-    ],
-    "monthsParseExact": true,
-    "weekdaysParseExact": true,
-    "abbr": "eu"
   }
 }

@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "The selected network does not support this transaction type.",
     "definitionsChanged": "Network details changed. Close this request and review it again.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Payload handled by another client",
     "payloadNotFound": "Payload not found",
     "invalidPayloadResult": "Invalid payload result",

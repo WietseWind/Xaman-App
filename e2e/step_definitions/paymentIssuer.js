@@ -41,7 +41,12 @@ const issuerOf = (name) => {
     assert(issuer, `no issuer named "${name}"`);
     return issuer;
 };
-const issuerLine = (name) => `amount-issuer-${issuerOf(name).address}`;
+// the rows of the review that hold an amount, as the feature names them
+const ROWS = { amount: 'amount', 'Send Max': 'sendmax' };
+const issuerLine = (name, row) => {
+    assert(ROWS[row], `no review row named "${row}"`);
+    return `amount-issuer-${ROWS[row]}-${issuerOf(name).address}`;
+};
 
 const has = async (testId, timeout = 1500) => {
     if (isAndroid()) {
@@ -67,7 +72,7 @@ const scrollReviewDown = async () => {
 // On iOS an element off screen exists too: bring it into view, so that the step screenshot shows it.
 // The review is scrolled with the scroll action, not with a swipe: a swipe that starts on the fee row
 // opens the fee picker.
-const bringIntoView = async (testId) => {
+const bringIntoView = async (testId, direction = 'down') => {
     if (isAndroid()) {
         return;
     }
@@ -75,7 +80,7 @@ const bringIntoView = async (testId) => {
         await waitFor(element(by.id(testId)))
             .toBeVisible()
             .whileElement(by.id('review-content-container'))
-            .scroll(220, 'down');
+            .scroll(220, direction);
     } catch (e) {
         // it exists; a screenshot without it is no reason to fail
     }
@@ -136,29 +141,57 @@ Then('I open the payment request', async () => {
 });
 
 /* The review ==================================================================== */
-Given('the review should name issuer {string} for an amount', { timeout: 2 * 60 * 1000 }, async (name) => {
-    const testId = issuerLine(name);
-    for (let i = 0; i < 8; i += 1) {
+// On iOS an element exists also when it is off screen. On Android only what is on screen is known, so a
+// "not there" check looks at every position of the review from here to its end.
+const isInReview = async (testId) => {
+    if (!isAndroid()) {
+        return has(testId, 1500);
+    }
+    for (let i = 0; i < 6; i += 1) {
         if (await has(testId)) {
-            await bringIntoView(testId);
-            return;
+            return true;
+        }
+        if (await has('accept-button')) {
+            return false;
         }
         await scrollReviewDown();
     }
-    throw new Error(`the review does not name issuer ${name} (${issuerOf(name).address}) for an amount`);
-});
+    return false;
+};
 
-Given('the review should not name issuer {string}', async (name) => {
-    assert.strictEqual(await has(issuerLine(name), 800), false, `the review names issuer ${name}`);
+Given(
+    'the review should name issuer {string} for the {string}',
+    { timeout: 2 * 60 * 1000 },
+    async (name, row) => {
+        const testId = issuerLine(name, row);
+        for (let i = 0; i < 8; i += 1) {
+            if (await has(testId)) {
+                await bringIntoView(testId);
+                return;
+            }
+            await scrollReviewDown();
+        }
+        throw new Error(`the review does not name issuer ${name} (${issuerOf(name).address}) for the ${row}`);
+    },
+);
+
+Given('the review should not name issuer {string}', { timeout: 2 * 60 * 1000 }, async (name) => {
+    // the review itself has to be there: a check on an empty screen proves nothing
+    assert.strictEqual(await has('review-transaction-modal', 5000), true, 'the review is not on screen');
+    for (const row of Object.keys(ROWS)) {
+        assert.strictEqual(await isInReview(issuerLine(name, row)), false, `the review names issuer ${name} (${row})`);
+    }
 });
 
 Given('the review should warn that one currency code has two issuers', { timeout: 60 * 1000 }, async () => {
     assert.strictEqual(await has(WARNING, 5000), true, 'the review has no warning for one code from two issuers');
-    await bringIntoView(WARNING);
+    // the warning is above the amounts
+    await bringIntoView(WARNING, 'up');
 });
 
-Given('the review should not warn about the issuers', async () => {
-    assert.strictEqual(await has(WARNING, 800), false, 'the review warns, but both amounts have one issuer');
+Given('the review should not warn about the issuers', { timeout: 2 * 60 * 1000 }, async () => {
+    assert.strictEqual(await has('review-transaction-modal', 5000), true, 'the review is not on screen');
+    assert.strictEqual(await isInReview(WARNING), false, 'the review warns, but both amounts have one issuer');
 });
 
 // The amounts of the review, for the step screenshots: the same position for every request

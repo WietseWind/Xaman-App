@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "الشبكة المحددة لا تدعم هذا النوع من المعاملات.",
     "definitionsChanged": "تغيّرت تفاصيل الشبكة. أغلق هذا الطلب وراجعه من جديد.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "تم التعامل مع الحمولة من قبل عميل آخر",
     "payloadNotFound": "الحمولة لم يتم العثور",
     "invalidPayloadResult": "نتيجة حمولة غير صالحة",
@@ -1858,6 +1860,93 @@
     "existingButtonSupport": "التواصل مع الدعم",
     "existingButtonContinue": "متابعة"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[اليوم عند الساعة] LT",
+      "nextDay": "[غدًا عند الساعة] LT",
+      "nextWeek": "dddd [عند الساعة] LT",
+      "lastDay": "[أمس عند الساعة] LT",
+      "lastWeek": "dddd [عند الساعة] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "D/‏M/‏YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY HH:mm",
+      "LLLL": "dddd D MMMM YYYY HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d",
+    "relativeTime": {
+      "future": "بعد %s",
+      "past": "منذ %s",
+      "w": "a week",
+      "ww": "%d weeks"
+    },
+    "months": [
+      "يناير",
+      "فبراير",
+      "مارس",
+      "أبريل",
+      "مايو",
+      "يونيو",
+      "يوليو",
+      "أغسطس",
+      "سبتمبر",
+      "أكتوبر",
+      "نوفمبر",
+      "ديسمبر"
+    ],
+    "monthsShort": [
+      "يناير",
+      "فبراير",
+      "مارس",
+      "أبريل",
+      "مايو",
+      "يونيو",
+      "يوليو",
+      "أغسطس",
+      "سبتمبر",
+      "أكتوبر",
+      "نوفمبر",
+      "ديسمبر"
+    ],
+    "week": {
+      "dow": 6,
+      "doy": 12
+    },
+    "weekdays": [
+      "الأحد",
+      "الإثنين",
+      "الثلاثاء",
+      "الأربعاء",
+      "الخميس",
+      "الجمعة",
+      "السبت"
+    ],
+    "weekdaysMin": [
+      "ح",
+      "ن",
+      "ث",
+      "ر",
+      "خ",
+      "ج",
+      "س"
+    ],
+    "weekdaysShort": [
+      "أحد",
+      "إثنين",
+      "ثلاثاء",
+      "أربعاء",
+      "خميس",
+      "جمعة",
+      "سبت"
+    ],
+    "weekdaysParseExact": true,
+    "abbr": "ar"
+  },
   "delegation": {
     "authorisations": "التراخيص",
     "owner": "أذونات منح الحساب",
@@ -2044,92 +2133,5 @@
     "qrCodeScanned": "تم مسح رمز QR",
     "addressStartsEnds": "العنوان يبدأ بـ %{start} وينتهي بـ %{end}",
     "spellOutAddress": "تهجئة العنوان كاملاً"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[اليوم عند الساعة] LT",
-      "nextDay": "[غدًا عند الساعة] LT",
-      "nextWeek": "dddd [عند الساعة] LT",
-      "lastDay": "[أمس عند الساعة] LT",
-      "lastWeek": "dddd [عند الساعة] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "D/‏M/‏YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY HH:mm",
-      "LLLL": "dddd D MMMM YYYY HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d",
-    "relativeTime": {
-      "future": "بعد %s",
-      "past": "منذ %s",
-      "w": "a week",
-      "ww": "%d weeks"
-    },
-    "months": [
-      "يناير",
-      "فبراير",
-      "مارس",
-      "أبريل",
-      "مايو",
-      "يونيو",
-      "يوليو",
-      "أغسطس",
-      "سبتمبر",
-      "أكتوبر",
-      "نوفمبر",
-      "ديسمبر"
-    ],
-    "monthsShort": [
-      "يناير",
-      "فبراير",
-      "مارس",
-      "أبريل",
-      "مايو",
-      "يونيو",
-      "يوليو",
-      "أغسطس",
-      "سبتمبر",
-      "أكتوبر",
-      "نوفمبر",
-      "ديسمبر"
-    ],
-    "week": {
-      "dow": 6,
-      "doy": 12
-    },
-    "weekdays": [
-      "الأحد",
-      "الإثنين",
-      "الثلاثاء",
-      "الأربعاء",
-      "الخميس",
-      "الجمعة",
-      "السبت"
-    ],
-    "weekdaysMin": [
-      "ح",
-      "ن",
-      "ث",
-      "ر",
-      "خ",
-      "ج",
-      "س"
-    ],
-    "weekdaysShort": [
-      "أحد",
-      "إثنين",
-      "ثلاثاء",
-      "أربعاء",
-      "خميس",
-      "جمعة",
-      "سبت"
-    ],
-    "weekdaysParseExact": true,
-    "abbr": "ar"
   }
 }

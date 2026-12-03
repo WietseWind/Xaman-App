@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Το επιλεγμένο δίκτυο δεν υποστηρίζει αυτόν τον τύπο συναλλαγής.",
     "definitionsChanged": "Τα στοιχεία δικτύου άλλαξαν. Κλείστε το αίτημα και ελέγξτε το ξανά.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Το φορτίο χειρίστηκε από άλλο πελάτη",
     "payloadNotFound": "Το φορτίο δεν βρέθηκε",
     "invalidPayloadResult": "Μη έγκυρο αποτέλεσμα φορτίου",

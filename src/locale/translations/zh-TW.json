@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "所選網路不支援此交易類型。",
     "definitionsChanged": "網路資訊已變更。請關閉此請求並重新檢查。",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "載荷由另一個客戶端處理",
     "payloadNotFound": "找不到載荷",
     "invalidPayloadResult": "無效的載荷結果",
@@ -1858,6 +1860,107 @@
     "existingButtonSupport": "聯繫客服",
     "existingButtonContinue": "繼續"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[今天] LT",
+      "nextDay": "[明天] LT",
+      "nextWeek": "[下]dddd LT",
+      "lastDay": "[昨天] LT",
+      "lastWeek": "[上]dddd LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "YYYY/MM/DD",
+      "LL": "YYYY年M月D日",
+      "LLL": "YYYY年M月D日 HH:mm",
+      "LLLL": "YYYY年M月D日dddd HH:mm",
+      "l": "YYYY/M/D",
+      "ll": "YYYY年M月D日",
+      "lll": "YYYY年M月D日 HH:mm",
+      "llll": "YYYY年M月D日dddd HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "%s後",
+      "past": "%s前",
+      "s": "幾秒",
+      "ss": "%d 秒",
+      "m": "1 分鐘",
+      "mm": "%d 分鐘",
+      "h": "1 小時",
+      "hh": "%d 小時",
+      "d": "1 天",
+      "dd": "%d 天",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "1 個月",
+      "MM": "%d 個月",
+      "y": "1 年",
+      "yy": "%d 年"
+    },
+    "months": [
+      "一月",
+      "二月",
+      "三月",
+      "四月",
+      "五月",
+      "六月",
+      "七月",
+      "八月",
+      "九月",
+      "十月",
+      "十一月",
+      "十二月"
+    ],
+    "monthsShort": [
+      "1月",
+      "2月",
+      "3月",
+      "4月",
+      "5月",
+      "6月",
+      "7月",
+      "8月",
+      "9月",
+      "10月",
+      "11月",
+      "12月"
+    ],
+    "week": {
+      "dow": 0,
+      "doy": 6
+    },
+    "weekdays": [
+      "星期日",
+      "星期一",
+      "星期二",
+      "星期三",
+      "星期四",
+      "星期五",
+      "星期六"
+    ],
+    "weekdaysMin": [
+      "日",
+      "一",
+      "二",
+      "三",
+      "四",
+      "五",
+      "六"
+    ],
+    "weekdaysShort": [
+      "週日",
+      "週一",
+      "週二",
+      "週三",
+      "週四",
+      "週五",
+      "週六"
+    ],
+    "abbr": "zh-tw"
+  },
   "delegation": {
     "authorisations": "授權",
     "owner": "帳戶授予權限",
@@ -2044,106 +2147,5 @@
     "qrCodeScanned": "已掃描 QR 碼",
     "addressStartsEnds": "地址開頭為 %{start}，結尾為 %{end}",
     "spellOutAddress": "逐字唸出完整地址"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[今天] LT",
-      "nextDay": "[明天] LT",
-      "nextWeek": "[下]dddd LT",
-      "lastDay": "[昨天] LT",
-      "lastWeek": "[上]dddd LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "YYYY/MM/DD",
-      "LL": "YYYY年M月D日",
-      "LLL": "YYYY年M月D日 HH:mm",
-      "LLLL": "YYYY年M月D日dddd HH:mm",
-      "l": "YYYY/M/D",
-      "ll": "YYYY年M月D日",
-      "lll": "YYYY年M月D日 HH:mm",
-      "llll": "YYYY年M月D日dddd HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "%s後",
-      "past": "%s前",
-      "s": "幾秒",
-      "ss": "%d 秒",
-      "m": "1 分鐘",
-      "mm": "%d 分鐘",
-      "h": "1 小時",
-      "hh": "%d 小時",
-      "d": "1 天",
-      "dd": "%d 天",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "1 個月",
-      "MM": "%d 個月",
-      "y": "1 年",
-      "yy": "%d 年"
-    },
-    "months": [
-      "一月",
-      "二月",
-      "三月",
-      "四月",
-      "五月",
-      "六月",
-      "七月",
-      "八月",
-      "九月",
-      "十月",
-      "十一月",
-      "十二月"
-    ],
-    "monthsShort": [
-      "1月",
-      "2月",
-      "3月",
-      "4月",
-      "5月",
-      "6月",
-      "7月",
-      "8月",
-      "9月",
-      "10月",
-      "11月",
-      "12月"
-    ],
-    "week": {
-      "dow": 0,
-      "doy": 6
-    },
-    "weekdays": [
-      "星期日",
-      "星期一",
-      "星期二",
-      "星期三",
-      "星期四",
-      "星期五",
-      "星期六"
-    ],
-    "weekdaysMin": [
-      "日",
-      "一",
-      "二",
-      "三",
-      "四",
-      "五",
-      "六"
-    ],
-    "weekdaysShort": [
-      "週日",
-      "週一",
-      "週二",
-      "週三",
-      "週四",
-      "週五",
-      "週六"
-    ],
-    "abbr": "zh-tw"
   }
 }

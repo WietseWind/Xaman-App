@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "선택한 네트워크는 이 거래 유형을 지원하지 않습니다.",
     "definitionsChanged": "네트워크 정보가 변경되었습니다. 요청을 닫고 다시 확인하세요.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "다른 클라이언트가 처리하는 페이로드",
     "payloadNotFound": "페이로드를 찾을 수 없습니다.",
     "invalidPayloadResult": "잘못된 페이로드 결과",
@@ -1858,6 +1860,107 @@
     "existingButtonSupport": "고객지원 문의",
     "existingButtonContinue": "계속"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "오늘 LT",
+      "nextDay": "내일 LT",
+      "nextWeek": "dddd LT",
+      "lastDay": "어제 LT",
+      "lastWeek": "지난주 dddd LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "A h:mm:ss",
+      "LT": "A h:mm",
+      "L": "YYYY.MM.DD.",
+      "LL": "YYYY년 MMMM D일",
+      "LLL": "YYYY년 MMMM D일 A h:mm",
+      "LLLL": "YYYY년 MMMM D일 dddd A h:mm",
+      "l": "YYYY.MM.DD.",
+      "ll": "YYYY년 MMMM D일",
+      "lll": "YYYY년 MMMM D일 A h:mm",
+      "llll": "YYYY년 MMMM D일 dddd A h:mm"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "%s 후",
+      "past": "%s 전",
+      "s": "몇 초",
+      "ss": "%d초",
+      "m": "1분",
+      "mm": "%d분",
+      "h": "한 시간",
+      "hh": "%d시간",
+      "d": "하루",
+      "dd": "%d일",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "한 달",
+      "MM": "%d달",
+      "y": "일 년",
+      "yy": "%d년"
+    },
+    "months": [
+      "1월",
+      "2월",
+      "3월",
+      "4월",
+      "5월",
+      "6월",
+      "7월",
+      "8월",
+      "9월",
+      "10월",
+      "11월",
+      "12월"
+    ],
+    "monthsShort": [
+      "1월",
+      "2월",
+      "3월",
+      "4월",
+      "5월",
+      "6월",
+      "7월",
+      "8월",
+      "9월",
+      "10월",
+      "11월",
+      "12월"
+    ],
+    "week": {
+      "dow": 0,
+      "doy": 6
+    },
+    "weekdays": [
+      "일요일",
+      "월요일",
+      "화요일",
+      "수요일",
+      "목요일",
+      "금요일",
+      "토요일"
+    ],
+    "weekdaysMin": [
+      "일",
+      "월",
+      "화",
+      "수",
+      "목",
+      "금",
+      "토"
+    ],
+    "weekdaysShort": [
+      "일",
+      "월",
+      "화",
+      "수",
+      "목",
+      "금",
+      "토"
+    ],
+    "abbr": "ko"
+  },
   "delegation": {
     "authorisations": "승인",
     "owner": "계정 부여 권한",
@@ -2044,106 +2147,5 @@
     "qrCodeScanned": "QR 코드를 스캔했습니다",
     "addressStartsEnds": "주소: 시작 %{start}, 끝 %{end}",
     "spellOutAddress": "전체 주소를 한 글자씩 읽기"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "오늘 LT",
-      "nextDay": "내일 LT",
-      "nextWeek": "dddd LT",
-      "lastDay": "어제 LT",
-      "lastWeek": "지난주 dddd LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "A h:mm:ss",
-      "LT": "A h:mm",
-      "L": "YYYY.MM.DD.",
-      "LL": "YYYY년 MMMM D일",
-      "LLL": "YYYY년 MMMM D일 A h:mm",
-      "LLLL": "YYYY년 MMMM D일 dddd A h:mm",
-      "l": "YYYY.MM.DD.",
-      "ll": "YYYY년 MMMM D일",
-      "lll": "YYYY년 MMMM D일 A h:mm",
-      "llll": "YYYY년 MMMM D일 dddd A h:mm"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "%s 후",
-      "past": "%s 전",
-      "s": "몇 초",
-      "ss": "%d초",
-      "m": "1분",
-      "mm": "%d분",
-      "h": "한 시간",
-      "hh": "%d시간",
-      "d": "하루",
-      "dd": "%d일",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "한 달",
-      "MM": "%d달",
-      "y": "일 년",
-      "yy": "%d년"
-    },
-    "months": [
-      "1월",
-      "2월",
-      "3월",
-      "4월",
-      "5월",
-      "6월",
-      "7월",
-      "8월",
-      "9월",
-      "10월",
-      "11월",
-      "12월"
-    ],
-    "monthsShort": [
-      "1월",
-      "2월",
-      "3월",
-      "4월",
-      "5월",
-      "6월",
-      "7월",
-      "8월",
-      "9월",
-      "10월",
-      "11월",
-      "12월"
-    ],
-    "week": {
-      "dow": 0,
-      "doy": 6
-    },
-    "weekdays": [
-      "일요일",
-      "월요일",
-      "화요일",
-      "수요일",
-      "목요일",
-      "금요일",
-      "토요일"
-    ],
-    "weekdaysMin": [
-      "일",
-      "월",
-      "화",
-      "수",
-      "목",
-      "금",
-      "토"
-    ],
-    "weekdaysShort": [
-      "일",
-      "월",
-      "화",
-      "수",
-      "목",
-      "금",
-      "토"
-    ],
-    "abbr": "ko"
   }
 }

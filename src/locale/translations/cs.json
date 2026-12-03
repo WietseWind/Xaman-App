@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Vybraná síť tento typ transakce nepodporuje.",
     "definitionsChanged": "Údaje sítě se změnily. Zavřete požadavek a znovu jej zkontrolujte.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Požadavek vyřešil jiný klient",
     "payloadNotFound": "Požadavek nenalezen",
     "invalidPayloadResult": "Neplatný výsledek požadavku",
@@ -1858,6 +1860,91 @@
     "existingButtonSupport": "Kontaktovat podporu",
     "existingButtonContinue": "Pokračovat"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[dnes v] LT",
+      "nextDay": "[zítra v] LT",
+      "lastDay": "[včera v] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "H:mm:ss",
+      "LT": "H:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D. MMMM YYYY",
+      "LLL": "D. MMMM YYYY H:mm",
+      "LLLL": "dddd D. MMMM YYYY H:mm",
+      "l": "D. M. YYYY"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "za %s",
+      "past": "před %s",
+      "w": "a week",
+      "ww": "%d weeks"
+    },
+    "months": [
+      "leden",
+      "únor",
+      "březen",
+      "duben",
+      "květen",
+      "červen",
+      "červenec",
+      "srpen",
+      "září",
+      "říjen",
+      "listopad",
+      "prosinec"
+    ],
+    "monthsShort": [
+      "led",
+      "úno",
+      "bře",
+      "dub",
+      "kvě",
+      "čvn",
+      "čvc",
+      "srp",
+      "zář",
+      "říj",
+      "lis",
+      "pro"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "neděle",
+      "pondělí",
+      "úterý",
+      "středa",
+      "čtvrtek",
+      "pátek",
+      "sobota"
+    ],
+    "weekdaysMin": [
+      "ne",
+      "po",
+      "út",
+      "st",
+      "čt",
+      "pá",
+      "so"
+    ],
+    "weekdaysShort": [
+      "ne",
+      "po",
+      "út",
+      "st",
+      "čt",
+      "pá",
+      "so"
+    ],
+    "abbr": "cs"
+  },
   "delegation": {
     "authorisations": "Oprávnění",
     "owner": "Oprávnění k udělení účtu",
@@ -2044,90 +2131,5 @@
     "qrCodeScanned": "QR kód naskenován",
     "addressStartsEnds": "Adresa: začátek %{start}, konec %{end}",
     "spellOutAddress": "Hláskovat celou adresu"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[dnes v] LT",
-      "nextDay": "[zítra v] LT",
-      "lastDay": "[včera v] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "H:mm:ss",
-      "LT": "H:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D. MMMM YYYY",
-      "LLL": "D. MMMM YYYY H:mm",
-      "LLLL": "dddd D. MMMM YYYY H:mm",
-      "l": "D. M. YYYY"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "za %s",
-      "past": "před %s",
-      "w": "a week",
-      "ww": "%d weeks"
-    },
-    "months": [
-      "leden",
-      "únor",
-      "březen",
-      "duben",
-      "květen",
-      "červen",
-      "červenec",
-      "srpen",
-      "září",
-      "říjen",
-      "listopad",
-      "prosinec"
-    ],
-    "monthsShort": [
-      "led",
-      "úno",
-      "bře",
-      "dub",
-      "kvě",
-      "čvn",
-      "čvc",
-      "srp",
-      "zář",
-      "říj",
-      "lis",
-      "pro"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "neděle",
-      "pondělí",
-      "úterý",
-      "středa",
-      "čtvrtek",
-      "pátek",
-      "sobota"
-    ],
-    "weekdaysMin": [
-      "ne",
-      "po",
-      "út",
-      "st",
-      "čt",
-      "pá",
-      "so"
-    ],
-    "weekdaysShort": [
-      "ne",
-      "po",
-      "út",
-      "st",
-      "čt",
-      "pá",
-      "so"
-    ],
-    "abbr": "cs"
   }
 }

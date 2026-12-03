@@ -207,17 +207,19 @@ const styles = StyleService.create({
         fontFamily: AppFonts.subtext.family,
         fontSize: AppFonts.subtext.size,
         color: '$grey',
+        marginBottom: AppSizes.paddingExtraSml / 2,
     },
-    amountIssuerName: {
+    // the regular account block, inside the box of the amount
+    amountIssuerAccount: {
+        borderRadius: 15,
+        paddingHorizontal: 0,
+        paddingVertical: 0,
+        marginBottom: 0,
+    },
+    amountIssuerAny: {
         fontFamily: AppFonts.subtext.family,
         fontSize: AppFonts.subtext.size,
         fontWeight: 'bold',
-        color: '$textPrimary',
-    },
-    amountIssuerAddress: {
-        fontFamily: AppFonts.base.familyMonoBold,
-        fontWeight: '600',
-        fontSize: AppFonts.subtext.size * 0.9,
         color: '$textPrimary',
     },
     logo: {

@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Vybraná sieť tento typ transakcie nepodporuje.",
     "definitionsChanged": "Údaje siete sa zmenili. Zatvorte požiadavku a znova ju skontrolujte.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Užitočné zaťaženie vybavuje iný klient",
     "payloadNotFound": "Užitočné zaťaženie sa nenašlo",
     "invalidPayloadResult": "Neplatný výsledok užitočného zaťaženia",
@@ -1858,6 +1860,90 @@
     "existingButtonSupport": "Kontaktovať podporu",
     "existingButtonContinue": "Pokračovať"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[dnes o] LT",
+      "nextDay": "[zajtra o] LT",
+      "lastDay": "[včera o] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "H:mm:ss",
+      "LT": "H:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D. MMMM YYYY",
+      "LLL": "D. MMMM YYYY H:mm",
+      "LLLL": "dddd D. MMMM YYYY H:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "za %s",
+      "past": "pred %s",
+      "w": "a week",
+      "ww": "%d weeks"
+    },
+    "months": [
+      "január",
+      "február",
+      "marec",
+      "apríl",
+      "máj",
+      "jún",
+      "júl",
+      "august",
+      "september",
+      "október",
+      "november",
+      "december"
+    ],
+    "monthsShort": [
+      "jan",
+      "feb",
+      "mar",
+      "apr",
+      "máj",
+      "jún",
+      "júl",
+      "aug",
+      "sep",
+      "okt",
+      "nov",
+      "dec"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "nedeľa",
+      "pondelok",
+      "utorok",
+      "streda",
+      "štvrtok",
+      "piatok",
+      "sobota"
+    ],
+    "weekdaysMin": [
+      "ne",
+      "po",
+      "ut",
+      "st",
+      "št",
+      "pi",
+      "so"
+    ],
+    "weekdaysShort": [
+      "ne",
+      "po",
+      "ut",
+      "st",
+      "št",
+      "pi",
+      "so"
+    ],
+    "abbr": "sk"
+  },
   "delegation": {
     "authorisations": "oprávnenia",
     "owner": "Povolenia na udelenie účtu",
@@ -2044,89 +2130,5 @@
     "qrCodeScanned": "QR kód naskenovaný",
     "addressStartsEnds": "Adresa: začiatok %{start}, koniec %{end}",
     "spellOutAddress": "Vyhláskovať celú adresu"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[dnes o] LT",
-      "nextDay": "[zajtra o] LT",
-      "lastDay": "[včera o] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "H:mm:ss",
-      "LT": "H:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D. MMMM YYYY",
-      "LLL": "D. MMMM YYYY H:mm",
-      "LLLL": "dddd D. MMMM YYYY H:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "za %s",
-      "past": "pred %s",
-      "w": "a week",
-      "ww": "%d weeks"
-    },
-    "months": [
-      "január",
-      "február",
-      "marec",
-      "apríl",
-      "máj",
-      "jún",
-      "júl",
-      "august",
-      "september",
-      "október",
-      "november",
-      "december"
-    ],
-    "monthsShort": [
-      "jan",
-      "feb",
-      "mar",
-      "apr",
-      "máj",
-      "jún",
-      "júl",
-      "aug",
-      "sep",
-      "okt",
-      "nov",
-      "dec"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "nedeľa",
-      "pondelok",
-      "utorok",
-      "streda",
-      "štvrtok",
-      "piatok",
-      "sobota"
-    ],
-    "weekdaysMin": [
-      "ne",
-      "po",
-      "ut",
-      "st",
-      "št",
-      "pi",
-      "so"
-    ],
-    "weekdaysShort": [
-      "ne",
-      "po",
-      "ut",
-      "st",
-      "št",
-      "pi",
-      "so"
-    ],
-    "abbr": "sk"
   }
 }

@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Izvēlētais tīkls neatbalsta šo darījuma veidu.",
     "definitionsChanged": "Tīkla dati ir mainījušies. Aizveriet pieprasījumu un pārskatiet to vēlreiz.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Datu ievades pieprasījums ",
     "payloadNotFound": "Datu ievade nav atrodama",
     "invalidPayloadResult": "Nederīgs slodzes rezultāts",
@@ -1858,6 +1860,93 @@
     "existingButtonSupport": "Sazināties ar atbalstu",
     "existingButtonContinue": "Turpināt"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Šodien pulksten] LT",
+      "nextDay": "[Rīt pulksten] LT",
+      "nextWeek": "dddd [pulksten] LT",
+      "lastDay": "[Vakar pulksten] LT",
+      "lastWeek": "[Pagājušā] dddd [pulksten] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD.MM.YYYY.",
+      "LL": "YYYY. [gada] D. MMMM",
+      "LLL": "YYYY. [gada] D. MMMM, HH:mm",
+      "LLLL": "YYYY. [gada] D. MMMM, dddd, HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "pēc %s",
+      "past": "pirms %s",
+      "w": "a week",
+      "ww": "%d weeks"
+    },
+    "months": [
+      "janvāris",
+      "februāris",
+      "marts",
+      "aprīlis",
+      "maijs",
+      "jūnijs",
+      "jūlijs",
+      "augusts",
+      "septembris",
+      "oktobris",
+      "novembris",
+      "decembris"
+    ],
+    "monthsShort": [
+      "jan",
+      "feb",
+      "mar",
+      "apr",
+      "mai",
+      "jūn",
+      "jūl",
+      "aug",
+      "sep",
+      "okt",
+      "nov",
+      "dec"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "svētdiena",
+      "pirmdiena",
+      "otrdiena",
+      "trešdiena",
+      "ceturtdiena",
+      "piektdiena",
+      "sestdiena"
+    ],
+    "weekdaysMin": [
+      "Sv",
+      "P",
+      "O",
+      "T",
+      "C",
+      "Pk",
+      "S"
+    ],
+    "weekdaysShort": [
+      "Sv",
+      "P",
+      "O",
+      "T",
+      "C",
+      "Pk",
+      "S"
+    ],
+    "weekdaysParseExact": true,
+    "abbr": "lv"
+  },
   "delegation": {
     "authorisations": "Pilnvaras",
     "owner": "Konta piešķiršanas atļaujas",
@@ -2044,92 +2133,5 @@
     "qrCodeScanned": "QR kods noskenēts",
     "addressStartsEnds": "Adrese: sākums %{start}, beigas %{end}",
     "spellOutAddress": "Nolasīt visu adresi pa burtam"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Šodien pulksten] LT",
-      "nextDay": "[Rīt pulksten] LT",
-      "nextWeek": "dddd [pulksten] LT",
-      "lastDay": "[Vakar pulksten] LT",
-      "lastWeek": "[Pagājušā] dddd [pulksten] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD.MM.YYYY.",
-      "LL": "YYYY. [gada] D. MMMM",
-      "LLL": "YYYY. [gada] D. MMMM, HH:mm",
-      "LLLL": "YYYY. [gada] D. MMMM, dddd, HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "pēc %s",
-      "past": "pirms %s",
-      "w": "a week",
-      "ww": "%d weeks"
-    },
-    "months": [
-      "janvāris",
-      "februāris",
-      "marts",
-      "aprīlis",
-      "maijs",
-      "jūnijs",
-      "jūlijs",
-      "augusts",
-      "septembris",
-      "oktobris",
-      "novembris",
-      "decembris"
-    ],
-    "monthsShort": [
-      "jan",
-      "feb",
-      "mar",
-      "apr",
-      "mai",
-      "jūn",
-      "jūl",
-      "aug",
-      "sep",
-      "okt",
-      "nov",
-      "dec"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "svētdiena",
-      "pirmdiena",
-      "otrdiena",
-      "trešdiena",
-      "ceturtdiena",
-      "piektdiena",
-      "sestdiena"
-    ],
-    "weekdaysMin": [
-      "Sv",
-      "P",
-      "O",
-      "T",
-      "C",
-      "Pk",
-      "S"
-    ],
-    "weekdaysShort": [
-      "Sv",
-      "P",
-      "O",
-      "T",
-      "C",
-      "Pk",
-      "S"
-    ],
-    "weekdaysParseExact": true,
-    "abbr": "lv"
   }
 }

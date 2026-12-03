@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "選択したネットワークは、この取引タイプに対応していません。",
     "definitionsChanged": "ネットワーク情報が変わりました。このリクエストを閉じ、再度確認してください。",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "別のクライアントによって処理されるペイロード",
     "payloadNotFound": "ペイロードが見つかりません",
     "invalidPayloadResult": "無効なペイロード結果",
@@ -1858,6 +1860,162 @@
     "existingButtonSupport": "サポートに連絡",
     "existingButtonContinue": "続ける"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[今日] LT",
+      "nextDay": "[明日] LT",
+      "lastDay": "[昨日] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "YYYY/MM/DD",
+      "LL": "YYYY年M月D日",
+      "LLL": "YYYY年M月D日 HH:mm",
+      "LLLL": "YYYY年M月D日 dddd HH:mm",
+      "l": "YYYY/MM/DD",
+      "ll": "YYYY年M月D日",
+      "lll": "YYYY年M月D日 HH:mm",
+      "llll": "YYYY年M月D日(ddd) HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "%s後",
+      "past": "%s前",
+      "s": "数秒",
+      "ss": "%d秒",
+      "m": "1分",
+      "mm": "%d分",
+      "h": "1時間",
+      "hh": "%d時間",
+      "d": "1日",
+      "dd": "%d日",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "1ヶ月",
+      "MM": "%dヶ月",
+      "y": "1年",
+      "yy": "%d年"
+    },
+    "months": [
+      "1月",
+      "2月",
+      "3月",
+      "4月",
+      "5月",
+      "6月",
+      "7月",
+      "8月",
+      "9月",
+      "10月",
+      "11月",
+      "12月"
+    ],
+    "monthsShort": [
+      "1月",
+      "2月",
+      "3月",
+      "4月",
+      "5月",
+      "6月",
+      "7月",
+      "8月",
+      "9月",
+      "10月",
+      "11月",
+      "12月"
+    ],
+    "week": {
+      "dow": 0,
+      "doy": 6
+    },
+    "weekdays": [
+      "日曜日",
+      "月曜日",
+      "火曜日",
+      "水曜日",
+      "木曜日",
+      "金曜日",
+      "土曜日"
+    ],
+    "weekdaysMin": [
+      "日",
+      "月",
+      "火",
+      "水",
+      "木",
+      "金",
+      "土"
+    ],
+    "weekdaysShort": [
+      "日",
+      "月",
+      "火",
+      "水",
+      "木",
+      "金",
+      "土"
+    ],
+    "eras": [
+      {
+        "since": "2019-05-01",
+        "offset": 1,
+        "name": "令和",
+        "narrow": "㋿",
+        "abbr": "R"
+      },
+      {
+        "since": "1989-01-08",
+        "until": "2019-04-30",
+        "offset": 1,
+        "name": "平成",
+        "narrow": "㍻",
+        "abbr": "H"
+      },
+      {
+        "since": "1926-12-25",
+        "until": "1989-01-07",
+        "offset": 1,
+        "name": "昭和",
+        "narrow": "㍼",
+        "abbr": "S"
+      },
+      {
+        "since": "1912-07-30",
+        "until": "1926-12-24",
+        "offset": 1,
+        "name": "大正",
+        "narrow": "㍽",
+        "abbr": "T"
+      },
+      {
+        "since": "1873-01-01",
+        "until": "1912-07-29",
+        "offset": 6,
+        "name": "明治",
+        "narrow": "㍾",
+        "abbr": "M"
+      },
+      {
+        "since": "0001-01-01",
+        "until": "1873-12-31",
+        "offset": 1,
+        "name": "西暦",
+        "narrow": "AD",
+        "abbr": "AD"
+      },
+      {
+        "since": "0000-12-31",
+        "until": null,
+        "offset": 1,
+        "name": "紀元前",
+        "narrow": "BC",
+        "abbr": "BC"
+      }
+    ],
+    "abbr": "ja"
+  },
   "delegation": {
     "authorisations": "権限",
     "owner": "アカウント付与権限",
@@ -2044,161 +2202,5 @@
     "qrCodeScanned": "QR コードをスキャンしました",
     "addressStartsEnds": "アドレス: 先頭 %{start}、末尾 %{end}",
     "spellOutAddress": "アドレス全体を 1 文字ずつ読み上げ"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[今日] LT",
-      "nextDay": "[明日] LT",
-      "lastDay": "[昨日] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "YYYY/MM/DD",
-      "LL": "YYYY年M月D日",
-      "LLL": "YYYY年M月D日 HH:mm",
-      "LLLL": "YYYY年M月D日 dddd HH:mm",
-      "l": "YYYY/MM/DD",
-      "ll": "YYYY年M月D日",
-      "lll": "YYYY年M月D日 HH:mm",
-      "llll": "YYYY年M月D日(ddd) HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "%s後",
-      "past": "%s前",
-      "s": "数秒",
-      "ss": "%d秒",
-      "m": "1分",
-      "mm": "%d分",
-      "h": "1時間",
-      "hh": "%d時間",
-      "d": "1日",
-      "dd": "%d日",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "1ヶ月",
-      "MM": "%dヶ月",
-      "y": "1年",
-      "yy": "%d年"
-    },
-    "months": [
-      "1月",
-      "2月",
-      "3月",
-      "4月",
-      "5月",
-      "6月",
-      "7月",
-      "8月",
-      "9月",
-      "10月",
-      "11月",
-      "12月"
-    ],
-    "monthsShort": [
-      "1月",
-      "2月",
-      "3月",
-      "4月",
-      "5月",
-      "6月",
-      "7月",
-      "8月",
-      "9月",
-      "10月",
-      "11月",
-      "12月"
-    ],
-    "week": {
-      "dow": 0,
-      "doy": 6
-    },
-    "weekdays": [
-      "日曜日",
-      "月曜日",
-      "火曜日",
-      "水曜日",
-      "木曜日",
-      "金曜日",
-      "土曜日"
-    ],
-    "weekdaysMin": [
-      "日",
-      "月",
-      "火",
-      "水",
-      "木",
-      "金",
-      "土"
-    ],
-    "weekdaysShort": [
-      "日",
-      "月",
-      "火",
-      "水",
-      "木",
-      "金",
-      "土"
-    ],
-    "eras": [
-      {
-        "since": "2019-05-01",
-        "offset": 1,
-        "name": "令和",
-        "narrow": "㋿",
-        "abbr": "R"
-      },
-      {
-        "since": "1989-01-08",
-        "until": "2019-04-30",
-        "offset": 1,
-        "name": "平成",
-        "narrow": "㍻",
-        "abbr": "H"
-      },
-      {
-        "since": "1926-12-25",
-        "until": "1989-01-07",
-        "offset": 1,
-        "name": "昭和",
-        "narrow": "㍼",
-        "abbr": "S"
-      },
-      {
-        "since": "1912-07-30",
-        "until": "1926-12-24",
-        "offset": 1,
-        "name": "大正",
-        "narrow": "㍽",
-        "abbr": "T"
-      },
-      {
-        "since": "1873-01-01",
-        "until": "1912-07-29",
-        "offset": 6,
-        "name": "明治",
-        "narrow": "㍾",
-        "abbr": "M"
-      },
-      {
-        "since": "0001-01-01",
-        "until": "1873-12-31",
-        "offset": 1,
-        "name": "西暦",
-        "narrow": "AD",
-        "abbr": "AD"
-      },
-      {
-        "since": "0000-12-31",
-        "until": null,
-        "offset": 1,
-        "name": "紀元前",
-        "narrow": "BC",
-        "abbr": "BC"
-      }
-    ],
-    "abbr": "ja"
   }
 }

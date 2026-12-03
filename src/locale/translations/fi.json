@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Valittu verkko ei tue tätä tapahtumatyyppiä.",
     "definitionsChanged": "Verkon tiedot ovat muuttuneet. Sulje pyyntö ja tarkista se uudelleen.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Toisen asiakkaan käsittelemä hyötykuorma",
     "payloadNotFound": "Hyötykuormaa ei löydy",
     "invalidPayloadResult": "Virheellinen hyötykuorma",
@@ -1858,6 +1860,96 @@
     "existingButtonSupport": "Ota yhteyttä tukeen",
     "existingButtonContinue": "Jatka"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[tänään] [klo] LT",
+      "nextDay": "[huomenna] [klo] LT",
+      "nextWeek": "dddd [klo] LT",
+      "lastDay": "[eilen] [klo] LT",
+      "lastWeek": "[viime] dddd[na] [klo] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH.mm.ss",
+      "LT": "HH.mm",
+      "L": "DD.MM.YYYY",
+      "LL": "Do MMMM[ta] YYYY",
+      "LLL": "Do MMMM[ta] YYYY, [klo] HH.mm",
+      "LLLL": "dddd, Do MMMM[ta] YYYY, [klo] HH.mm",
+      "l": "D.M.YYYY",
+      "ll": "Do MMM YYYY",
+      "lll": "Do MMM YYYY, [klo] HH.mm",
+      "llll": "ddd, Do MMM YYYY, [klo] HH.mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d.",
+    "relativeTime": {
+      "future": "%s päästä",
+      "past": "%s sitten",
+      "w": "a week",
+      "ww": "%d weeks"
+    },
+    "months": [
+      "tammikuu",
+      "helmikuu",
+      "maaliskuu",
+      "huhtikuu",
+      "toukokuu",
+      "kesäkuu",
+      "heinäkuu",
+      "elokuu",
+      "syyskuu",
+      "lokakuu",
+      "marraskuu",
+      "joulukuu"
+    ],
+    "monthsShort": [
+      "tammi",
+      "helmi",
+      "maalis",
+      "huhti",
+      "touko",
+      "kesä",
+      "heinä",
+      "elo",
+      "syys",
+      "loka",
+      "marras",
+      "joulu"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 4
+    },
+    "weekdays": [
+      "sunnuntai",
+      "maanantai",
+      "tiistai",
+      "keskiviikko",
+      "torstai",
+      "perjantai",
+      "lauantai"
+    ],
+    "weekdaysMin": [
+      "su",
+      "ma",
+      "ti",
+      "ke",
+      "to",
+      "pe",
+      "la"
+    ],
+    "weekdaysShort": [
+      "su",
+      "ma",
+      "ti",
+      "ke",
+      "to",
+      "pe",
+      "la"
+    ],
+    "abbr": "fi"
+  },
   "delegation": {
     "authorisations": "Valtuutukset",
     "owner": "Tilin käyttöoikeudet",
@@ -2044,95 +2136,5 @@
     "qrCodeScanned": "QR-koodi skannattu",
     "addressStartsEnds": "Osoite: alku %{start}, loppu %{end}",
     "spellOutAddress": "Tavaa koko osoite"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[tänään] [klo] LT",
-      "nextDay": "[huomenna] [klo] LT",
-      "nextWeek": "dddd [klo] LT",
-      "lastDay": "[eilen] [klo] LT",
-      "lastWeek": "[viime] dddd[na] [klo] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH.mm.ss",
-      "LT": "HH.mm",
-      "L": "DD.MM.YYYY",
-      "LL": "Do MMMM[ta] YYYY",
-      "LLL": "Do MMMM[ta] YYYY, [klo] HH.mm",
-      "LLLL": "dddd, Do MMMM[ta] YYYY, [klo] HH.mm",
-      "l": "D.M.YYYY",
-      "ll": "Do MMM YYYY",
-      "lll": "Do MMM YYYY, [klo] HH.mm",
-      "llll": "ddd, Do MMM YYYY, [klo] HH.mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d.",
-    "relativeTime": {
-      "future": "%s päästä",
-      "past": "%s sitten",
-      "w": "a week",
-      "ww": "%d weeks"
-    },
-    "months": [
-      "tammikuu",
-      "helmikuu",
-      "maaliskuu",
-      "huhtikuu",
-      "toukokuu",
-      "kesäkuu",
-      "heinäkuu",
-      "elokuu",
-      "syyskuu",
-      "lokakuu",
-      "marraskuu",
-      "joulukuu"
-    ],
-    "monthsShort": [
-      "tammi",
-      "helmi",
-      "maalis",
-      "huhti",
-      "touko",
-      "kesä",
-      "heinä",
-      "elo",
-      "syys",
-      "loka",
-      "marras",
-      "joulu"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 4
-    },
-    "weekdays": [
-      "sunnuntai",
-      "maanantai",
-      "tiistai",
-      "keskiviikko",
-      "torstai",
-      "perjantai",
-      "lauantai"
-    ],
-    "weekdaysMin": [
-      "su",
-      "ma",
-      "ti",
-      "ke",
-      "to",
-      "pe",
-      "la"
-    ],
-    "weekdaysShort": [
-      "su",
-      "ma",
-      "ti",
-      "ke",
-      "to",
-      "pe",
-      "la"
-    ],
-    "abbr": "fi"
   }
 }

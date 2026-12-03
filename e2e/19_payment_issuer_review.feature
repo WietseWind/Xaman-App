@@ -8,7 +8,8 @@ Feature: Payment: the review names the issuer of each amount
     #
     # Accounts, made for this run on XRPL Testnet (see e2e/helpers/issuerLedger.js):
     #   sender       imported in the app. Holds 110 USD of issuer A and 110 USD of issuer B.
-    #   issuer A, B  both issue "USD". Issuer B sells its USD for USD of issuer A, 1 for 1.
+    #   issuer A, B  both issue "USD". Issuer B takes USD of issuer A (a trust line, and an offer 1 for 1),
+    #                so a payment can spend USD of A and deliver USD of B.
     #   destination  takes USD of issuer B
     #
     # The sign requests are real payloads of the Xaman platform API. They need an API key and secret in
@@ -65,9 +66,9 @@ Feature: Payment: the review names the issuer of each amount
         Then I open the payment request
         Given I should have 'review-transaction-modal'
         Then I scroll the payment review to its amounts
-        Given the review should name issuer "B" for an amount
-        Given the review should name issuer "A" for an amount
         Given the review should warn that one currency code has two issuers
+        Given the review should name issuer "B" for the "amount"
+        Given the review should name issuer "A" for the "Send Max"
         Then I close the Remit review and decline the request
         Given I should have 'home-tab-view'
 
@@ -76,7 +77,8 @@ Feature: Payment: the review names the issuer of each amount
         Then I open the payment request
         Given I should have 'review-transaction-modal'
         Then I scroll the payment review to its amounts
-        Given the review should name issuer "B" for an amount
+        Given the review should name issuer "B" for the "amount"
+        Given the review should name issuer "B" for the "Send Max"
         Given the review should not name issuer "A"
         Given the review should not warn about the issuers
         Then I close the Remit review and decline the request
@@ -87,7 +89,7 @@ Feature: Payment: the review names the issuer of each amount
         Then I open the payment request
         Given I should have 'review-transaction-modal'
         Then I scroll the payment review to its amounts
-        Given the review should name issuer "A" for an amount
+        Given the review should name issuer "A" for the "Send Max"
         Then I bring the slide button of the payment review on screen
         Then I slide right 'accept-button'
         Then I type my passcode

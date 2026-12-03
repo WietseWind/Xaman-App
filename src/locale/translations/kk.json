@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Таңдалған желі бұл транзакция түрін қолдамайды.",
     "definitionsChanged": "Желі деректері өзгерді. Сұрауды жауып, қайта тексеріңіз.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Ақылы жүктеме басқа клиентпен өңделеді",
     "payloadNotFound": "Ақылы жүктеме табылған жоқ",
     "invalidPayloadResult": "Ақылы жүктеменің жол берілмейтін нәтижесі",
@@ -1858,6 +1860,103 @@
     "existingButtonSupport": "Қолдауға хабарласу",
     "existingButtonContinue": "Жалғастыру"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Бүгін сағат] LT",
+      "nextDay": "[Ертең сағат] LT",
+      "nextWeek": "dddd [сағат] LT",
+      "lastDay": "[Кеше сағат] LT",
+      "lastWeek": "[Өткен аптаның] dddd [сағат] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "HH:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY HH:mm",
+      "LLLL": "dddd, D MMMM YYYY HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "%s ішінде",
+      "past": "%s бұрын",
+      "s": "бірнеше секунд",
+      "ss": "%d секунд",
+      "m": "бір минут",
+      "mm": "%d минут",
+      "h": "бір сағат",
+      "hh": "%d сағат",
+      "d": "бір күн",
+      "dd": "%d күн",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "бір ай",
+      "MM": "%d ай",
+      "y": "бір жыл",
+      "yy": "%d жыл"
+    },
+    "months": [
+      "қаңтар",
+      "ақпан",
+      "наурыз",
+      "сәуір",
+      "мамыр",
+      "маусым",
+      "шілде",
+      "тамыз",
+      "қыркүйек",
+      "қазан",
+      "қараша",
+      "желтоқсан"
+    ],
+    "monthsShort": [
+      "қаң",
+      "ақп",
+      "нау",
+      "сәу",
+      "мам",
+      "мау",
+      "шіл",
+      "там",
+      "қыр",
+      "қаз",
+      "қар",
+      "жел"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 7
+    },
+    "weekdays": [
+      "жексенбі",
+      "дүйсенбі",
+      "сейсенбі",
+      "сәрсенбі",
+      "бейсенбі",
+      "жұма",
+      "сенбі"
+    ],
+    "weekdaysMin": [
+      "жк",
+      "дй",
+      "сй",
+      "ср",
+      "бй",
+      "жм",
+      "сн"
+    ],
+    "weekdaysShort": [
+      "жек",
+      "дүй",
+      "сей",
+      "сәр",
+      "бей",
+      "жұм",
+      "сен"
+    ],
+    "abbr": "kk"
+  },
   "delegation": {
     "authorisations": "Авторизациялар",
     "owner": "Тіркелгі беру рұқсаттары",
@@ -2044,102 +2143,5 @@
     "qrCodeScanned": "QR коды сканерленді",
     "addressStartsEnds": "Мекенжай: басы %{start}, соңы %{end}",
     "spellOutAddress": "Толық мекенжайды әріптеп оқу"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Бүгін сағат] LT",
-      "nextDay": "[Ертең сағат] LT",
-      "nextWeek": "dddd [сағат] LT",
-      "lastDay": "[Кеше сағат] LT",
-      "lastWeek": "[Өткен аптаның] dddd [сағат] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "HH:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY HH:mm",
-      "LLLL": "dddd, D MMMM YYYY HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "%s ішінде",
-      "past": "%s бұрын",
-      "s": "бірнеше секунд",
-      "ss": "%d секунд",
-      "m": "бір минут",
-      "mm": "%d минут",
-      "h": "бір сағат",
-      "hh": "%d сағат",
-      "d": "бір күн",
-      "dd": "%d күн",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "бір ай",
-      "MM": "%d ай",
-      "y": "бір жыл",
-      "yy": "%d жыл"
-    },
-    "months": [
-      "қаңтар",
-      "ақпан",
-      "наурыз",
-      "сәуір",
-      "мамыр",
-      "маусым",
-      "шілде",
-      "тамыз",
-      "қыркүйек",
-      "қазан",
-      "қараша",
-      "желтоқсан"
-    ],
-    "monthsShort": [
-      "қаң",
-      "ақп",
-      "нау",
-      "сәу",
-      "мам",
-      "мау",
-      "шіл",
-      "там",
-      "қыр",
-      "қаз",
-      "қар",
-      "жел"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 7
-    },
-    "weekdays": [
-      "жексенбі",
-      "дүйсенбі",
-      "сейсенбі",
-      "сәрсенбі",
-      "бейсенбі",
-      "жұма",
-      "сенбі"
-    ],
-    "weekdaysMin": [
-      "жк",
-      "дй",
-      "сй",
-      "ср",
-      "бй",
-      "жм",
-      "сн"
-    ],
-    "weekdaysShort": [
-      "жек",
-      "дүй",
-      "сей",
-      "сәр",
-      "бей",
-      "жұм",
-      "сен"
-    ],
-    "abbr": "kk"
   }
 }

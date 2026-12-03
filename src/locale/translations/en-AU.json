@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "The selected network does not support this transaction type.",
     "definitionsChanged": "Network details changed. Close this request and review it again.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Payload handled by another client",
     "payloadNotFound": "Payload not found",
     "invalidPayloadResult": "Invalid payload result",
@@ -1858,6 +1860,103 @@
     "existingButtonSupport": "Contact support",
     "existingButtonContinue": "Continue"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[Today at] LT",
+      "nextDay": "[Tomorrow at] LT",
+      "nextWeek": "dddd [at] LT",
+      "lastDay": "[Yesterday at] LT",
+      "lastWeek": "[Last] dddd [at] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "h:mm:ss A",
+      "LT": "h:mm A",
+      "L": "DD/MM/YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY h:mm A",
+      "LLLL": "dddd, D MMMM YYYY h:mm A"
+    },
+    "invalidDate": "Invalid date",
+    "relativeTime": {
+      "future": "in %s",
+      "past": "%s ago",
+      "s": "a few seconds",
+      "ss": "%d seconds",
+      "m": "a minute",
+      "mm": "%d minutes",
+      "h": "an hour",
+      "hh": "%d hours",
+      "d": "a day",
+      "dd": "%d days",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "a month",
+      "MM": "%d months",
+      "y": "a year",
+      "yy": "%d years"
+    },
+    "months": [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December"
+    ],
+    "monthsShort": [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec"
+    ],
+    "week": {
+      "dow": 0,
+      "doy": 4
+    },
+    "weekdays": [
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday"
+    ],
+    "weekdaysMin": [
+      "Su",
+      "Mo",
+      "Tu",
+      "We",
+      "Th",
+      "Fr",
+      "Sa"
+    ],
+    "weekdaysShort": [
+      "Sun",
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+    ],
+    "abbr": "en-au"
+  },
   "delegation": {
     "authorisations": "Authorisations",
     "owner": "Account granting permissions",
@@ -2044,102 +2143,5 @@
     "qrCodeScanned": "QR code scanned",
     "addressStartsEnds": "Address starting with %{start}, ending with %{end}",
     "spellOutAddress": "Spell out the full address"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[Today at] LT",
-      "nextDay": "[Tomorrow at] LT",
-      "nextWeek": "dddd [at] LT",
-      "lastDay": "[Yesterday at] LT",
-      "lastWeek": "[Last] dddd [at] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "h:mm:ss A",
-      "LT": "h:mm A",
-      "L": "DD/MM/YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY h:mm A",
-      "LLLL": "dddd, D MMMM YYYY h:mm A"
-    },
-    "invalidDate": "Invalid date",
-    "relativeTime": {
-      "future": "in %s",
-      "past": "%s ago",
-      "s": "a few seconds",
-      "ss": "%d seconds",
-      "m": "a minute",
-      "mm": "%d minutes",
-      "h": "an hour",
-      "hh": "%d hours",
-      "d": "a day",
-      "dd": "%d days",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "a month",
-      "MM": "%d months",
-      "y": "a year",
-      "yy": "%d years"
-    },
-    "months": [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December"
-    ],
-    "monthsShort": [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec"
-    ],
-    "week": {
-      "dow": 0,
-      "doy": 4
-    },
-    "weekdays": [
-      "Sunday",
-      "Monday",
-      "Tuesday",
-      "Wednesday",
-      "Thursday",
-      "Friday",
-      "Saturday"
-    ],
-    "weekdaysMin": [
-      "Su",
-      "Mo",
-      "Tu",
-      "We",
-      "Th",
-      "Fr",
-      "Sa"
-    ],
-    "weekdaysShort": [
-      "Sun",
-      "Mon",
-      "Tue",
-      "Wed",
-      "Thu",
-      "Fri",
-      "Sat"
-    ],
-    "abbr": "en-au"
   }
 }

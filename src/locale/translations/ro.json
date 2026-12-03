@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Rețeaua selectată nu acceptă acest tip de tranzacție.",
     "definitionsChanged": "Datele rețelei s-au schimbat. Închideți cererea și verificați-o din nou.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Conținut manipulat de un alt client.",
     "payloadNotFound": "Conținut neidentificat",
     "invalidPayloadResult": "Rezultatul cererii de aprobare este invalid.",
@@ -1858,6 +1860,98 @@
     "existingButtonSupport": "Contactează suportul",
     "existingButtonContinue": "Continuă"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[azi la] LT",
+      "nextDay": "[mâine la] LT",
+      "nextWeek": "dddd [la] LT",
+      "lastDay": "[ieri la] LT",
+      "lastWeek": "[fosta] dddd [la] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "H:mm:ss",
+      "LT": "H:mm",
+      "L": "DD.MM.YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY H:mm",
+      "LLLL": "dddd, D MMMM YYYY H:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d",
+    "relativeTime": {
+      "future": "peste %s",
+      "past": "%s în urmă",
+      "s": "câteva secunde",
+      "m": "un minut",
+      "h": "o oră",
+      "d": "o zi",
+      "w": "o săptămână",
+      "M": "o lună",
+      "y": "un an"
+    },
+    "months": [
+      "ianuarie",
+      "februarie",
+      "martie",
+      "aprilie",
+      "mai",
+      "iunie",
+      "iulie",
+      "august",
+      "septembrie",
+      "octombrie",
+      "noiembrie",
+      "decembrie"
+    ],
+    "monthsShort": [
+      "ian.",
+      "feb.",
+      "mart.",
+      "apr.",
+      "mai",
+      "iun.",
+      "iul.",
+      "aug.",
+      "sept.",
+      "oct.",
+      "nov.",
+      "dec."
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 7
+    },
+    "weekdays": [
+      "duminică",
+      "luni",
+      "marți",
+      "miercuri",
+      "joi",
+      "vineri",
+      "sâmbătă"
+    ],
+    "weekdaysMin": [
+      "Du",
+      "Lu",
+      "Ma",
+      "Mi",
+      "Jo",
+      "Vi",
+      "Sâ"
+    ],
+    "weekdaysShort": [
+      "Dum",
+      "Lun",
+      "Mar",
+      "Mie",
+      "Joi",
+      "Vin",
+      "Sâm"
+    ],
+    "monthsParseExact": true,
+    "abbr": "ro"
+  },
   "delegation": {
     "authorisations": "Autorizații",
     "owner": "Permisiuni de acordare a contului",
@@ -2044,97 +2138,5 @@
     "qrCodeScanned": "Cod QR scanat",
     "addressStartsEnds": "Adresă care începe cu %{start} și se termină cu %{end}",
     "spellOutAddress": "Citește întreaga adresă literă cu literă"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[azi la] LT",
-      "nextDay": "[mâine la] LT",
-      "nextWeek": "dddd [la] LT",
-      "lastDay": "[ieri la] LT",
-      "lastWeek": "[fosta] dddd [la] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "H:mm:ss",
-      "LT": "H:mm",
-      "L": "DD.MM.YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY H:mm",
-      "LLLL": "dddd, D MMMM YYYY H:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d",
-    "relativeTime": {
-      "future": "peste %s",
-      "past": "%s în urmă",
-      "s": "câteva secunde",
-      "m": "un minut",
-      "h": "o oră",
-      "d": "o zi",
-      "w": "o săptămână",
-      "M": "o lună",
-      "y": "un an"
-    },
-    "months": [
-      "ianuarie",
-      "februarie",
-      "martie",
-      "aprilie",
-      "mai",
-      "iunie",
-      "iulie",
-      "august",
-      "septembrie",
-      "octombrie",
-      "noiembrie",
-      "decembrie"
-    ],
-    "monthsShort": [
-      "ian.",
-      "feb.",
-      "mart.",
-      "apr.",
-      "mai",
-      "iun.",
-      "iul.",
-      "aug.",
-      "sept.",
-      "oct.",
-      "nov.",
-      "dec."
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 7
-    },
-    "weekdays": [
-      "duminică",
-      "luni",
-      "marți",
-      "miercuri",
-      "joi",
-      "vineri",
-      "sâmbătă"
-    ],
-    "weekdaysMin": [
-      "Du",
-      "Lu",
-      "Ma",
-      "Mi",
-      "Jo",
-      "Vi",
-      "Sâ"
-    ],
-    "weekdaysShort": [
-      "Dum",
-      "Lun",
-      "Mar",
-      "Mie",
-      "Joi",
-      "Vin",
-      "Sâm"
-    ],
-    "monthsParseExact": true,
-    "abbr": "ro"
   }
 }

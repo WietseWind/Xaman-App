@@ -1394,6 +1394,8 @@
     "universalTransactionUnavailable": "Mtandao uliochaguliwa hauauni aina hii ya muamala.",
     "definitionsChanged": "Taarifa za mtandao zimebadilika. Funga ombi hili na ulikague tena.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: every %{currency} that the signing account holds can be spent.",
+    "amountIssuerAnyDestination": "Any issuer: every %{currency} that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Payload handled by another client",
     "payloadNotFound": "Payload si found",
     "invalidPayloadResult": "Batili payload result",
@@ -1858,6 +1860,105 @@
     "existingButtonSupport": "Wasiliana na msaada",
     "existingButtonContinue": "Endelea"
   },
+  "moment": {
+    "calendar": {
+      "sameDay": "[leo saa] LT",
+      "nextDay": "[kesho saa] LT",
+      "nextWeek": "[wiki ijayo] dddd [saat] LT",
+      "lastDay": "[jana] LT",
+      "lastWeek": "[wiki iliyopita] dddd [saat] LT",
+      "sameElse": "L"
+    },
+    "longDateFormat": {
+      "LTS": "HH:mm:ss",
+      "LT": "hh:mm A",
+      "L": "DD.MM.YYYY",
+      "LL": "D MMMM YYYY",
+      "LLL": "D MMMM YYYY HH:mm",
+      "LLLL": "dddd, D MMMM YYYY HH:mm"
+    },
+    "invalidDate": "Invalid date",
+    "ordinal": "%d",
+    "relativeTime": {
+      "future": "%s baadaye",
+      "past": "tokea %s",
+      "s": "hivi punde",
+      "ss": "sekunde %d",
+      "m": "dakika moja",
+      "mm": "dakika %d",
+      "h": "saa limoja",
+      "hh": "masaa %d",
+      "d": "siku moja",
+      "dd": "siku %d",
+      "w": "a week",
+      "ww": "%d weeks",
+      "M": "mwezi mmoja",
+      "MM": "miezi %d",
+      "y": "mwaka mmoja",
+      "yy": "miaka %d"
+    },
+    "months": [
+      "Januari",
+      "Februari",
+      "Machi",
+      "Aprili",
+      "Mei",
+      "Juni",
+      "Julai",
+      "Agosti",
+      "Septemba",
+      "Oktoba",
+      "Novemba",
+      "Desemba"
+    ],
+    "monthsShort": [
+      "Jan",
+      "Feb",
+      "Mac",
+      "Apr",
+      "Mei",
+      "Jun",
+      "Jul",
+      "Ago",
+      "Sep",
+      "Okt",
+      "Nov",
+      "Des"
+    ],
+    "week": {
+      "dow": 1,
+      "doy": 7
+    },
+    "weekdays": [
+      "Jumapili",
+      "Jumatatu",
+      "Jumanne",
+      "Jumatano",
+      "Alhamisi",
+      "Ijumaa",
+      "Jumamosi"
+    ],
+    "weekdaysMin": [
+      "J2",
+      "J3",
+      "J4",
+      "J5",
+      "Al",
+      "Ij",
+      "J1"
+    ],
+    "weekdaysShort": [
+      "Jpl",
+      "Jtat",
+      "Jnne",
+      "Jtan",
+      "Alh",
+      "Ijm",
+      "Jmos"
+    ],
+    "weekdaysParseExact": true,
+    "abbr": "sw"
+  },
   "delegation": {
     "authorisations": "Uidhinishaji",
     "owner": "Ruhusa za kutoa akaunti",
@@ -2044,104 +2145,5 @@
     "qrCodeScanned": "Msimbo wa QR umechanganuliwa",
     "addressStartsEnds": "Anuani inayoanza na %{start} na kuishia na %{end}",
     "spellOutAddress": "Taja herufi zote za anuani"
-  },
-  "moment": {
-    "calendar": {
-      "sameDay": "[leo saa] LT",
-      "nextDay": "[kesho saa] LT",
-      "nextWeek": "[wiki ijayo] dddd [saat] LT",
-      "lastDay": "[jana] LT",
-      "lastWeek": "[wiki iliyopita] dddd [saat] LT",
-      "sameElse": "L"
-    },
-    "longDateFormat": {
-      "LTS": "HH:mm:ss",
-      "LT": "hh:mm A",
-      "L": "DD.MM.YYYY",
-      "LL": "D MMMM YYYY",
-      "LLL": "D MMMM YYYY HH:mm",
-      "LLLL": "dddd, D MMMM YYYY HH:mm"
-    },
-    "invalidDate": "Invalid date",
-    "ordinal": "%d",
-    "relativeTime": {
-      "future": "%s baadaye",
-      "past": "tokea %s",
-      "s": "hivi punde",
-      "ss": "sekunde %d",
-      "m": "dakika moja",
-      "mm": "dakika %d",
-      "h": "saa limoja",
-      "hh": "masaa %d",
-      "d": "siku moja",
-      "dd": "siku %d",
-      "w": "a week",
-      "ww": "%d weeks",
-      "M": "mwezi mmoja",
-      "MM": "miezi %d",
-      "y": "mwaka mmoja",
-      "yy": "miaka %d"
-    },
-    "months": [
-      "Januari",
-      "Februari",
-      "Machi",
-      "Aprili",
-      "Mei",
-      "Juni",
-      "Julai",
-      "Agosti",
-      "Septemba",
-      "Oktoba",
-      "Novemba",
-      "Desemba"
-    ],
-    "monthsShort": [
-      "Jan",
-      "Feb",
-      "Mac",
-      "Apr",
-      "Mei",
-      "Jun",
-      "Jul",
-      "Ago",
-      "Sep",
-      "Okt",
-      "Nov",
-      "Des"
-    ],
-    "week": {
-      "dow": 1,
-      "doy": 7
-    },
-    "weekdays": [
-      "Jumapili",
-      "Jumatatu",
-      "Jumanne",
-      "Jumatano",
-      "Alhamisi",
-      "Ijumaa",
-      "Jumamosi"
-    ],
-    "weekdaysMin": [
-      "J2",
-      "J3",
-      "J4",
-      "J5",
-      "Al",
-      "Ij",
-      "J1"
-    ],
-    "weekdaysShort": [
-      "Jpl",
-      "Jtat",
-      "Jnne",
-      "Jtan",
-      "Alh",
-      "Ijm",
-      "Jmos"
-    ],
-    "weekdaysParseExact": true,
-    "abbr": "sw"
   }
 }

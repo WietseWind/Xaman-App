@@ -34,7 +34,7 @@ import { MPToken, MPTokenIssuance } from '@common/libs/ledger/objects';
 import { ComponentTypes } from '@services/NavigationService';
 import { paymentReceivesAmount, showSpendableNextToSendMax } from './paymentReviewBalance';
 import { showMinimumReceiveFirst } from './paymentAmountPresentation';
-import AmountIssuer, { currencyCodesWithMoreIssuers } from './AmountIssuer';
+import AmountIssuer, { anyIssuerOfPayment, currencyCodesWithMoreIssuers } from './AmountIssuer';
 import { settleLedgerFetches } from '@screens/Modal/ReviewTransaction/settleLedgerFetches';
 
 /* types ==================================================================== */
@@ -520,11 +520,23 @@ class PaymentTemplate extends Component<Props, State> {
             minimumReceiveFirst || showSpendableNextToSendMax(transaction.SendMax, Boolean(selectedPath));
         // the issuer of the amount that is delivered (an MPT amount has its issuer block above)
         const amountIssuer = this.isMPTAmount() ? undefined : transaction.Amount?.issuer;
-        // the same currency code from two issuers: two different tokens that look the same
+        // issuer values that mean "any issuer": SendMax with the sender, Amount / DeliverMin with the destination
+        const sender = transaction.Account || account;
+        const anyOfAmount = anyIssuerOfPayment('amount', amountIssuer, sender, transaction.Destination);
+        const anyOfSendMax = anyIssuerOfPayment(
+            'sendmax', transaction.SendMax?.issuer, sender, transaction.Destination,
+        );
+        const anyOfDeliverMin = anyIssuerOfPayment(
+            'delivermin', transaction.DeliverMin?.issuer, sender, transaction.Destination,
+        );
+        // the Send Max row is not on screen when the user chose a payment option (the picker shows it)
+        const sendMaxRowShown = !!transaction.SendMax && (!selectedPath || minimumReceiveFirst);
+        // the same currency code from two issuers, in the rows that are on screen and name one issuer:
+        // two different tokens that look the same
         const sameCodeOtherIssuer = currencyCodesWithMoreIssuers([
-            transaction.Amount,
-            transaction.SendMax,
-            transaction.DeliverMin,
+            anyOfAmount || this.isMPTAmount() ? undefined : transaction.Amount,
+            sendMaxRowShown && !anyOfSendMax ? transaction.SendMax : undefined,
+            anyOfDeliverMin ? undefined : transaction.DeliverMin,
         ]);
 
         // TODO: better handling this part
@@ -627,7 +639,12 @@ class PaymentTemplate extends Component<Props, State> {
                                 </View>
                             )}
                         </TouchableOpacity>
-                        <AmountIssuer issuer={amountIssuer} />
+                        <AmountIssuer
+                            row="amount"
+                            issuer={amountIssuer}
+                            currency={transaction.Amount?.currency}
+                            anyIssuerOf={anyOfAmount}
+                        />
                         {/* <!-- 
                             Todo: native shows equivalent = right
                             non native = show below
@@ -706,7 +723,7 @@ class PaymentTemplate extends Component<Props, State> {
                     </>
                 )}
 
-                {transaction.SendMax && (!selectedPath || minimumReceiveFirst) && (
+                {transaction.SendMax && sendMaxRowShown && (
                     <>
                         <Text style={styles.label}>{Localize.t('global.sendMax')}</Text>
                         <View style={styles.contentBox}>
@@ -716,7 +733,12 @@ class PaymentTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
-                            <AmountIssuer issuer={transaction.SendMax.issuer} />
+                            <AmountIssuer
+                                row="sendmax"
+                                issuer={transaction.SendMax.issuer}
+                                currency={transaction.SendMax.currency}
+                                anyIssuerOf={anyOfSendMax}
+                            />
                             <View style={[AppStyles.flexEnd, AppStyles.stretchSelf]}>
                                 <Text style={[AppStyles.textRightAligned, SummaryStepStyle.currencyBalance]}>
                                     {Localize.t('global.available')}{': '}
@@ -740,7 +762,12 @@ class PaymentTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
-                            <AmountIssuer issuer={transaction.DeliverMin.issuer} />
+                            <AmountIssuer
+                                row="delivermin"
+                                issuer={transaction.DeliverMin.issuer}
+                                currency={transaction.DeliverMin.currency}
+                                anyIssuerOf={anyOfDeliverMin}
+                            />
                         </View>
                     </>
                 )}
@@ -755,7 +782,12 @@ class PaymentTemplate extends Component<Props, State> {
                                 style={styles.value}
                                 immutable
                             />
-                            <AmountIssuer issuer={amountIssuer} />
+                            <AmountIssuer
+                                row="limit"
+                                issuer={amountIssuer}
+                                currency={transaction.Amount?.currency}
+                                anyIssuerOf={anyOfAmount}
+                            />
                         </View>
                     </>
                 )}

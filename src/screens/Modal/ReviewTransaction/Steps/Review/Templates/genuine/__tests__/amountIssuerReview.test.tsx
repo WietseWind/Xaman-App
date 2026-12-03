@@ -6,16 +6,16 @@
  */
 import React from 'react';
 import { Text } from 'react-native';
-import renderer, { act } from 'react-test-renderer';
+import renderer from 'react-test-renderer';
 
-import ResolverService from '@services/ResolverService';
 import { InfoMessage } from '@components/General';
+import { AccountElement } from '@components/Modules';
 import { OfferCreate, Payment } from '@common/libs/ledger/transactions';
 import Localize from '@locale';
 
 import PaymentTemplate from '../Payment';
 import OfferCreateTemplate from '../OfferCreate';
-import AmountIssuer, { currencyCodesWithMoreIssuers } from '../AmountIssuer';
+import AmountIssuer, { anyIssuerOfPayment, currencyCodesWithMoreIssuers } from '../AmountIssuer';
 
 jest.mock('@services', () => ({
     NetworkService: { getNativeAsset: () => 'XRP' },
@@ -24,7 +24,6 @@ jest.mock('@services', () => ({
     StyleService: {},
 }));
 jest.mock('@services/NetworkService');
-jest.mock('@services/ResolverService', () => ({ __esModule: true, default: { getAccountName: jest.fn() } }));
 jest.mock('@components/General', () => ({
     AmountText: () => null,
     AmountInput: () => null,
@@ -47,9 +46,12 @@ const DESTINATION = 'rUwaiErsYE5kibUUtaPczXZVVd73VNy4R9';
 const ISSUER_A = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 const ISSUER_B = 'rhpHaFggC92ELty3n3yDEtuFgWxXWkUFET';
 const USD_HEX = '5553440000000000000000000000000000000000';
+// "USD" with a space behind it, and "USD" with a zero width space in it: they look like "USD" on screen
+const USD_SPACE_HEX = '5553442000000000000000000000000000000000';
+const USD_ZERO_WIDTH_HEX = `${Buffer.from(`US${String.fromCharCode(0x200b)}D`, 'utf8').toString('hex').toUpperCase()}`.padEnd(40, '0');
 const MPT_ID = '00000001'.padEnd(48, 'A');
 
-const getAccountName = ResolverService.getAccountName as jest.Mock;
+const WARNING = (currency: string) => Localize.t('payload.sameCurrencyCodeDifferentIssuers', { currency });
 
 const payment = {
     TransactionType: 'Payment',
@@ -66,7 +68,7 @@ const elements = (node: any): any[] =>
         React.isValidElement(child) ? [child, ...elements((child.props as any).children)] : [],
     );
 
-const reviewOf = (changes: Record<string, unknown> = {}) => {
+const reviewOf = (changes: Record<string, unknown> = {}, state: Record<string, unknown> = {}) => {
     const transaction = new Payment({ ...payment, ...changes } as any);
     const signed = JSON.stringify(transaction.JsonForSigning);
     const view = new PaymentTemplate({
@@ -74,23 +76,24 @@ const reviewOf = (changes: Record<string, unknown> = {}) => {
         transaction,
         payload: { isPathFinding: () => false },
     } as any);
-    Object.assign(view.state, { account: OWNER });
+    Object.assign(view.state, { account: OWNER }, state);
     const tree = elements(view.render());
     // the review is display only: what is signed does not change
     expect(JSON.stringify(transaction.JsonForSigning)).toBe(signed);
+    const rows = tree.filter((el) => el.type === AmountIssuer);
     return {
         signed,
-        issuers: tree.filter((el) => el.type === AmountIssuer).map((el) => el.props.issuer),
+        // row -> issuer, or "any:<whose>" for the issuer values that mean any issuer; rows without issuer left out
+        issuers: Object.fromEntries(
+            rows
+                .filter((el) => el.props.issuer)
+                .map((el) => [el.props.row, el.props.anyIssuerOf ? `any:${el.props.anyIssuerOf}` : el.props.issuer]),
+        ),
         warnings: tree
             .filter((el) => el.type === InfoMessage && el.props.type === 'warning')
             .map((el) => el.props.label),
     };
 };
-
-beforeEach(() => {
-    getAccountName.mockReset();
-    getAccountName.mockResolvedValue({});
-});
 
 describe('currencyCodesWithMoreIssuers', () => {
     it('names a code that two issuers have', () => {
@@ -112,8 +115,21 @@ describe('currencyCodesWithMoreIssuers', () => {
     });
 
     it.each([
+        ['a space behind the code', USD_SPACE_HEX],
+        ['a zero width space in the code', USD_ZERO_WIDTH_HEX],
+    ])('takes a code that only looks the same (%s) as the same', (_name, lookAlike) => {
+        expect(
+            currencyCodesWithMoreIssuers([
+                { currency: lookAlike, issuer: ISSUER_A },
+                { currency: 'USD', issuer: ISSUER_B },
+            ]),
+        ).toHaveLength(1);
+    });
+
+    it.each([
         ['one issuer', [{ currency: 'USD', issuer: ISSUER_A }, { currency: 'USD', issuer: ISSUER_A }]],
         ['different codes', [{ currency: 'USD', issuer: ISSUER_A }, { currency: 'EUR', issuer: ISSUER_B }]],
+        ['codes that differ in case', [{ currency: 'USD', issuer: ISSUER_A }, { currency: 'usd', issuer: ISSUER_B }]],
         ['a native amount', [{ currency: 'XRP' }, { currency: 'USD', issuer: ISSUER_B }]],
         ['an MPT amount', [{ mpt_issuance_id: MPT_ID }, { currency: 'USD', issuer: ISSUER_B }]],
         ['no amounts', [undefined, undefined]],
@@ -122,27 +138,45 @@ describe('currencyCodesWithMoreIssuers', () => {
     });
 });
 
+describe('anyIssuerOfPayment', () => {
+    it('SendMax with the sender as issuer means any issuer', () => {
+        expect(anyIssuerOfPayment('sendmax', OWNER, OWNER, DESTINATION)).toBe('sender');
+        expect(anyIssuerOfPayment('sendmax', ISSUER_A, OWNER, DESTINATION)).toBeUndefined();
+        expect(anyIssuerOfPayment('sendmax', DESTINATION, OWNER, DESTINATION)).toBeUndefined();
+    });
+
+    it('Amount and DeliverMin with the destination as issuer mean any issuer', () => {
+        expect(anyIssuerOfPayment('amount', DESTINATION, OWNER, DESTINATION)).toBe('destination');
+        expect(anyIssuerOfPayment('delivermin', DESTINATION, OWNER, DESTINATION)).toBe('destination');
+        expect(anyIssuerOfPayment('amount', OWNER, OWNER, DESTINATION)).toBeUndefined();
+        expect(anyIssuerOfPayment('amount', ISSUER_B, OWNER, DESTINATION)).toBeUndefined();
+    });
+
+    it('is nothing without an issuer', () => {
+        expect(anyIssuerOfPayment('amount', undefined, OWNER, DESTINATION)).toBeUndefined();
+    });
+});
+
 describe('Payment review', () => {
-    it('shows the issuer of the delivered amount and of the Send Max', () => {
-        const { issuers } = reviewOf();
-        expect(issuers).toEqual([ISSUER_B, ISSUER_A]);
+    it('shows the issuer of the delivered amount and of the Send Max, each in its own row', () => {
+        expect(reviewOf().issuers).toEqual({ amount: ISSUER_B, sendmax: ISSUER_A });
     });
 
     it('gives another review when only the issuer of the Send Max differs (the case of the report)', () => {
         const first = reviewOf({ SendMax: { currency: 'USD', issuer: ISSUER_A, value: '110' } });
-        const second = reviewOf({ SendMax: { currency: 'USD', issuer: OWNER, value: '110' } });
+        const second = reviewOf({ SendMax: { currency: 'USD', issuer: ISSUER_B, value: '110' } });
         // two different signed transactions ...
         expect(first.signed).not.toBe(second.signed);
         // ... and now two different reviews
-        expect(first.issuers).not.toEqual(second.issuers);
-        expect(first.issuers).toContain(ISSUER_A);
-        expect(second.issuers).toContain(OWNER);
+        expect(first.issuers.sendmax).toBe(ISSUER_A);
+        expect(second.issuers.sendmax).toBe(ISSUER_B);
+        expect(first.warnings).toEqual([WARNING('USD')]);
+        expect(second.warnings).toEqual([]);
     });
 
-    it('warns when the same currency code comes from two issuers', () => {
-        const { warnings } = reviewOf();
-        expect(warnings).toEqual([Localize.t('payload.sameCurrencyCodeDifferentIssuers', { currency: 'USD' })]);
-        expect(warnings[0]).toContain('USD');
+    it('warns for a code that only looks the same', () => {
+        const { warnings } = reviewOf({ Amount: { currency: USD_SPACE_HEX, issuer: ISSUER_B, value: '100' } });
+        expect(warnings).toHaveLength(1);
     });
 
     it.each([
@@ -154,22 +188,54 @@ describe('Payment review', () => {
         expect(reviewOf(changes).warnings).toEqual([]);
     });
 
-    it('shows the issuer of a minimum amount', () => {
+    it('says "any issuer" for a Send Max with the sender as issuer, and does not call it a second token', () => {
+        const { issuers, warnings } = reviewOf({ SendMax: { currency: 'USD', issuer: OWNER, value: '110' } });
+        expect(issuers).toEqual({ amount: ISSUER_B, sendmax: 'any:sender' });
+        expect(warnings).toEqual([]);
+    });
+
+    it('says "any issuer" for an Amount with the destination as issuer', () => {
+        const { issuers, warnings } = reviewOf({ Amount: { currency: 'USD', issuer: DESTINATION, value: '100' } });
+        expect(issuers).toEqual({ amount: 'any:destination', sendmax: ISSUER_A });
+        expect(warnings).toEqual([]);
+    });
+
+    it('shows the issuer of the minimum in the normal layout', () => {
         const { issuers } = reviewOf({
             Flags: 131072,
             DeliverMin: { currency: 'USD', issuer: ISSUER_B, value: '90' },
         });
-        expect(issuers).toEqual([ISSUER_B, ISSUER_A, ISSUER_B]);
+        expect(issuers).toEqual({ amount: ISSUER_B, sendmax: ISSUER_A, delivermin: ISSUER_B });
     });
 
-    it('shows no issuer line for a native amount', () => {
-        const { issuers } = reviewOf({ Amount: '1000000', SendMax: undefined });
-        expect(issuers).toEqual([undefined]);
+    it('shows the issuers in the layout that puts the minimum first', () => {
+        // a partial payment whose limit is far above the minimum: minimum as the headline, the limit below
+        const { issuers } = reviewOf({
+            Flags: 131072,
+            Amount: { currency: 'USD', issuer: ISSUER_B, value: '1000' },
+            DeliverMin: { currency: 'USD', issuer: ISSUER_B, value: '90' },
+        });
+        expect(issuers).toEqual({ amount: ISSUER_B, sendmax: ISSUER_A, limit: ISSUER_B });
+    });
+
+    it('keeps the issuer row when the amount can be edited', () => {
+        const { issuers } = reviewOf({ Amount: { currency: 'USD', issuer: ISSUER_B, value: '0' } });
+        expect(issuers.amount).toBe(ISSUER_B);
+    });
+
+    it('does not warn about a Send Max that is not on screen (a chosen payment option)', () => {
+        const { issuers, warnings } = reviewOf({}, { selectedPath: { paths_computed: [], source_amount: '1' } });
+        expect(issuers).toEqual({ amount: ISSUER_B });
+        expect(warnings).toEqual([]);
+    });
+
+    it('shows no issuer row for a native amount', () => {
+        expect(reviewOf({ Amount: '1000000', SendMax: undefined }).issuers).toEqual({});
     });
 });
 
 describe('Offer review', () => {
-    it('shows the issuer of both sides and warns for one code from two issuers', () => {
+    const offerOf = (changes: Record<string, unknown> = {}) => {
         const transaction = new OfferCreate({
             TransactionType: 'OfferCreate',
             Account: OWNER,
@@ -177,6 +243,7 @@ describe('Offer review', () => {
             TakerPays: { currency: 'USD', issuer: ISSUER_B, value: '100' },
             Fee: '12',
             Sequence: 8,
+            ...changes,
         } as any);
         const view = new OfferCreateTemplate({
             source: { address: OWNER, balance: 100, lines: [] },
@@ -184,69 +251,53 @@ describe('Offer review', () => {
             payload: { isPathFinding: () => false },
         } as any);
         const tree = elements(view.render());
-        expect(tree.filter((el) => el.type === AmountIssuer).map((el) => el.props.issuer)).toEqual([
-            ISSUER_A,
-            ISSUER_B,
-        ]);
-        expect(
-            tree.filter((el) => el.type === InfoMessage && el.props.type === 'warning').map((el) => el.props.label),
-        ).toEqual([Localize.t('payload.sameCurrencyCodeDifferentIssuers', { currency: 'USD' })]);
+        return {
+            issuers: Object.fromEntries(
+                tree
+                    .filter((el) => el.type === AmountIssuer && el.props.issuer)
+                    .map((el) => [el.props.row, el.props.issuer]),
+            ),
+            warnings: tree
+                .filter((el) => el.type === InfoMessage && el.props.type === 'warning')
+                .map((el) => el.props.label),
+        };
+    };
+
+    it('shows the issuer of both sides and warns for one code from two issuers', () => {
+        const { issuers, warnings } = offerOf();
+        expect(issuers).toEqual({ takergets: ISSUER_A, takerpays: ISSUER_B });
+        expect(warnings).toEqual([WARNING('USD')]);
+    });
+
+    it('shows one issuer row and no warning when the other side is the native asset', () => {
+        const { issuers, warnings } = offerOf({ TakerPays: '100000000' });
+        expect(issuers).toEqual({ takergets: ISSUER_A });
+        expect(warnings).toEqual([]);
     });
 });
 
 describe('AmountIssuer', () => {
-    const texts = (view: renderer.ReactTestRenderer) =>
-        view.root.findAllByType(Text).map((node) =>
-            node.props.children instanceof Array
-                ? node.props.children.filter((child: any) => typeof child === 'string').join('')
-                : String(node.props.children),
+    it('shows nothing without an issuer', () => {
+        expect(renderer.create(<AmountIssuer row="amount" />).toJSON()).toBeNull();
+    });
+
+    it('shows the regular account block for the issuer address', () => {
+        const view = renderer.create(<AmountIssuer row="sendmax" issuer={ISSUER_A} currency="USD" />);
+        const block = view.root.findByType(AccountElement);
+        expect(block.props.address).toBe(ISSUER_A);
+        expect(view.root.findAllByProps({ testID: `amount-issuer-sendmax-${ISSUER_A}` }).length).toBeGreaterThan(0);
+    });
+
+    it.each([
+        ['sender', 'payload.amountIssuerAnySender'],
+        ['destination', 'payload.amountIssuerAnyDestination'],
+    ])('says in words that the issuer value means any issuer (%s), with no account block', (whose, key) => {
+        const view = renderer.create(
+            <AmountIssuer row="sendmax" issuer={OWNER} currency="USD" anyIssuerOf={whose as any} />,
         );
-    const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
-    it('shows nothing without an issuer', async () => {
-        const view = renderer.create(<AmountIssuer />);
-        await settle();
-        expect(view.toJSON()).toBeNull();
-        expect(getAccountName).not.toHaveBeenCalled();
-    });
-
-    it('always shows the full address, also when no name is known', async () => {
-        const view = renderer.create(<AmountIssuer issuer={ISSUER_A} />);
-        await settle();
-        expect(view.root.findByProps({ testID: 'amount-issuer-address' }).props.children).toBe(ISSUER_A);
-        expect(view.root.findAllByProps({ testID: 'amount-issuer-name' })).toHaveLength(0);
-        expect(texts(view).join(' ')).toContain(Localize.t('global.issuer'));
-    });
-
-    it('shows the name with the address when the name is known', async () => {
-        getAccountName.mockResolvedValue({ name: 'Issuer A Ltd' });
-        const view = renderer.create(<AmountIssuer issuer={ISSUER_A} />);
-        await settle();
-        expect(view.root.findAllByProps({ testID: 'amount-issuer-name' })[0].props.children).toBe('Issuer A Ltd');
-        expect(view.root.findByProps({ testID: 'amount-issuer-address' }).props.children).toBe(ISSUER_A);
-    });
-
-    it('still shows the address when the name look-up fails', async () => {
-        getAccountName.mockRejectedValue(new Error('offline'));
-        const view = renderer.create(<AmountIssuer issuer={ISSUER_A} />);
-        await settle();
-        expect(view.root.findByProps({ testID: 'amount-issuer-address' }).props.children).toBe(ISSUER_A);
-    });
-
-    it('never shows the name of an earlier issuer with a new address', async () => {
-        let answerFirst: (value: any) => void = () => {};
-        getAccountName.mockImplementation((address: string) =>
-            address === ISSUER_A
-                ? new Promise((resolve) => { answerFirst = resolve; })
-                : Promise.resolve({}),
-        );
-        const view = renderer.create(<AmountIssuer issuer={ISSUER_A} />);
-        await act(async () => { view.update(<AmountIssuer issuer={ISSUER_B} />); });
-        await settle();
-        // the slow answer for the first address arrives after the change
-        await act(async () => { answerFirst({ name: 'Issuer A Ltd' }); });
-        await settle();
-        expect(view.root.findByProps({ testID: 'amount-issuer-address' }).props.children).toBe(ISSUER_B);
-        expect(view.root.findAllByProps({ testID: 'amount-issuer-name' })).toHaveLength(0);
+        expect(view.root.findAllByType(AccountElement)).toHaveLength(0);
+        const texts = view.root.findAllByType(Text).map((node) => String(node.props.children));
+        expect(texts).toContain(Localize.t(key, { currency: 'USD' }));
+        expect(Localize.t(key, { currency: 'USD' })).toContain('USD');
     });
 });
