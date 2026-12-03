@@ -209,7 +209,8 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Given I should have 'home-tab-view'
 
     # Issue 617: many accounts outside the app can sign. They show as account blocks in a list that scrolls;
-    # the icon, the text and the add account button stay on screen.
+    # the icon, the text and the add account button stay on screen. A sign request takes at most 32 forced
+    # signers (platform API): A and 31 accounts outside the app.
     Scenario Outline: A request that <count> accounts outside the app can sign shows them in a list that scrolls
         Then I prepare <count> signer accounts outside the app
         Then I create a multi sign request for account "A" with itself and the signers outside the app as forced signers
@@ -224,4 +225,4 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Examples:
             | count |
             | 8     |
-            | 32    |
+            | 31    |
