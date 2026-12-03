@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Обновление найдено. Xaman сейчас перезапустится.",
     "updateNeededNotAvailable": "Обновление пока недоступно. Повторите попытку позже или установите последнюю версию Xaman.",
     "updateNeededCheckFailed": "Xaman не удалось найти обновление. Проверьте подключение к интернету и повторите попытку.",
-    "updateNeededInstallNewest": "Чтобы продолжить, установите последнюю версию Xaman."
+    "updateNeededInstallNewest": "Чтобы продолжить, установите последнюю версию Xaman.",
+    "updateNeededCloseAndOpen": "Обновление уже на этом устройстве. Закройте Xaman и откройте его снова."
   },
   "onboarding": {
     "slideOne_title": "Платежи и платежные запросы в учетной книге XRP ",

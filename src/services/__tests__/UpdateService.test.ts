@@ -575,6 +575,10 @@ describe('the datastore is of a newer version of the app: the update-needed scre
                 kept[key] = value;
                 return Promise.resolve(true);
             });
+            SharedPreferencesModule.del.mockImplementation((key: string) => {
+                delete kept[key];
+                return Promise.resolve(true);
+            });
             // expo-updates says "new" each time a fetch ends with an update that is newer than the bundle that
             // runs, also when that update is on the device already
             mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: offered });
@@ -598,14 +602,15 @@ describe('the datastore is of a newer version of the app: the update-needed scre
             // after the restart: a new JS context, the same bundle runs, the update is still offered and "new"
             for (let start = 0; start < 5; start++) {
                 const { service } = load();
-                await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+                // the answer says where the update is: the screen tells the user to close and open the app
+                await expect(service.fetchRequiredUpdate()).resolves.toBe('onDevice');
                 // and "Try again" in that start
-                await expect(service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+                await expect(service.fetchRequiredUpdate()).resolves.toBe('onDevice');
                 expect(logged(service)).toMatch('OTA updates: no second restart for update ga-14');
             }
 
             expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(1);
-            // each look still asks the server (and takes the files, which can repair a damaged download)
+            // each look still asks the server; the loader finds the update in its own database
             expect(mockUpdates.checkForUpdateAsync).toHaveBeenCalledTimes(11);
         });
 
@@ -617,7 +622,7 @@ describe('the datastore is of a newer version of the app: the update-needed scre
             mockUpdates.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest: next });
             mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: next });
             await expect(load().service.fetchRequiredUpdate()).resolves.toBe('restarting');
-            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('onDevice');
 
             expect(kept).toEqual({ OTA_REQUIRED_RESTART_ID: 'ga-15' });
             expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(2);
@@ -626,10 +631,10 @@ describe('the datastore is of a newer version of the app: the update-needed scre
         it('no restart when the note can not be kept or read: the update runs from the next start', async () => {
             running();
             SharedPreferencesModule.set.mockImplementation(() => Promise.reject(new Error('no storage')));
-            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('onDevice');
 
             SharedPreferencesModule.get.mockImplementation(() => Promise.reject(new Error('no storage')));
-            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('onDevice');
 
             expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
         });
@@ -637,8 +642,55 @@ describe('the datastore is of a newer version of the app: the update-needed scre
         it('no restart for an update without an id', async () => {
             running();
             mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: { extra: offered.extra } });
-            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('notAvailable');
+            const { service } = load();
+            await expect(service.fetchRequiredUpdate()).resolves.toBe('onDevice');
             expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
+            // the log does not say that the app restarted for it before
+            expect(logged(service)).toMatch('OTA updates: no restart for an update without an id');
+            expect(logged(service)).not.toMatch('restarted for it before');
+            expect(kept).toEqual({});
+        });
+
+        it('the restart call fails: the note goes away, and the next look restarts once more', async () => {
+            running();
+            mockUpdates.reloadAsync.mockRejectedValueOnce(new Error('the launcher could not get a file'));
+            const { service } = load();
+
+            // no restart happened: the update is on the device, the note of a restart is not kept
+            await expect(service.fetchRequiredUpdate()).resolves.toBe('onDevice');
+            expect(kept).toEqual({});
+
+            // "Try again" in the same start is not blocked
+            await expect(service.fetchRequiredUpdate()).resolves.toBe('restarting');
+            expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(2);
+            expect(kept).toEqual({ OTA_REQUIRED_RESTART_ID: 'ga-14' });
+        });
+
+        it('a normal start takes the note away: the same update can restart the app at a later time', async () => {
+            // an earlier time: the screen restarted the app into update 14, and it ran well
+            running();
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('restarting');
+            expect(kept).toEqual({ OTA_REQUIRED_RESTART_ID: 'ga-14' });
+
+            running(offered);
+            await load().service.onAppStarted();
+            await flush();
+            expect(kept).toEqual({});
+
+            // later: the downloaded updates are gone (not blocked), the store bundle shows the screen and gets
+            // update 14 again: it restarts
+            running();
+            await expect(load().service.fetchRequiredUpdate()).resolves.toBe('restarting');
+            expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(2);
+        });
+
+        it('the note stays over starts that show the screen (they are not normal starts)', async () => {
+            running();
+            await load().service.fetchRequiredUpdate();
+            const { service } = load();
+            service.onUpdateRequired();
+            await flush();
+            expect(kept).toEqual({ OTA_REQUIRED_RESTART_ID: 'ga-14' });
         });
 
         it('the automatic check of a normal start is not changed by the note', async () => {
@@ -698,7 +750,8 @@ describe('the datastore is of a newer version of the app: the update-needed scre
         mockUpdates.fetchUpdateAsync.mockResolvedValue({ isNew: true, manifest: offered });
         mockUpdates.reloadAsync.mockRejectedValue(new Error('reload failed'));
         const { service } = load();
-        await expect(service.fetchRequiredUpdate()).resolves.toBe('failed');
+        // the update is on the device: the screen tells the user to close and open the app
+        await expect(service.fetchRequiredUpdate()).resolves.toBe('onDevice');
     });
 
     it('never reads the datastore', async () => {

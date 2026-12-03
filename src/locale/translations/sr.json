@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Ажурирање је пронађено. Xaman се сада поново покреће.",
     "updateNeededNotAvailable": "Ажурирање још није доступно. Покушајте поново касније или инсталирајте најновију верзију апликације Xaman.",
     "updateNeededCheckFailed": "Xaman није могао да потражи ажурирање. Проверите интернет везу и покушајте поново.",
-    "updateNeededInstallNewest": "Да бисте наставили, инсталирајте најновију верзију апликације Xaman."
+    "updateNeededInstallNewest": "Да бисте наставили, инсталирајте најновију верзију апликације Xaman.",
+    "updateNeededCloseAndOpen": "Ажурирање је на овом уређају. Затворите Xaman и поново га отворите."
   },
   "onboarding": {
     "slideOne_title": "Уплате и захтеви за плаћање на XRP главној књизи",

@@ -40,6 +40,11 @@ import Localize from '@locale';
 import { AppStyles } from '@theme';
 import styles from './styles';
 
+/* constants ==================================================================== */
+// A look that has no answer after this time counts as failed: the button and the look after a return to the
+// app work again. (If the answer still comes and it is an update, the app restarts into it all the same.)
+const LOOK_TIME_LIMIT_MS = 90 * 1000;
+
 /* types ==================================================================== */
 export interface Props {
     // schema version of the datastore file and the highest one this code knows: for support, shown as numbers
@@ -60,6 +65,7 @@ class UpdateRequiredView extends Component<Props, State> {
     private looking = false;
     private wasInBackground = false;
     private appStateListener?: NativeEventSubscription;
+    private lookTimer?: ReturnType<typeof setTimeout>;
 
     static options() {
         return { topBar: { visible: false } };
@@ -99,6 +105,9 @@ class UpdateRequiredView extends Component<Props, State> {
     componentWillUnmount() {
         this.mounted = false;
         this.appStateListener?.remove();
+        if (this.lookTimer) {
+            clearTimeout(this.lookTimer);
+        }
     }
 
     onAppStateChange = (nextState: AppStateStatus) => {
@@ -107,7 +116,12 @@ class UpdateRequiredView extends Component<Props, State> {
             this.wasInBackground = true;
         } else if (nextState === 'active' && this.wasInBackground) {
             this.wasInBackground = false;
-            this.lookForUpdate();
+
+            // nothing to look for when a restart is on its way or this build takes no updates
+            const { result } = this.state;
+            if (result !== RequiredUpdateResult.Restarting && result !== RequiredUpdateResult.Disabled) {
+                this.lookForUpdate();
+            }
         }
     };
 
@@ -124,12 +138,27 @@ class UpdateRequiredView extends Component<Props, State> {
 
         const { fileSchemaVersion, codeSchemaVersion } = this.props;
 
-        // never throws
-        const result = await UpdateService.fetchRequiredUpdate({ fileSchemaVersion, codeSchemaVersion });
-
-        this.looking = false;
-        if (this.mounted) {
-            this.setState({ isChecking: false, result });
+        // Whatever happens to the look (it should never throw, and it should always answer), the screen must
+        // come back to a state in which the user can try again.
+        let result = RequiredUpdateResult.Failed;
+        try {
+            result = await Promise.race([
+                UpdateService.fetchRequiredUpdate({ fileSchemaVersion, codeSchemaVersion }),
+                new Promise<RequiredUpdateResult>((resolve) => {
+                    this.lookTimer = setTimeout(() => resolve(RequiredUpdateResult.Failed), LOOK_TIME_LIMIT_MS);
+                }),
+            ]);
+        } catch {
+            // the answer stays "failed"
+        } finally {
+            if (this.lookTimer) {
+                clearTimeout(this.lookTimer);
+                this.lookTimer = undefined;
+            }
+            this.looking = false;
+            if (this.mounted) {
+                this.setState({ isChecking: false, result });
+            }
         }
     };
 
@@ -147,6 +176,8 @@ class UpdateRequiredView extends Component<Props, State> {
                 return Localize.t('global.updateNeededCheckFailed');
             case RequiredUpdateResult.Disabled:
                 return Localize.t('global.updateNeededInstallNewest');
+            case RequiredUpdateResult.OnDevice:
+                return Localize.t('global.updateNeededCloseAndOpen');
             default:
                 return Localize.t('global.updateNeededNotAvailable');
         }

@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Eguneratzea aurkitu da. Xaman orain berrabiaraziko da.",
     "updateNeededNotAvailable": "Oraindik ez dago eguneratzerik eskuragarri. Saiatu berriro geroago, edo instalatu Xaman-en azken bertsioa.",
     "updateNeededCheckFailed": "Xaman-ek ezin izan du eguneratzea bilatu. Egiaztatu zure Interneteko konexioa eta saiatu berriro.",
-    "updateNeededInstallNewest": "Jarraitzeko, instalatu Xaman-en azken bertsioa."
+    "updateNeededInstallNewest": "Jarraitzeko, instalatu Xaman-en azken bertsioa.",
+    "updateNeededCloseAndOpen": "Eguneratzea gailu honetan dago. Itxi Xaman eta ireki berriro."
   },
   "onboarding": {
     "slideOne_title": "Ordainketak eta\r\nordainketa eskaerak\r\nXRP Ledger-en",

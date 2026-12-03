@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Aktualizace nalezena. Xaman se nyní restartuje.",
     "updateNeededNotAvailable": "Zatím není k dispozici žádná aktualizace. Zkuste to později nebo nainstalujte nejnovější verzi aplikace Xaman.",
     "updateNeededCheckFailed": "Xaman nemohl vyhledat aktualizaci. Zkontrolujte připojení k internetu a zkuste to znovu.",
-    "updateNeededInstallNewest": "Chcete-li pokračovat, nainstalujte nejnovější verzi aplikace Xaman."
+    "updateNeededInstallNewest": "Chcete-li pokračovat, nainstalujte nejnovější verzi aplikace Xaman.",
+    "updateNeededCloseAndOpen": "Aktualizace je v tomto zařízení. Zavřete Xaman a znovu jej otevřete."
   },
   "onboarding": {
     "slideOne_title": "Platby a požadavky na platbu v síti XRP",

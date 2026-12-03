@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Actualización encontrada. Xaman se reinicia ahora.",
     "updateNeededNotAvailable": "Todavía no hay ninguna actualización disponible. Inténtalo más tarde o instala la versión más reciente de Xaman.",
     "updateNeededCheckFailed": "Xaman no pudo buscar la actualización. Revisa tu conexión a Internet e inténtalo de nuevo.",
-    "updateNeededInstallNewest": "Instala la versión más reciente de Xaman para continuar."
+    "updateNeededInstallNewest": "Instala la versión más reciente de Xaman para continuar.",
+    "updateNeededCloseAndOpen": "La actualización está en este dispositivo. Cierra Xaman y vuelve a abrirlo."
   },
   "onboarding": {
     "slideOne_title": "Pagos y solicitudes de pago en el XRP ledger",

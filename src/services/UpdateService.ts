@@ -76,6 +76,8 @@ export enum RequiredUpdateResult {
     Failed = 'failed',
     /** this build takes no over-the-air updates: only a newer build helps */
     Disabled = 'disabled',
+    /** the update is on this device and no restart is made for it: it runs when the app is closed and opened again */
+    OnDevice = 'onDevice',
 }
 
 /** What the update-needed screen knows: the schema version of the datastore file and the highest one of this code */
@@ -194,6 +196,10 @@ class UpdateService {
             return;
         }
 
+        // A normal start: whatever the update-needed screen restarted the app for at an earlier time is over
+        // (see fetchRequiredUpdate). Without this, the same update could not restart the app a next time.
+        this.forgetRequiredRestart();
+
         const running = this.getRunningUpdate();
         const state = await this.getRecoveryState();
         const emergency = running.isEmergencyLaunch ? ': EMERGENCY LAUNCH, the update failed to start' : '';
@@ -275,8 +281,10 @@ class UpdateService {
      *   note has to survive the restart). expo-updates reports an update as new each time a fetch ends with
      *   one that is newer than the bundle that runs, also when it is on the device already. So when the
      *   restart does not start that update (its launch failed before, a damaged file), the same bundle would
-     *   look, "find" it and restart again, without end. The second time the update stays for the next start
-     *   of the app.
+     *   look, "find" it and restart again, without end. The second time the answer is OnDevice: the update
+     *   runs when the user closes the app and opens it again, and the screen says so.
+     *   The note goes away when the restart call itself fails (no restart happened: the next look may try
+     *   again) and at every normal start of the app (onAppStarted).
      * - A rollback directive is taken as always (it applies on the next start), but the store version is
      *   never a reason to restart.
      * - An automated test run never downloads a published update (as in onAppStarted).
@@ -312,28 +320,44 @@ class UpdateService {
 
         // one restart per update
         const { updateId } = fetched;
+        if (!updateId) {
+            // nothing to remember it by, so no restart: it runs when the app is closed and opened again
+            this.logger.warn('OTA updates: no restart for an update without an id; it runs from the next start');
+            return RequiredUpdateResult.OnDevice;
+        }
         try {
-            if (!updateId || (await Preferences.get(Preferences.keys.OTA_REQUIRED_RESTART_ID)) === updateId) {
+            if ((await Preferences.get(Preferences.keys.OTA_REQUIRED_RESTART_ID)) === updateId) {
                 this.logger.warn(
-                    `OTA updates: no second restart for update ${updateId ?? 'without an id'}: the app restarted ` +
-                        'for it before and it did not start; it stays for the next start of the app',
+                    `OTA updates: no second restart for update ${updateId}: the app restarted for it before ` +
+                        'and it did not start; it runs when the app is closed and opened again',
                 );
-                return RequiredUpdateResult.NotAvailable;
+                return RequiredUpdateResult.OnDevice;
             }
             await Preferences.set(Preferences.keys.OTA_REQUIRED_RESTART_ID, updateId);
         } catch (error) {
             // without the note of this restart a second one could follow: the update runs from the next start
             this.logger.warn('OTA updates: no restart, the note of it could not be kept', error);
-            return RequiredUpdateResult.NotAvailable;
+            return RequiredUpdateResult.OnDevice;
         }
 
         try {
             await this.reloadNow();
             return RequiredUpdateResult.Restarting;
         } catch (error) {
-            // the update is on the device: it runs from the next start
+            // No restart happened, so the note of it is not true: without it the next look may try again.
+            // The update is on the device and runs from the next start in any case.
             this.logger.warn('OTA updates: the restart into the needed update failed', error);
-            return RequiredUpdateResult.Failed;
+            await this.forgetRequiredRestart();
+            return RequiredUpdateResult.OnDevice;
+        }
+    };
+
+    /** Takes away the note of the update that the update-needed screen restarted the app for. Never throws. */
+    private forgetRequiredRestart = async (): Promise<void> => {
+        try {
+            await Preferences.del(Preferences.keys.OTA_REQUIRED_RESTART_ID);
+        } catch (error) {
+            this.logger.warn('OTA updates: the note of the restart could not be taken away', error);
         }
     };
 

@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Ažuriranje je pronađeno. Xaman se sada ponovno pokreće.",
     "updateNeededNotAvailable": "Ažuriranje još nije dostupno. Pokušajte ponovno kasnije ili instalirajte najnoviju verziju aplikacije Xaman.",
     "updateNeededCheckFailed": "Xaman nije mogao potražiti ažuriranje. Provjerite internetsku vezu i pokušajte ponovno.",
-    "updateNeededInstallNewest": "Za nastavak instalirajte najnoviju verziju aplikacije Xaman."
+    "updateNeededInstallNewest": "Za nastavak instalirajte najnoviju verziju aplikacije Xaman.",
+    "updateNeededCloseAndOpen": "Ažuriranje je na ovom uređaju. Zatvorite Xaman i ponovno ga otvorite."
   },
   "onboarding": {
     "slideOne_title": "Plaćanja i zahtjevi za plaćanjem na XRPL",

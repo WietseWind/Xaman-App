@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Yangilanish topildi. Xaman hozir qayta ishga tushadi.",
     "updateNeededNotAvailable": "Hozircha yangilanish mavjud emas. Keyinroq qayta urinib ko‘ring yoki Xaman ilovasining eng yangi versiyasini o‘rnating.",
     "updateNeededCheckFailed": "Xaman yangilanishni qidira olmadi. Internet aloqangizni tekshiring va qayta urinib ko‘ring.",
-    "updateNeededInstallNewest": "Davom etish uchun Xaman ilovasining eng yangi versiyasini o‘rnating."
+    "updateNeededInstallNewest": "Davom etish uchun Xaman ilovasining eng yangi versiyasini o‘rnating.",
+    "updateNeededCloseAndOpen": "Yangilanish ushbu qurilmada. Xaman ilovasini yoping va qayta oching."
   },
   "onboarding": {
     "slideOne_title": "To'lovlar va\r\nto'lov talablari\r\nXRP Ledger da",

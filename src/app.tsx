@@ -205,6 +205,17 @@ class Application {
             this.logger.error('showUpdateRequired', error);
             HideLaunchSplash();
             services.UpdateService.onUpdateRequired();
+            // The screen asks for the update, with the state for the server. A bundle whose screen fails at
+            // every start would never get the update that repairs it: ask from here too. It answers on its
+            // own (a new update restarts the app) and nothing of it may reach the alert.
+            try {
+                services.UpdateService.fetchRequiredUpdate({
+                    fileSchemaVersion: exception.fileSchemaVersion,
+                    codeSchemaVersion: exception.codeSchemaVersion,
+                }).catch(() => undefined);
+            } catch {
+                // the alert comes in any case
+            }
             Alert.alert('Update needed', ErrorMessages.storageNewerThanApp, [{ text: 'Quit', onPress: ExitApp }], {
                 cancelable: false,
             });

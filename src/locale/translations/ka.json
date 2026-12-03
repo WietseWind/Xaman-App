@@ -457,7 +457,8 @@
     "updateNeededRestarting": "განახლება მოიძებნა. Xaman ახლა თავიდან გაეშვება.",
     "updateNeededNotAvailable": "განახლება ჯერ არ არის ხელმისაწვდომი. სცადეთ მოგვიანებით ან დააინსტალირეთ Xaman-ის უახლესი ვერსია.",
     "updateNeededCheckFailed": "Xaman-მა განახლება ვერ მოიძია. შეამოწმეთ ინტერნეტკავშირი და კიდევ სცადეთ.",
-    "updateNeededInstallNewest": "გასაგრძელებლად დააინსტალირეთ Xaman-ის უახლესი ვერსია."
+    "updateNeededInstallNewest": "გასაგრძელებლად დააინსტალირეთ Xaman-ის უახლესი ვერსია.",
+    "updateNeededCloseAndOpen": "განახლება ამ მოწყობილობაზეა. დახურეთ Xaman და ხელახლა გახსენით."
   },
   "onboarding": {
     "slideOne_title": "გადახდები და\r\nგადახდის მოთხოვნები\r\nXRP ლეჯერზე",

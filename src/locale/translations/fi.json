@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Päivitys löytyi. Xaman käynnistyy nyt uudelleen.",
     "updateNeededNotAvailable": "Päivitystä ei ole vielä saatavilla. Yritä myöhemmin uudelleen tai asenna Xamanin uusin versio.",
     "updateNeededCheckFailed": "Xaman ei voinut etsiä päivitystä. Tarkista internetyhteytesi ja yritä uudelleen.",
-    "updateNeededInstallNewest": "Jatka asentamalla Xamanin uusin versio."
+    "updateNeededInstallNewest": "Jatka asentamalla Xamanin uusin versio.",
+    "updateNeededCloseAndOpen": "Päivitys on tässä laitteessa. Sulje Xaman ja avaa se uudelleen."
   },
   "onboarding": {
     "slideOne_title": "Maksut ja\r\nmaksupyynnöt\r\nXRP Ledgerissä",

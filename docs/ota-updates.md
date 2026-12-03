@@ -132,7 +132,10 @@ the bundle a device goes back to.
   datastore with all its data.
 - Each of these requests carries two more parameters, `ota-schema-file` and `ota-schema-code` (the schema version
   of the datastore file and the highest one of the bundle). So the server can see devices in this state; the
-  healthy mark alone would hide them. No other request has them.
+  healthy mark alone would hide them. No other request has them. The app sends them; a server that does not read
+  them answers as before.
+- A look that gets no answer in 90 seconds counts as failed, so the button and the look after a return to the app
+  work again.
 - An automated test run (Detox) that gets to this screen does not ask the server, as on a normal start.
 - Without a network, or when there is no update yet, the screen stays and says so.
 - A build without over-the-air updates (a debug build) only tells the user to install the newest version. The same
@@ -158,9 +161,10 @@ takes that update again on this device. Launches of the bundle of the store buil
 - One restart per update. expo-updates reports an update as new each time a fetch ends with one that is newer than
   the bundle that runs, also when it is on the device already. So the device keeps the id of the update it
   restarted for (preferences, it survives the restart) and never restarts for that id again: when the restart does
-  not start the update (its launch failed before, a damaged file), the screen stays, says that there is no update
-  yet, and the update is left for the next start of the app. Without this the same bundle could find the update
-  again and restart without end. This is a second line: expo-updates 0.25.28 does not offer an update again whose
+  not start the update (its launch failed before, a damaged file), the screen stays and says that the update is on
+  the device and that the user must close the app and open it again. Without this the same bundle could find the
+  update again and restart without end. The note is taken away when the restart call itself fails (no restart
+  happened) and at every normal start of the app, so the same update can restart the app at a later time. This is a second line: expo-updates 0.25.28 does not offer an update again whose
   start failed (`CheckForUpdateProcedure`, both platforms), and it turns itself off for a start in which the files
   of the newest update are gone. In the device runs neither case made a loop, also on the build before this note
   was added; a case in which only the note stops the loop was not made on a device (unit test only).
@@ -176,7 +180,8 @@ takes that update again on this device. Launches of the bundle of the store buil
   app has registered a screen, so the name of the update-needed screen is registered (empty) at the first moment of
   every start (`Application.run`).
 - When the screen can not be shown at all, a plain alert stands in for it: it takes the launch image of Android
-  away, marks the launch as healthy, and its one button ends the app. No wipe there either.
+  away, marks the launch as healthy, asks for the update once (with the two schema parameters; a new update
+  restarts the app), and its one button ends the app. No wipe there either.
 - The watchdog can cause the state: an update that raised the schema version and then did not get healthy is
   reverted on that device, and the device then needs another update (the reverted one is refused there). This is
   the reason for rule 2.

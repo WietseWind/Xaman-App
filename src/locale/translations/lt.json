@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Atnaujinimas rastas. „Xaman“ dabar paleidžiama iš naujo.",
     "updateNeededNotAvailable": "Atnaujinimo dar nėra. Bandykite vėliau arba įdiekite naujausią „Xaman“ versiją.",
     "updateNeededCheckFailed": "„Xaman“ nepavyko ieškoti atnaujinimo. Patikrinkite interneto ryšį ir bandykite dar kartą.",
-    "updateNeededInstallNewest": "Norėdami tęsti, įdiekite naujausią „Xaman“ versiją."
+    "updateNeededInstallNewest": "Norėdami tęsti, įdiekite naujausią „Xaman“ versiją.",
+    "updateNeededCloseAndOpen": "Atnaujinimas yra šiame įrenginyje. Uždarykite „Xaman“ ir atidarykite iš naujo."
   },
   "onboarding": {
     "slideOne_title": "Mokėjimai ir\r\nmokėjimo prašymai\r\nXRP knygoje",

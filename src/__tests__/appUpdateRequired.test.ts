@@ -98,7 +98,13 @@ jest.mock('@services', () => {
             normalizeError: (error: any) => String(error?.message ?? error ?? ''),
             logError: jest.fn(),
         },
-        UpdateService: { ...service(), getOtaUpdateId: () => 0, onAppStarted: jest.fn(), onUpdateRequired: jest.fn() },
+        UpdateService: {
+            ...service(),
+            getOtaUpdateId: () => 0,
+            onAppStarted: jest.fn(),
+            onUpdateRequired: jest.fn(),
+            fetchRequiredUpdate: jest.fn(() => Promise.resolve('notAvailable')),
+        },
         StyleService: { ...service(), setTheme: jest.fn(), getCurrentTheme: () => 'light' },
         AuthenticationService: { ...service(), checkLockScreen: jest.fn(() => Promise.resolve()) },
         AppService: { ...service(), on: jest.fn() },
@@ -235,10 +241,40 @@ describe('App start, datastore of a newer version of the app', () => {
         buttons[0].onPress();
         expect(ExitApp).toHaveBeenCalledTimes(1);
 
-        // what the screen does for itself: the launch image of Android goes, the launch is healthy
+        // what the screen does for itself: the launch image of Android goes, the launch is healthy, and the
+        // update is asked for (with the state for the server)
         expect(HideLaunchSplash).toHaveBeenCalledTimes(1);
         expect(mockedServices.UpdateService.onUpdateRequired).toHaveBeenCalledTimes(1);
+        expect(mockedServices.UpdateService.fetchRequiredUpdate).toHaveBeenCalledTimes(1);
+        expect(mockedServices.UpdateService.fetchRequiredUpdate).toHaveBeenCalledWith({
+            fileSchemaVersion: 24,
+            codeSchemaVersion: 23,
+        });
         expect(mockWipe).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['rejects', () => Promise.reject(new Error('no update module'))],
+        ['throws', () => {
+            throw new Error('no update module');
+        }],
+    ])('the look for the update from the stand-in alert %s: the alert shows all the same', async (_name, fail) => {
+        (Navigator.startUpdateRequired as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error('no root')));
+        mockedServices.UpdateService.fetchRequiredUpdate.mockImplementationOnce(fail);
+
+        Application.handleError(new DatastoreNewerThanCodeError(24, 23));
+        await flush();
+
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+        expect(alertSpy.mock.calls[0][0]).toBe('Update needed');
+    });
+
+    it('the screen is shown: the start-up flow itself asks for no update (the screen does)', async () => {
+        Application.handleError(new DatastoreNewerThanCodeError(24, 23));
+        await flush();
+
+        expect(Navigator.startUpdateRequired).toHaveBeenCalledTimes(1);
+        expect(mockedServices.UpdateService.fetchRequiredUpdate).not.toHaveBeenCalled();
     });
 });
 

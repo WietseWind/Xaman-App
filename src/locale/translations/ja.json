@@ -457,7 +457,8 @@
     "updateNeededRestarting": "アップデートが見つかりました。Xaman を再起動します。",
     "updateNeededNotAvailable": "利用できるアップデートはまだありません。後でもう一度お試しいただくか、Xaman の最新バージョンをインストールしてください。",
     "updateNeededCheckFailed": "アップデートを確認できませんでした。インターネット接続を確認して、もう一度お試しください。",
-    "updateNeededInstallNewest": "続行するには、Xaman の最新バージョンをインストールしてください。"
+    "updateNeededInstallNewest": "続行するには、Xaman の最新バージョンをインストールしてください。",
+    "updateNeededCloseAndOpen": "アップデートはこのデバイスにあります。Xaman を閉じて、もう一度開いてください。"
   },
   "onboarding": {
     "slideOne_title": "XRPレジャーでの\r\n支払いと\r\n支払いリクエスト",

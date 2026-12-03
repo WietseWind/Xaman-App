@@ -457,7 +457,8 @@
     "updateNeededRestarting": "اپڊيٽ ملي وئي. Xaman هاڻي ٻيهر شروع ٿئي ٿو.",
     "updateNeededNotAvailable": "اڃا ڪا اپڊيٽ موجود ناهي. بعد ۾ ٻيهر ڪوشش ڪريو، يا Xaman جو تازو ورزن انسٽال ڪريو.",
     "updateNeededCheckFailed": "Xaman اپڊيٽ ڳولي نه سگهيو. پنهنجو انٽرنيٽ ڪنيڪشن چيڪ ڪريو ۽ ٻيهر ڪوشش ڪريو.",
-    "updateNeededInstallNewest": "جاري رکڻ لاءِ Xaman جو تازو ورزن انسٽال ڪريو."
+    "updateNeededInstallNewest": "جاري رکڻ لاءِ Xaman جو تازو ورزن انسٽال ڪريو.",
+    "updateNeededCloseAndOpen": "اپڊيٽ هن ڊوائيس تي آهي. Xaman بند ڪريو ۽ ٻيهر کوليو."
   },
   "onboarding": {
     "slideOne_title": "ادائگي ۽\r\nادائيگي جون درخواستون\r\nايڪس آر پي ليجر تي",

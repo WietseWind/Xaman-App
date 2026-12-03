@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Aggiornamento trovato. Xaman si riavvia ora.",
     "updateNeededNotAvailable": "Non è ancora disponibile alcun aggiornamento. Riprova più tardi oppure installa la versione più recente di Xaman.",
     "updateNeededCheckFailed": "Xaman non ha potuto cercare l’aggiornamento. Controlla la connessione a Internet e riprova.",
-    "updateNeededInstallNewest": "Installa la versione più recente di Xaman per continuare."
+    "updateNeededInstallNewest": "Installa la versione più recente di Xaman per continuare.",
+    "updateNeededCloseAndOpen": "L’aggiornamento è su questo dispositivo. Chiudi Xaman e riaprilo."
   },
   "onboarding": {
     "slideOne_title": "Pagamenti e richieste di pagamento sul registro XRP",

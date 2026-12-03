@@ -457,7 +457,8 @@
     "updateNeededRestarting": "A frissítés megvan. A Xaman most újraindul.",
     "updateNeededNotAvailable": "Még nincs elérhető frissítés. Próbálja újra később, vagy telepítse a Xaman legújabb verzióját.",
     "updateNeededCheckFailed": "A Xaman nem tudta megkeresni a frissítést. Ellenőrizze az internetkapcsolatot, és próbálja újra.",
-    "updateNeededInstallNewest": "A folytatáshoz telepítse a Xaman legújabb verzióját."
+    "updateNeededInstallNewest": "A folytatáshoz telepítse a Xaman legújabb verzióját.",
+    "updateNeededCloseAndOpen": "A frissítés ezen az eszközön van. Zárja be a Xamant, majd nyissa meg újra."
   },
   "onboarding": {
     "slideOne_title": "Fizetések és\r\nfizetési kérések\r\na főkönyvön",

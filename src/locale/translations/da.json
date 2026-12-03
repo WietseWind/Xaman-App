@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Opdatering fundet. Xaman genstarter nu.",
     "updateNeededNotAvailable": "Der er endnu ingen opdatering tilgængelig. Prøv igen senere, eller installer den nyeste version af Xaman.",
     "updateNeededCheckFailed": "Xaman kunne ikke søge efter opdateringen. Tjek din internetforbindelse, og prøv igen.",
-    "updateNeededInstallNewest": "Installer den nyeste version af Xaman for at fortsætte."
+    "updateNeededInstallNewest": "Installer den nyeste version af Xaman for at fortsætte.",
+    "updateNeededCloseAndOpen": "Opdateringen er på denne enhed. Luk Xaman, og åbn den igen."
   },
   "onboarding": {
     "slideOne_title": "Betalinger og \r\nbetalingsanmodninger \r\npå XRP-ledger",

@@ -457,7 +457,8 @@
     "updateNeededRestarting": "અપડેટ મળ્યું. Xaman હવે ફરી શરૂ થાય છે.",
     "updateNeededNotAvailable": "હજી સુધી કોઈ અપડેટ ઉપલબ્ધ નથી. પછીથી ફરી પ્રયત્ન કરો, અથવા Xaman નું નવીનતમ સંસ્કરણ ઇન્સ્ટોલ કરો.",
     "updateNeededCheckFailed": "Xaman અપડેટ શોધી શક્યું નથી. તમારું ઇન્ટરનેટ કનેક્શન તપાસો અને ફરીથી પ્રયત્ન કરો.",
-    "updateNeededInstallNewest": "ચાલુ રાખવા માટે Xaman નું નવીનતમ સંસ્કરણ ઇન્સ્ટોલ કરો."
+    "updateNeededInstallNewest": "ચાલુ રાખવા માટે Xaman નું નવીનતમ સંસ્કરણ ઇન્સ્ટોલ કરો.",
+    "updateNeededCloseAndOpen": "અપડેટ આ ઉપકરણ પર છે. Xaman બંધ કરો અને ફરીથી ખોલો."
   },
   "onboarding": {
     "slideOne_title": "ચુકવણીઓ અને\r\nચુકવણી વિનંતીઓ\r\nXRP લેજર પર",

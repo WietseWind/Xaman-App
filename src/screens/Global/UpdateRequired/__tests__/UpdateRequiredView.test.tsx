@@ -20,6 +20,7 @@ jest.mock('@services/UpdateService', () => ({
         NotAvailable: 'notAvailable',
         Failed: 'failed',
         Disabled: 'disabled',
+        OnDevice: 'onDevice',
     },
 }));
 jest.mock('@services/StyleService', () => ({
@@ -196,6 +197,82 @@ it('a build without over-the-air updates: asks for the newest version, no button
 
     expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededInstallNewest');
     expect(buttonsOf(tree)).toHaveLength(0);
+});
+
+it('the update is on the device but did not start: says to close and open the app, and keeps the button', async () => {
+    fetchRequiredUpdate.mockResolvedValueOnce('onDevice');
+    const tree = await mount();
+
+    expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededCloseAndOpen');
+    expect(buttonsOf(tree)).toHaveLength(1);
+    expect(buttonsOf(tree)[0].props).toMatchObject({ isLoading: false, isDisabled: false });
+});
+
+it('a look that throws leaves the screen usable', async () => {
+    fetchRequiredUpdate.mockRejectedValueOnce(new Error('never expected'));
+    const tree = await mount();
+
+    expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededCheckFailed');
+    expect(buttonsOf(tree)[0].props).toMatchObject({ isLoading: false, isDisabled: false });
+
+    fetchRequiredUpdate.mockResolvedValueOnce('notAvailable');
+    await act(async () => {
+        buttonsOf(tree)[0].props.onPress();
+    });
+    expect(fetchRequiredUpdate).toHaveBeenCalledTimes(2);
+    expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededNotAvailable');
+});
+
+it('a look that never answers ends after its time limit: the button and the foreground look work again', async () => {
+    jest.useFakeTimers();
+    try {
+        fetchRequiredUpdate.mockImplementationOnce(
+            () =>
+                new Promise(() => {
+                    // never settles
+                }),
+        );
+        const tree = await mount();
+        expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededChecking');
+        expect(buttonsOf(tree)[0].props).toMatchObject({ isLoading: true, isDisabled: true });
+
+        // just before the limit: still looking
+        await act(async () => {
+            jest.advanceTimersByTime(89 * 1000);
+        });
+        expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededChecking');
+
+        await act(async () => {
+            jest.advanceTimersByTime(2 * 1000);
+        });
+        expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededCheckFailed');
+        expect(buttonsOf(tree)[0].props).toMatchObject({ isLoading: false, isDisabled: false });
+
+        // "Try again" starts a new look
+        fetchRequiredUpdate.mockResolvedValueOnce('notAvailable');
+        await act(async () => {
+            buttonsOf(tree)[0].props.onPress();
+        });
+        expect(fetchRequiredUpdate).toHaveBeenCalledTimes(2);
+        expect(textOf(tree, 'update-required-status')).toBe('global.updateNeededNotAvailable');
+
+        // and so does the return from the background
+        fetchRequiredUpdate.mockResolvedValueOnce('notAvailable');
+        await act(async () => appState.change!('background'));
+        await act(async () => appState.change!('active'));
+        expect(fetchRequiredUpdate).toHaveBeenCalledTimes(3);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+it.each(['restarting', 'disabled'])('no new look after the background when the state is "%s"', async (state) => {
+    fetchRequiredUpdate.mockResolvedValueOnce(state);
+    await mount();
+
+    await act(async () => appState.change!('background'));
+    await act(async () => appState.change!('active'));
+    expect(fetchRequiredUpdate).toHaveBeenCalledTimes(1);
 });
 
 it('shows the version of the app and the two schema versions, for support', async () => {

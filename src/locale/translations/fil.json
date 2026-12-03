@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Nahanap ang update. Magre-restart na ang Xaman.",
     "updateNeededNotAvailable": "Wala pang available na update. Subukang muli mamaya, o i-install ang pinakabagong bersyon ng Xaman.",
     "updateNeededCheckFailed": "Hindi mahanap ng Xaman ang update. Suriin ang iyong koneksyon sa internet at subukang muli.",
-    "updateNeededInstallNewest": "I-install ang pinakabagong bersyon ng Xaman para magpatuloy."
+    "updateNeededInstallNewest": "I-install ang pinakabagong bersyon ng Xaman para magpatuloy.",
+    "updateNeededCloseAndOpen": "Nasa device na ito ang update. Isara ang Xaman at buksan itong muli."
   },
   "onboarding": {
     "slideOne_title": "Mga Pagbabayad at\r\nmga kahilingan sa pagbabayad\r\nsa XRP Ledger",

@@ -457,7 +457,8 @@
     "updateNeededRestarting": "Update found. Xaman restarts now.",
     "updateNeededNotAvailable": "No update is available yet. Try again later, or install the newest version of Xaman.",
     "updateNeededCheckFailed": "Xaman could not look for the update. Check your internet connection and try again.",
-    "updateNeededInstallNewest": "Install the newest version of Xaman to continue."
+    "updateNeededInstallNewest": "Install the newest version of Xaman to continue.",
+    "updateNeededCloseAndOpen": "The update is on this device. Close Xaman and open it again."
   },
   "onboarding": {
     "slideOne_title": "Payments and\r\npayment requests\r\non the ledger",
