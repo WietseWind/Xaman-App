@@ -11,7 +11,6 @@
 
 #import <React/RCTBridge.h>
 
-#import "../Xaman/AppDelegate.h"
 #import "../Xaman/SceneDelegate.h"
 #import "../Xaman/Libs/Utils/DeviceUtils.h"
 #import "../Xaman/Libs/Utils/ScreenFacts/ScreenFactsChangeGate.h"
@@ -813,16 +812,36 @@ static NSDictionary *Hinge(double degrees) {
   XCTAssertEqualObjects([[ScreenFactsModule new] supportedEvents], @[ @"ScreenFactsChanged" ]);
 }
 
+// The bridge of the app: that of the React root view of the screen it shows. By the name of its getter: the test
+// bundle has its own copy of the React classes, so a class of React here is not the class of the object in the app.
+static RCTBridge *HostBridge(UIView *view) {
+  if ([view respondsToSelector:@selector(bridge)]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    id bridge = [view performSelector:@selector(bridge)];
+#pragma clang diagnostic pop
+    if (bridge != nil && [bridge respondsToSelector:@selector(moduleIsInitialized:)]) {
+      return bridge;
+    }
+  }
+  for (UIView *subview in view.subviews) {
+    RCTBridge *bridge = HostBridge(subview);
+    if (bridge != nil) {
+      return bridge;
+    }
+  }
+  return nil;
+}
+
 // The host app of the tests is the real app, started as on a phone. Nothing in it asks for the module: the bridge
 // has no instance of it, the window has no view of it, and nothing is stored.
 - (void)testTheRunningAppHasNoModuleInstance {
-  AppDelegate *delegate = (AppDelegate *)UIApplication.sharedApplication.delegate;
-  // the app is past its start: React Native runs (the tests begin while the app still starts)
+  // the app is past its start: React Native runs and shows a screen (the tests begin while the app still starts)
   XCTestExpectation *loaded = [self expectationWithDescription:@"JS runs"];
   __block int tries = 0;
   __block __weak void (^weakPoll)(void);
   void (^poll)(void) = ^{
-    RCTBridge *now = delegate.bridge;
+    RCTBridge *now = HostBridge([ScreenFactsSnapshot appWindow]);
     if ((now != nil && !now.isLoading) || ++tries > 600) {
       [loaded fulfill];
       return;
@@ -832,12 +851,15 @@ static NSDictionary *Hinge(double degrees) {
   weakPoll = poll;
   poll();
   [self waitForExpectations:@[ loaded ] timeout:330.0];
-  RCTBridge *bridge = delegate.bridge;
-  XCTAssertNotNil(bridge);
-  XCTAssertFalse(bridge.isLoading);
-  // the first screen of the app comes after the bundle
+  // the first screen of the app is complete a moment after its view is there
   [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:10.0]];
-  NSLog(@"ScreenFactsTest host app: bundle %@, bridge valid %d", bridge.bundleURL, bridge.isValid);
+  RCTBridge *bridge = HostBridge([ScreenFactsSnapshot appWindow]);
+  XCTAssertNotNil(bridge);
+  XCTAssertTrue(bridge.isValid);
+  XCTAssertFalse(bridge.isLoading);
+  UIViewController *root = [ScreenFactsSnapshot appWindow].rootViewController;
+  XCTAssertTrue([NSStringFromClass([root class]) hasPrefix:@"RNN"], @"the app shows a screen of its own: %@", [root class]);
+  NSLog(@"ScreenFactsTest host app: bundle %@, root %@", bridge.bundleURL, [root class]);
 
   XCTAssertTrue([bridge moduleIsInitialized:[DeviceUtilsModule class]], @"a module that the app uses has an instance");
   XCTAssertFalse([bridge moduleIsInitialized:[ScreenFactsModule class]]);
