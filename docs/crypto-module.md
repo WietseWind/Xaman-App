@@ -194,7 +194,8 @@ would give other keys than the library and the ledger. So the rule is a rule for
   classic private key: a quantum computer can calculate that key from a public key that is in the ledger.
 
 The engine also refuses every set with `n − m` not above `m`: such a set is always broken (the secret oil space is
-found from the public key), and no real set has it.
+found from the public key), and no real set has it. This is a necessary rule, not a sufficient one: JS chooses
+the set, and a set with `n − m` only a little above `m` is weak too.
 
 ### The three functions
 
@@ -248,10 +249,14 @@ key to and from a hex or base64 string (about 93,000 characters for the compress
 The secret seed goes from JS to the native code as the private key of every other signature function does. In
 the native code the secret-dependent work (the secret matrix, the vinegar values, the solution of the linear
 system) is done by the constant-time functions of the library. Before a call returns, the heap buffers with
-secret values are set to zero, and so is the stack that the call used (48 KB below the API function: the
-functions of the library and of SHAKE keep secret values in their frames); the Swift and Java code set their
-copy of the seed bytes to zero. Not covered: the text of the seed in JS and in the bridge (a string cannot be
-set to zero), and copies that the hex / base64 decoder of the module makes. The public key, the expander of the
+secret values are set to zero, and so is the stack that the call used: each API function with a secret is a
+thin wrapper around a function that is never inlined, and it sets 48 KB of stack below itself to zero after
+that function returns (the functions of the library and of SHAKE keep secret values in their frames). The Swift
+and Java code set their decoded copy of a secret to zero: the seed of `uovPublicKey` / `uovSign`, and the input
+and the output bytes of `xof` (the master secret and the new seed of `uovSecretSeed` go through `xof`), also
+when the value is refused (a wrong length, a character that is not hex). Not covered: the text of a secret and
+of a result in JS and in the bridge (a string cannot be set to zero), the buffer inside the base64 decoder of
+the system, and the string that the module makes for a result. The public key, the expander of the
 public key and a verification have no secret value. The retry after a linear system without a solution depends
 on the vinegar values (rejection sampling, as in the library). Constant time is a property of the source code
 of the library; the compiled code was not measured.
@@ -261,7 +266,14 @@ of the library; the compiled code was not measured.
 1. Read `getCapabilities()`: `uov` must be there (a native build before this engine does not have it; the
    functions then reject with `NOT_SUPPORTED`), and the parameters must be inside `limits`.
 2. Run known answers of the final specification on the device: `uovPublicKey` of a known seed must give the known
-   public key, and `uovVerify` must accept a known signature. A device that fails does not get the key type.
+   public key, and `uovVerify` must accept a known signature. Then `uovSign` with that seed, and `uovVerify` of
+   the result (a signature has a random salt, so its bytes cannot be compared with a known answer through the
+   module). A device that fails does not get the key type.
+3. Keep the rule "one seed, one parameter set": make the seed with the rule of the specification for its set,
+   or with `uovSecretSeed`, and never give one seed to two parameter sets. A set that is not the set of the
+   specification gets its own seed.
+4. Choose the parameter set with care: the engine refuses only sets with `n − m` not above `m`. That rule is
+   necessary, not sufficient: a set with `n − m` only a little above `m`, or with small sizes, is weak too.
 
 ## Errors
 
@@ -453,7 +465,9 @@ through the Android Gradle plugin, NDK 28, for the 4 ABIs of the app; the CMake 
 `ios/` folder), the JVM unit tests need the same code as a library for the build machine
 (`scripts/crypto-vectors/build-uov-host-library.sh`, made by the Gradle task `buildUovHostLibrary` before every
 unit test task of the app module: it needs a C compiler and the JNI headers of the JDK, and it puts its folder in
-front of `java.library.path` of the tests), and the library must be linked for 16 KB pages (it is: the default of
+front of `java.library.path` of the tests; on a machine without them the UOV tests skip with the line "UOV HOST
+LIBRARY MISSING" and all other unit tests run, and with `XAMAN_UOV_HOST_REQUIRED=1`, which the CI workflow sets,
+they fail), and the library must be linked for 16 KB pages (it is: the default of
 NDK 28, and the option is stated in the CMake file). The JVM tests run the host library, not the libraries of the
 APK: those are run by a Release app on an emulator (the pull request of this engine has the runs).
 

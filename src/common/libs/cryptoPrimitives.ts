@@ -245,11 +245,31 @@ export const uovSizes = (params: UovParams): { publicKeyBytes: number; signature
     };
 };
 
+const UOV_HASHES: UovParams['hash'][] = ['shake128', 'shake256'];
+const UOV_EXPANDERS: UovParams['expander'][] = ['aes128ctr', 'aes128ctr-4r'];
+const UOV_KEY_FORMS: UovParams['keyForm'][] = ['classic', 'compressed'];
+
 /**
  * The parameter set as one text, with every value in a fixed order: the input of `uovSecretSeed`.
+ * Two different parameter sets never give the same text: the numbers must be whole numbers of 0 or more (no
+ * text, no fraction), and `hash`, `expander`, `keyForm` must be one of the known values. Every other input
+ * throws INVALID_INPUT.
  */
-export const uovCanonicalParams = (params: UovParams): string =>
-    [
+export const uovCanonicalParams = (params: UovParams): string => {
+    const numbers = ['field', 'n', 'm', 'saltBytes', 'secretSeedBytes', 'publicSeedBytes'] as const;
+    const valid =
+        params !== null &&
+        typeof params === 'object' &&
+        numbers.every((name) => Number.isSafeInteger(params[name]) && params[name] >= 0) &&
+        UOV_HASHES.includes(params.hash) &&
+        UOV_EXPANDERS.includes(params.expander) &&
+        UOV_KEY_FORMS.includes(params.keyForm);
+    if (!valid) {
+        throw new CryptoPrimitiveError('INVALID_INPUT', 'uovCanonicalParams', 'params: not a complete parameter set', {
+            operation: 'uovCanonicalParams',
+        });
+    }
+    return [
         `field=${params.field}`,
         `n=${params.n}`,
         `m=${params.m}`,
@@ -260,6 +280,7 @@ export const uovCanonicalParams = (params: UovParams): string =>
         `publicSeedBytes=${params.publicSeedBytes}`,
         `keyForm=${params.keyForm}`,
     ].join(';');
+};
 
 // the first bytes of the hash input of `uovSecretSeed`; a change of the rule gets a new value
 const UOV_SEED_DOMAIN = 'Xaman UOV secret seed v1';
@@ -441,14 +462,13 @@ const CryptoPrimitives = {
     uovSecretSeed: async (params: { params: UovParams; master: string }): Promise<string> => {
         const values = params?.params;
         const master = params?.master;
-        const complete =
-            values !== null &&
-            typeof values === 'object' &&
-            ['field', 'n', 'm', 'saltBytes', 'secretSeedBytes', 'publicSeedBytes'].every((name) =>
-                Number.isInteger((values as any)[name]),
-            ) &&
-            ['hash', 'expander', 'keyForm'].every((name) => typeof (values as any)[name] === 'string');
-        if (!complete || typeof master !== 'string' || !/^([0-9a-fA-F]{2}){16,}$/.test(master)) {
+        let canonical: string | undefined;
+        try {
+            canonical = uovCanonicalParams(values as UovParams);
+        } catch {
+            canonical = undefined;
+        }
+        if (canonical === undefined || typeof master !== 'string' || !/^([0-9a-fA-F]{2}){16,}$/.test(master)) {
             throw new CryptoPrimitiveError(
                 'INVALID_INPUT',
                 'uovSecretSeed',
@@ -457,7 +477,7 @@ const CryptoPrimitives = {
             );
         }
         const set = values as UovParams;
-        const text = `${UOV_SEED_DOMAIN}\u0000${uovCanonicalParams(set)}\u0000`;
+        const text = `${UOV_SEED_DOMAIN}\u0000${canonical}\u0000`;
         const prefix = Array.from(text, (char) => char.charCodeAt(0).toString(16).padStart(2, '0')).join('');
         return call('xof', { hash: 'shake256', data: prefix + master.toLowerCase(), length: set.secretSeedBytes });
     },
@@ -475,6 +495,7 @@ const CryptoPrimitives = {
      * system (JS cannot give one) and verifies the signature with the public key before it returns it.
      * publicKey is optional: with it the native code does not calculate the public key again (that is most of
      * the time of a signature); a key that does not belong to the seed rejects with INVALID_KEY.
+     * One seed, one parameter set: never give the same `secretSeed` with two parameter sets (see `uovSecretSeed`).
      */
     uovSign: (
         params: WithEncoding & { params: UovParams; secretSeed: string; message: string; publicKey?: string },

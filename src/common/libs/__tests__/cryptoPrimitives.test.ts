@@ -303,6 +303,22 @@ describe('CryptoPrimitives', () => {
             expect(error.message).not.toContain(master);
         }
         expect(xof).not.toHaveBeenCalled();
+        // the text of a parameter set takes known values only, so two sets never give one text
+        for (const bad of [
+            { ...ledgerSet, hash: 'shake256;expander=aes128ctr' },
+            { ...ledgerSet, expander: 'aes256ctr' },
+            { ...ledgerSet, keyForm: 'compressed;x=1' },
+            { ...ledgerSet, n: 119.5 },
+            { ...ledgerSet, n: -119 },
+            { ...ledgerSet, m: Number.MAX_SAFE_INTEGER + 2 },
+            { ...ledgerSet, saltBytes: '16' },
+            null,
+        ]) {
+            expect(() => uovCanonicalParams(bad as any)).toThrow(CryptoPrimitiveError);
+            // eslint-disable-next-line no-await-in-loop
+            expect((await rejection(CryptoPrimitives.uovSecretSeed({ params: bad as any, master }))).code).toBe('INVALID_INPUT');
+        }
+        expect(xof).not.toHaveBeenCalled();
     });
 
     it('gives the parameter set of a UOV call to the native module as it is', async () => {

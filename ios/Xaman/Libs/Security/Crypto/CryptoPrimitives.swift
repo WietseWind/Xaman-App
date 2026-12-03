@@ -374,6 +374,44 @@ final class CryptoPrimitives: NSObject {
       return value
     }
 
+    /// A secret value (a seed, the input of xof). As `bytes`, but the decoded bytes are set to zero before a
+    /// refusal (a wrong length, a character that is not hex), and the hex decoder writes into the result with
+    /// no second buffer. The caller sets the result to zero after use. (The text of the value is a string of
+    /// JS and of the bridge: it cannot be set to zero.)
+    func secretBytes(_ name: String, _ min: Int, _ max: Int) throws -> Data {
+      var value = try decodeSecret(name, try text(name))
+      guard value.count >= min, value.count <= max else {
+        value.resetBytes(in: 0..<value.count)
+        throw Failure(invalidInput, min == max ? "\(name): \(min) bytes are required" : "\(name): \(min) to \(max) bytes")
+      }
+      return value
+    }
+
+    private func decodeSecret(_ name: String, _ value: String) throws -> Data {
+      if base64 {
+        return try decode(name, value)
+      }
+      let chars = Array(value.utf8)
+      guard chars.count % 2 == 0 else {
+        throw Failure(invalidInput, "\(name): not hex")
+      }
+      var out = Data(count: chars.count / 2)
+      let valid: Bool = out.withUnsafeMutableBytes { buffer in
+        for index in 0..<buffer.count {
+          guard let high = CryptoPrimitives.nibble(chars[2 * index]), let low = CryptoPrimitives.nibble(chars[2 * index + 1]) else {
+            return false
+          }
+          buffer[index] = (high << 4) | low
+        }
+        return true
+      }
+      guard valid else {
+        out.resetBytes(in: 0..<out.count)
+        throw Failure(invalidInput, "\(name): not hex")
+      }
+      return out
+    }
+
     func optionalBytes(_ name: String, _ max: Int) throws -> Data {
       return has(name) ? try bytes(name, 0, max) : Data()
     }
@@ -1173,17 +1211,24 @@ enum PostQuantum {
 /* SHAKE and UOV (Uov.c) ==================================================================== */
 
 extension CryptoPrimitives {
-  /// SHAKE128 / SHAKE256 with an output length.
+  /// SHAKE128 / SHAKE256 with an output length. The input and the output can be secrets (a seed rule of JS):
+  /// the decoded input and the output bytes are set to zero before the function returns.
   fileprivate static func xof(_ input: Input) throws -> Any {
     let bits: UInt32 = try input.choice("hash", nil, ["shake128", "shake256"]) == "shake128" ? 128 : 256
-    let data = try input.bytes("data")
     let length = try input.integer("length", 1, xofMaxOutputBytes)
-    var output = [UInt8](repeating: 0, count: length)
+    var data = try input.secretBytes("data", 0, maxDataBytes)
+    var output = Data(count: length)
+    defer {
+      data.resetBytes(in: 0..<data.count)
+      output.resetBytes(in: 0..<output.count)
+    }
     let status = data.withUnsafeBytes { bytes in
-      XamanXof(bits, bytes.bindMemory(to: UInt8.self).baseAddress, data.count, &output, length)
+      output.withUnsafeMutableBytes { out in
+        XamanXof(bits, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, out.bindMemory(to: UInt8.self).baseAddress, length)
+      }
     }
     try uovCheck(status, "xof")
-    return input.out(Data(output))
+    return input.out(output)
   }
 
   /// The parameter set of a UOV call: the object `params` of the JS call. Every value is required; a value
@@ -1237,7 +1282,7 @@ extension CryptoPrimitives {
     let (checked, sizes) = try uovParameters(input)
     var params = checked
     let seedLength = Int(params.secretSeedBytes)
-    var seed = try input.bytes("secretSeed", seedLength, seedLength)
+    var seed = try input.secretBytes("secretSeed", seedLength, seedLength)
     defer { seed.resetBytes(in: 0..<seed.count) }
     var publicKey = [UInt8](repeating: 0, count: sizes.publicKeyBytes)
     let status = seed.withUnsafeBytes { seedBytes in
@@ -1253,7 +1298,7 @@ extension CryptoPrimitives {
     let (checked, sizes) = try uovParameters(input)
     var params = checked
     let seedLength = Int(params.secretSeedBytes)
-    var seed = try input.bytes("secretSeed", seedLength, seedLength)
+    var seed = try input.secretBytes("secretSeed", seedLength, seedLength)
     defer { seed.resetBytes(in: 0..<seed.count) }
     let message = try input.bytes("message")
     let publicKey = input.has("publicKey") ? try input.bytes("publicKey", sizes.publicKeyBytes, sizes.publicKeyBytes) : Data()

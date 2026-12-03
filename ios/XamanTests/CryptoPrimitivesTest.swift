@@ -731,7 +731,8 @@ class CryptoPrimitivesTest: XCTestCase {
   /// scripts/crypto-vectors/vectors-uov.json: the known answers of the pqov library (README.md there), the SHAKE
   /// values and the refusals. One line per case goes to ios/build/crypto-outcomes/uov-ios.txt (or
   /// $XAMAN_UOV_OUTCOMES) for compare-outcomes.js. $XAMAN_UOV_KAT_LIMIT: at most that number of cases of a group
-  /// (with xcodebuild: TEST_RUNNER_XAMAN_UOV_KAT_LIMIT).
+  /// (with xcodebuild: TEST_RUNNER_XAMAN_UOV_KAT_LIMIT); below 100 it is a reduced run, which needs
+  /// XAMAN_UOV_KAT_REDUCED_OK=1.
   func testUovKnownAnswerVectors() throws {
     var outcomes: [String: String] = [:]
     var problems: [String] = []
@@ -740,8 +741,15 @@ class CryptoPrimitivesTest: XCTestCase {
 
     let environment = ProcessInfo.processInfo.environment
     let limit = Int(environment["XAMAN_UOV_KAT_LIMIT"] ?? "") ?? Int.max
-    // a limit makes the run shorter, never empty: 5 cases of each group or more
+    // a limit makes the run shorter, never empty (5 cases of each group or more), and a run with a limit below
+    // the 100 cases of a set is a REDUCED RUN: it fails unless XAMAN_UOV_KAT_REDUCED_OK=1 allows it
     XCTAssertGreaterThanOrEqual(limit, 5, "XAMAN_UOV_KAT_LIMIT is below 5")
+    let reduced = limit < 100
+    if reduced {
+      print("UOV-VECTORS ios: REDUCED RUN, XAMAN_UOV_KAT_LIMIT=\(limit) (not all known answers)")
+      XCTAssertEqual(environment["XAMAN_UOV_KAT_REDUCED_OK"], "1",
+                     "REDUCED RUN of the UOV known answers (XAMAN_UOV_KAT_LIMIT=\(limit)): set XAMAN_UOV_KAT_REDUCED_OK=1 to allow it")
+    }
     let url = CryptoPrimitivesTest.repoRoot.appendingPathComponent("scripts/crypto-vectors/vectors-uov.json")
     let file = try JSONSerialization.jsonObject(with: try Data(contentsOf: url)) as! [String: Any]
     var groups = 0
@@ -816,7 +824,7 @@ class CryptoPrimitivesTest: XCTestCase {
     let lines = outcomes.keys.sorted().map { "\($0)\t\(outcomes[$0]!)\n" }.joined()
     try lines.write(to: out, atomically: true, encoding: .utf8)
     print("UOV-VECTORS ios: \(generic) SHAKE and refusal cases, \(groups) groups with \(cases) known-answer cases"
-      + (limit == Int.max ? "" : " (XAMAN_UOV_KAT_LIMIT \(limit))") + ", \(problems.count) problems")
+      + (reduced ? " (REDUCED RUN, XAMAN_UOV_KAT_LIMIT \(limit))" : "") + ", \(problems.count) problems")
     XCTAssertGreaterThanOrEqual(cases, 150, "too few known-answer cases")
     XCTAssertEqual(problems.count, 0, problems.prefix(20).joined(separator: "\n"))
     // the 4 parameter sets of the library, the 6 build options and the 14 other sizes

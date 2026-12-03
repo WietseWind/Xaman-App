@@ -401,6 +401,22 @@ public final class CryptoPrimitives {
             return value;
         }
 
+        /**
+         * A secret value (a seed, the input of xof). As bytes(), but the decoded bytes are set to zero before a
+         * refusal. The caller sets the result to zero after use. (The text of the value is a string of JS and of
+         * the bridge: it cannot be set to zero.)
+         */
+        byte[] secretBytes(String name, int min, int max) throws Failure {
+            byte[] value = decode(name, text(name));
+            if (value.length < min || value.length > max) {
+                Arrays.fill(value, (byte) 0);
+                throw new Failure(INVALID_INPUT, min == max
+                        ? name + ": " + min + " bytes are required"
+                        : name + ": " + min + " to " + max + " bytes");
+            }
+            return value;
+        }
+
         byte[] optionalBytes(String name, int max) throws Failure {
             return has(name) ? bytes(name, 0, max) : new byte[0];
         }
@@ -426,6 +442,8 @@ public final class CryptoPrimitives {
                 int high = nibble(value.charAt(i));
                 int low = nibble(value.charAt(i + 1));
                 if (high < 0 || low < 0) {
+                    // the bytes that are decoded so far can be a part of a secret
+                    Arrays.fill(out, (byte) 0);
                     throw new Failure(INVALID_INPUT, name + ": not hex");
                 }
                 out[i >> 1] = (byte) ((high << 4) | low);
@@ -954,14 +972,26 @@ public final class CryptoPrimitives {
 
     /* SHAKE and UOV (the native engine, Uov.java) ==================================================== */
 
-    /** SHAKE128 / SHAKE256 with an output length. */
+    /**
+     * SHAKE128 / SHAKE256 with an output length. The input and the output can be secrets (a seed rule of JS): the
+     * decoded input and the output bytes are set to zero before the method returns.
+     */
     private static Object xof(Input in) throws Failure {
         int bits = "shake128".equals(in.choice("hash", null, "shake128", "shake256")) ? 128 : 256;
-        byte[] data = in.bytes("data");
-        byte[] out = new byte[in.integer("length", 1, XOF_MAX_OUTPUT_BYTES)];
-        Uov.load();
-        uovCheck(Uov.nativeXof(bits, data, out), "xof");
-        return in.out(out);
+        int length = in.integer("length", 1, XOF_MAX_OUTPUT_BYTES);
+        byte[] data = in.secretBytes("data", 0, MAX_DATA_BYTES);
+        byte[] out = null;
+        try {
+            out = new byte[length];
+            Uov.load();
+            uovCheck(Uov.nativeXof(bits, data, out), "xof");
+            return in.out(out);
+        } finally {
+            Arrays.fill(data, (byte) 0);
+            if (out != null) {
+                Arrays.fill(out, (byte) 0);
+            }
+        }
     }
 
     /** The parameter set of a UOV call and its sizes. */
@@ -1024,14 +1054,15 @@ public final class CryptoPrimitives {
 
     private static Object uovPublicKey(Input in) throws Failure {
         UovParameters parameters = uovParameters(in);
-        byte[] seed = in.bytes("secretSeed", parameters.values[6], parameters.values[6]);
-        byte[] publicKey = new byte[parameters.publicKeyBytes];
+        byte[] seed = in.secretBytes("secretSeed", parameters.values[6], parameters.values[6]);
         try {
+            // inside the try: this array can be megabytes, and a failure to get it must not leave the seed
+            byte[] publicKey = new byte[parameters.publicKeyBytes];
             uovCheck(Uov.nativePublicKey(parameters.values, seed, publicKey), "uovPublicKey");
+            return in.out(publicKey);
         } finally {
             Arrays.fill(seed, (byte) 0);
         }
-        return in.out(publicKey);
     }
 
     /**
@@ -1040,7 +1071,7 @@ public final class CryptoPrimitives {
      */
     private static Object uovSign(Input in) throws Failure {
         UovParameters parameters = uovParameters(in);
-        byte[] seed = in.bytes("secretSeed", parameters.values[6], parameters.values[6]);
+        byte[] seed = in.secretBytes("secretSeed", parameters.values[6], parameters.values[6]);
         try {
             byte[] message = in.bytes("message");
             byte[] publicKey = in.has("publicKey") ? in.bytes("publicKey", parameters.publicKeyBytes, parameters.publicKeyBytes) : null;

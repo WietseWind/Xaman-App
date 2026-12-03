@@ -191,11 +191,15 @@ static void uov_wipe(void *pointer, size_t length) {
 
 // Sets the stack below the caller to zero: the functions of the library (and Keccak) keep secret values in
 // their frames (the shifted copy of O, the vinegar values, the linear system, the hash state with the seed).
-// Called at the end of every API function that worked with a secret, at the depth where those frames were.
+// Each API function that works with a secret is a thin wrapper: it calls its entry function (uov_..._entry), which is never
+// inlined (UOV_NOINLINE), and then this function. So every frame with a secret, also of a function that the
+// compiler inlined into the entry function, is below the wrapper and inside the range that is set to zero.
 #if defined(__clang__) || defined(__GNUC__)
-__attribute__((noinline))
+#define UOV_NOINLINE __attribute__((noinline))
+#else
+#error "the UOV engine needs a compiler with the noinline attribute (clang or gcc)"
 #endif
-static void uov_scrub_stack(void) {
+UOV_NOINLINE static void uov_scrub_stack(void) {
   volatile uint8_t pad[UOV_STACK_SCRUB_BYTES];
   for (size_t i = 0; i < sizeof(pad); i++) {
     pad[i] = 0;
@@ -724,9 +728,9 @@ int XamanUovCheck(const XamanUovParams *params, XamanUovSizes *sizes) {
   return XAMAN_UOV_OK;
 }
 
-int XamanUovPublicKey(const XamanUovParams *params,
-                      const uint8_t *secretSeed, size_t secretSeedLength,
-                      uint8_t *publicKey, size_t publicKeyLength) {
+UOV_NOINLINE static int uov_public_key_entry(const XamanUovParams *params,
+                                            const uint8_t *secretSeed, size_t secretSeedLength,
+                                            uint8_t *publicKey, size_t publicKeyLength) {
   uov_ctx c;
   int status = uov_setup(params, &c);
   if (status != XAMAN_UOV_OK) {
@@ -762,16 +766,23 @@ int XamanUovPublicKey(const XamanUovParams *params,
     free(expanded);
   }
   uov_wipe(publicSeed, sizeof(publicSeed));
+  return status;
+}
+
+int XamanUovPublicKey(const XamanUovParams *params,
+                      const uint8_t *secretSeed, size_t secretSeedLength,
+                      uint8_t *publicKey, size_t publicKeyLength) {
+  const int status = uov_public_key_entry(params, secretSeed, secretSeedLength, publicKey, publicKeyLength);
   uov_scrub_stack();
   return status;
 }
 
-int XamanUovSign(const XamanUovParams *params,
-                 const uint8_t *secretSeed, size_t secretSeedLength,
-                 const uint8_t *message, size_t messageLength,
-                 const uint8_t *salt, size_t saltLength,
-                 const uint8_t *publicKey, size_t publicKeyLength,
-                 uint8_t *signature, size_t signatureLength) {
+UOV_NOINLINE static int uov_sign_entry(const XamanUovParams *params,
+                                       const uint8_t *secretSeed, size_t secretSeedLength,
+                                      const uint8_t *message, size_t messageLength,
+                                      const uint8_t *salt, size_t saltLength,
+                                      const uint8_t *publicKey, size_t publicKeyLength,
+                                      uint8_t *signature, size_t signatureLength) {
   uov_ctx c;
   int status = uov_setup(params, &c);
   if (status != XAMAN_UOV_OK) {
@@ -832,6 +843,17 @@ int XamanUovSign(const XamanUovParams *params,
   if (expanded != NULL) {
     free(expanded);
   }
+  return status;
+}
+
+int XamanUovSign(const XamanUovParams *params,
+                 const uint8_t *secretSeed, size_t secretSeedLength,
+                 const uint8_t *message, size_t messageLength,
+                 const uint8_t *salt, size_t saltLength,
+                 const uint8_t *publicKey, size_t publicKeyLength,
+                 uint8_t *signature, size_t signatureLength) {
+  const int status = uov_sign_entry(params, secretSeed, secretSeedLength, message, messageLength, salt, saltLength,
+                                    publicKey, publicKeyLength, signature, signatureLength);
   uov_scrub_stack();
   return status;
 }
@@ -868,7 +890,8 @@ int XamanUovVerify(const XamanUovParams *params,
   return result;
 }
 
-int XamanXof(uint32_t bits, const uint8_t *input, size_t inputLength, uint8_t *output, size_t outputLength) {
+UOV_NOINLINE static int uov_xof_entry(uint32_t bits, const uint8_t *input, size_t inputLength, uint8_t *output,
+                                     size_t outputLength) {
   if ((bits != 128 && bits != 256) || output == NULL || outputLength == 0
       || outputLength > XAMAN_XOF_MAX_OUTPUT_BYTES || (input == NULL && inputLength != 0)) {
     return XAMAN_UOV_INVALID;
@@ -877,7 +900,12 @@ int XamanXof(uint32_t bits, const uint8_t *input, size_t inputLength, uint8_t *o
   uov_hash_init(&h, bits);
   uov_hash_update(&h, input, inputLength);
   uov_hash_final(&h, output, outputLength);
-  // the input can be a secret (a seed rule of JS)
-  uov_scrub_stack();
   return XAMAN_UOV_OK;
+}
+
+int XamanXof(uint32_t bits, const uint8_t *input, size_t inputLength, uint8_t *output, size_t outputLength) {
+  // the input can be a secret (a seed rule of JS)
+  const int status = uov_xof_entry(bits, input, inputLength, output, outputLength);
+  uov_scrub_stack();
+  return status;
 }

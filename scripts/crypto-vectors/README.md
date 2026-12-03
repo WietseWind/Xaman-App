@@ -90,7 +90,9 @@ artifacts of the other platform were accepted.
 `vectors-uov.json` holds the known answers of the UOV engine ([docs/crypto-module.md](../../docs/crypto-module.md),
 "UOV"). The readers are the two native tests (`testUovKnownAnswerVectors`, `uovKnownAnswerVectors`; outcome files
 `uov-ios.txt` / `uov-android.txt` for `compare-outcomes.js`) and `cryptoVectors.test.ts` (the form of the cases,
-and the SHAKE values against Node).
+and the SHAKE values against Node). `XAMAN_UOV_KAT_LIMIT=<n>` (5 or more) runs only the first n cases of each
+group: below 100 that is a reduced run, which prints "REDUCED RUN" and fails unless `XAMAN_UOV_KAT_REDUCED_OK=1`
+is set too. The programs of `uov-host/` are run by hand (`run.sh`), not by a test task.
 
 | Groups | Cases | Source |
 |---|---|---|

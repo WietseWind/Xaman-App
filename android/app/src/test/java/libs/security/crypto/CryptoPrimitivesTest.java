@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import org.junit.Assume;
 import org.junit.Test;
 
 import java.io.File;
@@ -282,7 +283,7 @@ public class CryptoPrimitivesTest {
                 "data", gcm64.get("ciphertext"), "tag", gcm64.get("tag"))), data64));
         // UOV: a new seed and a signature of this platform for each parameter set of the library (compressed public
         // key; the classic form too for the set of the Xahau proposal). The salt is random.
-        for (int[] set : UOV_SETS) {
+        for (int[] set : uovAvailable() ? UOV_SETS : new int[0][]) {
             for (String keyForm : set[1] == 119 ? new String[] {"compressed", "classic"} : new String[] {"compressed"}) {
                 Map<String, Object> uovParams = uovParams(set[0], set[1], set[2], keyForm);
                 String seed = (String) perform("digest", "hash", "sha256", "data", data + ("classic".equals(keyForm) ? "0301" : "0302"));
@@ -727,6 +728,32 @@ public class CryptoPrimitivesTest {
         return map;
     }
 
+    private static final String UOV_MISSING = "UOV HOST LIBRARY MISSING: libxamancrypto for this machine was not built "
+            + "(scripts/crypto-vectors/build-uov-host-library.sh needs a C compiler and the JNI headers of the JDK). "
+            + "The UOV unit tests are SKIPPED. Set XAMAN_UOV_HOST_REQUIRED=1 to make this a failure.";
+
+    /**
+     * True when the UOV engine can be loaded in this JVM. Without it: false and one clear line, or a test failure
+     * when XAMAN_UOV_HOST_REQUIRED is 1 (the CI run).
+     */
+    private static boolean uovAvailable() {
+        try {
+            Uov.load();
+            return true;
+        } catch (UnsatisfiedLinkError error) {
+            if ("1".equals(System.getenv("XAMAN_UOV_HOST_REQUIRED"))) {
+                fail(UOV_MISSING + " (" + error.getMessage() + ")");
+            }
+            System.out.println(UOV_MISSING);
+            return false;
+        }
+    }
+
+    /** For a test that is only about UOV: skips it (JUnit assumption) when the engine is not there. */
+    private static void requireUov() {
+        Assume.assumeTrue(UOV_MISSING, uovAvailable());
+    }
+
     /** The parameter set of the JS API as the int[9] of the engine (Uov.java). */
     private static int[] engineParams(Map<String, Object> uovParams) {
         return new int[] {
@@ -761,6 +788,7 @@ public class CryptoPrimitivesTest {
     @Test
     @SuppressWarnings("unchecked")
     public void uovKnownAnswerVectors() throws Exception {
+        requireUov();
         Map<String, String> outcomes = new TreeMap<>();
         List<String> problems = new ArrayList<>();
         int generic = runVectors("vectors-uov.json", outcomes, problems);
@@ -768,8 +796,15 @@ public class CryptoPrimitivesTest {
 
         String limitText = System.getenv("XAMAN_UOV_KAT_LIMIT");
         int limit = limitText == null || limitText.isEmpty() ? Integer.MAX_VALUE : Integer.parseInt(limitText);
-        // a limit makes the run shorter, never empty: 5 cases of each group or more
+        // a limit makes the run shorter, never empty (5 cases of each group or more), and a run with a limit
+        // below the 100 cases of a set is a REDUCED RUN: it fails unless XAMAN_UOV_KAT_REDUCED_OK=1 allows it
         assertTrue("XAMAN_UOV_KAT_LIMIT is below 5", limit >= 5);
+        boolean reduced = limit < 100;
+        if (reduced) {
+            System.out.println("UOV-VECTORS android: REDUCED RUN, XAMAN_UOV_KAT_LIMIT=" + limit + " (not all known answers)");
+            assertEquals("REDUCED RUN of the UOV known answers (XAMAN_UOV_KAT_LIMIT=" + limit + "): set XAMAN_UOV_KAT_REDUCED_OK=1 to allow it",
+                    "1", System.getenv("XAMAN_UOV_KAT_REDUCED_OK"));
+        }
         String text = new String(Files.readAllBytes(repoFile("scripts/crypto-vectors/vectors-uov.json").toPath()), StandardCharsets.UTF_8);
         Map<String, Object> file = (Map<String, Object>) MiniJson.parse(text);
         int groups = 0;
@@ -855,7 +890,7 @@ public class CryptoPrimitivesTest {
         }
         Files.write(out.toPath(), lines.toString().getBytes(StandardCharsets.UTF_8));
         System.out.println("UOV-VECTORS android: " + generic + " SHAKE and refusal cases, " + groups + " groups with " + cases
-                + " known-answer cases" + (limit == Integer.MAX_VALUE ? "" : " (XAMAN_UOV_KAT_LIMIT " + limit + ")") + ", "
+                + " known-answer cases" + (reduced ? " (REDUCED RUN, XAMAN_UOV_KAT_LIMIT " + limit + ")" : "") + ", "
                 + problems.size() + " problems");
         assertTrue("too few known-answer cases", cases >= 150);
         assertEquals(problems.size() + " problems: " + problems, 0, problems.size());
@@ -871,7 +906,7 @@ public class CryptoPrimitivesTest {
     @Test
     @SuppressWarnings("unchecked")
     public void uovLimitsAreTheLimitsOfTheEngine() {
-        Uov.load();
+        requireUov();
         int[] engine = new int[CryptoPrimitives.UOV_LIMIT_VALUES.length];
         assertEquals(Uov.OK, Uov.nativeLimits(engine));
         assertArrayEquals(CryptoPrimitives.UOV_LIMIT_VALUES, engine);
@@ -919,6 +954,7 @@ public class CryptoPrimitivesTest {
     /** New seeds: sign and verify for each set and key form, the two encodings, the error values. */
     @Test
     public void uovRoundTripsAndRefusals() throws Exception {
+        requireUov();
         String message = "00112233445566778899aabbccddeeff";
         for (int[] set : UOV_SETS) {
             for (String keyForm : new String[] {"classic", "compressed"}) {
