@@ -450,7 +450,15 @@
     "showAll": "顯示所有資產",
     "deviceIsRootedWarning": "此裝置似乎已取得 Root 權限。在已 Root 的裝置上，其他應用程式可能可以讀取 Xaman 所保護的資料，包括您的帳戶私鑰。在此裝置上使用 Xaman 的風險須由您自行承擔。",
     "deviceIsJailBrokenWarning": "此裝置似乎已越獄（Jailbreak）。在已越獄的裝置上，其他應用程式可能可以讀取 Xaman 所保護的資料，包括您的帳戶私鑰。在此裝置上使用 Xaman 的風險須由您自行承擔。",
-    "hiddenWhileScreenIsCaptured": "螢幕錄製或分享期間將會隱藏。"
+    "hiddenWhileScreenIsCaptured": "螢幕錄製或分享期間將會隱藏。",
+    "updateNeededTitle": "需要更新",
+    "updateNeededExplain": "此裝置上的 Xaman 資料是由較新版本的 App 儲存的，此版本無法開啟。您的帳戶很安全：沒有任何內容被變更或移除。",
+    "updateNeededChecking": "正在尋找更新…",
+    "updateNeededRestarting": "已找到更新。Xaman 現在重新啟動。",
+    "updateNeededNotAvailable": "目前尚無可用的更新。請稍後再試一次，或安裝最新版本的 Xaman。",
+    "updateNeededCheckFailed": "Xaman 無法尋找更新。請檢查您的網路連線後再試一次。",
+    "updateNeededInstallNewest": "請安裝最新版本的 Xaman 以繼續。",
+    "updateNeededCloseAndOpen": "更新已在此裝置上。請關閉 Xaman 後再重新開啟。"
   },
   "onboarding": {
     "slideOne_title": "帳本上的\r\n付款與\r\n付款請求",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "此託管無法取消。日後釋放資金必須滿足該條件。僅當您相信條件可以達成，或對方會按時提供所需內容時再繼續。",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "This request can only be signed by \n\n%{accounts}\n\nThis accounts are not present with signing access.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "這是以下帳戶的多重簽署請求 \n\n%{account}\n\n只有此帳戶的簽署者可以簽署，且其中沒有任何一個具有簽署存取權限。",
     "tradeEntireTokenWorthWarning": "Warning: the amount of %{currency} is equal to or higher than your %{currency} balance of this asset. If this offer is executed, you will fully liquidate your %{currency} position.",
     "paymentToDisallowedNativeAssetWarning": "The destination account configured their account to disallow incoming %{nativeAsset} (non-token) payments. If you proceed, you will most likely need support from the destination account owner.",

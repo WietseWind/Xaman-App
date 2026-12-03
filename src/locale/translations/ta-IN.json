@@ -450,7 +450,15 @@
     "showAll": "அனைத்து சொத்துக்களையும் காட்டு",
     "deviceIsRootedWarning": "இந்தச் சாதனம் ரூட் செய்யப்பட்டுள்ளதாகத் தெரிகிறது. ரூட் செய்யப்பட்ட சாதனத்தில், உங்கள் கணக்கு ரகசியங்கள் உட்பட Xaman பாதுகாக்கும் தரவை பிற செயலிகள் படிக்க முடியலாம். இந்தச் சாதனத்தில் Xaman பயன்படுத்துவது உங்கள் சொந்தப் பொறுப்பு.",
     "deviceIsJailBrokenWarning": "இந்தச் சாதனம் ஜெயில்பிரேக் செய்யப்பட்டுள்ளதாகத் தெரிகிறது. ஜெயில்பிரேக் செய்யப்பட்ட சாதனத்தில், உங்கள் கணக்கு ரகசியங்கள் உட்பட Xaman பாதுகாக்கும் தரவை பிற செயலிகள் படிக்க முடியலாம். இந்தச் சாதனத்தில் Xaman பயன்படுத்துவது உங்கள் சொந்தப் பொறுப்பு.",
-    "hiddenWhileScreenIsCaptured": "திரை பதிவு செய்யப்படும்போது அல்லது பகிரப்படும்போது மறைக்கப்படும்."
+    "hiddenWhileScreenIsCaptured": "திரை பதிவு செய்யப்படும்போது அல்லது பகிரப்படும்போது மறைக்கப்படும்.",
+    "updateNeededTitle": "புதுப்பிப்பு தேவை",
+    "updateNeededExplain": "இந்தச் சாதனத்தில் உள்ள Xaman தரவு, செயலியின் புதிய பதிப்பால் சேமிக்கப்பட்டது. இந்தப் பதிப்பால் அதைத் திறக்க முடியாது. உங்கள் கணக்குகள் பாதுகாப்பாக உள்ளன: எதுவும் மாற்றப்படவில்லை, நீக்கப்படவில்லை.",
+    "updateNeededChecking": "புதுப்பிப்பைத் தேடுகிறது…",
+    "updateNeededRestarting": "புதுப்பிப்பு கிடைத்தது. Xaman இப்போது மீண்டும் தொடங்குகிறது.",
+    "updateNeededNotAvailable": "இன்னும் புதுப்பிப்பு எதுவும் கிடைக்கவில்லை. பின்னர் மீண்டும் முயற்சி செய்யவும், அல்லது Xaman இன் சமீபத்திய பதிப்பை நிறுவவும்.",
+    "updateNeededCheckFailed": "Xaman ஆல் புதுப்பிப்பைத் தேட முடியவில்லை. உங்கள் இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சி செய்யவும்.",
+    "updateNeededInstallNewest": "தொடர, Xaman இன் சமீபத்திய பதிப்பை நிறுவவும்.",
+    "updateNeededCloseAndOpen": "புதுப்பிப்பு இந்தச் சாதனத்தில் உள்ளது. Xaman ஐ மூடி மீண்டும் திறக்கவும்."
   },
   "onboarding": {
     "slideOne_title": "கொடுப்பனவுகள் மற்றும்\r\nகட்டண கோரிக்கைகள்\r\nXRP லெட்ஜரில்",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "இந்த எஸ்க்ரோவை ரத்து செய்ய முடியாது. பின்னர் வெளியிட நிபந்தனை நிறைவேற வேண்டும். நிபந்தனை நிறைவேறும் என்று நம்பினால், அல்லது மறுதரப்பு தேவையானதை சரியான நேரத்தில் தரும் என்று நம்பினால் மட்டுமே தொடரவும்.",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "இந்த கோரிக்கையை கையொப்பமிட முடியும் \n\n%{accounts}\n\nஇந்த கணக்குகள் கையொப்ப அணுகலுடன் இல்லை.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "இது இந்தக் கணக்கிற்கான பல கையொப்ப கோரிக்கை \n\n%{account}\n\nஇந்தக் கணக்கின் கையொப்பமிடுபவர்கள் மட்டுமே இதில் கையொப்பமிட முடியும், அவர்களில் யாரும் கையொப்ப அணுகலுடன் இல்லை.",
     "tradeEntireTokenWorthWarning": "எச்சரிக்கை: %{currency} அளவு உங்கள் %{currency} இருப்புக்குச் சமமாகவோ அதிகமாகவோ உள்ளது. இந்தச் சலுகை நிறைவேற்றப்பட்டால், உங்கள் %{currency} இருப்பு முழுவதும் விற்கப்படும்.",
     "paymentToDisallowedNativeAssetWarning": "இலக்குக் கணக்கு உள்வரும் %{nativeAsset} கட்டணங்களை (டோக்கன் கட்டணங்கள் அல்ல) மறுக்கும்படி அமைக்கப்பட்டுள்ளது. தொடர்ந்தால், இலக்குக் கணக்கின் உரிமையாளரின் உதவி தேவைப்படலாம்.",

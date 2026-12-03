@@ -450,7 +450,15 @@
     "showAll": "Mostrant tots els actius",
     "deviceIsRootedWarning": "Sembla que aquest dispositiu està rootejat. En un dispositiu rootejat, altres aplicacions podrien llegir les dades que Xaman protegeix, incloses les claus privades dels teus comptes. Fes servir Xaman en aquest dispositiu sota la teva responsabilitat.",
     "deviceIsJailBrokenWarning": "Sembla que aquest dispositiu té jailbreak. En un dispositiu amb jailbreak, altres aplicacions podrien llegir les dades que Xaman protegeix, incloses les claus privades dels teus comptes. Fes servir Xaman en aquest dispositiu sota la teva responsabilitat.",
-    "hiddenWhileScreenIsCaptured": "Ocult mentre es grava o es comparteix la pantalla."
+    "hiddenWhileScreenIsCaptured": "Ocult mentre es grava o es comparteix la pantalla.",
+    "updateNeededTitle": "Cal una actualització",
+    "updateNeededExplain": "Les dades de Xaman en aquest dispositiu les va desar una versió més nova de l’aplicació. Aquesta versió no les pot obrir. Els teus comptes estan segurs: no s’ha canviat ni eliminat res.",
+    "updateNeededChecking": "S’està cercant l’actualització…",
+    "updateNeededRestarting": "S’ha trobat l’actualització. Xaman es reinicia ara.",
+    "updateNeededNotAvailable": "Encara no hi ha cap actualització disponible. Torna-ho a provar més tard o instal·la la versió més nova de Xaman.",
+    "updateNeededCheckFailed": "Xaman no ha pogut cercar l’actualització. Comprova la connexió a Internet i torna-ho a provar.",
+    "updateNeededInstallNewest": "Instal·la la versió més nova de Xaman per continuar.",
+    "updateNeededCloseAndOpen": "L’actualització és en aquest dispositiu. Tanca Xaman i torna’l a obrir."
   },
   "onboarding": {
     "slideOne_title": "Pagaments i sol·licituds de pagament a l'XRPL",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Aquest escrow no es pot cancel·lar. Alliberar-lo més endavant exigeix que es compleixi la condició. Continua només si confies que la condició es podrà complir, o que l’altra part aportarà el que calgui a temps.",
     "notVettedTokenTradeWarning": "Comercia a risc propi! El token que estàs a punt d'intercanviar **no s'ha revisat**.\r\n\r\nQualsevol pot crear un token, incloent la creació de versions falses de tokens existents que afirmen representar projectes. Si comercies amb aquest token, potser no podràs vendre'l de nou. Estàs posant en perill els teus actius/estalvis!",
     "forcedSignersAccountsDoesNotExist": "Aquesta sol·licitud només pot ser signada per \n\n%{accounts}\n\nAquests comptes no estan presents amb accés de signatura.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Aquesta és una sol·licitud de signatura múltiple per a \n\n%{account}\n\nNomés els signants d'aquest compte la poden signar, i cap d'ells està present amb accés de signatura.",
     "tradeEntireTokenWorthWarning": "Advertència: l'import de %{currency} és igual o superior al teu saldo de %{currency} d'aquest actiu. Si aquesta oferta s'executa, liquidaràs completament la teva posició de %{currency}.",
     "paymentToDisallowedNativeAssetWarning": "El compte de destinació ha configurat el seu compte per no permetre pagaments de %{nativeAsset} (no tokens) entrants. Si continues, probablement necessitaràs suport del propietari del compte de destinació.",

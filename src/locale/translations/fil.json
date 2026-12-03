@@ -450,7 +450,15 @@
     "showAll": "Ipinapakita ang lahat ng asset",
     "deviceIsRootedWarning": "Mukhang naka-root ang device na ito. Sa naka-root na device, maaaring mabasa ng ibang mga app ang data na pinoprotektahan ng Xaman, kabilang ang mga lihim ng iyong account. Gamitin ang Xaman sa device na ito sa sarili mong pananagutan.",
     "deviceIsJailBrokenWarning": "Mukhang naka-jailbreak ang device na ito. Sa naka-jailbreak na device, maaaring mabasa ng ibang mga app ang data na pinoprotektahan ng Xaman, kabilang ang mga lihim ng iyong account. Gamitin ang Xaman sa device na ito sa sarili mong pananagutan.",
-    "hiddenWhileScreenIsCaptured": "Nakatago habang nire-record o ibinabahagi ang iyong screen."
+    "hiddenWhileScreenIsCaptured": "Nakatago habang nire-record o ibinabahagi ang iyong screen.",
+    "updateNeededTitle": "Kailangan ng update",
+    "updateNeededExplain": "Ang data ng Xaman sa device na ito ay na-save ng mas bagong bersyon ng app. Hindi ito mabuksan ng bersyong ito. Ligtas ang iyong mga account: walang binago o inalis.",
+    "updateNeededChecking": "Hinahanap ang update…",
+    "updateNeededRestarting": "Nahanap ang update. Magre-restart na ang Xaman.",
+    "updateNeededNotAvailable": "Wala pang available na update. Subukang muli mamaya, o i-install ang pinakabagong bersyon ng Xaman.",
+    "updateNeededCheckFailed": "Hindi mahanap ng Xaman ang update. Suriin ang iyong koneksyon sa internet at subukang muli.",
+    "updateNeededInstallNewest": "I-install ang pinakabagong bersyon ng Xaman para magpatuloy.",
+    "updateNeededCloseAndOpen": "Nasa device na ito ang update. Isara ang Xaman at buksan itong muli."
   },
   "onboarding": {
     "slideOne_title": "Mga Pagbabayad at\r\nmga kahilingan sa pagbabayad\r\nsa XRP Ledger",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Hindi maaaring kanselahin ang escrow na ito. Para mailabas ito sa hinaharap, kailangang matupad ang kondisyon. Magpatuloy lang kung nagtitiwala kang matutupad ang kondisyon, o na ibibigay ng kabilang panig ang kailangan sa tamang oras.",
     "notVettedTokenTradeWarning": "Kalakalan sa iyong sariling peligro! Ang token na iyong ikakalakal **ay hindi pa nasuri**.\r\n\r\nKahit sino ay maaring lumikha kabilang ang paggawa ng pekeng bersyon ng umiiral na token na sinasabing kumakatawan sa proyekto. Kung ipagpapalit mo ang token na ito maaring hindi mo ito maibenta pabalik. Maari mong ilagay ang iyong mga ari-arian/pag-iipon sa panganib!",
     "forcedSignersAccountsDoesNotExist": "This request can only be signed by \n\n%{accounts}\n\nThis accounts are not present with signing access.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Ito ay isang multi sign na kahilingan para sa \n\n%{account}\n\nTanging ang mga signer ng account na ito ang maaaring pumirma nito, at wala sa kanila ang narito na may access sa pagpirma.",
     "tradeEntireTokenWorthWarning": "Warning: the amount of %{currency} is equal to or higher than your %{currency} balance of this asset. If this offer is executed, you will fully liquidate your %{currency} position.",
     "paymentToDisallowedNativeAssetWarning": "The destination account configured their account to disallow incoming %{nativeAsset} (non-token) payments. If you proceed, you will most likely need support from the destination account owner.",

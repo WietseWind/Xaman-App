@@ -450,7 +450,15 @@
     "showAll": "Zobraziť všetky aktíva",
     "deviceIsRootedWarning": "Zdá sa, že toto zariadenie je rootnuté. Na rootnutom zariadení môžu iné aplikácie čítať údaje, ktoré Xaman chráni, vrátane secretov vašich účtov. Xaman na tomto zariadení používate na vlastné riziko.",
     "deviceIsJailBrokenWarning": "Zdá sa, že na tomto zariadení bol vykonaný jailbreak. Na zariadení s jailbreakom môžu iné aplikácie čítať údaje, ktoré Xaman chráni, vrátane secretov vašich účtov. Xaman na tomto zariadení používate na vlastné riziko.",
-    "hiddenWhileScreenIsCaptured": "Skryté počas nahrávania alebo zdieľania obrazovky."
+    "hiddenWhileScreenIsCaptured": "Skryté počas nahrávania alebo zdieľania obrazovky.",
+    "updateNeededTitle": "Je potrebná aktualizácia",
+    "updateNeededExplain": "Údaje aplikácie Xaman v tomto zariadení uložila novšia verzia aplikácie. Táto verzia ich nedokáže otvoriť. Vaše účty sú v bezpečí: nič sa nezmenilo ani neodstránilo.",
+    "updateNeededChecking": "Hľadá sa aktualizácia…",
+    "updateNeededRestarting": "Aktualizácia sa našla. Xaman sa teraz reštartuje.",
+    "updateNeededNotAvailable": "Zatiaľ nie je k dispozícii žiadna aktualizácia. Skúste to neskôr alebo nainštalujte najnovšiu verziu aplikácie Xaman.",
+    "updateNeededCheckFailed": "Xaman nemohol vyhľadať aktualizáciu. Skontrolujte pripojenie na internet a skúste to znova.",
+    "updateNeededInstallNewest": "Ak chcete pokračovať, nainštalujte najnovšiu verziu aplikácie Xaman.",
+    "updateNeededCloseAndOpen": "Aktualizácia je v tomto zariadení. Zatvorte Xaman a znova ho otvorte."
   },
   "onboarding": {
     "slideOne_title": "Platby a žiadosti o platby v účtovnej knihe XRP",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Toto escrow nemožno zrušiť. Neskoršie uvoľnenie vyžaduje splnenie podmienky. Pokračujte len vtedy, ak veríte, že podmienku možno splniť, alebo že protistrana včas dodá, čo treba.",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "Túto žiadosť môžu podpísať iba\n\n%{accounts}\n\nTieto účty nie sú prítomné s prístupom na podpisovanie.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Toto je žiadosť o viacnásobný podpis pre \n\n%{account}\n\nPodpísať ju môžu iba podpisovatelia tohto účtu a žiadny z nich nie je prítomný s prístupom na podpisovanie.",
     "tradeEntireTokenWorthWarning": "Upozornenie: suma %{currency} sa rovná alebo je vyššia ako váš zostatok %{currency} tohto aktíva. Uistite sa, že vykonávate takúto výmenu vedome alebo upravte sumu.",
     "paymentToDisallowedNativeAssetWarning": "Cieľový účet nakonfiguroval svoj účet na zakázanie prichádzajúcich %{nativeAsset} (mimo Escrow/Payment Channel). Táto platba sa nepodarí.",

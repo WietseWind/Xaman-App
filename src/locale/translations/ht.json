@@ -450,7 +450,15 @@
     "showAll": "Montre tout jeton",
     "deviceIsRootedWarning": "Sanble aparèy sa a root. Sou yon aparèy ki root, lòt aplikasyon ka rive li done Xaman pwoteje yo, enkli sekrè kont ou yo. Itilize Xaman sou aparèy sa a sou pwòp risk ou.",
     "deviceIsJailBrokenWarning": "Sanble aparèy sa a jailbreak. Sou yon aparèy ki jailbreak, lòt aplikasyon ka rive li done Xaman pwoteje yo, enkli sekrè kont ou yo. Itilize Xaman sou aparèy sa a sou pwòp risk ou.",
-    "hiddenWhileScreenIsCaptured": "Kache pandan y ap anrejistre oswa pataje ekran ou."
+    "hiddenWhileScreenIsCaptured": "Kache pandan y ap anrejistre oswa pataje ekran ou.",
+    "updateNeededTitle": "Yon mizajou nesesè",
+    "updateNeededExplain": "Done Xaman sou aparèy sa a te anrejistre pa yon vèsyon pi nouvo nan aplikasyon an. Vèsyon sa a pa ka louvri yo. Kont ou yo an sekirite: anyen pa chanje ni efase.",
+    "updateNeededChecking": "N ap chèche mizajou a…",
+    "updateNeededRestarting": "Mizajou a jwenn. Xaman ap rekòmanse kounye a.",
+    "updateNeededNotAvailable": "Poko gen mizajou ki disponib. Eseye ankò pita, oswa enstale dènye vèsyon Xaman an.",
+    "updateNeededCheckFailed": "Xaman pa t ka chèche mizajou a. Tcheke koneksyon entènèt ou epi eseye ankò.",
+    "updateNeededInstallNewest": "Enstale dènye vèsyon Xaman an pou kontinye.",
+    "updateNeededCloseAndOpen": "Mizajou a sou aparèy sa a. Fèmen Xaman epi louvri l ankò."
   },
   "onboarding": {
     "slideOne_title": "Peman ak\r\ndemann peman\r\nsou Ledger XRP la",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Eskwo sa a pa ka anile. Pou lage l pita, kondisyon an dwe satisfè. Kontinye sèlman si ou fè konfyans kondisyon an ka satisfè, oswa lòt pati a pral bay sa ki nesesè a lè.",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "Demann sa a ka sèlman siyen pa\n\n %{accounts}\n\nKont sa a (yo) pa egziste nan Xaman ou.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Sa a se yon demann siyati miltip pou \n\n%{account}\n\nSèlman siyatè kont sa a ka siyen li, e okenn nan yo pa prezan ak aksè pou siyen.",
     "tradeEntireTokenWorthWarning": "Atansyon: kantite %{currency} egal oswa pi wo pase total balans ou. Sa ap echanje tout jeton ou an.",
     "paymentToDisallowedNativeAssetWarning": "Kont destinasyon an konfigirasyon kont li pou pa pèmèt peman %{nativeAsset}.",

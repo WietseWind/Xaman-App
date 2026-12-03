@@ -450,7 +450,15 @@
     "showAll": "Visar alla tillgångar",
     "deviceIsRootedWarning": "Den här enheten verkar vara rootad. På en rootad enhet kan andra appar eventuellt läsa de data som Xaman skyddar, inklusive dina kontohemligheter. Använd Xaman på den här enheten på egen risk.",
     "deviceIsJailBrokenWarning": "Den här enheten verkar vara jailbreakad. På en jailbreakad enhet kan andra appar eventuellt läsa de data som Xaman skyddar, inklusive dina kontohemligheter. Använd Xaman på den här enheten på egen risk.",
-    "hiddenWhileScreenIsCaptured": "Dold medan din skärm spelas in eller delas."
+    "hiddenWhileScreenIsCaptured": "Dold medan din skärm spelas in eller delas.",
+    "updateNeededTitle": "Uppdatering krävs",
+    "updateNeededExplain": "Xamans data på den här enheten sparades av en nyare version av appen. Den här versionen kan inte öppna dem. Dina konton är säkra: ingenting har ändrats eller tagits bort.",
+    "updateNeededChecking": "Söker efter uppdateringen…",
+    "updateNeededRestarting": "Uppdatering hittad. Xaman startar om nu.",
+    "updateNeededNotAvailable": "Ingen uppdatering är tillgänglig ännu. Försök igen senare, eller installera den senaste versionen av Xaman.",
+    "updateNeededCheckFailed": "Xaman kunde inte söka efter uppdateringen. Kontrollera din internetanslutning och försök igen.",
+    "updateNeededInstallNewest": "Installera den senaste versionen av Xaman för att fortsätta.",
+    "updateNeededCloseAndOpen": "Uppdateringen finns på den här enheten. Stäng Xaman och öppna den igen."
   },
   "onboarding": {
     "slideOne_title": "Betalningar och begäran om betalningar på XRP Ledger",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Den här escrow kan inte avbrytas. För att släppa den senare måste villkoret uppfyllas. Fortsätt bara om du litar på att villkoret kan uppfyllas, eller att motparten lämnar det som behövs i tid.",
     "notVettedTokenTradeWarning": "Handel med er egen risk! Det tecken du är på väg att byta ** har inte granskats * *.\n\nAlla kan skapa en token, inklusive att skapa falska versioner av befintliga token som gör anspråk på att representera projekt. Om du byter den här token, kanske du inte kan sälja tillbaka den. Du riskerar att utsätta dina tillgångar / besparingar i riskzonen!",
     "forcedSignersAccountsDoesNotExist": "Denna begäran kan endast signeras av \n\n%{accounts}\n\nDessa konton finns inte med signeringsåtkomst.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Detta är en multisigneringsbegäran för \n\n%{account}\n\nEndast undertecknarna för detta konto kan signera den, och ingen av dem finns med signeringsåtkomst.",
     "tradeEntireTokenWorthWarning": "Varning: beloppet av %{currency} är lika med eller högre än ditt %{currency}-saldo för denna tillgång. Om detta erbjudande genomförs kommer du att helt likvidera din %{currency}-position.",
     "paymentToDisallowedNativeAssetWarning": "Destinationskontot konfigurerade sitt konto för att neka inkommande %{nativeAsset} (icke-token) betalningar. Om du fortsätter kommer du troligen att behöva support från ägaren av destinationskontot.",

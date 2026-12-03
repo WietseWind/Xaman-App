@@ -450,7 +450,15 @@
     "showAll": "Mostra tutti gli asset",
     "deviceIsRootedWarning": "Sembra che su questo dispositivo sia stato eseguito il root. Su un dispositivo con root, altre app potrebbero leggere i dati protetti da Xaman, incluse le chiavi segrete dei tuoi account. Usa Xaman su questo dispositivo a tuo rischio e pericolo.",
     "deviceIsJailBrokenWarning": "Sembra che su questo dispositivo sia stato eseguito il jailbreak. Su un dispositivo con jailbreak, altre app potrebbero leggere i dati protetti da Xaman, incluse le chiavi segrete dei tuoi account. Usa Xaman su questo dispositivo a tuo rischio e pericolo.",
-    "hiddenWhileScreenIsCaptured": "Nascosto durante la registrazione o la condivisione dello schermo."
+    "hiddenWhileScreenIsCaptured": "Nascosto durante la registrazione o la condivisione dello schermo.",
+    "updateNeededTitle": "Aggiornamento necessario",
+    "updateNeededExplain": "I dati di Xaman su questo dispositivo sono stati salvati da una versione più recente dell’app. Questa versione non può aprirli. I tuoi account sono al sicuro: nulla è stato modificato o rimosso.",
+    "updateNeededChecking": "Ricerca dell’aggiornamento…",
+    "updateNeededRestarting": "Aggiornamento trovato. Xaman si riavvia ora.",
+    "updateNeededNotAvailable": "Non è ancora disponibile alcun aggiornamento. Riprova più tardi oppure installa la versione più recente di Xaman.",
+    "updateNeededCheckFailed": "Xaman non ha potuto cercare l’aggiornamento. Controlla la connessione a Internet e riprova.",
+    "updateNeededInstallNewest": "Installa la versione più recente di Xaman per continuare.",
+    "updateNeededCloseAndOpen": "L’aggiornamento è su questo dispositivo. Chiudi Xaman e riaprilo."
   },
   "onboarding": {
     "slideOne_title": "Pagamenti e richieste di pagamento sul registro XRP",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Questo escrow non può essere annullato. Rilasciarlo in seguito richiede che la condizione sia soddisfatta. Continua solo se ti fidi che la condizione possa essere soddisfatta, o che la controparte fornisca il necessario in tempo.",
     "notVettedTokenTradeWarning": "Commercio a proprio rischio! Il token che si sta per commerciare ** non è stato vettato * *.\n\nChiunque può creare un token, anche creando false versioni di token esistenti che affermano di rappresentare i progetti. Se scambiate questo token, potreste non essere in grado di rivenderlo. Stai potenzialmente mettendo a rischio i tuoi asset / risparmi!",
     "forcedSignersAccountsDoesNotExist": "Questa richiesta può essere firmata solo da \n\n %{accounts} \n\nQuesti account non sono presenti con accesso alla firma.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Questa è una richiesta di firma multipla per \n\n%{account}\n\nSolo i firmatari di questo account possono firmarla, e nessuno di loro è presente con accesso alla firma.",
     "tradeEntireTokenWorthWarning": "Attenzione: l'importo di  %{currency}  è uguale o superiore al tuo saldo  %{currency}  di questo asset. Se questa offerta viene eseguita, liquiderai completamente la tua posizione  %{currency} .",
     "paymentToDisallowedNativeAssetWarning": "L'account di destinazione ha configurato il proprio account per non consentire i pagamenti in entrata  %{nativeAsset}  (non-token). Se procedi, molto probabilmente avrai bisogno del supporto del proprietario dell'account di destinazione.",

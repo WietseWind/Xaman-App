@@ -450,7 +450,15 @@
     "showAll": "A mostrar todos os ativos",
     "deviceIsRootedWarning": "Este dispositivo parece ter acesso root. Num dispositivo com root, outras aplicações poderão conseguir ler os dados que o Xaman protege, incluindo os segredos da sua conta. Utilize o Xaman neste dispositivo por sua conta e risco.",
     "deviceIsJailBrokenWarning": "Este dispositivo parece ter jailbreak. Num dispositivo com jailbreak, outras aplicações poderão conseguir ler os dados que o Xaman protege, incluindo os segredos da sua conta. Utilize o Xaman neste dispositivo por sua conta e risco.",
-    "hiddenWhileScreenIsCaptured": "Oculto enquanto o seu ecrã está a ser gravado ou partilhado."
+    "hiddenWhileScreenIsCaptured": "Oculto enquanto o seu ecrã está a ser gravado ou partilhado.",
+    "updateNeededTitle": "Atualização necessária",
+    "updateNeededExplain": "Os dados da Xaman neste dispositivo foram guardados por uma versão mais recente da app. Esta versão não os consegue abrir. As suas contas estão seguras: nada foi alterado nem removido.",
+    "updateNeededChecking": "A procurar a atualização…",
+    "updateNeededRestarting": "Atualização encontrada. A Xaman reinicia agora.",
+    "updateNeededNotAvailable": "Ainda não há nenhuma atualização disponível. Tente novamente mais tarde ou instale a versão mais recente da Xaman.",
+    "updateNeededCheckFailed": "A Xaman não conseguiu procurar a atualização. Verifique a sua ligação à Internet e tente novamente.",
+    "updateNeededInstallNewest": "Instale a versão mais recente da Xaman para continuar.",
+    "updateNeededCloseAndOpen": "A atualização está neste dispositivo. Feche a Xaman e volte a abri-la."
   },
   "onboarding": {
     "slideOne_title": "Pagamentos e\npedidos de pagamento\nno ledger XRP",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Este escrow não pode ser cancelado. Libertá-lo mais tarde exige que a condição seja cumprida. Continue apenas se confiar que a condição pode ser cumprida, ou que a outra parte fornecerá o necessário a tempo.",
     "notVettedTokenTradeWarning": "Opere por seu próprio risco! O \"token\" que você está prestes a trocar **não foi verificado* *.\r\n\r\nQualquer um pode criar um \"token\", incluindo a criação de versões falsas de \"tokens\" existentes que afirmam representar projectos. Se você trocar este \"token\", você pode não ser capaz de vendê-lo de volta. Você está, potencialmente, colocando seus activos / poupança em risco!",
     "forcedSignersAccountsDoesNotExist": "Este pedido só pode ser assinado por\n\n%{accounts}\n\nEstas contas não estão presentes com acesso de assinatura.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Este é um pedido de assinatura múltipla para \n\n%{account}\n\nApenas os signatários desta conta o podem assinar, e nenhum deles está presente com acesso de assinatura.",
     "tradeEntireTokenWorthWarning": "Aviso: o montante de %{currency} é igual ou superior ao seu saldo de %{currency} deste ativo. Esta transação usará todo o seu saldo.",
     "paymentToDisallowedNativeAssetWarning": "A conta de destino configurou a sua conta para não permitir pagamentos %{nativeAsset} (não-token) de entrada. Entre em contacto com o destinatário antes de prosseguir.",

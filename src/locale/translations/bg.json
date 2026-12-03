@@ -450,7 +450,15 @@
     "showAll": "Показване на всички активи",
     "deviceIsRootedWarning": "Изглежда, че това устройство е с root достъп. На устройство с root достъп други приложения може да успеят да прочетат данните, които Xaman защитава, включително тайните ключове на акаунта ви. Използвайте Xaman на това устройство на собствен риск.",
     "deviceIsJailBrokenWarning": "Изглежда, че на това устройство е направен jailbreak. На устройство с jailbreak други приложения може да успеят да прочетат данните, които Xaman защитава, включително тайните ключове на акаунта ви. Използвайте Xaman на това устройство на собствен риск.",
-    "hiddenWhileScreenIsCaptured": "Скрито, докато екранът ви се записва или споделя."
+    "hiddenWhileScreenIsCaptured": "Скрито, докато екранът ви се записва или споделя.",
+    "updateNeededTitle": "Необходима е актуализация",
+    "updateNeededExplain": "Данните на Xaman на това устройство са запазени от по-нова версия на приложението. Тази версия не може да ги отвори. Вашите акаунти са в безопасност: нищо не е променено или премахнато.",
+    "updateNeededChecking": "Търсене на актуализацията…",
+    "updateNeededRestarting": "Актуализацията е намерена. Xaman се рестартира сега.",
+    "updateNeededNotAvailable": "Все още няма налична актуализация. Опитайте по-късно или инсталирайте най-новата версия на Xaman.",
+    "updateNeededCheckFailed": "Xaman не можа да потърси актуализацията. Проверете интернет връзката си и опитайте пак.",
+    "updateNeededInstallNewest": "Инсталирайте най-новата версия на Xaman, за да продължите.",
+    "updateNeededCloseAndOpen": "Актуализацията е на това устройство. Затворете Xaman и го отворете отново."
   },
   "onboarding": {
     "slideOne_title": "Плащания и\r\nискания за плащане\r\nна XRP Ledger",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Това ескроу не може да бъде отменено. Освобождаването по-късно изисква условието да бъде изпълнено. Продължете само ако имате доверие, че условието може да бъде изпълнено или че насрещната страна ще предостави необходимото навреме.",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "This request can only be signed by \n\n%{accounts}\n\nThis accounts are not present with signing access.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Това е заявка за мултиподпис за \n\n%{account}\n\nСамо подписващите на този акаунт могат да я подпишат, а никой от тях не е наличен с достъп за подписване.",
     "tradeEntireTokenWorthWarning": "Warning: the amount of %{currency} is equal to or higher than your %{currency} balance of this asset. If this offer is executed, you will fully liquidate your %{currency} position.",
     "paymentToDisallowedNativeAssetWarning": "The destination account configured their account to disallow incoming %{nativeAsset} (non-token) payments. If you proceed, you will most likely need support from the destination account owner.",

@@ -450,7 +450,15 @@
     "showAll": "Barcha aktivlarni ko'rsatish",
     "deviceIsRootedWarning": "Bu qurilma root qilinganga o'xshaydi. Root qilingan qurilmada boshqa ilovalar Xaman himoya qiladigan ma'lumotlarni, jumladan hisob sirlaringizni o'qiy olishi mumkin. Bu qurilmada Xaman ilovasidan foydalanish xavfi o'z zimmangizda.",
     "deviceIsJailBrokenWarning": "Bu qurilma jailbreak qilinganga o'xshaydi. Jailbreak qilingan qurilmada boshqa ilovalar Xaman himoya qiladigan ma'lumotlarni, jumladan hisob sirlaringizni o'qiy olishi mumkin. Bu qurilmada Xaman ilovasidan foydalanish xavfi o'z zimmangizda.",
-    "hiddenWhileScreenIsCaptured": "Ekran yozib olinayotganda yoki ulashilayotganda yashiriladi."
+    "hiddenWhileScreenIsCaptured": "Ekran yozib olinayotganda yoki ulashilayotganda yashiriladi.",
+    "updateNeededTitle": "Yangilanish kerak",
+    "updateNeededExplain": "Ushbu qurilmadagi Xaman ma’lumotlari ilovaning yangiroq versiyasi tomonidan saqlangan. Bu versiya ularni ocha olmaydi. Hisoblaringiz xavfsiz: hech narsa o‘zgartirilmagan va o‘chirilmagan.",
+    "updateNeededChecking": "Yangilanish qidirilmoqda…",
+    "updateNeededRestarting": "Yangilanish topildi. Xaman hozir qayta ishga tushadi.",
+    "updateNeededNotAvailable": "Hozircha yangilanish mavjud emas. Keyinroq qayta urinib ko‘ring yoki Xaman ilovasining eng yangi versiyasini o‘rnating.",
+    "updateNeededCheckFailed": "Xaman yangilanishni qidira olmadi. Internet aloqangizni tekshiring va qayta urinib ko‘ring.",
+    "updateNeededInstallNewest": "Davom etish uchun Xaman ilovasining eng yangi versiyasini o‘rnating.",
+    "updateNeededCloseAndOpen": "Yangilanish ushbu qurilmada. Xaman ilovasini yoping va qayta oching."
   },
   "onboarding": {
     "slideOne_title": "To'lovlar va\r\nto'lov talablari\r\nXRP Ledger da",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "Bu eskrouni bekor qilib bo‘lmaydi. Keyinroq ozod qilish uchun shart bajarilishi kerak. Shart bajarilishiga yoki qarshi tomon keraklisini o‘z vaqtida berishiga ishonsangizgina davom eting.",
     "notVettedTokenTradeWarning": "O'z xavfi savdo! Agar savdo haqida belgi * * vetted qilinmagan**.\r\n\r\nHar bir inson, shu jumladan, loyihalarni taqdim etishni talab qiladigan mavjud belgilarning soxta versiyalarini yaratishi mumkin. Agar siz ushbu tovarni sotsangiz, uni qaytarib sotolmaysiz. Potentsial xavfi sizning aktivlar/omonat qo'yib bor!",
     "forcedSignersAccountsDoesNotExist": "Bu so'rovni faqat quyidagilar imzolashi mumkin\n\n%{accounts}\n\nBu hisoblar hali mavjud emas yoki ular faollashtirilmagan.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Bu quyidagi hisob uchun ko'p imzoli so'rov: \n\n%{account}\n\nUni faqat ushbu hisobning imzolovchilari imzolashi mumkin va ularning hech biri imzolash huquqi bilan mavjud emas.",
     "tradeEntireTokenWorthWarning": "Ogohlantirish: %{currency} miqdori sizning butun %{currency} balansingizga teng yoki undan ortiq.",
     "paymentToDisallowedNativeAssetWarning": "Manzil hisobi o'z hisobini %{nativeAsset} to'lovlarini rad etish uchun sozlagan. Agar bu tranzaksiya yuborilsa, rad etiladi.",

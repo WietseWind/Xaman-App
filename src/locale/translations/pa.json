@@ -450,7 +450,15 @@
     "showAll": "ਸਾਰੀਆਂ ਸੰਪੱਤੀਆਂ ਦਿਖਾ ਰਿਹਾ ਹੈ",
     "deviceIsRootedWarning": "ਇਹ ਡਿਵਾਈਸ ਰੂਟ ਕੀਤਾ ਹੋਇਆ ਜਾਪਦਾ ਹੈ। ਰੂਟ ਕੀਤੇ ਡਿਵਾਈਸ 'ਤੇ, ਹੋਰ ਐਪਸ ਉਹ ਡਾਟਾ ਪੜ੍ਹ ਸਕਦੀਆਂ ਹਨ ਜਿਸਦੀ Xaman ਸੁਰੱਖਿਆ ਕਰਦਾ ਹੈ, ਜਿਸ ਵਿੱਚ ਤੁਹਾਡੇ ਖਾਤੇ ਦੀਆਂ ਗੁਪਤ ਕੁੰਜੀਆਂ ਵੀ ਸ਼ਾਮਲ ਹਨ। ਇਸ ਡਿਵਾਈਸ 'ਤੇ Xaman ਦੀ ਵਰਤੋਂ ਆਪਣੇ ਜੋਖਮ 'ਤੇ ਕਰੋ।",
     "deviceIsJailBrokenWarning": "ਇਹ ਡਿਵਾਈਸ ਜੇਲਬ੍ਰੇਕ ਕੀਤਾ ਹੋਇਆ ਜਾਪਦਾ ਹੈ। ਜੇਲਬ੍ਰੇਕ ਕੀਤੇ ਡਿਵਾਈਸ 'ਤੇ, ਹੋਰ ਐਪਸ ਉਹ ਡਾਟਾ ਪੜ੍ਹ ਸਕਦੀਆਂ ਹਨ ਜਿਸਦੀ Xaman ਸੁਰੱਖਿਆ ਕਰਦਾ ਹੈ, ਜਿਸ ਵਿੱਚ ਤੁਹਾਡੇ ਖਾਤੇ ਦੀਆਂ ਗੁਪਤ ਕੁੰਜੀਆਂ ਵੀ ਸ਼ਾਮਲ ਹਨ। ਇਸ ਡਿਵਾਈਸ 'ਤੇ Xaman ਦੀ ਵਰਤੋਂ ਆਪਣੇ ਜੋਖਮ 'ਤੇ ਕਰੋ।",
-    "hiddenWhileScreenIsCaptured": "ਸਕ੍ਰੀਨ ਰਿਕਾਰਡ ਜਾਂ ਸਾਂਝੀ ਕੀਤੇ ਜਾਣ ਦੌਰਾਨ ਲੁਕਿਆ ਰਹਿੰਦਾ ਹੈ।"
+    "hiddenWhileScreenIsCaptured": "ਸਕ੍ਰੀਨ ਰਿਕਾਰਡ ਜਾਂ ਸਾਂਝੀ ਕੀਤੇ ਜਾਣ ਦੌਰਾਨ ਲੁਕਿਆ ਰਹਿੰਦਾ ਹੈ।",
+    "updateNeededTitle": "ਅੱਪਡੇਟ ਦੀ ਲੋੜ ਹੈ",
+    "updateNeededExplain": "ਇਸ ਡਿਵਾਈਸ ’ਤੇ Xaman ਦਾ ਡਾਟਾ ਐਪ ਦੇ ਨਵੇਂ ਸੰਸਕਰਣ ਨੇ ਸੰਭਾਲਿਆ ਸੀ। ਇਹ ਸੰਸਕਰਣ ਇਸਨੂੰ ਖੋਲ੍ਹ ਨਹੀਂ ਸਕਦਾ। ਤੁਹਾਡੇ ਖਾਤੇ ਸੁਰੱਖਿਅਤ ਹਨ: ਕੁਝ ਵੀ ਬਦਲਿਆ ਜਾਂ ਹਟਾਇਆ ਨਹੀਂ ਗਿਆ।",
+    "updateNeededChecking": "ਅੱਪਡੇਟ ਲੱਭਿਆ ਜਾ ਰਿਹਾ ਹੈ…",
+    "updateNeededRestarting": "ਅੱਪਡੇਟ ਮਿਲ ਗਿਆ। Xaman ਹੁਣ ਮੁੜ ਸ਼ੁਰੂ ਹੋ ਰਿਹਾ ਹੈ।",
+    "updateNeededNotAvailable": "ਅਜੇ ਕੋਈ ਅੱਪਡੇਟ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਬਾਅਦ ਵਿੱਚ ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ, ਜਾਂ Xaman ਦਾ ਨਵੀਨਤਮ ਸੰਸਕਰਣ ਇੰਸਟਾਲ ਕਰੋ।",
+    "updateNeededCheckFailed": "Xaman ਅੱਪਡੇਟ ਨਹੀਂ ਲੱਭ ਸਕਿਆ। ਆਪਣਾ ਇੰਟਰਨੈੱਟ ਕਨੈਕਸ਼ਨ ਜਾਂਚੋ ਅਤੇ ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    "updateNeededInstallNewest": "ਜਾਰੀ ਰੱਖਣ ਲਈ Xaman ਦਾ ਨਵੀਨਤਮ ਸੰਸਕਰਣ ਇੰਸਟਾਲ ਕਰੋ।",
+    "updateNeededCloseAndOpen": "ਅੱਪਡੇਟ ਇਸ ਡਿਵਾਈਸ ’ਤੇ ਹੈ। Xaman ਬੰਦ ਕਰੋ ਅਤੇ ਦੁਬਾਰਾ ਖੋਲ੍ਹੋ।"
   },
   "onboarding": {
     "slideOne_title": "ਭੁਗਤਾਨ ਅਤੇ\r\nਭੁਗਤਾਨ ਲਈ ਬੇਨਤੀ\r\nਐਕਸਆਰਪੀ ਲੇਜ਼ਰ ਤੇ",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "ਇਸ ਐਸਕ੍ਰੋ ਨੂੰ ਰੱਦ ਨਹੀਂ ਕੀਤਾ ਜਾ ਸਕਦਾ। ਬਾਅਦ ਵਿੱਚ ਛੱਡਣ ਲਈ ਸ਼ਰਤ ਪੂਰੀ ਹੋਣੀ ਚਾਹੀਦੀ ਹੈ। ਸਿਰਫ਼ ਤਾਂ ਹੀ ਅੱਗੇ ਵਧੋ ਜੇ ਤੁਹਾਨੂੰ ਭਰੋਸਾ ਹੈ ਕਿ ਸ਼ਰਤ ਪੂਰੀ ਹੋ ਸਕਦੀ ਹੈ, ਜਾਂ ਦੂਜੀ ਧਿਰ ਲੋੜੀਂਦਾ ਸਮੇਂ ਸਿਰ ਦੇਵੇਗੀ।",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "This request can only be signed by \n\n%{accounts}\n\nThis accounts are not present with signing access.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "ਇਹ ਇਸ ਖਾਤੇ ਲਈ ਇੱਕ ਮਲਟੀ-ਸਾਈਨ ਬੇਨਤੀ ਹੈ \n\n%{account}\n\nਸਿਰਫ਼ ਇਸ ਖਾਤੇ ਦੇ ਦਸਤਖ਼ਤਕਰਤਾ ਹੀ ਇਸ 'ਤੇ ਦਸਤਖ਼ਤ ਕਰ ਸਕਦੇ ਹਨ, ਅਤੇ ਉਨ੍ਹਾਂ ਵਿੱਚੋਂ ਕੋਈ ਵੀ ਦਸਤਖ਼ਤ ਪਹੁੰਚ ਨਾਲ ਮੌਜੂਦ ਨਹੀਂ ਹੈ।",
     "tradeEntireTokenWorthWarning": "Warning: the amount of %{currency} is equal to or higher than your %{currency} balance of this asset. If this offer is executed, you will fully liquidate your %{currency} position.",
     "paymentToDisallowedNativeAssetWarning": "The destination account configured their account to disallow incoming %{nativeAsset} (non-token) payments. If you proceed, you will most likely need support from the destination account owner.",

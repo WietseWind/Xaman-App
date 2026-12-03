@@ -450,7 +450,15 @@
     "showAll": "모든 자산 표시",
     "deviceIsRootedWarning": "이 기기는 루팅된 것으로 보입니다. 루팅된 기기에서는 다른 앱이 계정 비밀 키를 포함하여 Xaman이 보호하는 데이터를 읽을 수 있습니다. 이 기기에서 Xaman을 사용하는 데 따른 책임은 사용자 본인에게 있습니다.",
     "deviceIsJailBrokenWarning": "이 기기는 탈옥된 것으로 보입니다. 탈옥된 기기에서는 다른 앱이 계정 비밀 키를 포함하여 Xaman이 보호하는 데이터를 읽을 수 있습니다. 이 기기에서 Xaman을 사용하는 데 따른 책임은 사용자 본인에게 있습니다.",
-    "hiddenWhileScreenIsCaptured": "화면이 녹화되거나 공유되는 동안에는 숨겨집니다."
+    "hiddenWhileScreenIsCaptured": "화면이 녹화되거나 공유되는 동안에는 숨겨집니다.",
+    "updateNeededTitle": "업데이트 필요",
+    "updateNeededExplain": "이 기기의 Xaman 데이터는 더 새로운 버전의 앱에서 저장되었습니다. 이 버전에서는 열 수 없습니다. 계정은 안전합니다. 아무것도 변경되거나 삭제되지 않았습니다.",
+    "updateNeededChecking": "업데이트 확인 중…",
+    "updateNeededRestarting": "업데이트를 찾았습니다. 지금 Xaman을 다시 시작합니다.",
+    "updateNeededNotAvailable": "아직 사용할 수 있는 업데이트가 없습니다. 나중에 다시 시도하거나 Xaman 최신 버전을 설치하세요.",
+    "updateNeededCheckFailed": "Xaman이 업데이트를 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
+    "updateNeededInstallNewest": "계속하려면 Xaman 최신 버전을 설치하세요.",
+    "updateNeededCloseAndOpen": "업데이트가 이 기기에 있습니다. Xaman을 닫았다가 다시 여세요."
   },
   "onboarding": {
     "slideOne_title": "XRP 원장에서 지불 및 지불 요청",
@@ -1431,6 +1439,7 @@
     "escrowIrrevocableConditionWarning": "이 에스크로는 취소할 수 없습니다. 나중에 해제하려면 조건이 충족되어야 합니다. 조건을 충족할 수 있다고 믿거나, 상대가 필요한 것을 제때 제공할 것이라고 믿을 때만 계속하세요.",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "This request can only be signed by \n\n%{accounts}\n\nThis accounts are not present with signing access.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "이것은 다음 계정에 대한 다중 서명 요청입니다 \n\n%{account}\n\n이 계정의 서명자만 서명할 수 있으며, 서명 권한이 있는 서명자가 하나도 없습니다.",
     "tradeEntireTokenWorthWarning": "Warning: the amount of %{currency} is equal to or higher than your %{currency} balance of this asset. If this offer is executed, you will fully liquidate your %{currency} position.",
     "paymentToDisallowedNativeAssetWarning": "The destination account configured their account to disallow incoming %{nativeAsset} (non-token) payments. If you proceed, you will most likely need support from the destination account owner.",
