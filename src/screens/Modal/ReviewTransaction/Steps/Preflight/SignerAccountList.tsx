@@ -1,11 +1,14 @@
 /**
  * The accounts that can sign a request, as account blocks in a vertical list (issue 617).
  *
+ * Each address shows once (the accounts of a request can have an address two times), in the first position.
+ *
  * The list is as high as the free room of the message. When it has more accounts than it can show:
  *  - a fade at the top and/or the bottom edge shows that there are more accounts in that direction
  *  - a line under the list gives the number of accounts
  *  - iOS flashes the scroll indicator once
  */
+import { uniq } from 'lodash';
 import React, { PureComponent } from 'react';
 import { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollView, Text, View } from 'react-native';
 
@@ -95,6 +98,7 @@ class SignerAccountList extends PureComponent<Props, State> {
     render() {
         const { accounts } = this.props;
         const { visibleHeight, contentHeight, offset } = this.state;
+        const addresses = uniq(accounts);
 
         const canScroll = this.canScroll();
         const moreAbove = canScroll && offset > SCROLL_SLACK;
@@ -115,7 +119,7 @@ class SignerAccountList extends PureComponent<Props, State> {
                         indicatorStyle="white"
                         persistentScrollbar
                     >
-                        {accounts.map((address) => (
+                        {addresses.map((address) => (
                             <AccountElement key={address} address={address} containerStyle={styles.accountBlock} />
                         ))}
                     </ScrollView>
@@ -124,7 +128,7 @@ class SignerAccountList extends PureComponent<Props, State> {
                 </View>
                 {canScroll && (
                     <Text testID="preflight-accounts-count" style={styles.accountsCount}>
-                        {Localize.t('payload.accountsCount', { count: accounts.length })}
+                        {Localize.t('payload.accountsCount', { count: addresses.length })}
                     </Text>
                 )}
             </>

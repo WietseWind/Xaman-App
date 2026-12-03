@@ -320,3 +320,41 @@ describe('issue 617: the list shows that there are more accounts', () => {
         expect(flash).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('issue 617 audit: double addresses and a translation without placeholder', () => {
+    it('an address that the request gives two times shows once, in its first position', () => {
+        const [a, b, c] = signersOf(3);
+        const root = show('FORCED_SIGNER', { forcedSigners: [a, b, a, c, b] });
+        const { accounts } = screen(root);
+
+        expect(accounts.map((node) => node.props.address)).toStrictEqual([a, b, c]);
+    });
+
+    it('the count line counts each address once', () => {
+        const signers = signersOf(31);
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers: [...signers, signers[0]] });
+        const list = root.findByType(ScrollView);
+        act(() => {
+            list.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 300 } } });
+            list.props.onContentSizeChange(300, 2400);
+        });
+
+        expect(screen(root).accounts).toHaveLength(31);
+        expect(textOf(byTestId(root, 'preflight-accounts-count'))).toBe('31 accounts');
+    });
+
+    it('a translation without the placeholder: its whole text before the list, the list, no crash', () => {
+        const translate = Localize.t;
+        const noPlaceholder = 'Only these accounts can sign.';
+        jest.spyOn(Localize, 't').mockImplementation((key: string, options?: any) =>
+            key === 'payload.forcedSignersAccountsDoesNotExist' ? noPlaceholder : translate(key, options),
+        );
+        const signers = signersOf(3);
+        const root = show('MULTI_SIGN_SIGNER', { account: multiSignAccount, signers });
+        const { accounts, messageTexts, list } = screen(root);
+
+        expect(messageTexts.map(textOf)).toStrictEqual([noPlaceholder]);
+        expect(accounts.map((node) => node.props.address)).toStrictEqual(signers);
+        expect(accounts.every((node) => isInside(node, list))).toBe(true);
+    });
+});
