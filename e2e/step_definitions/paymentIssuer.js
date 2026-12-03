@@ -64,6 +64,23 @@ const scrollReviewDown = async () => {
     await sleep(600);
 };
 
+// On iOS an element off screen exists too: bring it into view, so that the step screenshot shows it.
+// The review is scrolled with the scroll action, not with a swipe: a swipe that starts on the fee row
+// opens the fee picker.
+const bringIntoView = async (testId) => {
+    if (isAndroid()) {
+        return;
+    }
+    try {
+        await waitFor(element(by.id(testId)))
+            .toBeVisible()
+            .whileElement(by.id('review-content-container'))
+            .scroll(220, 'down');
+    } catch (e) {
+        // it exists; a screenshot without it is no reason to fail
+    }
+};
+
 /* Preparation ==================================================================== */
 Then('I prepare two issuers of the same currency code', { timeout: 10 * 60 * 1000 }, async () => {
     state.accounts = await prepareIssuerAccounts();
@@ -123,6 +140,7 @@ Given('the review should name issuer {string} for an amount', { timeout: 2 * 60 
     const testId = issuerLine(name);
     for (let i = 0; i < 8; i += 1) {
         if (await has(testId)) {
+            await bringIntoView(testId);
             return;
         }
         await scrollReviewDown();
@@ -136,10 +154,32 @@ Given('the review should not name issuer {string}', async (name) => {
 
 Given('the review should warn that one currency code has two issuers', { timeout: 60 * 1000 }, async () => {
     assert.strictEqual(await has(WARNING, 5000), true, 'the review has no warning for one code from two issuers');
+    await bringIntoView(WARNING);
 });
 
 Given('the review should not warn about the issuers', async () => {
     assert.strictEqual(await has(WARNING, 800), false, 'the review warns, but both amounts have one issuer');
+});
+
+// The slide button has to be on screen as a whole before the slide.
+Then('I bring the slide button of the payment review on screen', { timeout: 2 * 60 * 1000 }, async () => {
+    if (isAndroid()) {
+        for (let i = 0; i < 8 && !(await has('accept-button')); i += 1) {
+            await scrollReviewDown();
+        }
+        await scrollReviewDown();
+        return;
+    }
+    await waitFor(element(by.id('accept-button')))
+        .toBeVisible()
+        .whileElement(by.id('review-content-container'))
+        .scroll(220, 'down');
+    try {
+        await element(by.id('review-content-container')).scrollTo('bottom');
+    } catch (e) {
+        // at the end already
+    }
+    await sleep(600);
 });
 
 /* The ledger ==================================================================== */

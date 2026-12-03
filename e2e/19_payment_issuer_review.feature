@@ -85,7 +85,7 @@ Feature: Payment: the review names the issuer of each amount
         Then I open the payment request
         Given I should have 'review-transaction-modal'
         Given the review should name issuer "A" for an amount
-        Then I scroll the review to the slide button
+        Then I bring the slide button of the payment review on screen
         Then I slide right 'accept-button'
         Then I type my passcode
         Given I should wait 90 sec to see 'success-result-view'
