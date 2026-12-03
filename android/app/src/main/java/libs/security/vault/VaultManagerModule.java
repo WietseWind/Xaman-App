@@ -295,9 +295,13 @@ public class VaultManagerModule extends ReactContextBaseJavaModule {
      NOTE: this action cannot be undo and is permanent, used with caution
     */
     public void clearStorage() {
-        keychain.clear();
-        // the secure key-value store and the hardware-bound keys of JS (docs/vault-store.md) go with the vaults
-        clearVaultStore();
+        try {
+            keychain.clear();
+        } finally {
+            // The secure key-value store and the hardware-bound keys of JS (docs/vault-store.md) go with the
+            // vaults, also when the clear of the vaults throws: the error of that clear goes on to the caller.
+            clearVaultStore();
+        }
     }
 
     /**

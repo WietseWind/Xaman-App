@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import libs.security.authentication.SystemPrompt;
 import libs.security.crypto.CryptoPrimitives;
 
 /**
@@ -423,6 +424,42 @@ public class VaultStoreCoreTest {
         // the store works after it
         store.setItem("new", "stays", false);
         assertEquals("stays", store.getItem("new"));
+    }
+
+    /**
+     * The prompt of the Activity is shared with the biometric module of the app (SystemPrompt): one part has
+     * it at a time, and a part that does not have it cannot give it back.
+     */
+    @Test
+    public void promptFlagHasOneOwner() {
+        SystemPrompt.release(SystemPrompt.Owner.VAULT_STORE);
+        SystemPrompt.release(SystemPrompt.Owner.BIOMETRIC_MODULE);
+        assertNull(SystemPrompt.owner());
+        assertTrue(SystemPrompt.acquire(SystemPrompt.Owner.VAULT_STORE));
+        assertEquals(SystemPrompt.Owner.VAULT_STORE, SystemPrompt.owner());
+        // the other part gets nothing and cannot take the flag away
+        assertFalse(SystemPrompt.acquire(SystemPrompt.Owner.BIOMETRIC_MODULE));
+        SystemPrompt.release(SystemPrompt.Owner.BIOMETRIC_MODULE);
+        assertEquals(SystemPrompt.Owner.VAULT_STORE, SystemPrompt.owner());
+        // the same part again: it has the flag (the store shows one prompt at a time by its own queue)
+        assertTrue(SystemPrompt.acquire(SystemPrompt.Owner.VAULT_STORE));
+        SystemPrompt.release(SystemPrompt.Owner.VAULT_STORE);
+        assertNull(SystemPrompt.owner());
+        assertTrue(SystemPrompt.acquire(SystemPrompt.Owner.BIOMETRIC_MODULE));
+        assertFalse(SystemPrompt.acquire(SystemPrompt.Owner.VAULT_STORE));
+        SystemPrompt.release(SystemPrompt.Owner.BIOMETRIC_MODULE);
+        assertNull(SystemPrompt.owner());
+    }
+
+    /**
+     * The store sees that its prompt went away by the tag of the fragment of androidx.biometric. The tag is a
+     * private constant of that library: this test fails when a new version of the library has another value.
+     */
+    @Test
+    public void promptFragmentTagIsTheOneOfTheLibrary() throws Exception {
+        java.lang.reflect.Field field = androidx.biometric.BiometricPrompt.class.getDeclaredField("BIOMETRIC_FRAGMENT_TAG");
+        field.setAccessible(true);
+        assertEquals(field.get(null), DeviceAuthentication.PROMPT_FRAGMENT_TAG);
     }
 
     /** The text of a native error for JS holds no name of an item or key (a Keystore alias holds it). */

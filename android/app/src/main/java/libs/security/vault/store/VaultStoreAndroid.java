@@ -96,30 +96,30 @@ public final class VaultStoreAndroid {
         }
     }
 
-    /** Deletes every Keystore key of the store (items and hardware-bound keys). Part of the wipe of the app. */
-    public static void deleteAllKeys() throws Exception {
+    /**
+     * Deletes every Keystore key of the store (items and hardware-bound keys). Part of the wipe of the app.
+     * Goes on after a key that cannot be deleted.
+     *
+     * @return the aliases that are still there
+     */
+    public static Set<String> deleteAllKeys() throws Exception {
         KeyStore keyStore = keyStore();
         Set<String> aliases = new HashSet<>();
         Enumeration<String> all = keyStore.aliases();
         while (all.hasMoreElements()) {
             aliases.add(all.nextElement());
         }
-        Exception first = null;
+        Set<String> left = new HashSet<>();
         for (String alias : aliases) {
             if (alias.startsWith(ITEM_ALIAS_PREFIX) || alias.startsWith(AUTH_ALIAS_PREFIX) || alias.startsWith(KEY_ALIAS_PREFIX)) {
                 try {
                     keyStore.deleteEntry(alias);
                 } catch (Exception error) {
-                    // go on with the other keys
-                    if (first == null) {
-                        first = error;
-                    }
+                    left.add(alias);
                 }
             }
         }
-        if (first != null) {
-            throw first;
-        }
+        return left;
     }
 
     private static File preferencesFile(Context context, String suffix) {
@@ -163,17 +163,17 @@ public final class VaultStoreAndroid {
         }
     }
 
-    private static void setClearPending(Context context, boolean pending) {
+    /** @return false when the marker file could not be made or deleted */
+    private static boolean setClearPending(Context context, boolean pending) {
         clearPending = pending;
         try {
             File marker = clearPendingFile(context);
             if (pending) {
-                marker.createNewFile();
-            } else if (marker.exists()) {
-                marker.delete();
+                return marker.exists() || marker.createNewFile();
             }
-        } catch (Exception ignored) {
-            // the value in memory is set
+            return !marker.exists() || marker.delete();
+        } catch (Exception error) {
+            return false;
         }
     }
 
@@ -181,18 +181,32 @@ public final class VaultStoreAndroid {
      * The wipe of the store, as part of the wipe of the app. It never throws: a problem here must not stop
      * the steps of the wipe that come after it. It waits only for a short step of a store call (LOCK), never
      * for a key that is being made or for a prompt; a write that was on its way stores nothing (the epoch).
+     *
+     * The marker is set first: a wipe that the system stops midway is finished by the next call of the store.
      * The Keystore keys go first: without its key an entry cannot be read, also when the file of the entries
      * cannot be deleted.
+     *
+     * What counts as "something is left": the file of the entries, a hardware-bound key, or the marker that
+     * cannot be taken away. A key of an item that cannot be deleted does NOT count when the file is gone: a
+     * key without an entry holds no data (and a Keystore that refuses a delete for ever must not make the
+     * store unusable for ever).
      *
      * @return false when something of the store is left: the store then refuses every call until a clear works
      */
     public static boolean clearAll(Context context) {
         synchronized (VaultStoreCore.LOCK) {
             VaultStoreCore.nextEpoch();
+            setClearPending(context, true);
             boolean complete = true;
             try {
-                deleteAllKeys();
+                for (String alias : deleteAllKeys()) {
+                    if (alias.startsWith(KEY_ALIAS_PREFIX)) {
+                        complete = false;
+                    }
+                }
             } catch (Exception error) {
+                // the Keystore cannot be read at all: the keys of the items hold no data without the file, but
+                // a hardware-bound key can be there
                 complete = false;
             }
             try {
@@ -200,8 +214,16 @@ public final class VaultStoreAndroid {
             } catch (Exception error) {
                 complete = false;
             }
-            setClearPending(context, !complete);
-            return complete;
+            if (!complete) {
+                clearPending = true;
+                return false;
+            }
+            // the marker that cannot be deleted would make every later call wipe again: the store stays refused
+            if (!setClearPending(context, false)) {
+                clearPending = true;
+                return false;
+            }
+            return true;
         }
     }
 

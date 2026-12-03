@@ -286,21 +286,25 @@ final class VaultStore: NSObject {
     }
   }
 
-  /// The index entry of a key, or nil when there is none. The entry has no access control: this never shows
-  /// the system authentication.
-  private static func readIndex(_ operation: String, _ key: String) throws -> IndexEntry? {
+  /// The index entry of a key: nil when there is none. `unreadable` is true when an entry exists whose data is
+  /// not in the form of this code (then `entry` is nil). The entry has no access control: this never shows the
+  /// system authentication.
+  private static func readIndex(_ operation: String, _ key: String) throws -> (entry: IndexEntry?, unreadable: Bool) {
     var query = indexQuery(key)
     query[kSecReturnData] = true
     query[kSecMatchLimit] = kSecMatchLimitOne
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecItemNotFound {
-      return nil
+      return (nil, false)
     }
-    guard status == errSecSuccess, let data = result as? Data, let entry = IndexEntry(data: data) else {
-      throw failure(operation, status: status == errSecSuccess ? errSecDecode : status)
+    guard status == errSecSuccess else {
+      throw failure(operation, status: status)
     }
-    return entry
+    guard let data = result as? Data, let entry = IndexEntry(data: data) else {
+      return (nil, true)
+    }
+    return (entry, false)
   }
 
   /// Writes the index entry of a key: an update of the entry, or a new entry.
@@ -354,7 +358,11 @@ final class VaultStore: NSObject {
     writeLock.lock()
     defer { writeLock.unlock() }
 
-    let before = try readIndex("setItem", key)
+    // An index entry that cannot be read (not in the form of this code) is replaced by this write: the store
+    // does not know its value items, only the wipe removes those.
+    let found = try readIndex("setItem", key)
+    let before = found.entry
+    let indexExists = found.entry != nil || found.unreadable
     // value items of an earlier write that did not end, or whose delete failed: they go with this write
     let old = before?.all ?? []
     let generation = newGeneration(not: old)
@@ -371,13 +379,13 @@ final class VaultStore: NSObject {
     func restoreIndex() {
       if let before = before {
         _ = writeIndex(key, before, exists: true)
-      } else {
+      } else if !found.unreadable {
         SecItemDelete(indexQuery(key) as CFDictionary)
       }
     }
 
     // 1. the index names the new generation before its value item exists: no value item is ever without a name
-    let named = writeIndex(key, IndexEntry(current: before?.current, others: (before?.others ?? []) + [generation]), exists: before != nil)
+    let named = writeIndex(key, IndexEntry(current: before?.current, others: (before?.others ?? []) + [generation]), exists: indexExists)
     guard named == errSecSuccess else {
       throw failure("setItem", status: named)
     }
@@ -406,7 +414,11 @@ final class VaultStore: NSObject {
   /// The value, or nil when there is no item with this key.
   static func getItem(_ key: String?, _ options: NSDictionary?) throws -> String? {
     let key = try checkName(key, "key", maxKeyLength)
-    guard let generation = try readIndex("getItem", key)?.current else {
+    let found = try readIndex("getItem", key)
+    guard !found.unreadable else {
+      throw Failure(operationFailed, "getItem: the index entry of this key cannot be read")
+    }
+    guard let generation = found.entry?.current else {
       return nil
     }
     var query = itemQuery(account(key, generation))
@@ -426,26 +438,30 @@ final class VaultStore: NSObject {
     let key = try checkName(key, "key", maxKeyLength)
     writeLock.lock()
     defer { writeLock.unlock() }
-    guard let entry = try readIndex("removeItem", key) else {
+    let found = try readIndex("removeItem", key)
+    guard found.entry != nil || found.unreadable else {
       return false
     }
     // every value item that the index names, then the index entry: when a delete fails, the index still
-    // names what is left, and a second removeItem can end the work
-    for generation in entry.all where !deleteValue(key, generation) {
+    // names what is left, and a second removeItem can end the work. (An entry that cannot be read names
+    // nothing: the entry goes, and only the wipe removes its value items.)
+    for generation in found.entry?.all ?? [] where !deleteValue(key, generation) {
       throw Failure(operationFailed, "removeItem: failed")
     }
     let status = SecItemDelete(indexQuery(key) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
       throw failure("removeItem", status: status)
     }
-    return entry.current != nil
+    return found.unreadable || found.entry?.current != nil
   }
 
   /// True also for an item that needs authentication. Reads the index only: never shows the system
   /// authentication.
   static func hasItem(_ key: String?) throws -> Bool {
     let key = try checkName(key, "key", maxKeyLength)
-    return try readIndex("hasItem", key)?.current != nil
+    let found = try readIndex("hasItem", key)
+    // an entry that cannot be read is an item that getItem cannot give: removeItem or a new write repairs it
+    return found.unreadable || found.entry?.current != nil
   }
 
   /// The keys of all items, sorted. Reads the index only: never shows the system authentication.
@@ -462,8 +478,12 @@ final class VaultStore: NSObject {
       throw failure("listKeys", status: status)
     }
     let keys = Set(items.compactMap { $0[kSecAttrAccount as String] as? String })
-    // an entry without a current generation is a first write that did not end: not an item
-    return try keys.filter { try readIndex("listKeys", $0)?.current != nil }.sorted()
+    // An entry without a current generation is a first write that did not end: not an item. One entry that
+    // cannot be read does not stop the list: it is listed, as hasItem says true for it.
+    return keys.filter { key in
+      guard let found = try? readIndex("listKeys", key) else { return true }
+      return found.unreadable || found.entry?.current != nil
+    }.sorted()
   }
 
   /* Hardware-bound keys ==================================================================== */
@@ -788,12 +808,18 @@ final class VaultStore: NSObject {
   /// process finds it. Best effort: a problem with the preferences changes nothing of the wipe.
   private static let clearPendingKey = "app.xaman.vaultstore.clearPending"
   private static var clearPendingInMemory = false
+  // the store queue reads the value and the queue of the vault module (the wipe) writes it
+  private static let stateLock = NSLock()
 
   static var clearPending: Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
     return clearPendingInMemory || UserDefaults.standard.bool(forKey: clearPendingKey)
   }
 
   private static func setClearPending(_ pending: Bool) {
+    stateLock.lock()
+    defer { stateLock.unlock() }
     clearPendingInMemory = pending
     if pending {
       UserDefaults.standard.set(true, forKey: clearPendingKey)
@@ -814,6 +840,8 @@ final class VaultStore: NSObject {
   @objc @discardableResult static func clear() -> Bool {
     writeLock.lock()
     defer { writeLock.unlock() }
+    // the marker first: a wipe that the system stops midway is finished by the next call of the store
+    setClearPending(true)
     var complete = true
     // the value items and the index entries; a delete never asks for authentication
     for query in [itemQuery(nil), indexQuery(nil)] {

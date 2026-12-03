@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.facebook.react.bridge.ReactApplicationContext;
 
 import org.junit.After;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -338,6 +339,13 @@ public class VaultStoreAndroidTest {
         assertFalse(preferencesFile().exists());
         assertEquals(Collections.emptySet(), aliases());
         assertFalse(VaultStoreAndroid.isClearPending(context));
+        // the marker of a wipe that did not end: a new process finds it, and a wipe that works takes it away
+        File marker = new File(context.getNoBackupFilesDir(), "vaultstore.clear-pending");
+        assertTrue(marker.createNewFile());
+        assertTrue(VaultStoreAndroid.isClearPending(context));
+        assertTrue(VaultStoreAndroid.clearAll(context));
+        assertFalse(marker.exists());
+        assertFalse(VaultStoreAndroid.isClearPending(context));
         assertEquals(Collections.emptyList(), store.listKeys());
         assertNull(store.getItem("one"));
         assertEquals(Collections.emptyList(), HardwareKeys.list());
@@ -363,6 +371,10 @@ public class VaultStoreAndroidTest {
      */
     @Test
     public void clearStorageOfTheVaultModuleRemovesTheStore() throws Exception {
+        // This case wipes the vaults of the app under test. It runs only when the app has no vault entry: on
+        // an install that holds accounts it is skipped, and it deletes nothing.
+        Map<String, ?> existing = context.getSharedPreferences(PrefsStorage.KEYCHAIN_DATA, Context.MODE_PRIVATE).getAll();
+        Assume.assumeTrue("the app under test has vault entries (" + existing.size() + "): the wipe case is skipped", existing.isEmpty());
         assertTrue(vault.createVault(VAULT_NAME, VAULT_DATA, VAULT_KEY));
         store.setItem("one", "1", false);
         HardwareKeys.create(context, "test.key", "sign", false, true);

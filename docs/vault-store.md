@@ -11,8 +11,9 @@ JS, with one API on iOS and Android.
 Nothing in the app uses these functions yet: they are there so that a feature can be built in JS and can change
 with an OTA update. The vault functions, the vault items and their format are not changed. The changes to the
 existing code are: the wipe functions also remove the store (see "Wipe"), and on Android the biometric module of the
-app starts no prompt while another prompt shows and never resolves for a device credential (see "How the
-authentication works"; the shared check is `libs/security/authentication/SystemPrompt.java`).
+app starts no prompt while the store has one and never resolves for a device credential (see "How the
+authentication works"; the shared flag is `libs/security/authentication/SystemPrompt.java`). When the store is
+not in use, the biometric module does what it did before.
 
 ## Rules
 
@@ -80,8 +81,8 @@ How the authentication works:
 | New fingerprint / face | The item stays | The item stays |
 | Passcode / screen lock removed | Not tested. The item has the protection class `WhenUnlockedThisDeviceOnly` and the access control `.userPresence`; do not count on the item to be readable after the passcode is removed | The Keystore makes the key unusable: the item cannot be read again (`OPERATION_FAILED`); remove it and write it again |
 | Android 8 to 10 (API 26 to 29) | | The prompt of these versions cannot ask for "a strong biometric or the device credential", so it also takes a biometric of the weak class (a face unlock without secure hardware). Such a biometric does not open a Keystore key: the user authenticates, and the call rejects with `AUTH_FAILED` ("the key stays locked"). The user must use the PIN / pattern / password or a fingerprint. |
-| Another prompt of the app shows (Android) | | One Activity has one system prompt and one callback (`libs.security.authentication.SystemPrompt`). Both sides start nothing while a prompt shows. A call of the store that needs authentication while a prompt of the app's biometric module shows: `AUTH_FAILED` (`native.message`: "another authentication prompt is showing"). `BiometricModule.authenticate` while a prompt of the store shows: it rejects with `NOT_AVAILABLE` and makes no prompt object, so the prompt of the store (which accepts the device PIN) can never answer the biometric unlock of the app. As a second guard the biometric module never resolves for a success with the device credential. |
-| The prompt goes away without a result (Android) | | The Activity was destroyed, or no result came in 10 minutes: the store tries the key once. The call resolves when the user did authenticate, else it rejects with `AUTH_CANCELLED`. After an Activity that was made again (rotation, font scale, locale) the prompt goes on, and the store watches the new Activity. |
+| Another prompt of the app shows (Android) | | One Activity has one system prompt and one callback. The store and the biometric module of the app share one flag in memory (`libs.security.authentication.SystemPrompt`): each takes it before it makes a prompt and gives it back when its request is settled, and makes no prompt while the other has it. A call of the store that needs authentication while the biometric module has a prompt: `AUTH_FAILED` (`native.message`: "another authentication prompt is showing"). `BiometricModule.authenticate` while the store has a prompt: it rejects with `NOT_AVAILABLE` and makes no prompt object, so the prompt of the store (which accepts the device PIN) can never answer the biometric unlock of the app. As a second guard the biometric module never resolves for a success with the device credential. The flag does not look at fragments: a fragment of the library that the system restores after it destroyed the Activity or the process is not a prompt, and the unlock works as before. |
+| The prompt goes away without a result (Android) | | The Activity was destroyed, or no result came in 10 minutes: the store tries the key once. The call resolves when the user did authenticate, else it rejects with `AUTH_CANCELLED`. After an Activity that was made again (rotation, font scale, locale) the prompt goes on; the store looks for the new Activity for up to 6 seconds and watches the prompt there. |
 | Another authentication of the app at the same time (iOS) | The two cannot answer each other. The biometric module of the app signs with its own Secure Enclave key (tag `BiometricModuleKey`) through its own `LAContext`; a read of the store uses another `LAContext` and another keychain item. A success of one is not a result of the other. | |
 
 ## API: hardware-bound keys
@@ -256,12 +257,28 @@ Keystore key is made outside the lock (it can take seconds in StrongBox); the wi
 a write or a new hardware-bound key that started before the wipe stores nothing, deletes its key, and rejects with
 `OPERATION_FAILED` ("the store was wiped during the call").
 
-**A wipe that could not remove all of the store** (a Keystore alias or the file cannot be deleted). The store
-remembers it in memory and in a place that a new process finds (Android: an empty file `vaultstore.clear-pending`
-in the no-back-up files directory; iOS: one value in the preferences of the app); a problem with that marker
-changes nothing of the wipe. `getInfo().clearPending` is then `true`. Every other call of the store first tries
-the wipe again, and while that does not work the call is refused with `OPERATION_FAILED`: nothing is read, and
-nothing new is written on top of a store that is not clean.
+**A wipe that did not end, or could not remove all of the store.** The wipe sets a marker before it deletes
+anything and takes it away when the store is clean (Android: an empty file `vaultstore.clear-pending` in the
+no-back-up files directory; iOS: one value in the preferences of the app), so a wipe that the system stops
+midway is found by the next process. A problem with the marker changes nothing of the wipe of the vaults.
+While the marker is there `getInfo().clearPending` is `true`; every other call of the store first tries the wipe
+again, and while that does not work the call is refused with `OPERATION_FAILED`: nothing is read, and nothing new
+is written on top of a store that is not clean.
+
+What counts as "not clean" on Android: the file of the entries, a hardware-bound key, or the marker itself when it
+cannot be deleted. A Keystore key of an item that cannot be deleted does not count when the file is gone: a key
+without its entry holds no data, and a Keystore that refuses a delete for ever must not make the store unusable
+for ever. On iOS: any keychain delete of the store that fails.
+
+**What the two platforms do differently around a wipe and a lock.**
+
+| Case | iOS | Android |
+|---|---|---|
+| A write that is on its way when the wipe runs | The write and the wipe take turns (one lock). The write is done before the wipe (it resolves, and the wipe then removes the item) or after it (the item stays) | A write whose key was made before the wipe rejects with `OPERATION_FAILED` ("the store was wiped during the call") and stores nothing. A write that starts after the wipe stays |
+| `getItem` while the wipe runs | The value, `null`, or `OPERATION_FAILED` (the index named a value that the wipe deleted) | The value, `null`, or `OPERATION_FAILED` (the entry was read, its key is gone) |
+| `hasItem`, `listKeys`, `getInfo` while the device is locked (the app runs in the background) | `AUTH_FAILED` for `hasItem` / `listKeys`: the keychain gives nothing of these items while the device is locked | They answer: the entries are in a preferences file |
+| A first write of a key that the system stopped midway | The value item can be in the keychain while `hasItem` says `false` (the index names it, without a current value). The next write or `removeItem` of that key, or the wipe, deletes it | The Keystore key can be there without an entry; `removeItem` of that key or the wipe deletes it |
+| An index entry / entry that the code cannot read | `hasItem` true, `getItem` `OPERATION_FAILED`; the other keys are listed and work; a new write or `removeItem` of that key repairs it. Its value items are removed by the wipe only | `getItem` `OPERATION_FAILED`; a new write replaces the entry, `removeItem` removes it and every key of that item |
 
 **Items of an earlier form.** A test build of this code before 83ae82e94 / 367d24b8d made iOS items with the
 account `<key>` (no generation, no index entry) and Android entries and aliases without `#<generation>`. The
@@ -272,11 +289,12 @@ such items.
 
 | Test | Where | What |
 |---|---|---|
-| iOS | `ios/XamanTests/VaultStoreTest.swift` | Set / get / remove / list, limits, keychain attributes, the value item and the index entry, a failed overwrite keeps the value (each of the 3 steps fails), every generation is named in the index and removed, calls are refused while a wipe is pending, namespace separation in both directions (vault entries, storage encryption key, device identifier), authentication items, hardware-bound keys (sign, key agreement, purposes, namespace), wipe, the module entry point, error values |
-| Android (JVM) | `android/app/src/test/java/libs/security/vault/store/VaultStoreCoreTest.java` | The rules of the store with storage and keys in memory: set / get / remove / list, limits, namespace, binding of a value to its name, authentication flow, failures, a failed overwrite keeps the value (4 ways to fail), a wipe during a write leaves nothing, no key name in an error text |
+| iOS | `ios/XamanTests/VaultStoreTest.swift` | Set / get / remove / list, limits, keychain attributes, the value item and the index entry, a failed overwrite keeps the value (each of the 3 steps fails), every generation is named in the index and removed, an index entry that cannot be read does not block the store, calls are refused while a wipe is pending, namespace separation in both directions (vault entries, storage encryption key, device identifier), authentication items, hardware-bound keys (sign, key agreement, purposes, namespace), wipe, the module entry point, error values |
+| Android (JVM) | `android/app/src/test/java/libs/security/vault/store/VaultStoreCoreTest.java` | The rules of the store with storage and keys in memory: set / get / remove / list, limits, namespace, binding of a value to its name, authentication flow, failures, a failed overwrite keeps the value (4 ways to fail), a wipe during a write leaves nothing, the prompt flag has one owner, the fragment tag is the one of the library, no key name in an error text |
 | Android (device or emulator) | `android/app/src/androidTest/java/libs/security/vault/store/VaultStoreAndroidTest.java` | The real preferences file and the real Keystore: nothing exists before the first write, the form of an entry and of an alias, a new key per write, the keys of one item are not those of another, `PreferencesEntries`, an item with authentication (with and without a screen lock), the namespace with a real vault, hardware-bound keys (sign, key agreement), `clearAll` (file and keys gone, no file made by a second wipe), `clearStorage` of the vault module |
 | JS layer | `src/common/libs/__tests__/vaultStore.test.ts` | Arguments, results, error mapping, not imported by the app |
 | Existing vault tests | `ios/XamanTests/VaultMangerTest.m`, `CipherTest.m`, jest | Unchanged, and pass |
+| Biometric module (Android) | `tests/native-core/android-biometric.py` (`python3 tests/native-core/android-biometric.py`, needs a JDK) | The production `BiometricModule.java` and `SystemPrompt.java` against doubles of the host APIs: the cases of before, and the shared prompt (the store has the prompt: no prompt object is made, the request is refused; the flag goes back on every way a request can end; a device-credential result is refused; a fragment that the system restored is not a prompt) |
 
 The instrumented Android test needs a device or emulator (`connectedAndroidTest`, or `am instrument` with the two
 APKs). What no automated test of the repository covers: the system prompt (the queue of calls, the cancel, the

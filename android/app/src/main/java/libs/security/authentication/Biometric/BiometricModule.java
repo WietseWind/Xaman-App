@@ -72,6 +72,15 @@ public class BiometricModule extends ReactContextBaseJavaModule implements Lifec
         final Promise promise;
         final AtomicBoolean completed = new AtomicBoolean();
         BiometricPrompt prompt;
+        // this request took the prompt flag of the Activity (SystemPrompt) and gives it back when it settles
+        boolean holdsPrompt;
+
+        private void releasePrompt() {
+            if (holdsPrompt) {
+                holdsPrompt = false;
+                SystemPrompt.release(SystemPrompt.Owner.BIOMETRIC_MODULE);
+            }
+        }
 
         AuthenticationRequest(Promise promise) {
             this.promise = promise;
@@ -80,6 +89,7 @@ public class BiometricModule extends ReactContextBaseJavaModule implements Lifec
         void resolve() {
             if (completed.compareAndSet(false, true)) {
                 if (activeRequest == this) activeRequest = null;
+                releasePrompt();
                 promise.resolve(TYPE_BIOMETRICS);
             }
         }
@@ -87,6 +97,7 @@ public class BiometricModule extends ReactContextBaseJavaModule implements Lifec
         void reject(String code) {
             if (completed.compareAndSet(false, true)) {
                 if (activeRequest == this) activeRequest = null;
+                releasePrompt();
                 promise.reject(code, TYPE_BIOMETRICS);
             }
         }
@@ -116,13 +127,15 @@ public class BiometricModule extends ReactContextBaseJavaModule implements Lifec
                         return;
                     }
 
-                    // Another prompt shows on this Activity (the vault store: its prompt also accepts the device
+                    // The vault store has a prompt on this Activity (its prompt also accepts the device
                     // credential). A BiometricPrompt made now would not show, would take the callback of that
-                    // prompt, and would be resolved by it. Start nothing.
-                    if (SystemPrompt.isShowing(fragmentActivity)) {
+                    // prompt, and would be resolved by it. Start nothing. When the store is not in use this is
+                    // never the case, and the request goes on as it always did.
+                    if (!SystemPrompt.acquire(SystemPrompt.Owner.BIOMETRIC_MODULE)) {
                         request.reject(ERROR_NOT_AVAILABLE);
                         return;
                     }
+                    request.holdsPrompt = true;
 
                     activeRequest = request;
                     request.prompt = new BiometricPrompt(fragmentActivity, callbackExecutor,

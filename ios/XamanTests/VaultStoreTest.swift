@@ -376,6 +376,49 @@ class VaultStoreTest: XCTestCase {
     XCTAssertEqual(try VaultStore.getItem("y.z", nil), "2")
   }
 
+  /// An index entry that this code cannot read (not its form) does not stop the store: the other keys are
+  /// listed and work; the key itself is an item that cannot be read, and a new write or removeItem repairs it.
+  func testAnUnreadableIndexEntryDoesNotBlockTheStore() throws {
+    try VaultStore.setItem("good", "value", nil)
+    func addUnreadable(_ key: String) {
+      let entry: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrService: "app.xaman.vaultstore.index",
+        kSecAttrAccount: key,
+        kSecValueData: Data("not an index entry".utf8),
+        kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+      ]
+      XCTAssertEqual(Keychain.addItem(entry as [AnyHashable: Any]), errSecSuccess)
+    }
+    addUnreadable("broken")
+    XCTAssertEqual(try VaultStore.listKeys(), ["broken", "good"])
+    XCTAssertEqual(try VaultStore.getItem("good", nil), "value")
+    XCTAssertTrue(try VaultStore.hasItem("broken"))
+    assertFails("OPERATION_FAILED") { try VaultStore.getItem("broken", nil) }
+    // a new write replaces the entry
+    try VaultStore.setItem("broken", "repaired", nil)
+    XCTAssertEqual(try VaultStore.getItem("broken", nil), "repaired")
+    XCTAssertEqual(indexText("broken")?.count, 8)
+    XCTAssertTrue(try VaultStore.removeItem("broken"))
+    // removeItem takes the entry away
+    addUnreadable("broken")
+    XCTAssertTrue(try VaultStore.removeItem("broken"))
+    XCTAssertFalse(try VaultStore.hasItem("broken"))
+    XCTAssertEqual(try VaultStore.listKeys(), ["good"])
+    // a write that fails on such an entry: the entry that could not be read is gone (there was no value to
+    // keep), and the key is not an item
+    addUnreadable("broken")
+    VaultStore.addStatusForTests = errSecInteractionNotAllowed
+    assertFails("AUTH_FAILED") { try VaultStore.setItem("broken", "value", nil) }
+    VaultStore.addStatusForTests = nil
+    XCTAssertFalse(try VaultStore.hasItem("broken"))
+    XCTAssertEqual(try VaultStore.listKeys(), ["good"])
+    XCTAssertNil(try VaultStore.getItem("broken", nil))
+    _ = try VaultStore.removeItem("broken")
+    XCTAssertEqual(indexAccounts(), ["good"])
+    XCTAssertEqual(storeAccounts().count, 1)
+  }
+
   /// A wipe that could not remove all of the store: every call is refused until a wipe works, and a new
   /// process finds the state.
   func testCallsAreRefusedWhileAWipeIsPending() throws {
