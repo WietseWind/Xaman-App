@@ -836,13 +836,20 @@ static RCTBridge *HostBridge(UIView *view) {
 // The host app of the tests is the real app, started as on a phone. Nothing in it asks for the module: the bridge
 // has no instance of it, the window has no view of it, and nothing is stored.
 - (void)testTheRunningAppHasNoModuleInstance {
+  // these hold with or without JS: no view of the module in the window, nothing stored
+  UIWindow *window = [ScreenFactsSnapshot appWindow];
+  for (UIView *view in window.subviews) {
+    XCTAssertFalse([NSStringFromClass([view class]) hasPrefix:@"ScreenFacts"], @"%@", [view class]);
+  }
+  XCTAssertNil([[NSUserDefaults standardUserDefaults] objectForKey:@"XamanScreenFactsLayoutRules"]);
+
   // the app is past its start: React Native runs and shows a screen (the tests begin while the app still starts)
   XCTestExpectation *loaded = [self expectationWithDescription:@"JS runs"];
   __block int tries = 0;
   __block __weak void (^weakPoll)(void);
   void (^poll)(void) = ^{
     RCTBridge *now = HostBridge([ScreenFactsSnapshot appWindow]);
-    if ((now != nil && !now.isLoading) || ++tries > 600) {
+    if ((now != nil && !now.isLoading) || ++tries > 240) {
       [loaded fulfill];
       return;
     }
@@ -850,7 +857,12 @@ static RCTBridge *HostBridge(UIView *view) {
   };
   weakPoll = poll;
   poll();
-  [self waitForExpectations:@[ loaded ] timeout:330.0];
+  [self waitForExpectations:@[ loaded ] timeout:150.0];
+  if (HostBridge([ScreenFactsSnapshot appWindow]) == nil) {
+    // Without a React screen there is no bridge to ask. Causes seen: a Debug build without a Metro server; app data
+    // on the simulator that the app cannot open (it then shows a native alert). Uninstall the app and run again.
+    XCTSkip(@"the host app shows no React screen after 2 minutes");
+  }
   // the first screen of the app is complete a moment after its view is there
   [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:10.0]];
   RCTBridge *bridge = HostBridge([ScreenFactsSnapshot appWindow]);
@@ -863,7 +875,7 @@ static RCTBridge *HostBridge(UIView *view) {
 
   XCTAssertTrue([bridge moduleIsInitialized:[DeviceUtilsModule class]], @"a module that the app uses has an instance");
   XCTAssertFalse([bridge moduleIsInitialized:[ScreenFactsModule class]]);
-  UIWindow *window = [ScreenFactsSnapshot appWindow];
+  window = [ScreenFactsSnapshot appWindow];
   for (UIView *view in window.subviews) {
     XCTAssertFalse([NSStringFromClass([view class]) hasPrefix:@"ScreenFacts"], @"%@", [view class]);
   }
