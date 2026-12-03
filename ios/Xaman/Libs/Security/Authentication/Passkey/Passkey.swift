@@ -1053,6 +1053,18 @@ final class PasskeyPending {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
   }
 
+  // The time limit of this request. `onTime` gets the request when the time is over and the request is still
+  // there. The timer does not hold the request: this function is the one place that makes that timer, so that
+  // the test of "a timer does not keep the request alive" runs the same code as the module.
+  func startTimeLimit(_ seconds: TimeInterval, onTime: @escaping (PasskeyPending) -> Void) {
+    later(seconds) { [weak self] in
+      guard let pending = self else {
+        return
+      }
+      onTime(pending)
+    }
+  }
+
   fileprivate func stopTimers() {
     timers.forEach { $0.cancel() }
     timers.removeAll()
@@ -1229,7 +1241,7 @@ final class PasskeyAuthorization: NSObject, ASAuthorizationControllerDelegate,
 
     // the time limit of JS: for a sheet that stays open, and for a system that never answers
     if let timeout = timeout, timeout > 0 {
-      pending.later(timeout) { [weak pending] in
+      pending.startTimeLimit(timeout) { pending in
         // its own request only: a newer request is not touched
         end(pending, code: PasskeyErrorCode.timedOut, message: "No answer within the time limit")
       }

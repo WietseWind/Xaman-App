@@ -362,3 +362,43 @@ test('a snapshot without the iOS code field file fails, also when its manifest d
     fs.writeFileSync(manifestFile, JSON.stringify(manifest));
     assert.throws(() => verifyTangemSdk(root), /FloatingTextField\.swift is not listed/);
 });
+
+test('the iOS code field with the content type inside a block comment fails', (t) => {
+    const root = fixture(t);
+    const file = path.join(root, iosCodeField);
+    const text = fs.readFileSync(file, 'utf8');
+    const changed = text.replace(/^(\s*)\.textContentType\(\.oneTimeCode\)\n/m, '$1/*\n$1.textContentType(.oneTimeCode)\n$1*/\n');
+    assert.notEqual(changed, text);
+    // the modifier line is still there, on its own line, as the first rule looked for it
+    assert.match(changed, /^\s*\.textContentType\(\.oneTimeCode\)\s*$/m);
+    fs.writeFileSync(file, changed);
+    acceptInManifest(root, iosCodeField);
+    assert.throws(() => verifyTangemSdk(root), /FloatingTextField\.swift: the code field has no \.textContentType\(\.oneTimeCode\)/);
+});
+
+test('a text field in another file of the iOS SDK fails: it has no autofill guard', (t) => {
+    const root = fixture(t);
+    const relative = 'vendor/tangem/ios/TangemSdk/TangemSdk/TangemSdk/UI/Views/UserCodes/EnterUserCodeView.swift';
+    const file = path.join(root, relative);
+    const text = fs.readFileSync(file, 'utf8');
+    // the real file passes: it uses the guarded component (FloatingTextField), and names a field only there
+    assert.ok(verifyTangemSdk(root).files > 250);
+    fs.writeFileSync(file, `${text}\nstruct OtherCodeView: View {\n    @State var code = ""\n    var body: some View { SecureField("", text: $code) }\n}\n`);
+    acceptInManifest(root, relative);
+    assert.throws(() => verifyTangemSdk(root), /EnterUserCodeView\.swift: a text field outside FloatingTextField\.swift \/ FocusableTextField\.swift/);
+
+    // a UIKit field counts too; a text field named only in a comment does not
+    fs.writeFileSync(file, `${text}\nlet field = UITextField()\n`);
+    acceptInManifest(root, relative);
+    assert.throws(() => verifyTangemSdk(root), /EnterUserCodeView\.swift: a text field outside/);
+    fs.writeFileSync(file, `${text}\n// a SecureField( would need the guard\n/* TextField("", text: x) */\n`);
+    acceptInManifest(root, relative);
+    assert.ok(verifyTangemSdk(root).files > 250);
+});
+
+test('an SDK archive that cannot be read fails: the layouts of the app are not checked without it', (t) => {
+    const root = fixture(t);
+    fs.writeFileSync(path.join(root, androidArchive), 'this is not a zip archive');
+    acceptInManifest(root, androidArchive);
+    assert.throws(() => verifyTangemSdk(root), /android-3\.7\.2\.aar: cannot be read as an archive/);
+});

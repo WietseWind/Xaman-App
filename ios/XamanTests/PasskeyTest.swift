@@ -591,6 +591,26 @@ class PasskeyTest: XCTestCase {
     XCTAssertEqual(1, answers.list.count)
   }
 
+  // the time limit gives the request to its block when the time is over, and only while the request is open
+  func testTheTimeLimitOfARequest() {
+    let slot = PasskeyRequestSlot()
+    let pending = slot.begin({ _, _, _, _ in })!
+    let fired = expectation(description: "time limit")
+    pending.startTimeLimit(0.05) { request in
+      XCTAssertTrue(request === pending)
+      fired.fulfill()
+    }
+    wait(for: [fired], timeout: 5)
+    slot.finish(pending, response: "{}", code: nil, message: nil, native: nil)
+
+    let answered = slot.begin({ _, _, _, _ in })!
+    answered.startTimeLimit(0.05) { _ in XCTFail("the request has its answer") }
+    slot.finish(answered, response: "{}", code: nil, message: nil, native: nil)
+    let waited = expectation(description: "the time is over")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { waited.fulfill() }
+    wait(for: [waited], timeout: 5)
+  }
+
   // a request without a module instance (a test), and an instance that is gone, own nothing
   func testARequestBelongsToTheInstanceThatStartedIt() {
     let slot = PasskeyRequestSlot()
@@ -622,8 +642,8 @@ class PasskeyTest: XCTestCase {
       let token = Token { promiseReleased = true }
       let pending = slot.begin({ _, _, _, _ in _ = token })!
       weakPending = pending
-      // the time limit, as the module makes it
-      pending.later(60) { [weak pending] in _ = pending }
+      // the time limit: the function that the module calls (PasskeyAuthorization.start)
+      pending.startTimeLimit(60) { _ in XCTFail("the time is not over") }
       // the close grace of an end
       slot.end(pending, code: PasskeyErrorCode.cancelled, message: "x", close: {}, later: { forcedEnd in pending.later(60, forcedEnd) })
       XCTAssertEqual(2, pending.timersWaiting)

@@ -455,8 +455,10 @@ fields. They have their own guard:
 Both guards are checked by `scripts/check-tangem-sdk.js`, which runs in the Gradle build, in `pod install` and in
 the Tangem workflow (also when one of the two layouts changes): each copy must be the layout of the archive, to
 the byte, plus that one attribute on the root (so every id and every view of the SDK is there: the SDK looks each
-id up when it shows the screen); the archive must have no other layout with a text field; and the iOS field must
-have the `.textContentType(.oneTimeCode)` line (the hash list alone would not see a new snapshot without it).
+id up when it shows the screen); the archive must have no other layout with a text field and no variant of these
+two in another folder, and it must be readable; the iOS field file must be there with
+`.textContentType(.oneTimeCode)` as the first modifier of the field (the hash list alone would not see a new
+snapshot without it); and no other file of the iOS SDK may make a text field.
 `scripts/tests/tangem-recovery.test.cjs` has the failure cases.
 
 A test build that shows these screens without a card gave (Android 16 emulator with the autofill service of

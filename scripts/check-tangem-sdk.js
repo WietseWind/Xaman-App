@@ -33,6 +33,29 @@ const AUTOFILL_ATTRIBUTE = '    android:importantForAutofill="noExcludeDescendan
 // or the modifier on another view of the file, does not count.
 const IOS_CODE_FIELD_GUARD = /\n[ \t]*textField[ \t]*\n[ \t]*\.textContentType\(\.oneTimeCode\)[ \t]*\n/;
 const withoutSwiftComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*\n/gm, '');
+// The text fields of the iOS SDK: the SwiftUI and UIKit kinds. FloatingTextField (the guarded component) shows a
+// FocusableTextField on iOS 15 and later; no other file of the SDK may make a text field.
+const IOS_SDK_SOURCES = 'vendor/tangem/ios/TangemSdk';
+const IOS_TEXT_FIELD_FILES = ['FloatingTextField.swift', 'FocusableTextField.swift'];
+const IOS_SWIFTUI_FIELD = /(^|[^A-Za-z0-9_])(SecureField|TextField|TextEditor)\s*\(/;
+const IOS_UIKIT_FIELD = /(^|[^A-Za-z0-9_])(UITextField|UITextView|UISearchBar)\b/;
+const IOS_TEXT_FIELD = { test: (source) => IOS_SWIFTUI_FIELD.test(source) || IOS_UIKIT_FIELD.test(source) };
+
+function swiftFiles(root, relative) {
+    const found = [];
+    let entries;
+    try {
+        entries = fs.readdirSync(path.join(root, relative), { withFileTypes: true });
+    } catch (error) {
+        return found;
+    }
+    for (const entry of entries) {
+        const child = `${relative}/${entry.name}`;
+        if (entry.isDirectory()) found.push(...swiftFiles(root, child));
+        else if (entry.isFile() && entry.name.endsWith('.swift')) found.push(child);
+    }
+    return found;
+}
 
 // The files of a zip archive (an .aar is one): name -> content. Node has no reader for it.
 function readZip(data) {
@@ -104,11 +127,23 @@ function autofillGuardProblems(root) {
         problems.push(`${IOS_CODE_FIELD}: the code field has no .textContentType(.oneTimeCode) (no autofill for a card code)`);
     }
 
+    // Every text field of the iOS SDK must be in the two files of that one component: a field in another file
+    // would have no content type (as the Android rule for other layouts with a text field).
+    for (const file of swiftFiles(root, IOS_SDK_SOURCES)) {
+        if (!IOS_TEXT_FIELD_FILES.includes(path.basename(file))) {
+            const source = withoutSwiftComments(readText(file) || '');
+            if (IOS_TEXT_FIELD.test(source)) {
+                problems.push(`${file}: a text field outside ${IOS_TEXT_FIELD_FILES.join(' / ')}; it has no autofill guard`);
+            }
+        }
+    }
+
     let archive;
     try {
         archive = readZip(fs.readFileSync(path.join(root, ANDROID_ARCHIVE)));
     } catch (error) {
-        // a missing or broken archive is a problem of the manifest check
+        // not silent: without the archive the layouts of the app cannot be compared with it
+        problems.push(`${ANDROID_ARCHIVE}: cannot be read as an archive (${error.message}); the code-entry layouts are not checked`);
         return problems;
     }
     const layouts = Object.keys(archive).filter((name) => /^res\/layout[^/]*\/.+\.xml$/.test(name));
