@@ -356,7 +356,7 @@ The guard has two parts:
 | Part | What it stops | Where |
 | --- | --- | --- |
 | Content type `oneTimeCode` on every secret field (`secretNoAutofillProps`) | The "Passwords" key that iOS puts above the keyboard of a secure text field. `textContentType: 'none'` does not stop it. With this type the field is no password field for iOS: no strong-password proposal, no "save password" question. What iOS can still offer on such a field is a one-time code (see below). | `src/components/General/TextInput/noAutofill.ts`; used by `PasswordInput`, `PinInput`, `SecurePinInput`, the secure `TextInput` (family seed) and the mnemonic word fields |
-| The "AutoFill" item taken out of the edit menu of every text input of the app (React Native fields: also the fields without a secret) | iOS 17 and later show "AutoFill" in the edit menu of an empty text field. Under it (seen on iOS 26.5, in a build without this guard): "Contact", "Credit Card", "Passwords" and "Scan Text". React Native has no prop for it. | `ios/Xaman/Libs/UI/TextInputAutoFillGuard` (the two text input classes of React Native get an edit menu method that removes the item) |
+| The "AutoFill" item taken out of the edit menu of every native text field of the app (also the fields without a secret) | iOS 17 and later show "AutoFill" in the edit menu of an empty text field. Under it (seen on iOS 26.5, in a build without this guard): "Contact", "Credit Card", "Passwords" and "Scan Text". React Native and SwiftUI have no setting for it. | `ios/Xaman/Libs/UI/TextInputAutoFillGuard`: the two text input classes of UIKit (`UITextField`, `UITextView`) get an edit menu method that removes the item. Every subclass has it: the text inputs of React Native, the SwiftUI fields of the Tangem SDK, a search field, the field of an alert |
 
 - Android: `importantForAutofill: 'noExcludeDescendants'` and `autoComplete: 'off'` on every field keep it out of
   the autofill framework and of Credential Manager (both were there before this change).
@@ -365,7 +365,7 @@ The guard has two parts:
 - `src/components/General/__tests__/secretFieldGuard.test.tsx` has the list of every secret field and of every
   other text field of the app. It fails when a secret field loses the guard or when a new text field is in no
   list. `ios/XamanTests/TextInputAutoFillGuardTest.m` checks the edit menu.
-- What the user loses with the edit-menu part, on every text field of the app (label, address, memo, tag, search,
+- What the user loses with the edit-menu part, on every native text field of the app (label, address, memo, tag, search,
   amount): the menu way to put in a value from a contact card ("Contact": name, phone, mail, address), a saved
   credit card, a saved password, and text read by the camera ("Scan Text"). Paste, Select and the other items
   stay. The app has no field for a contact value, a card or a password; "Scan Text" for an r-address is the one
@@ -376,7 +376,8 @@ The guard has two parts:
   still to check.
 - The screens of the Tangem SDK where the user types the access code or passcode of a card are not React Native
   fields. They have their own guard (see "The Tangem code screens").
-- xApps run in a web view; this guard is about the app's own fields.
+- The rule for the app's own screens is: no AutoFill at all. Not covered: a web view (xApps). The text fields of
+  a web page are not UIKit text fields, and the page decides about its own forms.
 
 What a run on a device showed (iOS 26.5 simulator, Settings → General → AutoFill & Passwords: "AutoFill
 Passwords and Passkeys" on, "Suggest Strong Passwords" on, three passkeys for `xaman.app` in Passwords, the
@@ -393,6 +394,11 @@ keyboard closed, the screen left):
 | Passcode set-up and lock screen, secret numbers | the app's own number pad, no keyboard of the system | the same |
 | Account label (no secret) | "AutoFill" in the edit menu | not there |
 | After each screen | no "save password" question, no strong-password proposal | the same |
+
+The edit-menu guard was first on the two React Native classes only; then "AutoFill" stayed on the SwiftUI fields
+of the Tangem screens. With the guard on the UIKit classes (iOS 26.5 simulator): no "AutoFill" item on the Tangem
+"Enter access code" and "Change access code" fields, on SwiftUI test fields (plain and secure), and on a React
+Native field (the account address).
 
 Not shown on a device: "Paste" in the edit menu of a guarded field (the clipboard of the simulator could not be
 set from outside; the XCTest shows that the guard removes the AutoFill item and nothing else). Not run on a real
@@ -429,7 +435,7 @@ with an account):
 
 | Screen | Without the guard | With the guard |
 | --- | --- | --- |
-| iOS "Enter access code", "Change access code" (both fields): shown, focus, second tap, typed, "Continue" | the "Passwords" key above the keyboard; "AutoFill" in the edit menu. No "save password" question after "Continue" | no key above the keyboard, no question. "AutoFill" stays in the edit menu: the edit-menu guard is on React Native fields only |
+| iOS "Enter access code", "Change access code" (both fields): shown, focus, second tap, typed, "Continue" | the "Passwords" key above the keyboard; "AutoFill" in the edit menu. No "save password" question after "Continue" | no key above the keyboard, no "AutoFill" in the edit menu (the guard on the UIKit classes), no question |
 | Android access code dialog, change dialog | the fields are important for autofill, with the hint `passwordAuto`: they are in the view structure that a password manager gets | the fields are not important for autofill, as the app's own fields |
 | Samsung (Android 12): the same two dialogs, a code typed in every field, the dialog closed | the system opens an autofill session for the fields (the service of Google gets them). It showed no offer to fill and no question to save in this run | no autofill session, no offer, no question |
 
@@ -508,7 +514,7 @@ The relation `delegate_permission/common.get_login_creds` is what passkeys need.
 | --- | --- |
 | `src/common/libs/__tests__/passkey.test.ts` | The JS wrapper with a mock of the native module: validation, which authenticator, extensions, error values, the raw error and the JS rules, results, no native look-up at import. With a software authenticator: the results can be verified by a server (P-256 signature, PRF passed through). |
 | `ios/XamanTests/PasskeyTest.swift` | iOS: base64url, options, settings, which requests a call makes, what each OS version can do and the strict / lenient plan for the extensions, the security key request values, error mapping and the whole raw error, responses, the one-request state machine (answered once, cancel, time limit, a system that never answers, a late answer), the requests that end before the sheet. |
-| `ios/XamanTests/TextInputAutoFillGuardTest.m` | iOS: the edit menu of the app's text inputs has no "AutoFill" item. |
+| `ios/XamanTests/TextInputAutoFillGuardTest.m` | iOS: the edit menu of every native text field has no "AutoFill" item: the UIKit classes, the React Native classes, a search field, a secure field, the field of an alert; a subclass has no edit menu method of its own; a view that is no text field is not touched. |
 | `android/app/src/test/.../PasskeyErrorsTest.java`, `PasskeyRequestSlotTest.java` | Android (JVM, `./gradlew :app:testDebugUnitTest`): the error value for every Credential Manager exception type and message; the one-request state machine. |
 | `src/components/General/__tests__/secretFieldGuard.test.tsx` | Render: the native field of each field component has the guard. Source scan: every text field element of the app, one JSX element at a time (also under another import name or the React Native namespace), must be in the list of secret fields or in the list of fields without a secret; a secret field has the guard as its last spread with no guarded prop after it; a new text field, a text field of another package, `require('react-native')` or a wrapper made from the React Native `TextInput` fails the test until the lists change on purpose. |
 | `android/app/src/main/java/com/xrpllabs/xumm/__tests__/tangemCodeLayouts.test.ts` | Android: the two code-entry layouts of the app are the layouts of the Tangem SDK archive plus the autofill attribute, and the archive has no other layout with a text field. |
