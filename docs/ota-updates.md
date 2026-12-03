@@ -135,7 +135,8 @@ the bundle a device goes back to.
   healthy mark alone would hide them. No other request has them.
 - An automated test run (Detox) that gets to this screen does not ask the server, as on a normal start.
 - Without a network, or when there is no update yet, the screen stays and says so.
-- A build without over-the-air updates (a debug build) only tells the user to install the newest version.
+- A build without over-the-air updates (a debug build) only tells the user to install the newest version. The same
+  goes for a start in which expo-updates turned itself off because it could not read its own files.
 
 An update only reaches builds of its own runtime (a runtime is one store build). So:
 
@@ -158,8 +159,14 @@ takes that update again on this device. Launches of the bundle of the store buil
   the bundle that runs, also when it is on the device already. So the device keeps the id of the update it
   restarted for (preferences, it survives the restart) and never restarts for that id again: when the restart does
   not start the update (its launch failed before, a damaged file), the screen stays, says that there is no update
-  yet, and the update is left for the next start of the app. Without this the same bundle would find the update
-  again and restart without end.
+  yet, and the update is left for the next start of the app. Without this the same bundle could find the update
+  again and restart without end. This is a second line: expo-updates 0.25.28 does not offer an update again whose
+  start failed (`CheckForUpdateProcedure`, both platforms), and it turns itself off for a start in which the files
+  of the newest update are gone. In the device runs neither case made a loop, also on the build before this note
+  was added; a case in which only the note stops the loop was not made on a device (unit test only).
+- An update that throws at its start ends the app when the app restarts into it (on Android once more at the next
+  start). After that the bundle of the store build runs and shows the screen. This is the same for every update
+  that throws at start.
 - An update that comes and still can not open the datastore shows the screen again and does not restart again.
 - A rollback directive is taken as always (it applies on the next start), but it never restarts the app.
 - The restart is `Updates.reloadAsync`. On iOS it is not a launch for the watchdog (the count is made at process
