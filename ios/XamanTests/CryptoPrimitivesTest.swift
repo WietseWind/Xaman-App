@@ -394,6 +394,13 @@ class CryptoPrimitivesTest: XCTestCase {
     XCTAssertFalse(try on("04" + prime + gy))                            // X = p
     XCTAssertFalse(try on("04" + gx + prime))                            // Y = p
     XCTAssertFalse(try on("04" + gx + String(repeating: "ff", count: 32)))
+    // a coordinate that is not below the prime is refused, also when the point is a point of the curve after a
+    // reduction: (0, y) written with X = p, and the point (x, 5) written with Y = 5 + p
+    let yOfZero = "66485c780e2f83d72433bd5d84a06bb6541c2af31dae871728bf856a174f93f4"
+    let xOfFive = "d7325d7646cd60d80a92738ceb345f844cffaf35841022cab176f692de8de1d7"
+    XCTAssertTrue(try on("04" + xOfFive + String(repeating: "00", count: 31) + "05"))
+    XCTAssertFalse(try on("04" + xOfFive + "ffffffff00000001000000000000000000000001000000000000000000000004"))
+    XCTAssertFalse(try on("04" + prime + yOfZero))
     // the form: 65 bytes that start with 04
     XCTAssertFalse(try on("03" + gx + gy))
     XCTAssertFalse(try on("04" + gx))
