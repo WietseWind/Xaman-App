@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# The checks before a commit. The installed hook (.git/hooks/pre-commit, a copy of scripts/git-hooks/pre-commit)
+# runs this file of the checkout that the commit is made in.
+#
 # node_modules/.bin/{eslint,tsc} are copies, not npm symlinks, so
 # require('../package.json') / require('../lib/tsc.js') miss. Invoke the
 # real package CLIs; prefer bun when present.
@@ -24,12 +27,19 @@ fi
 ESLINT="$ROOT/node_modules/eslint/bin/eslint.js"
 TSC="$ROOT/node_modules/typescript/bin/tsc"
 
-files=$(git diff --cached --name-only --diff-filter=ACM | grep -E  '\.(js|ts|tsx)$')
+files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(js|jsx|ts|tsx)$')
 if [ -n "$files" ]; then
-    # check for any linting errors
-    lintError=$("${RUN[@]}" "$ESLINT" --quiet $files)
-    if [[ -n "$lintError" ]]; then
-        echo "ERROR: Check eslint hints."
+    # Check for any linting errors. The check also fails when eslint itself stops (an exit code that is not 0
+    # with nothing on stdout: a config it can not load, a missing package): before, such a stop gave an empty
+    # answer and the commit went through without a lint.
+    lintError=$("${RUN[@]}" "$ESLINT" --quiet $files 2>&1)
+    lintStatus=$?
+    if [ "$lintStatus" -ne 0 ] || [[ -n "$lintError" ]]; then
+        if [ "$lintStatus" -ge 2 ]; then
+            echo "ERROR: eslint did not run (exit code $lintStatus), so the staged files are not checked."
+        else
+            echo "ERROR: Check eslint hints."
+        fi
         echo "$lintError"
         exit 1
     fi
@@ -39,8 +49,9 @@ if [ -n "$files" ]; then
     if [[ -z "$typeScriptFiles" ]]; then
         echo "No TypeScript files changed. Skipping TSC check."
     else
-        tscError=$("${RUN[@]}" "$TSC" --noEmit)
-        if [[ -n "$tscError" ]]; then
+        tscError=$("${RUN[@]}" "$TSC" --noEmit 2>&1)
+        tscStatus=$?
+        if [ "$tscStatus" -ne 0 ] || [[ -n "$tscError" ]]; then
             echo "ERROR: Check TSC hints."
             echo "$tscError"
             exit 1
