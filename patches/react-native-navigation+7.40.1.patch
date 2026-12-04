@@ -223,15 +223,18 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabsControlle
  }
  
  - (void)createTabBarItems:(NSArray<UIViewController *> *)childViewControllers {
-@@ -85,6 +130,7 @@
+@@ -85,6 +130,10 @@
      [_dotIndicatorPresenter mergeOptions:options
                           resolvedOptions:childViewController.resolveOptions
                                     child:childViewController];
 +    [self readLongPressHints];
++    // a tab item that the merge made again gets its button, and its action, at the next layout
++    [self applyLongPressAccessibility];
++    [self.view setNeedsLayout];
  }
  
  - (id<UITabBarControllerDelegate>)delegate {
-@@ -97,10 +143,22 @@
+@@ -97,10 +146,22 @@
  
  - (void)viewDidLayoutSubviews {
      [super viewDidLayoutSubviews];
@@ -254,7 +257,7 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabsControlle
  - (UIViewController *)getCurrentChild {
      return self.selectedViewController;
  }
-@@ -150,14 +208,104 @@
+@@ -150,16 +211,111 @@
      }
  }
  
@@ -330,9 +333,9 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabsControlle
 +               [weakSelf.eventEmitter sendBottomTabLongPressed:@(tabIndex)];
 +               return YES;
 +             }] ];
-+    }
-+}
-+
+     }
+ }
+ 
 +#pragma mark UIGestureRecognizerDelegate
 +
 +// A new touch on the tab bar: nothing of an earlier long press stays.
@@ -340,7 +343,7 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabsControlle
 +       shouldReceiveTouch:(UITouch *)touch {
 +    if (gestureRecognizer == self.longPressRecognizer) {
 +        _longPressTookTouch = NO;
-     }
++    }
 +    return YES;
 +}
 +
@@ -349,6 +352,11 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabsControlle
 +- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
 +    if (gestureRecognizer != self.longPressRecognizer) {
 +        return YES;
++    }
++    // At the accessibility text sizes the system shows the tab under a finger that holds it in large
++    // type (Large Content Viewer). That hold is the system's: it is not also a long press of the app.
++    if ([UILargeContentViewerInteraction isEnabled]) {
++        return NO;
 +    }
 +    NSUInteger tabIndex =
 +        [self tabIndexAtLocation:[gestureRecognizer locationInView:self.tabBar]];
@@ -361,10 +369,12 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabsControlle
 +    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
 +    return gestureRecognizer == self.longPressRecognizer &&
 +           [otherGestureRecognizer.view isDescendantOfView:self.tabBar];
- }
- 
++}
++
  #pragma mark UITabBarControllerDelegate
-@@ -170,8 +318,17 @@
+ 
+ - (void)tabBarController:(UITabBarController *)tabBarController
+@@ -170,8 +326,17 @@
  
  - (void)handleLongPressGesture:(UILongPressGestureRecognizer *)recognizer {
      if (recognizer.state == UIGestureRecognizerStateBegan) {
@@ -382,7 +392,7 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabsControlle
      }
  }
  
-@@ -180,12 +337,19 @@
+@@ -180,12 +345,19 @@
      NSUInteger _index = [tabBarController.viewControllers indexOfObject:viewController];
      BOOL isMoreTab = ![tabBarController.viewControllers containsObject:viewController];
  

@@ -91,6 +91,7 @@ describe('NavigationService', () => {
         jest.replaceProperty(navigationService, 'modals', []); // @ts-ignore
 
         jest.replaceProperty(navigationService, 'overlays', []);
+        navigationService.setAppLocked(false);
     });
 
     it('should return correct component type', () => {
@@ -239,6 +240,24 @@ describe('NavigationService', () => {
             expect(haptic.trigger).not.toHaveBeenCalled();
         });
 
+        // The app is locked before its lock overlay is on the screen: the status counts, not only the overlay.
+        it.each([0, 2])('opens nothing while the app is locked and the lock overlay is not shown yet (tab %s)', (
+            selectedTabIndex,
+        ) => {
+            navigationService.setAppLocked(true);
+
+            navigationService.bottomTabLongPressedListener({ selectedTabIndex });
+
+            expect(showOverlaySpy).not.toHaveBeenCalled();
+            expect(showModalSpy).not.toHaveBeenCalled();
+            expect(haptic.trigger).not.toHaveBeenCalled();
+
+            navigationService.setAppLocked(false);
+            navigationService.bottomTabLongPressedListener({ selectedTabIndex });
+
+            expect(showOverlaySpy.mock.calls.length + showModalSpy.mock.calls.length).toBe(1);
+        });
+
         it.each([1, 3, 4, 5, -1])('does nothing on a tab without a long press (%s)', (selectedTabIndex) => {
             navigationService.bottomTabLongPressedListener({ selectedTabIndex });
 
@@ -282,6 +301,20 @@ describe('NavigationService', () => {
             expect(showOverlaySpy).not.toHaveBeenCalled();
         },
     );
+
+    it('does not open the home actions overlay while the app is locked and the lock overlay is not shown yet', () => {
+        const showOverlaySpy = jest.spyOn(Navigation, 'showOverlay').mockClear();
+        navigationService.setAppLocked(true);
+
+        navigationService.bottomTabPressedListener({ tabIndex: 2 });
+
+        expect(showOverlaySpy).not.toHaveBeenCalled();
+
+        navigationService.setAppLocked(false);
+        navigationService.bottomTabPressedListener({ tabIndex: 2 });
+
+        expect(showOverlaySpy).toHaveBeenCalledTimes(1);
+    });
 
     it('should set current overlay when shown', () => {
         navigationService.componentDidAppear({
