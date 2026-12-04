@@ -12,7 +12,8 @@ const http = require('node:http');
 const net = require('node:net');
 const WebSocket = require('ws');
 
-// Each request of the helpers goes to the local servers, whatever its address.
+// Each request of the helpers goes to the local servers, whatever its address. A node keeps its protocol
+// (`ws:` or `wss:`), because the helper makes the agent of the connection for it.
 const mockTarget = { http: '', node: '' };
 jest.mock('node-fetch', () => {
     const real = jest.requireActual('node-fetch');
@@ -22,8 +23,8 @@ jest.mock('xrpl-client', () => {
     const real = jest.requireActual('xrpl-client');
     return {
         XrplClient: class extends real.XrplClient {
-            constructor() {
-                super(mockTarget.node);
+            constructor(node, options) {
+                super(mockTarget.node.replace(/^ws:/, node.startsWith('wss:') ? 'wss:' : 'ws:'), options);
             }
         },
     };
@@ -36,6 +37,7 @@ const {
     askUntilDone,
     httpRequest,
     seconds,
+    socketsOf,
     withLedger,
     within,
 } = require('../../../e2e/helpers/testNetwork');
@@ -52,7 +54,16 @@ const sockets = new Set();
 const keep = (server) =>
     server.on('connection', (socket) => {
         sockets.add(socket);
+        socket.on('error', () => {});
         socket.on('close', () => sockets.delete(socket));
+    });
+const openSockets = (server) =>
+    new Promise((resolve) => {
+        server.getConnections((error, count) => resolve(count));
+    });
+const sleep = (ms) =>
+    new Promise((resolve) => {
+        setTimeout(resolve, ms);
     });
 const listen = (server) =>
     new Promise((resolve) => {
@@ -73,8 +84,9 @@ const faucet = keep(
     }),
 );
 
-// a node that takes the connection and never speaks (not even the WebSocket handshake)
-const deadNode = keep(net.createServer(() => {}));
+// a node that takes the connection and never speaks (not even the WebSocket handshake). It reads, so it
+// sees when the other side ends the connection; it never ends one itself
+const deadNode = keep(net.createServer((socket) => socket.resume()));
 
 // a node that gives a ledger, answers what the client asks at the start, and is silent on each other command
 const silentNode = new WebSocket.Server({ noServer: true });
@@ -104,7 +116,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-    Object.assign(LIMITS, { requestMs: 300, connectMs: 400, callMs: 300 });
+    Object.assign(LIMITS, { requestMs: 300, connectMs: 400, callMs: 300, closeMs: 100 });
     faucetAnswer = 'silent';
     faucetRequests = 0;
     mockTarget.node = `ws://127.0.0.1:${ports.deadNode}`;
@@ -191,7 +203,7 @@ describe('the node of a test network', () => {
         let worked = false;
 
         const failure = await failureOf(() =>
-            withLedger('the test node', 'wss://node.test', () => {
+            withLedger('the test node', 'ws://node.test', () => {
                 worked = true;
             }),
         );
@@ -199,7 +211,7 @@ describe('the node of a test network', () => {
         expect(worked).toBe(false);
         expect(failure.ms).toBeLessThan(3000);
         expect(failure.message).toBe(
-            'TEST NETWORK, not the app: the test node (wss://node.test) gave no ledger in 0.4 s ' +
+            'TEST NETWORK, not the app: the test node (ws://node.test) gave no ledger in 0.4 s ' +
                 'after the start of the connection',
         );
     });
@@ -209,14 +221,14 @@ describe('the node of a test network', () => {
         LIMITS.connectMs = 5000;
 
         const failure = await failureOf(() =>
-            withLedger('the test node', 'wss://node.test', (send) =>
+            withLedger('the test node', 'ws://node.test', (send) =>
                 send({ command: 'account_info', account: ADDRESS }),
             ),
         );
 
         expect(failure.ms).toBeLessThan(6000);
         expect(failure.message).toBe(
-            'TEST NETWORK, not the app: the test node (wss://node.test) gave no answer to "account_info" in 0.3 s',
+            'TEST NETWORK, not the app: the test node (ws://node.test) gave no answer to "account_info" in 0.3 s',
         );
     });
 
@@ -226,9 +238,52 @@ describe('the node of a test network', () => {
         LIMITS.callMs = 5000;
 
         // `server_info` is the one command this node answers
-        const answer = await withLedger('the test node', 'wss://node.test', (send) => send({ command: 'server_info' }));
+        const answer = await withLedger('the test node', 'ws://node.test', (send) => send({ command: 'server_info' }));
 
         expect(answer.info.complete_ledgers).toBe('1-2');
+    });
+});
+
+/* The end of a connection ==================================================================== */
+// The client only half-closes a connection that it gave up or closed. A node that does not end the connection
+// then keeps the socket open, and the process of an e2e run can not end after its last scenario.
+describe('the sockets of a connection', () => {
+    it('a connection that never came up: its socket is ended after the work', async () => {
+        await failureOf(() => withLedger('the test node', 'ws://node.test', () => {}));
+
+        // the node of this test never ends a connection: only the helper can
+        expect(await openSockets(deadNode)).toBeGreaterThan(0);
+        await sleep(LIMITS.closeMs + 300);
+        expect(await openSockets(deadNode)).toBe(0);
+    });
+
+    it('a connection that worked: its socket is ended after the work', async () => {
+        mockTarget.node = `ws://127.0.0.1:${ports.silentNode}`;
+        LIMITS.connectMs = 5000;
+        LIMITS.callMs = 5000;
+
+        await withLedger('the test node', 'ws://node.test', (send) => send({ command: 'server_info' }));
+
+        await sleep(LIMITS.closeMs + 300);
+        expect(await openSockets(silentNodeHttp)).toBe(0);
+    });
+
+    it('a socket that starts after the end is ended at once', async () => {
+        const { agent, end, open } = socketsOf(`ws://127.0.0.1:${ports.deadNode}`);
+        const first = agent.createConnection({ host: '127.0.0.1', port: ports.deadNode });
+        await new Promise((resolve) => {
+            first.once('connect', resolve);
+        });
+        expect(open()).toBe(1);
+
+        end();
+        const late = agent.createConnection({ host: '127.0.0.1', port: ports.deadNode });
+
+        expect(late.destroyed).toBe(true);
+        await sleep(LIMITS.closeMs + 300);
+        expect(first.destroyed).toBe(true);
+        expect(open()).toBe(0);
+        expect(await openSockets(deadNode)).toBe(0);
     });
 });
 

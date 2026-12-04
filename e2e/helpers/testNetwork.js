@@ -4,6 +4,9 @@
 // service sometimes gives no answer at all. A call without a time limit then used the whole time of its step,
 // and the step failed with "function timed out": that reads as a fault of the app. With a limit the helper
 // can ask again, and when the service stays silent the failure names the service.
+// `node:`: the unit test loads this file through Babel, which gives `http` and `https` a browser module
+const http = require('node:http');
+const https = require('node:https');
 const fetch = require('node-fetch');
 const { XrplClient } = require('xrpl-client');
 
@@ -15,6 +18,8 @@ const LIMITS = {
     connectMs: 20000,
     // one command on a connection
     callMs: 20000,
+    // from the close of a connection to the end of each socket it opened
+    closeMs: 1000,
 };
 
 // the first words of each failure of a test network: the reader sees at once that it is not the app
@@ -102,13 +107,47 @@ const askUntilDone = async ({ service, what, attempts, pauseMs, ask }) => {
 };
 
 /**
+ * The agent for the connections of one client: it knows each socket that the client opens.
+ *
+ * The client starts a connection again when the first try is slow, and it only half-closes a connection that it
+ * gave up or closed: the socket stays open until the node ends it. A node that does not do that leaves the
+ * socket open for good, and an open socket keeps the process of the run alive after the last scenario. The
+ * runner then stops the run as stuck (exit 124), with all scenarios passed.
+ */
+const socketsOf = (node) => {
+    const agent = new (node.startsWith('wss:') ? https : http).Agent();
+    const sockets = new Set();
+    let ended = false;
+    const create = agent.createConnection.bind(agent);
+    agent.createConnection = (...args) => {
+        const socket = create(...args);
+        if (ended) {
+            socket.destroy();
+        } else {
+            sockets.add(socket);
+            socket.once('close', () => sockets.delete(socket));
+        }
+        return socket;
+    };
+    /** End each socket: at once for the process (it can end), after `closeMs` for the node (the close can go out). */
+    const end = () => {
+        ended = true;
+        sockets.forEach((socket) => socket.unref());
+        setTimeout(() => sockets.forEach((socket) => socket.destroy()), LIMITS.closeMs).unref();
+    };
+    return { agent, end, open: () => sockets.size };
+};
+
+/**
  * A connection to a node for the time of `work`. `work` gets `send(request)`: one command, with a time limit.
  * A node that gives no ledger, or no answer to a command, is a failure that names the node.
+ * After `work` no socket of the connection stays open.
  */
 const withLedger = async (service, node, work) => {
     const connectLimitMs = LIMITS.connectMs;
     const callLimitMs = LIMITS.callMs;
-    const connection = new XrplClient(node);
+    const sockets = socketsOf(node);
+    const connection = new XrplClient(node, { httpRequestOptions: { agent: sockets.agent } });
     try {
         await within(
             connection.ready(),
@@ -128,6 +167,7 @@ const withLedger = async (service, node, work) => {
         } catch (error) {
             // closed already
         }
+        sockets.end();
     }
 };
 
@@ -139,5 +179,6 @@ module.exports = {
     within,
     httpRequest,
     askUntilDone,
+    socketsOf,
     withLedger,
 };
