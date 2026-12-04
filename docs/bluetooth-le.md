@@ -75,10 +75,13 @@ advertised with this module):
 | Phone that advertises | "Device Name" (`2A00`) | What else a stranger can read |
 | --- | --- | --- |
 | iPhone 12, iOS 27.2.1 | `iPhone`: the general name, NOT the name that the user gave the phone | appearance `0040` (a phone); "Device Information" (`180A`): `Apple Inc.`, model `iPhone13,2`; battery level (`180F`); the current time (`1805`); the list of services: `1800`, `1801`, `180A`, `180F`, `1805`, four services of Apple, and the service of the module |
-| Samsung Galaxy M21 (Android 12), Pixel 5 (Android 14) | not measured yet (it needs a second Android phone as the central: an iPhone does not see `1800` of another phone, see below) | |
+| Samsung Galaxy M21, Android 12 | `Galaxy M21`: the name of the phone in its settings. It is the model name as long as the user did not change it; a user who gave the phone a name ("Phone of Anna") gives that name | appearance `0000`; the list of services: `1800`, `1801`, and the service of the module. No "Device Information" |
+| Pixel 5, Android 14 | `Pixel 5`: the name of the phone in its settings (the same rule) | appearance `0000`; the list of services: `1800`, `1801`, two services of Google (`FCF1`, `FEF3`), and the service of the module |
 
-An iPhone as the central does not see these services of another phone: iOS hides `1800`, `1801` and `180A`
-from apps. An Android phone, a computer or a scanner tool sees them.
+So: an iPhone does not give the name of its user. An Android phone gives the name that is in its settings,
+which many users changed to their own name. An iPhone as the central does not see these services of another
+phone (iOS hides `1800`, `1801` and `180A` from apps); an Android phone, a computer or a scanner tool sees
+them.
 
 The owner knows this and decided (2026-12-04): it comes with the use of the feature, and the user accepts it
 by starting it. Two rules for every feature follow from it:
@@ -523,7 +526,7 @@ The same call with the same input gives the same result on both platforms, with 
 | A call of a connection that ran out of time | the calls are answered at once; `connectionState` (`timeout`) comes when iOS reported the end (2 seconds at most), and a `connect` before it gets `BUSY` | everything at once |
 | `sent` of `notify` | the centrals that listened | the centrals for which the stack reported "sent" |
 | A long write of a central | the OS collects the parts and gives them in one go | the module collects the parts: 64 parts, 10 seconds, no empty part |
-| The link to a central that makes no request | iOS decides | Android (seen on Android 14) ends a link that only a GATT server uses after about 1 second without traffic. The module holds the link from the first request of the central |
+| The link to a central that makes no request | iOS decides | Android 14 (Pixel 5, measured) ends a link that only a GATT server uses 1.0 second after it was made, and an Android central then makes it again and again with no word to its app. The module holds the link from the first request of the central. Android 12 (Samsung M21) kept such a link |
 | The name in an advertisement | local name | service data (see above) |
 | `canAdvertise` | `null`, or `true` after the first use of the peripheral role | `true` / `false` while Bluetooth is on |
 | A scan that the OS cannot do | — | `scanStopped` with `failed` after `startScan` answered |
@@ -663,9 +666,11 @@ goes over the link). The line for it is on tracking issue 632.
   `stopAll()` without `await` and a start right after it is fine: the new work gets its events.
 - Advertise only after an action of the user and stop when the exchange is done: while the phone advertises,
   a device near can connect and read the name of the phone (see "Security").
-- A central: make the first request (a read, a write or `subscribe`) right after `discover`. An Android phone
-  as peripheral keeps the link only from the first request; before it, Android can end a link without
-  traffic after about 1 second.
+- A central: make the first request (a read, a write or `subscribe`) right after `discover`, in the same go,
+  not after a screen or a wait. An Android 14 phone as peripheral keeps the link only from the first request:
+  before it, its Bluetooth stack ends the link 1.0 second after it was made (measured on a Pixel 5), and the
+  link comes and goes under the central app. A request that falls in such a gap gets no answer: `TIMEOUT`
+  after 10 or 30 seconds, and the connection ends.
 - A call that rejects with `TIMEOUT` on a connection: that connection is gone (`connectionState` `timeout`).
   Connect again (iOS: after the event; before it the connect gets `BUSY`).
 - `scanFull`: stop the scan and start a new one. Never wait for ever on one scan.
@@ -806,11 +811,14 @@ a permission question to the record).
 | Pair run, Samsung M21 peripheral, iPhone 12 central | | passed: scan 177 ms, connect 592 ms, MTU 23 → 515, 300 bytes read 62 ms, 512 bytes written 57 ms, the 3 s answer limit 3053 ms, notifications in 3 parts, disconnect 7 ms |
 | Pair run, iPhone 12 peripheral, Samsung M21 central | | passed: scan 121 ms, connect 440 ms, MTU 23 → 517, 300 bytes read 85 ms, 512 bytes written 76 ms, the answer limit 3190 ms, notifications in 3 parts, disconnect 53 ms |
 | The same at MTU 23 | | passed: 300 bytes read 1321 ms, 512 bytes written 2872 ms, notifications in 17 parts |
+| Pair runs with the Pixel 5 (Android 14): Samsung / Pixel and Pixel / Samsung, each also at MTU 23; Pixel / iPhone; iPhone / Pixel, also at MTU 23 | | 7 of 7 passed. Scan 84 to 679 ms, connect 321 to 1395 ms, MTU 515 (iPhone central) / 517 (Android central), 300 bytes read 61 to 157 ms (907 to 1302 ms at MTU 23), 512 bytes written 45 to 128 ms (2.7 to 2.8 s at MTU 23). With the three runs above: 10 of 10 |
 | The gate on an iPhone (permission given) | iPhone 12 | The stop calls answer "nothing was going"; the calls for a connection: `NOT_CONNECTED`; a connect to an id that no scan found: `NOT_FOUND`; `addService`, `startAdvertising`, `startScan` start, `stopAll()` ends them with the events in order |
-| Which device is a central (Android) | Samsung M21 + iPhone 12 | The Samsung had its GATT server open and advertised, and held its OWN link as a central to the iPhone for 12 seconds: no `centralConnection` event for the iPhone and no hold. `disconnect()`, `removeAllServices()`, `stopAll()`: clean. The second half (a third phone connects as a real central while that link is up, and only it gives the event) is not done yet |
-| The permission question with a second question (Android) | Samsung M21 | Bluetooth question and a camera question of React Native in the same moment: Android showed them one after the other, both got their answer (on the listener path of before, the camera question never got its answer: seen on the Pixel 5). The camera question first: the Bluetooth request got `STOPPED` / `background` in 315 ms and asked nothing; the camera question got its answer; a Bluetooth request after it asked normally |
-| "Refused for good" (Android) | Samsung M21 | First "no": `denied`, `blocked: false`. Second "no": `blocked: true`. App stopped and started, three requests: no question came, the answers came in 84 to 163 ms with `blocked: true` (another window had the focus for 24 ms and 0 ms; with a real question: 7.1 to 15 seconds). The request in the middle came 36 ms after the first answer and got `STOPPED` / `background` (the focus was not back yet; the module now waits 250 ms one time before it says that) |
-| `stopAll()` during the question (Android) | Pixel 5 (commit `90d0ab7ca`) | `stopAll()` resolved in 3 ms, the question stayed on the screen, the "no" of the user came as `denied`, the status after it was `denied` |
+| Which device is a central (Android) | Samsung M21 + iPhone 12 | The Samsung had its GATT server open and advertised, and held its OWN link as a central to the iPhone for 12 seconds: no `centralConnection` event for the iPhone and no hold. `disconnect()`, `removeAllServices()`, `stopAll()`: clean. With three phones: the Samsung held its own link to the iPhone, and the Pixel 5 connected to the Samsung as a real central: exactly one `centralConnection` came (`connected: true` at the first request of the Pixel, `false` when it left), none for the iPhone |
+| The permission question with a second question (Android) | Samsung M21 (Android 12), and the same on the Pixel 5 (Android 14) | Bluetooth question and a camera question of React Native in the same moment: Android showed them one after the other, both got their answer (on the listener path of before, the camera question never got its answer: seen on the Pixel 5). The camera question first: the Bluetooth request got `STOPPED` / `background` in 315 ms and asked nothing; the camera question got its answer; a Bluetooth request after it asked normally |
+| "Refused for good" (Android) | Samsung M21 | First "no": `denied`, `blocked: false`. Second "no": `blocked: true`. App stopped and started, three requests: no question came, the answers came in 84 to 163 ms with `blocked: true` (another window had the focus for 24 ms and 0 ms; with a real question: 7.1 to 15 seconds). The request in the middle came 36 ms after the first answer and got `STOPPED` / `background` (the focus was not back yet; the module now waits 250 ms one time before it says that). Pixel 5 (Android 14), final code: a real question had the focus for 5.4 to 6.1 seconds; after two refusals and a restart three requests gave `blocked: true`, with the focus away for 53, 39 and 30 ms |
+| `stopAll()` during the question (Android) | Pixel 5 | `stopAll()` resolved in 2 ms, the question stayed on the screen, the "no" of the user came as `denied`, the status after it was `denied` |
+| A link with no request (Android 14) | Pixel 5 peripheral, Samsung M21 central | The central connected, discovered and then made no request for 10 seconds. The Bluetooth stack of the Pixel ended the link each time 1.0 second after it was made (its log: `GATT_SetIdleTimeout: idle_timeout=1`, then `l2c_link_timeout`, 1.008 s and 1.010 s after the connection), and the Samsung made the link again 0.3 s later, again and again, with no word to its app. A read after the 10 seconds worked one time (it met a link that was up) and got no answer one time: `TIMEOUT` after the 30 seconds of a read, then `connectionState` `timeout` (the connection ended, as designed). With one request right after `discover`, the Pixel held the link and the read after 10 seconds worked. The Samsung (Android 12) as peripheral kept a link with no request for the 10 seconds |
+| A connect that failed | Pixel 5 to Samsung M21 | 1 time in this round: `CONNECT_FAILED`, `gattStatus` 133, after 418 ms; the run after it worked. The module reports it and does not try again by itself |
 | Writes without response, as fast as the phone sends | iPhone 12 central, Samsung M21 peripheral | 1500 writes in 3.7 seconds (406 in a second). The Samsung gave 800 of them to JS (200 in a second), and a read after it worked. The other way round the Samsung sent 109 in a second (under the limit) |
 | Scan with `allowDuplicates`, 6 seconds, one advertiser | both directions | 17 events (iPhone 12 scans) and 22 events (Samsung scans) for the device; the limit for 6 seconds is 26 |
 | Fault cases | Samsung M21 + iPhone 12 | Bluetooth off on the Samsung peripheral; the app of the iPhone peripheral stopped; the Samsung central to the background; the Samsung peripheral to the background; Bluetooth off at the start and with work going; the app to the background with work going: the same events and errors as in the first round, every call answered, `internalErrors` 0 |
@@ -818,11 +826,6 @@ a permission question to the record).
 
 ### Not done
 
-- With the Pixel 5 (it was in use for another check): the pair runs with it on the final commit; a real central
-  next to the foreign link; the "Device Name" of the two Android phones; the numbers of the permission rule
-  on Android 14; the time after which Android 14 ends a link with no request.
-- An operation that gets no answer of the OS on a real link (the connection then ends): no way was found to make
-  a real phone not answer. Unit tests on both platforms.
 - The limits that need an attacker: 256 devices in one scan (`scanFull`), 200 scan events in a second, 200
   notifications in a second (`valuesDropped`), a long write of more than 64 parts, a GATT server that is
   closed and opened again in the same moment (the identity check of its callbacks). Unit tests, and for the
