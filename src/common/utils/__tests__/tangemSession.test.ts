@@ -2,9 +2,16 @@
  * A card operation of the Tangem SDK shows the NFC prompt. While it is open (and a moment after),
  * a pause of the app is the scan, not the user leaving: the lock check asks `tangemCardPromptOpen`.
  */
+import { DeviceEventEmitter } from 'react-native';
 import RNTangemSdk from 'tangem-sdk-react-native';
 
+import LoggerService from '@services/LoggerService';
+
 import {
+    TANGEM_NFC_MANAGER_FAILURE,
+    reportTangemNfcManagerFailure,
+    TangemCardNotReadError,
+    isTangemCardNotRead,
     TangemCard,
     tangemCardPromptOpen,
     resetTangemCardPrompts,
@@ -228,5 +235,114 @@ describe('every card operation in the app goes through TangemCard', () => {
             .filter((file) => direct.test(realFs.readFileSync(file, 'utf8')))
             .map((file) => realPath.relative(src, file));
         expect(offenders).toEqual([]);
+    });
+});
+
+describe('a call to the NFC manager of the SDK that threw (Android, issue 651)', () => {
+    let recordError: jest.SpyInstance;
+
+    beforeEach(() => {
+        recordError = jest.spyOn(LoggerService, 'recordError').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        recordError.mockRestore();
+    });
+
+    it('becomes one non-fatal report with the step, the exception class and the place', () => {
+        reportTangemNfcManagerFailure({
+            step: 'onStop',
+            exception: 'java.lang.IllegalStateException',
+            at: 'NfcManager.onStop:91',
+        });
+
+        expect(recordError).toHaveBeenCalledTimes(1);
+        const [message, exception] = recordError.mock.calls[0];
+        expect(message).toBe('Tangem NFC manager: onStop');
+        expect(exception).toBeInstanceOf(Error);
+        expect(exception.name).toBe('TangemNfcManagerFailure');
+        expect(exception.message).toBe('java.lang.IllegalStateException at NfcManager.onStop:91');
+    });
+
+    it('takes only names of code: other text does not reach the report', () => {
+        reportTangemNfcManagerFailure({
+            step: 'onStop card CB01 0000 0000 0001',
+            exception: { message: 'secret' },
+            at: 'x'.repeat(200),
+        });
+        reportTangemNfcManagerFailure({
+            step: 'disableReaderMode',
+            exception: 'java.lang.SecurityException: uid 10234 card CB01',
+            at: 'NfcAdapter.disableReaderMode:1 of card CB01',
+        });
+        reportTangemNfcManagerFailure(undefined);
+
+        expect(recordError.mock.calls.map(([message, exception]) => [message, exception.message])).toEqual([
+            ['Tangem NFC manager: unknown', 'unknown at unknown'],
+            ['Tangem NFC manager: disableReaderMode', 'unknown at unknown'],
+            ['Tangem NFC manager: unknown', 'unknown at unknown'],
+        ]);
+    });
+
+    it('listens to the event of the native module on Android only', () => {
+        const load = (os: string) => {
+            let listeners: number = -1;
+            jest.isolateModules(() => {
+                const reactNative = jest.requireActual('react-native');
+                reactNative.Platform.OS = os;
+                reactNative.DeviceEventEmitter.removeAllListeners(TANGEM_NFC_MANAGER_FAILURE);
+                // eslint-disable-next-line global-require
+                require('../tangemSession');
+                listeners = reactNative.DeviceEventEmitter.listenerCount(TANGEM_NFC_MANAGER_FAILURE);
+            });
+            return listeners;
+        };
+        const before = jest.requireActual('react-native').Platform.OS;
+        try {
+            expect(load('ios')).toBe(0);
+            expect(load('android')).toBe(1);
+        } finally {
+            jest.requireActual('react-native').Platform.OS = before;
+            DeviceEventEmitter.removeAllListeners(TANGEM_NFC_MANAGER_FAILURE);
+        }
+    });
+});
+
+
+describe('a card prompt that the native module ended (Android, issue 659)', () => {
+    const operations = ['scanCard', 'sign', 'createWallet', 'setAccessCode', 'setPasscode', 'resetUserCodes'] as const;
+    const call = (name: (typeof operations)[number]) =>
+        (TangemCard[name] as any)({ cardId: 'CB01', hashes: ['00'], walletPublicKey: 'ED00' });
+
+    it.each(['90001', '90002', 90001, 90002])('code %s of every card operation is "card not read"', async (code) => {
+        for (const name of operations) {
+            jest.mocked(RNTangemSdk[name] as any).mockRejectedValue(Object.assign(new Error('native text'), { code }));
+            const error = await call(name).catch((caught: unknown) => caught);
+            expect(error).toBeInstanceOf(TangemCardNotReadError);
+            expect(isTangemCardNotRead(error)).toBe(true);
+            expect((error as TangemCardNotReadError).nativeCode).toBe(String(code));
+            // not the wrong card, and not a cancel by the user
+            expect(isTangemWrongCard(error)).toBe(false);
+            expect((error as Error).message).not.toBe('The user cancelled the operation');
+        }
+    });
+
+    it('the prompt counts as closed after it, so the lock check works again', async () => {
+        jest.mocked(RNTangemSdk.scanCard).mockRejectedValue(Object.assign(new Error('x'), { code: '90002' }));
+        await TangemCard.scanCard({} as any).catch(() => undefined);
+        jest.advanceTimersByTime(2001);
+        expect(tangemCardPromptOpen()).toBe(false);
+    });
+
+    it('other errors are not "card not read"', async () => {
+        for (const code of ['50002', '30002', '9999', undefined]) {
+            const failure = Object.assign(new Error('The user cancelled the operation'), { code });
+            jest.mocked(RNTangemSdk.scanCard).mockRejectedValue(failure);
+            const error = await TangemCard.scanCard({} as any).catch((caught: unknown) => caught);
+            expect(error).toBe(failure);
+            expect(isTangemCardNotRead(error)).toBe(false);
+        }
+        expect(isTangemCardNotRead(undefined)).toBe(false);
+        expect(isTangemCardNotRead(new Error('CARD_NOT_READ'))).toBe(false);
     });
 });

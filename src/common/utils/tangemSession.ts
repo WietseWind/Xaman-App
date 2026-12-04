@@ -1,6 +1,39 @@
+import { DeviceEventEmitter, Platform } from 'react-native';
 import RNTangemSdk, { OptionsStartSession } from 'tangem-sdk-react-native';
 
+import LoggerService from '@services/LoggerService';
+
+import { TangemCardNotReadError, isTangemCardNotRead } from './tangemCardNotReadError';
+
 let stopLater: ReturnType<typeof setTimeout> | undefined;
+
+/*
+ * Android: a call to the NFC manager of the Tangem SDK that threw (issue 651).
+ *
+ * The native module goes on after such a call (it finishes a stop step by step, it does not let the
+ * exception stop the app), so nothing else would show that it happened. It sends this event once per
+ * step and app run. It becomes one non-fatal error report with the step, the class of the exception and
+ * the place in the code. No message text and no card data: the module does not send them.
+ */
+export const TANGEM_NFC_MANAGER_FAILURE = 'TangemNfcManagerFailure';
+
+// the steps that the native module names (TangemNfcSession.kt)
+const MANAGER_STEPS = ['onStart', 'onStop', 'reader stopSession', 'disableReaderMode', 'clear listener', 'onDestroy'];
+
+// a class name, or a place "Class.method:line": names from code only
+const codeName = (value: unknown): string =>
+    typeof value === 'string' && /^[\w.$<>]{1,120}(:-?\d{1,6})?$/.test(value) ? value : 'unknown';
+
+export const reportTangemNfcManagerFailure = (event?: { step?: unknown; exception?: unknown; at?: unknown }) => {
+    const step = MANAGER_STEPS.includes(event?.step as string) ? (event?.step as string) : 'unknown';
+    const exception = new Error(`${codeName(event?.exception)} at ${codeName(event?.at)}`);
+    exception.name = 'TangemNfcManagerFailure';
+    LoggerService.recordError(`Tangem NFC manager: ${step}`, exception);
+};
+
+if (Platform.OS === 'android') {
+    DeviceEventEmitter.addListener(TANGEM_NFC_MANAGER_FAILURE, reportTangemNfcManagerFailure);
+}
 
 /** Every Tangem card action starts here so attestation stays offline. */
 export const startTangemOfflineSession = (
@@ -66,6 +99,19 @@ export class TangemWrongCardError extends Error {
 export const isTangemWrongCard = (error: unknown): boolean =>
     (error as any)?.name === 'TangemWrongCardError' && (error as any)?.code === 'WRONG_CARD';
 
+/*
+ * A card prompt that the native module ended (Android, issue 659).
+ *
+ * The session of the Tangem SDK waited for ever in two cases: a command that got no answer while the phone
+ * says that the card is still there, and a prompt with no card at all. The module now ends both: a command
+ * with no answer fails (90001), and a prompt with no card contact for one minute is closed (90002). The
+ * user did not cancel and the card did not refuse: the card was not read. One error and one text for both.
+ */
+const CARD_NO_ANSWER = '90001';
+const PROMPT_TIME_LIMIT = '90002';
+
+export { TangemCardNotReadError, isTangemCardNotRead };
+
 export const sameTangemCardId = (one?: string, other?: string): boolean =>
     !!one && !!other && String(one).toUpperCase() === String(other).toUpperCase();
 
@@ -100,6 +146,11 @@ const withPrompt = async <T>(operation: () => Promise<T>): Promise<T> => {
     open.push(started);
     try {
         return await operation();
+    } catch (error: any) {
+        if ([CARD_NO_ANSWER, PROMPT_TIME_LIMIT].includes(String(error?.code))) {
+            throw new TangemCardNotReadError(String(error.code));
+        }
+        throw error;
     } finally {
         const at = open.indexOf(started);
         if (at !== -1) open.splice(at, 1);
