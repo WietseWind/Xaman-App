@@ -5,31 +5,38 @@
  *   direct      something this app adds for its own functions: what we declare ourselves, or code in this
  *               repository. The screen shows these.
  *   base        the React Native platform base that every React Native app has (scope.json "base"). Not shown.
- *   transitive  what a dependency brings with it (a dependency of a dependency, a notice inside a library).
+ *   transitive  what a dependency brings with it (a dependency of a dependency, a notice inside a library), or a
+ *               line of ours that only a dependency uses. Not shown.
+ *   unused      a line of ours that no code uses (scope.json "android.usedByNobody", each with the evidence).
  *               Not shown.
  *
  * "We declare it ourselves" is read from the files where we declare it:
  *   npm      package.json "dependencies". Only the copy at the top of node_modules: another copy deeper in the tree
  *            is there for a dependency. A package that the app code imports and package.json does not name (the
  *            polyfills of node-libs-browser, xrpl-client of xrpl-accountlib) is the dependency of a dependency.
- *   pods     the DEPENDENCIES of ios/Podfile.lock (the Podfile and the autolinked native modules), not the pods of
- *            scope.json "declaredForBuildSettings". A pod inside an npm package has the scope of that package.
+ *   pods     the DEPENDENCIES of ios/Podfile.lock (the Podfile and the autolinked native modules), not the lines of
+ *            scope.json "declaredForBuildSettings" (an exact line: `Firebase/Auth` is not the line `Firebase`). A pod
+ *            inside an npm package has the scope of that package.
  *   Android  the first-level dependencies of :app on the release runtime classpath (android/app/build.gradle), and
- *            the Maven modules whose POM is in this repository (vendor/). Not: the lines that stand in for the POM
- *            of the local React Native AAR (base), and the lines that only set the version of a module that a
- *            dependency brings (scope.json "declaredForBuildSettings"). A Gradle project has the scope of its npm
- *            package.
+ *            the Maven modules whose POM is in this repository (vendor/). Not: a version pin of a module that a
+ *            dependency brings ("declaredForBuildSettings"), the lines of "android.usedByOthers" and
+ *            "android.usedByNobody". A Gradle project has the scope of its npm package.
  *   manual   a component of manual.json is direct, unless it says "scope" (code inside a binary of another party).
  *
- * The tie rule: what the base brings is base, also when we declare it too. It ships without our line.
+ * The tie rule: what the base brings is base, also when we declare it too: it ships without our line. On the npm
+ * side such a package.json dependency must be named in scope.json "base.npm.declaredToo" with its reason, so that a
+ * person sees it (the check fails otherwise).
  *
- * Then the licence: a direct component whose licence asks for no notice in a compiled app (scope.json
- * "noticeNotNeeded") is not shown either (build.js, noticeNeeded).
+ * Then the licence (noticeNeededFor): a direct component is not shown when its licence expression asks for no notice
+ * in a compiled app (scope.json "noticeNotNeeded") AND every licence text found for it is one of those licences or a
+ * licence that the expression names as a choice. A text that names no known licence keeps the component (fail safe).
  */
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SCOPES = ['direct', 'base', 'transitive'];
+const { detectLicences } = require('./text');
+
+const SCOPES = ['direct', 'base', 'transitive', 'unused'];
 
 const compareText = (a, b) => {
     if (a < b) return -1;
@@ -40,6 +47,21 @@ const compareText = (a, b) => {
 const packageNameOf = (specifier) => {
     const parts = specifier.split('/');
     return parts[0].startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+};
+
+const closure = (edges, roots) => {
+    const seen = new Set();
+    const todo = [...roots];
+    while (todo.length > 0) {
+        const current = todo.pop();
+        if (!seen.has(current)) {
+            seen.add(current);
+            (edges[current] || []).forEach((next) => {
+                if (!seen.has(next)) todo.push(next);
+            });
+        }
+    }
+    return seen;
 };
 
 /* npm ==================================================================== */
@@ -56,7 +78,10 @@ const resolveLockPackage = (lock, from, name) => {
     }
 };
 
-/** The packages that `roots` (paths) need at run time, with themselves: dependencies, optional and peer. */
+/**
+ * The packages that `roots` (paths) need at run time, with themselves: "dependencies" and "optionalDependencies".
+ * Not "peerDependencies": a peer is what the user of a package brings, not the package.
+ */
 const lockClosure = (lock, roots) => {
     const seen = new Set();
     const todo = roots.filter((root) => lock[root]);
@@ -65,12 +90,7 @@ const lockClosure = (lock, roots) => {
         if (!seen.has(current)) {
             seen.add(current);
             const entry = lock[current];
-            const names = Object.keys({
-                ...(entry.dependencies || {}),
-                ...(entry.optionalDependencies || {}),
-                ...(entry.peerDependencies || {}),
-            });
-            names.forEach((name) => {
+            Object.keys({ ...(entry.dependencies || {}), ...(entry.optionalDependencies || {}) }).forEach((name) => {
                 const found = resolveLockPackage(lock, current, name);
                 if (found && !seen.has(found)) todo.push(found);
             });
@@ -81,7 +101,7 @@ const lockClosure = (lock, roots) => {
 
 /**
  * The npm side. `declared` is the list of package names that we name ourselves.
- * Returns (packagePath) → scope.
+ * Returns { scopeOf: (packagePath) → scope, declaredInBase: [names] }.
  */
 const npmScopes = ({ lock, scope, declared }) => {
     const base = lockClosure(
@@ -89,7 +109,7 @@ const npmScopes = ({ lock, scope, declared }) => {
         scope.base.npm.roots.map((name) => `node_modules/${name}`),
     );
     const ours = new Set(declared);
-    return (packagePath) => {
+    const scopeOf = (packagePath) => {
         if (base.has(packagePath)) return 'base';
         const name = packagePath.slice('node_modules/'.length);
         if (packagePath.startsWith('node_modules/') && !name.includes('/node_modules/') && ours.has(name)) {
@@ -97,6 +117,10 @@ const npmScopes = ({ lock, scope, declared }) => {
         }
         return 'transitive';
     };
+    const declaredInBase = declared.filter(
+        (name) => !scope.base.npm.roots.includes(name) && base.has(`node_modules/${name}`),
+    );
+    return { scopeOf, declaredInBase };
 };
 
 /** The names that we name ourselves on the npm side: package.json "dependencies". */
@@ -105,8 +129,8 @@ const declaredNpmNames = ({ packageJson }) => Object.keys(packageJson.dependenci
 /* pods ==================================================================== */
 
 /**
- * ios/Podfile.lock: the edges between pods ({ pod: [pods] }) and the names of DEPENDENCIES.
- * A subspec (`React-Core/RCTWebSocket`) counts as its pod.
+ * ios/Podfile.lock: the edges between pods ({ pod: [pods] }, a subspec counts as its pod) and the lines of
+ * DEPENDENCIES as they are written (`Firebase`, `Firebase/Auth`).
  */
 const podGraph = (content) => {
     const edges = {};
@@ -133,26 +157,11 @@ const podGraph = (content) => {
             }
         } else if (section === 'DEPENDENCIES') {
             const pod = line.match(/^ {2}- "?([^\s"(]+)/);
-            if (pod) declared.add(pod[1].split('/')[0]);
+            if (pod) declared.add(pod[1]);
         }
     });
     Object.keys(edges).forEach((name) => edges[name].sort(compareText));
     return { edges, declared: [...declared].sort(compareText) };
-};
-
-const closure = (edges, roots) => {
-    const seen = new Set();
-    const todo = [...roots];
-    while (todo.length > 0) {
-        const current = todo.pop();
-        if (!seen.has(current)) {
-            seen.add(current);
-            (edges[current] || []).forEach((next) => {
-                if (!seen.has(next)) todo.push(next);
-            });
-        }
-    }
-    return seen;
 };
 
 /**
@@ -166,12 +175,15 @@ const podScopes = ({ graph, scope, packageOfPod, npmScope }) => {
     );
     const base = closure(graph.edges, roots);
     const onlySettings = new Set(scope.declaredForBuildSettings.pods);
-    const declared = new Set(graph.declared);
+    // a pod is ours when one of its DEPENDENCIES lines is not a line for a build setting
+    const declared = new Set(
+        graph.declared.filter((line) => !onlySettings.has(line)).map((line) => line.split('/')[0]),
+    );
     return (name) => {
         if (base.has(name)) return 'base';
         const packagePath = packageOfPod(name);
         if (packagePath) return npmScope(packagePath);
-        return declared.has(name) && !onlySettings.has(name) ? 'direct' : 'transitive';
+        return declared.has(name) ? 'direct' : 'transitive';
     };
 };
 
@@ -215,19 +227,20 @@ const repositoryMavenModules = (root) => {
  * `group:name` or `project:<path>`. Returns (group:name) → scope.
  */
 const mavenScopes = ({ graph, scope, repositoryModules }) => {
-    const base = closure(graph.edges, [...scope.base.maven.roots, ...scope.base.maven.inPlaceOfTheAar.modules]);
+    const base = closure(graph.edges, scope.base.maven.roots);
     const onlySettings = new Set(scope.declaredForBuildSettings.maven);
-    const declared = new Set([
-        ...graph.direct.filter((coordinate) => !onlySettings.has(coordinate)),
-        ...repositoryModules,
-    ]);
+    const byOthers = new Set(Object.keys(scope.android.usedByOthers));
+    const byNobody = new Set(Object.keys(scope.android.usedByNobody));
+    const declared = new Set([...graph.direct, ...repositoryModules]);
     return (coordinate) => {
         if (base.has(coordinate)) return 'base';
+        if (byNobody.has(coordinate)) return 'unused';
+        if (onlySettings.has(coordinate) || byOthers.has(coordinate)) return 'transitive';
         return declared.has(coordinate) ? 'direct' : 'transitive';
     };
 };
 
-/* the upstream mark ==================================================================== */
+/* the scope file itself ==================================================================== */
 
 /** The mark of the React Native files that "base.maven.roots" was read from. */
 const upstreamMark = (root, files, sha) =>
@@ -239,20 +252,138 @@ const upstreamMark = (root, files, sha) =>
             .join(' '),
     );
 
+/**
+ * An entry of scope.json that names nothing that is there is a list that went stale: it fails the check. And
+ * every Android line that the scope file takes out of "direct" says why.
+ */
+const staleEntries = ({ scope, lock, packageJson, podLock, androidGraph }) => {
+    const problems = [];
+    const say = (message) => problems.push({ id: 'scope.json', message: `scope.json: ${message}` });
+    const graph = podGraph(podLock);
+    const onClasspath = new Set([
+        ...androidGraph.direct,
+        ...Object.keys(androidGraph.edges),
+        ...Object.values(androidGraph.edges).flat(),
+    ]);
+    const declaredNpm = Object.keys(packageJson.dependencies || {});
+    scope.base.npm.roots.forEach((name) => {
+        if (!lock[`node_modules/${name}`]) {
+            say(`base.npm.roots names ${name}, and package-lock.json has no such package`);
+        }
+    });
+    Object.keys(scope.base.npm.declaredToo || {}).forEach((name) => {
+        if (!declaredNpm.includes(name)) say(`base.npm.declaredToo names ${name}, and package.json does not`);
+    });
+    scope.base.pods.names.forEach((name) => {
+        if (!graph.edges[name]) say(`base.pods.names names ${name}, and ios/Podfile.lock has no such pod`);
+    });
+    scope.declaredForBuildSettings.pods.forEach((line) => {
+        if (!graph.declared.includes(line)) {
+            say(
+                `declaredForBuildSettings.pods names ${line}, and no such line is in the DEPENDENCIES of ios/Podfile.lock`,
+            );
+        }
+    });
+    // the Android lists, only when there is a classpath to compare with (a project without Android has none)
+    if (onClasspath.size > 0) {
+        scope.base.maven.roots.forEach((name) => {
+            if (!onClasspath.has(name)) {
+                say(`base.maven.roots names ${name}, and it is not on the release runtime classpath`);
+            }
+        });
+        scope.declaredForBuildSettings.maven.forEach((name) => {
+            if (!androidGraph.direct.includes(name)) {
+                say(`declaredForBuildSettings.maven names ${name}, and android/app/build.gradle does not declare it`);
+            }
+        });
+        ['usedByOthers', 'usedByNobody'].forEach((list) => {
+            Object.keys(scope.android[list]).forEach((name) => {
+                if (!androidGraph.direct.includes(name)) {
+                    say(`android.${list} names ${name}, and android/app/build.gradle does not declare it`);
+                }
+            });
+        });
+    }
+    ['usedByOthers', 'usedByNobody'].forEach((list) => {
+        Object.entries(scope.android[list]).forEach(([name, reason]) => {
+            if (typeof reason !== 'string' || reason.trim().length < 10) {
+                say(`android.${list}.${name} needs its reason (who uses it, how that was found)`);
+            }
+        });
+    });
+    return problems;
+};
+
 /* the notice duty ==================================================================== */
 
 /**
- * Does a component with this licence need a notice in a compiled app? `table` is scope.json "noticeNotNeeded".
- * 'A OR B': no notice when one choice needs none. 'A AND B': no notice only when no part needs one. A name that is
- * not a licence id ("See the text") needs one: nothing is dropped on a guess.
+ * A licence expression as a tree: { id } | { op: 'AND' | 'OR', parts: [...] }. `X WITH Y` is one id. Returns null
+ * for an expression that can not be read (unbalanced parentheses, an operator without a part).
+ */
+const parseExpression = (licence) => {
+    const tokens = String(licence || '')
+        .split(/(\(|\)| AND | OR )/)
+        .map((token) => token.trim())
+        .filter(Boolean);
+    let at = 0;
+    const parse = (op, next) => () => {
+        const parts = [next()];
+        while (tokens[at] === op) {
+            at += 1;
+            parts.push(next());
+        }
+        if (parts.some((part) => part === null)) return null;
+        return parts.length === 1 ? parts[0] : { op, parts };
+    };
+    let parseOr;
+    const atom = () => {
+        const token = tokens[at];
+        if (token === undefined || token === ')' || token === 'AND' || token === 'OR') return null;
+        at += 1;
+        if (token !== '(') return { id: token };
+        const inner = parseOr();
+        if (tokens[at] !== ')') return null;
+        at += 1;
+        return inner;
+    };
+    const parseAnd = parse('AND', atom);
+    parseOr = parse('OR', parseAnd);
+    const tree = parseOr();
+    return tree && at === tokens.length ? tree : null;
+};
+
+const idsOf = (tree) => (tree.id ? [tree.id] : tree.parts.flatMap(idsOf));
+
+const freeOf = (tree, free) => {
+    if (tree.id) return free.has(tree.id);
+    return tree.op === 'AND'
+        ? tree.parts.every((part) => freeOf(part, free))
+        : tree.parts.some((part) => freeOf(part, free));
+};
+
+/**
+ * Does a licence expression ask for a notice in a compiled app? `table` is scope.json "noticeNotNeeded".
+ * 'A OR B': no notice when one choice needs none. 'A AND B': no notice only when no part needs one. Parentheses
+ * nest. A name that is not a licence id ("See the text") or an expression that can not be read needs one.
  */
 const noticeNeeded = (licence, table) => {
-    const free = new Set(Object.keys((table && table.licences) || {}));
-    const choices = String(licence || '')
-        .replace(/^\((.*)\)$/, '$1')
-        .split(' OR ')
-        .map((choice) => choice.replace(/^\((.*)\)$/, '$1').split(' AND '));
-    return !choices.some((parts) => parts.length > 0 && parts.every((part) => free.has(part.trim())));
+    const tree = parseExpression(licence);
+    return !tree || !freeOf(tree, new Set(Object.keys((table && table.licences) || {})));
+};
+
+/**
+ * The rule for a component (fail safe): no notice only when its licence expression asks for none, and every text of
+ * it holds only licences that ask for none or that the expression names (the text of the other choice of an OR).
+ * A text that holds no known licence keeps the component shown.
+ */
+const noticeNeededFor = (licence, texts, table) => {
+    if (noticeNeeded(licence, table)) return true;
+    const named = new Set(idsOf(parseExpression(licence)));
+    const free = new Set(Object.keys(table.licences));
+    return texts.some((text) => {
+        const found = detectLicences(text);
+        return found.length === 0 || found.some((id) => !free.has(id) && !named.has(id));
+    });
 };
 
 /* all records ==================================================================== */
@@ -264,17 +395,25 @@ const noticeNeeded = (licence, table) => {
  */
 const classify = (records, inputs) => {
     const { scope } = inputs;
-    const problems = [];
-    const npmScope = npmScopes({
+    const problems = staleEntries(inputs);
+    const npm = npmScopes({
         lock: inputs.lock,
         scope,
         declared: declaredNpmNames(inputs),
     });
+    npm.declaredInBase
+        .filter((name) => !(scope.base.npm.declaredToo || {})[name])
+        .forEach((name) => {
+            problems.push({
+                id: `npm:${name}`,
+                message: `package.json names ${name}, and React Native brings it too, so it is not shown: say why in scope.json "base.npm.declaredToo", or take it out of package.json`,
+            });
+        });
     const podScope = podScopes({
         graph: podGraph(inputs.podLock),
         scope,
         packageOfPod: (name) => (inputs.podPackages || {})[name] || null,
-        npmScope,
+        npmScope: npm.scopeOf,
     });
     const mavenScope = mavenScopes({
         graph: inputs.androidGraph,
@@ -285,7 +424,7 @@ const classify = (records, inputs) => {
     const out = records.map((record) => {
         let value;
         if (record.kind === 'npm') {
-            value = npmScope(record.path);
+            value = npm.scopeOf(record.path);
         } else if (record.kind === 'pod') {
             value = podScope(record.name);
         } else if (record.kind === 'maven') {
@@ -319,6 +458,9 @@ module.exports = {
     repositoryMavenModules,
     mavenScopes,
     upstreamMark,
+    staleEntries,
+    parseExpression,
     noticeNeeded,
+    noticeNeededFor,
     classify,
 };

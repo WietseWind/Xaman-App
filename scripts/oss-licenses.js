@@ -513,6 +513,8 @@ const serializeState = (state) => {
                 .map((key) => [key, state.android.edges[key]]),
         ),
         '],',
+        // direct components that the licence rule leaves out: their texts are not in the data file (scope.js)
+        `"noNotice": ${JSON.stringify(state.noNotice)},`,
         '"imports": [',
         lines(state.imports),
         '],',
@@ -545,6 +547,7 @@ const readState = (root) => {
     need(isObject(raw) && isObject(raw.marks), '"marks"');
     need(isObject(raw.android) && Array.isArray(raw.android.files), '"android"');
     need(Array.isArray(raw.imports) && raw.imports.every((item) => typeof item === 'string'), '"imports"');
+    need(Array.isArray(raw.noNotice) && raw.noNotice.every((item) => typeof item === 'string'), '"noNotice"');
     need(
         Array.isArray(raw.androidDirect) && raw.androidDirect.every((item) => typeof item === 'string'),
         '"androidDirect"',
@@ -585,6 +588,7 @@ const readState = (root) => {
             direct: raw.androidDirect,
             edges: Object.fromEntries(raw.androidEdges),
         },
+        noNotice: raw.noNotice,
         imports: raw.imports,
         bundle: Object.fromEntries(raw.bundle),
         records: { ios: raw.ios, android: raw.androidRecords },
@@ -787,7 +791,7 @@ const podPackages = (root, problems) => {
  * Every record with its scope (direct, base, transitive). A local pod of an npm package that we declare is that
  * npm package: it becomes the npm record (on iOS), so the package is one row with the platforms it is on.
  */
-const scopeRecords = (root, records, state, manual, problems) => {
+const scopeRecords = (root, records, state, manual, problems, noNoticeBefore) => {
     const scope = readJson(root, FILES.scope);
     const upstream = scopeOf.upstreamMark(root, scope.base.maven.from, sha);
     if (upstream !== scope.base.maven.mark) {
@@ -807,8 +811,12 @@ const scopeRecords = (root, records, state, manual, problems) => {
         androidGraph: { direct: state.android.direct || [], edges: state.android.edges || {} },
     });
     problems.push(...classified.problems);
+    // a pod or an Android library of the state file whose text is not in the data file: right when the licence
+    // rule left it out the last time (its record did not change: the marks say so); else the data file lacks it
+    const textMissing = (record) => (record.texts || []).some((entry) => entry.text === null);
     classified.records
-        .filter((record) => record.scope === 'direct' && !record.notListed && record.texts)
+        .filter((record) => record.scope === 'direct' && !record.notListed && textMissing(record))
+        .filter((record) => !noNoticeBefore.includes(record.id))
         .forEach((record) => {
             record.texts
                 .filter((entry) => entry.text === null)
@@ -820,6 +828,9 @@ const scopeRecords = (root, records, state, manual, problems) => {
                 });
         });
     return classified.records.map((record) => {
+        if (record.scope === 'direct' && !record.notListed && textMissing(record)) {
+            return { ...record, noNoticeBefore: noNoticeBefore.includes(record.id) };
+        }
         if (record.kind === 'pod' && record.scope === 'direct' && !record.notListed && pods[record.name]) {
             return {
                 ...collect.describeNpmPackage(root, pods[record.name], manual, problems),
@@ -845,6 +856,7 @@ const make = (options, fresh) => {
         imports: [],
         bundle: {},
         android: { files: [], noFile: [], direct: [], edges: {} },
+        noNotice: [],
         records: { ios: [], android: [] },
     };
     const hasState = fs.existsSync(path.join(root, FILES.state));
@@ -922,7 +934,7 @@ const make = (options, fresh) => {
     checkManual(root, manual, records, { files: state.android.files }, problems);
 
     // issue 678: the screen shows only what this app adds (scope.js, scope.json)
-    const scoped = scopeRecords(root, records, state, manual, problems);
+    const scoped = scopeRecords(root, records, state, manual, problems, oldState.noNotice);
     const { noticeNotNeeded } = readJson(root, FILES.scope);
     const built = buildData(
         scoped.filter(
@@ -930,9 +942,16 @@ const make = (options, fresh) => {
                 record.notListed ||
                 (record.scope === 'direct' && !(record.texts || []).some((entry) => entry.text === null)),
         ),
-        { needsNotice: (licence) => scopeOf.noticeNeeded(licence, noticeNotNeeded) },
+        { needsNotice: (licence, texts) => scopeOf.noticeNeededFor(licence, texts, noticeNotNeeded) },
     );
     problems.push(...built.problems);
+    // left out by the licence rule: what it left out now, and what it left out before and is not made again
+    state.noNotice = [
+        ...new Set([
+            ...built.report.noNotice.map((entry) => entry.id),
+            ...scoped.filter((record) => record.noNoticeBefore).map((record) => record.id),
+        ]),
+    ].sort(collect.compareText);
     const byScope = {};
     scoped
         .filter((record) => !record.notListed)

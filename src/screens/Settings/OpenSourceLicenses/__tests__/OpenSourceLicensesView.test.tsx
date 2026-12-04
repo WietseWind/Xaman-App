@@ -144,11 +144,12 @@ describe('Open Source Licenses screen', () => {
         const paragraphs = rowsOf(tree).filter((row) => row.type === 'paragraph');
         const first = paragraphs.find((row) => row.testID === 'oss-license-paragraph-0-0');
         const last = paragraphs.find((row) => row.testID === 'oss-license-paragraph-last-0');
-        // the first entry is @react-native-community/netinfo (MIT): feature 20 of the e2e suite reads these words
-        expect(components[0].n).toBe('@react-native-community/netinfo');
-        expect(renderRow(tree, first).root.findByProps({ testID: 'oss-license-paragraph-0-0' }).props.children).toBe(
-            'MIT License',
+        // the first row of the first entry is the start of its first text: feature 20 of the e2e suite reads it
+        const shown = words(
+            String(renderRow(tree, first).root.findByProps({ testID: 'oss-license-paragraph-0-0' }).props.children),
         );
+        expect(shown.length).toBeGreaterThan(0);
+        expect(words(data.chunks[data.texts[components[0].t[0]][0]]).startsWith(shown)).toBe(true);
         expect(
             String(
                 renderRow(tree, last).root.findByProps({ testID: 'oss-license-paragraph-last-0' }).props.children,
@@ -178,11 +179,16 @@ describe('Open Source Licenses screen', () => {
         (platform) => {
             const components = componentsForPlatform(data, platform);
             // an entry with copyright lines and a long text, an entry inside a library (Android), the first and the last
-            const picks = new Set([
+            // the entry with the most texts, and of those the one with the most copyright lines (from the data)
+            const most = components.reduce(
+                (best, component, index) =>
+                    component.t.length * 100 + component.c.length >
+                    components[best].t.length * 100 + components[best].c.length
+                        ? index
+                        : best,
                 0,
-                components.length - 1,
-                components.findIndex((component) => component.c.length > 1 && component.t.length > 1),
-            ]);
+            );
+            const picks = new Set([0, components.length - 1, most]);
             // an entry inside a library (issue 645); since issue 678 the list shows none, the format still has them
             const inside = components.findIndex((component) => !!component.i);
             if (inside >= 0) picks.add(inside);
