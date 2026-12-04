@@ -189,3 +189,10 @@ Feature: Generate Account
         Given I should have 'home-actions-overlay'
         Then I close the actions sheet
         Given I should have 'home-tab-view'
+
+    Scenario: A long press on a tab that has no long press stays a tap
+        Given I should have 'home-tab-view'
+        Then I long press the tab 'tab-Settings'
+        Given I should have 'settings-tab-screen'
+        Then I tap 'tab-Home'
+        Given I should have 'home-tab-view'
