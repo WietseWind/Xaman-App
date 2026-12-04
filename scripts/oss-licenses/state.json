@@ -4,6 +4,7 @@
   "js.imports": "85be1fb3e5c83183",
   "js.packages": "9f8aa604e0014857",
   "js.patches": "e95af788e6c27177",
+  "js.scope": "a4b7866a17aeec13",
   "ios.packages": "9f8aa604e0014857",
   "ios.podfileLock": "a79616ec69b19107",
   "android.gradle": "11c6efc536e962a5",
@@ -250,7 +251,9 @@
   ["project::react-native-webview",["androidx.webkit:webkit","org.jetbrains.kotlin:kotlin-stdlib"]],
   ["project::tangem-sdk-react-native",["com.github.tangem.tangem-sdk-android:android","com.github.tangem.tangem-sdk-android:core","org.jetbrains.kotlin:kotlin-stdlib"]]
 ],
-"noNotice": ["manual:Argon2"],
+"noNotice": [
+  {"id":"manual:Argon2","licence":"CC0-1.0 OR Apache-2.0","texts":[["df053535cd04179a",1,"Apache-2.0","CC0-1.0"]]}
+],
 "imports": [
   "@react-native-community/netinfo",
   "@react-native-firebase/analytics",
