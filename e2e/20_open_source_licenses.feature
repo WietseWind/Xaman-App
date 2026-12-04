@@ -10,7 +10,7 @@ Feature: Open Source Licenses
         Given I should have 'open-source-licenses-screen'
         Given I should see 'oss-license-row-0'
 
-    # The first entry is @babel/runtime (MIT): its text starts with the paragraph "MIT License".
+    # The first entry is @react-native-community/netinfo (MIT): its text starts with the paragraph "MIT License".
     Scenario: An entry shows its licence text
         Then I tap 'oss-license-row-0'
         Given I should see 'oss-license-text-0'

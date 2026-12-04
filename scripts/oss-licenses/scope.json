@@ -1,0 +1,114 @@
+{
+    "about": "Which shipped components the Open Source Licenses screen shows (issue 678). scripts/oss-licenses/scope.js reads it. The screen shows only what this app adds for its own functions: what we declare ourselves (package.json dependencies, the Podfile, android/app/build.gradle) and code that is in this repository. Not shown: the React Native platform base that every React Native app has ('base'), and what our dependencies bring with them ('transitive'). Build tools are never in the list: only what is in a JS bundle, on the release runtime classpath or in ios/Podfile.lock is collected. A component that the base brings is base, also when we declare it too (it ships without our line).",
+    "base": {
+        "npm": {
+            "about": "The npm packages of React Native. These and every package that they depend on (package-lock.json) are base.",
+            "roots": [
+                "react",
+                "react-native"
+            ]
+        },
+        "pods": {
+            "about": "A pod whose podspec is inside one of these npm packages is base (the pods of use_react_native!), and so is every pod that a base pod depends on (ios/Podfile.lock). React-Codegen is the code that the React Native codegen writes into ios/build/generated.",
+            "npmPackages": [
+                "react-native"
+            ],
+            "names": [
+                "React-Codegen"
+            ]
+        },
+        "maven": {
+            "about": "React Native for Android comes as a local AAR (android/app/libs/ReactAndroid-release.aar, hermes-engine-release.aar), so Gradle does not know its dependencies. These are the dependencies that React Native itself declares for them (the files under 'from'), and the Kotlin standard library of its Kotlin code. These modules and every module that they depend on (the release runtime classpath) are base. When React Native changes, the mark changes: read the files again, correct 'roots', then write the new mark.",
+            "from": [
+                "node_modules/react-native/ReactAndroid/build.gradle.kts",
+                "node_modules/react-native/ReactAndroid/hermes-engine/build.gradle.kts",
+                "node_modules/react-native/gradle/libs.versions.toml"
+            ],
+            "mark": "4a91319e72fe5420",
+            "roots": [
+                "androidx.annotation:annotation",
+                "androidx.appcompat:appcompat",
+                "androidx.appcompat:appcompat-resources",
+                "androidx.autofill:autofill",
+                "androidx.swiperefreshlayout:swiperefreshlayout",
+                "androidx.tracing:tracing",
+                "com.facebook.fbjni:fbjni",
+                "com.facebook.fresco:fresco",
+                "com.facebook.fresco:imagepipeline-okhttp3",
+                "com.facebook.fresco:middleware",
+                "com.facebook.fresco:ui-common",
+                "com.facebook.infer.annotation:infer-annotation",
+                "com.facebook.soloader:soloader",
+                "com.facebook.yoga:proguard-annotations",
+                "com.google.code.findbugs:jsr305",
+                "com.squareup.okhttp3:okhttp",
+                "com.squareup.okhttp3:okhttp-urlconnection",
+                "com.squareup.okio:okio",
+                "javax.inject:javax.inject",
+                "org.jetbrains.kotlin:kotlin-stdlib"
+            ],
+            "inPlaceOfTheAar": {
+                "about": "Lines of android/app/build.gradle under 'React Native Core Dependencies' and Hermes: they are there only because React Native comes as a local AAR without its POM (the AAR does not bring its dependencies). With the published react-android they would not be in our build file. These modules and what they depend on are base.",
+                "modules": [
+                    "androidx.annotation:annotation",
+                    "androidx.appcompat:appcompat",
+                    "androidx.core:core",
+                    "androidx.fragment:fragment",
+                    "androidx.sqlite:sqlite",
+                    "androidx.swiperefreshlayout:swiperefreshlayout",
+                    "androidx.webkit:webkit",
+                    "com.facebook.fbjni:fbjni",
+                    "com.facebook.fresco:animated-gif",
+                    "com.facebook.fresco:drawee",
+                    "com.facebook.fresco:fbcore",
+                    "com.facebook.fresco:fresco",
+                    "com.facebook.fresco:imagepipeline",
+                    "com.facebook.fresco:imagepipeline-okhttp3",
+                    "com.facebook.fresco:memory-type-ashmem",
+                    "com.facebook.fresco:memory-type-java",
+                    "com.facebook.fresco:memory-type-native",
+                    "com.facebook.infer.annotation:infer-annotation",
+                    "com.facebook.soloader:soloader",
+                    "com.facebook.yoga:proguard-annotations",
+                    "com.fasterxml.jackson.core:jackson-annotations",
+                    "com.fasterxml.jackson.core:jackson-core",
+                    "com.fasterxml.jackson.core:jackson-databind",
+                    "com.google.code.findbugs:jsr305",
+                    "com.squareup.okhttp3:logging-interceptor",
+                    "com.squareup.okhttp3:okhttp",
+                    "com.squareup.okhttp3:okhttp-tls",
+                    "com.squareup.okhttp3:okhttp-urlconnection",
+                    "com.squareup.okio:okio",
+                    "javax.inject:javax.inject"
+                ]
+            }
+        }
+    },
+    "declaredForBuildSettings": {
+        "about": "Lines that only give a build setting to a module that a dependency brings. Podfile: :modular_headers for the Firebase pods of @react-native-firebase. android/app/build.gradle: the kotlinx-coroutines version that the Tangem SDK needs. The line does not make them ours.",
+        "pods": [
+            "Firebase",
+            "FirebaseCore",
+            "FirebaseCoreExtension",
+            "FirebaseCoreInternal",
+            "FirebaseInstallations",
+            "GoogleDataTransport",
+            "GoogleUtilities",
+            "nanopb"
+        ],
+        "maven": [
+            "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+            "org.jetbrains.kotlinx:kotlinx-coroutines-core"
+        ]
+    },
+    "noticeNotNeeded": {
+        "about": "Licences that ask for no notice when the app is given out as a compiled app (issue 678: show only what a licence asks for). A component with one of these is not shown. For 'A OR B' it is enough that one choice is here (we take that one); for 'A AND B' every part must be here. Every other licence (MIT, ISC, BSD, Apache-2.0, MPL-2.0, EPL-1.0, UFL-1.0 and so on) asks for its notice or licence text with each copy, also in binary form, and stays. Each value says which words of the licence make it so. This is the rule the owner gave, not legal advice.",
+        "licences": {
+            "0BSD": "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted: no condition.",
+            "BSL-1.0": "The notice must be in all copies 'unless such copies or derivative works are solely in the form of machine-executable object code generated by a source language processor'.",
+            "CC0-1.0": "A waiver of all rights to the extent the law allows: no condition.",
+            "Unlicense": "Released into the public domain: no condition.",
+            "Zlib": "For a product, an acknowledgment 'would be appreciated but is not required'; the notice must stay only in a source distribution."
+        }
+    }
+}
