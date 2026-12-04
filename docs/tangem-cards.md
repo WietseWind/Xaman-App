@@ -77,8 +77,10 @@ that threw part way. A `stopSession` while the app was in the background threw t
 | A step of `onStop()` that throws does not leave a half state | After the call the receiver counts as gone; the steps that are left (reader session, reader mode, listener) are done one by one |
 | An `onStart()` that throws is taken back | `onStop()` after it, so no receiver stays registered |
 | No exception of the manager leaves a pause, resume or destroy | Caught and written to logcat (tag `RNTangemSdk`) |
+| A step that throws is not lost | Once per step and app run the module sends the event `TangemNfcManagerFailure`; `tangemSession.ts` records one non-fatal error "Tangem NFC manager: <step>" with the class of the exception and the place in the code. No message text, no card data |
+| The UI thread does not wait long for the lock | Under the lock on the native modules thread there is only `onStart()` / `onStop()`; the parts of the SDK (secure storage, view delegate) are made before the lock |
 | `stopSession` in the background ends the session | The manager is stopped already; only the state changes. The next resume does not turn the reader on |
-| A new activity | The old manager is stopped, the new one gets the started session at the resume |
+| A new activity | At a resume the manager must belong to the activity that is in front. If its activity is gone, or is another one, the old manager is stopped and a new one gets the started session |
 
 The JavaScript API and its answers (`ALREADY_STARTED`, `ALREADY_STOPPED`, `NOT_INITIALIZED`) are the same. The
 module keeps its field `sessionStarted`: the NFC transport module of the app reads it by name
