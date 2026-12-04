@@ -377,6 +377,11 @@ public class BluetoothLeCoreTest {
         }
 
         @Override
+        public void watchNewLinks(boolean on) {
+            call("watchNewLinks " + on);
+        }
+
+        @Override
         public boolean sendResponse(String centralId, int requestToken, int status, int offset, byte[] value) {
             call("sendResponse");
             responses.add(new Object[]{centralId, requestToken, status, offset, value});
@@ -680,7 +685,7 @@ public class BluetoothLeCoreTest {
         core.getState(state);
         core.requestPermission(request);
         core.startScan(uuids(SERVICE), false, 30000, scan);
-        core.startAdvertising(SERVICE, null, advertise);
+        core.startAdvertising(SERVICE, null, 0, advertise);
         host.run();
         assertEquals(false, state.result.get("supported"));
         assertEquals("osVersion", state.result.get("unsupportedReason"));
@@ -713,7 +718,7 @@ public class BluetoothLeCoreTest {
         core.readRssi("D1", made.get("readRssi"));
         core.addService(new BluetoothLeCore.Service(SERVICE, Collections.singletonList(characteristic(RX, null, "read"))), made.get("addService"));
         core.removeAllServices(made.get("removeAllServices"));
-        core.startAdvertising(SERVICE, null, made.get("startAdvertising"));
+        core.startAdvertising(SERVICE, null, 0, made.get("startAdvertising"));
         core.stopAdvertising(made.get("stopAdvertising"));
         core.respond(1, 0, "", made.get("respond"));
         core.notify(SERVICE, TX, "00", null, made.get("notify"));
@@ -1935,17 +1940,17 @@ public class BluetoothLeCoreTest {
     @Test
     public void advertising() {
         Call badName = call();
-        core.startAdvertising(SERVICE, repeat("61", 14), badName);
+        core.startAdvertising(SERVICE, repeat("61", 14), 0, badName);
         host.run();
         assertEquals("INVALID_OPTIONS", badName.code());
 
         Call start = call();
-        core.startAdvertising(SERVICE.toLowerCase(), "58616D616E2D32", start);
+        core.startAdvertising(SERVICE.toLowerCase(), "58616D616E2D32", 0, start);
         host.run();
         assertEquals("the answer comes when the stack reported the start", 0, start.count);
         assertEquals(1, host.count("startAdvertising 6E400001 Xaman-2"));
         Call busy = call();
-        core.startAdvertising(SERVICE, null, busy);
+        core.startAdvertising(SERVICE, null, 0, busy);
         host.run();
         assertEquals("BUSY", busy.code());
 
@@ -1966,7 +1971,7 @@ public class BluetoothLeCoreTest {
 
         // ADVERTISE_FAILED_DATA_TOO_LARGE
         Call refused = call();
-        core.startAdvertising(SERVICE, null, refused);
+        core.startAdvertising(SERVICE, null, 0, refused);
         host.run();
         core.onAdvertiseStarted(1);
         host.run();
@@ -1984,7 +1989,7 @@ public class BluetoothLeCoreTest {
     public void aPhoneThatCannotAdvertise() {
         host.advertise = false;
         Call start = call();
-        core.startAdvertising(SERVICE, null, start);
+        core.startAdvertising(SERVICE, null, 0, start);
         host.run();
         assertEquals("ADVERTISE_NOT_SUPPORTED", start.code());
         assertEquals(0, host.count("startAdvertising 6E400001 -"));
@@ -1997,7 +2002,7 @@ public class BluetoothLeCoreTest {
         connectAndDiscover();
         addTestService();
         core.startScan(uuids(SERVICE), false, 30000, call());
-        core.startAdvertising(SERVICE, null, call());
+        core.startAdvertising(SERVICE, null, 0, call());
         host.run();
         core.onAdvertiseStarted(0);
         core.onReadRequest("C1", 91, 0, SERVICE, RX);
@@ -2357,12 +2362,254 @@ public class BluetoothLeCoreTest {
         assertEquals("the connection of the central role is what holds the link", 0, host.count("holdCentral D1"));
     }
 
+    /* The hold of a new link (holdNewConnectionsMs) ==================================================== */
+
+    private void advertiseWithHold(int holdMs) {
+        addTestService();
+        Call advertise = call();
+        core.startAdvertising(SERVICE, null, holdMs, advertise);
+        host.run();
+        core.onAdvertiseStarted(0);
+        host.run();
+        assertNotNull(advertise.result);
+        host.log.clear();
+        host.events.clear();
+    }
+
+    @Test
+    public void aNewLinkIsNothingWithoutTheOption() {
+        Call advertise = call();
+        addTestService();
+        host.log.clear();
+        core.startAdvertising(SERVICE, null, 0, advertise);
+        host.run();
+        core.onAdvertiseStarted(0);
+        core.onCentralConnection("X", true);
+        host.run();
+        host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
+        core.onCentralConnection("X", false);
+        host.run();
+        assertEquals("the host is not asked to tell new links, and nothing is held",
+                Arrays.asList("startAdvertising 6E400001 -"), host.log);
+        assertNull(last("centralConnection"));
+
+        Call stop = call();
+        core.stopAll(stop);
+        host.run();
+        assertEquals(0, host.count("watchNewLinks false"));
+    }
+
+    @Test
+    public void theOptionHasLimits() {
+        addTestService();
+        for (int bad : new int[]{-1, BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS + 1, Integer.MAX_VALUE}) {
+            Call refused = call();
+            core.startAdvertising(SERVICE, null, bad, refused);
+            host.run();
+            assertEquals("holdNewConnectionsMs " + bad, "INVALID_OPTIONS", refused.code());
+        }
+        assertEquals(0, host.count("startAdvertising 6E400001 -"));
+        assertEquals(0, host.count("watchNewLinks true"));
+    }
+
+    @Test
+    public void aNewLinkIsHeldForTheTimeOfTheOption() {
+        addTestService();
+        host.log.clear();
+        Call advertise = call();
+        core.startAdvertising(SERVICE, null, 5000, advertise);
+        host.run();
+        assertEquals("from the start: a central can connect before the stack says that the advertisement is on",
+                Arrays.asList("startAdvertising 6E400001 -", "watchNewLinks true"), host.log);
+        core.onAdvertiseStarted(0);
+        host.run();
+        host.log.clear();
+
+        core.onCentralConnection("X", true);
+        // the stack tells a link one time; a second word changes nothing
+        core.onCentralConnection("X", true);
+        host.run();
+        assertEquals(Arrays.asList("holdCentral X"), host.log);
+        assertNull("not a central: JS hears nothing", last("centralConnection"));
+
+        host.advance(4999);
+        assertEquals(Arrays.asList("holdCentral X"), host.log);
+        host.advance(1);
+        assertEquals("no request in the time: the hold is let go", Arrays.asList("holdCentral X", "releaseCentral X"), host.log);
+        assertNull(last("centralConnection"));
+
+        // the link ends later: nothing is left of it
+        core.onCentralConnection("X", false);
+        host.run();
+        assertEquals(1, host.count("releaseCentral X"));
+        assertTrue(host.events.isEmpty());
+    }
+
+    @Test
+    public void aRequestInTheTimeMakesItACentralThatKeepsItsHold() {
+        advertiseWithHold(5000);
+        core.onCentralConnection("C1", true);
+        host.advance(3000);
+        core.onReadRequest("C1", 1, 0, SERVICE, RX);
+        host.run();
+        assertEquals(true, last("centralConnection").get("connected"));
+        assertEquals(1, countOf("centralConnection"));
+
+        host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
+        assertEquals("the timer of the option is gone: the hold stays", 0, host.count("releaseCentral C1"));
+
+        core.onCentralConnection("C1", false);
+        host.run();
+        assertEquals(false, last("centralConnection").get("connected"));
+        assertEquals(1, host.count("releaseCentral C1"));
+    }
+
+    @Test
+    public void aLinkThatEndsInTheTimeLeavesNothing() {
+        advertiseWithHold(5000);
+        core.onCentralConnection("X", true);
+        host.advance(1000);
+        core.onCentralConnection("X", false);
+        host.run();
+        assertEquals(Arrays.asList("holdCentral X", "releaseCentral X"), host.log);
+        host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
+        assertEquals("its timer is gone", 1, host.count("releaseCentral X"));
+
+        // it comes again: a new hold with a new time
+        core.onCentralConnection("X", true);
+        host.advance(4999);
+        assertEquals(2, host.count("holdCentral X"));
+        assertEquals(1, host.count("releaseCentral X"));
+        host.advance(1);
+        assertEquals(2, host.count("releaseCentral X"));
+        assertTrue(host.events.isEmpty());
+    }
+
+    @Test
+    public void notMoreNewLinksAtTheSameTimeThanTheLimit() {
+        advertiseWithHold(5000);
+        for (int i = 0; i < BluetoothLeCore.MAX_EARLY_HOLDS; i++) {
+            core.onCentralConnection("X" + i, true);
+        }
+        host.run();
+        host.log.clear();
+        core.onCentralConnection("MORE", true);
+        host.run();
+        assertEquals("no hold, and the host forgets it", Arrays.asList("releaseCentral MORE"), host.log);
+
+        // one becomes a central: its place is free
+        core.onReadRequest("X0", 1, 0, SERVICE, RX);
+        core.onCentralConnection("NEXT", true);
+        host.run();
+        assertEquals(1, host.count("holdCentral NEXT"));
+    }
+
+    @Test
+    public void noHoldOfTheOptionForADeviceOfTheCentralRole() {
+        connectAndDiscover();
+        advertiseWithHold(5000);
+        core.onCentralConnection("D1", true);
+        host.run();
+        assertEquals("the connection of the central role holds the link", Arrays.asList("releaseCentral D1"), host.log);
+        host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
+        assertEquals(0, host.count("holdCentral D1"));
+    }
+
+    @Test
+    public void theOptionEndsWithTheAdvertisement() {
+        advertiseWithHold(5000);
+        core.onCentralConnection("X", true);
+        host.advance(1000);
+
+        Call stop = call();
+        core.stopAdvertising(stop);
+        host.run();
+        assertEquals(1, host.count("watchNewLinks false"));
+        assertEquals("a hold that is going ends at its time, not before", 0, host.count("releaseCentral X"));
+
+        // a late word of the host about a new link: nothing
+        core.onCentralConnection("LATE", true);
+        host.run();
+        assertEquals(0, host.count("holdCentral LATE"));
+
+        host.advance(4000);
+        assertEquals(1, host.count("releaseCentral X"));
+
+        // an advertisement without the option after it: the host stays silent
+        host.log.clear();
+        core.startAdvertising(SERVICE, null, 0, call());
+        host.run();
+        core.onAdvertiseStarted(0);
+        host.run();
+        assertEquals(Arrays.asList("startAdvertising 6E400001 -"), host.log);
+    }
+
+    @Test
+    public void theOptionEndsWhenTheAdvertisementDoesNotStart() {
+        addTestService();
+        Call refused = call();
+        core.startAdvertising(SERVICE, null, 5000, refused);
+        host.run();
+        core.onAdvertiseStarted(1);
+        host.run();
+        assertEquals(1, refused.fact("advertiseFailure"));
+        assertEquals(1, host.count("watchNewLinks true"));
+        assertEquals(1, host.count("watchNewLinks false"));
+
+        // no answer of the stack at all
+        Call silent = call();
+        core.startAdvertising(SERVICE, null, 5000, silent);
+        host.advance(BluetoothLeCore.OPERATION_TIMEOUT_MS);
+        assertEquals("TIMEOUT", silent.code());
+        assertEquals(2, host.count("watchNewLinks true"));
+        assertEquals(2, host.count("watchNewLinks false"));
+    }
+
+    @Test
+    public void aStopLetsGoOfEveryHoldOfTheOption() {
+        advertiseWithHold(5000);
+        core.onCentralConnection("X", true);
+        core.onCentralConnection("C1", true);
+        core.onReadRequest("C1", 1, 0, SERVICE, RX);
+        host.run();
+        host.log.clear();
+
+        Call stop = call();
+        core.stopAll(stop);
+        host.run();
+        assertEquals(1, host.count("watchNewLinks false"));
+        assertEquals(1, host.count("releaseCentral X"));
+        assertEquals(1, host.count("releaseCentral C1"));
+        int calls = host.log.size();
+        host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
+        assertEquals("no timer of the option is left", calls, host.log.size());
+    }
+
+    @Test
+    public void theHoldsOfTheOptionGoWhenTheServerCloses() {
+        advertiseWithHold(5000);
+        core.onCentralConnection("X", true);
+        host.run();
+        host.log.clear();
+
+        Call remove = call();
+        core.removeAllServices(remove);
+        host.run();
+        assertEquals(Arrays.asList("clearServices", "releaseCentral X", "closeServer"), host.log);
+        // the advertisement is still on: a link that comes now has no server to use
+        core.onCentralConnection("Y", true);
+        host.run();
+        assertEquals("no hold without a server", 0, host.count("holdCentral Y"));
+        assertEquals(1, host.count("releaseCentral Y"));
+        assertTrue(host.events.isEmpty());
+    }
+
     @Test
     public void theServerClosesWhenNothingIsOffered() {
         addTestService();
         subscribe("C1", TX);
         Call advertise = call();
-        core.startAdvertising(SERVICE, null, advertise);
+        core.startAdvertising(SERVICE, null, 0, advertise);
         host.run();
         core.onAdvertiseStarted(0);
         host.run();

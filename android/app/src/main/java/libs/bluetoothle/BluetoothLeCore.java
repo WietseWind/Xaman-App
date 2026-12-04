@@ -72,6 +72,10 @@ public final class BluetoothLeCore {
     public static final int DEFAULT_MTU = 23;
     /** The longest name in an advertisement: 31 bytes - 2 (header) - 16 (a 128 bit service UUID) = 13. */
     public static final int MAX_LOCAL_NAME_BYTES = 13;
+    /** startAdvertising, holdNewConnectionsMs: the longest time that a new link is held before its first request. */
+    public static final int MAX_HOLD_NEW_CONNECTIONS_MS = 10000;
+    /** New links that are held at the same time before their first request. */
+    public static final int MAX_EARLY_HOLDS = 8;
 
     /* Types ==================================================================== */
 
@@ -258,8 +262,15 @@ public final class BluetoothLeCore {
          */
         void holdCentral(String centralId) throws Exception;
 
-        /** Lets go of that hold: the central left, or the module ends. */
+        /** Lets go of that hold: the central left, or the module ends. Also: the host forgets a new link. */
         void releaseCentral(String centralId) throws Exception;
+
+        /**
+         * on: the host tells every new Bluetooth LE link to onCentralConnection(id, true) and keeps what it needs
+         * for holdCentral(id). Only while an advertisement with holdNewConnectionsMs is on. off (the normal
+         * state): the host says nothing about a new link and keeps nothing of it.
+         */
+        void watchNewLinks(boolean on) throws Exception;
 
         boolean sendResponse(String centralId, int requestToken, int status, int offset, @Nullable byte[] value) throws Exception;
 
@@ -445,6 +456,10 @@ public final class BluetoothLeCore {
     private boolean addGoing;
     private boolean advertising;
     private int advertiseId;
+    /** holdNewConnectionsMs of the advertisement that is on or on its way; 0 = no hold before the first request */
+    private int holdNewMs;
+    /** New links with a hold that have made no request yet, each with the timer that ends the hold. */
+    private final Map<String, Cancel> earlyHolds = new LinkedHashMap<>();
     private final Map<Integer, OpenRequest> requests = new LinkedHashMap<>();
     private int requestCounter;
     private final Map<String, CachedRead> readCache = new LinkedHashMap<>();
@@ -840,6 +855,8 @@ public final class BluetoothLeCore {
         }
         advertising = false;
         advertiseId = 0;
+        holdNewLinks(0);
+        dropEarlyHolds();
         if (serverOpen) {
             for (String centralId : centrals) {
                 try {
@@ -2122,7 +2139,12 @@ public final class BluetoothLeCore {
         });
     }
 
-    public void startAdvertising(final String serviceUuid, @Nullable final String nameHex, final Reply reply) {
+    /**
+     * holdMs (the option holdNewConnectionsMs), 0 = off: while this advertisement is on, the module takes hold of
+     * every new link at once, for holdMs at most. A link that made a request in that time is a central and
+     * keeps its hold; a link that made none loses it. See holdNewLink.
+     */
+    public void startAdvertising(final String serviceUuid, @Nullable final String nameHex, final int holdMs, final Reply reply) {
         run(new Runnable() {
             @Override
             public void run() {
@@ -2131,6 +2153,10 @@ public final class BluetoothLeCore {
                 final byte[] name = nameHex != null ? BluetoothLeCodec.fromHex(nameHex) : null;
                 if (uuid == null || (nameHex != null && (name == null || name.length == 0 || name.length > MAX_LOCAL_NAME_BYTES))) {
                     fail(id, "INVALID_OPTIONS", "serviceUuid is a UUID, localName is text of 1 to 13 bytes");
+                    return;
+                }
+                if (holdMs < 0 || holdMs > MAX_HOLD_NEW_CONNECTIONS_MS) {
+                    fail(id, "INVALID_OPTIONS", "holdNewConnectionsMs is 0 to " + MAX_HOLD_NEW_CONNECTIONS_MS);
                     return;
                 }
                 activate(id, new Runnable() {
@@ -2151,11 +2177,14 @@ public final class BluetoothLeCore {
                             return;
                         }
                         advertiseId = id;
+                        // from now: a central can connect before the stack says "started"
+                        holdNewLinks(holdMs);
                         limit(id, OPERATION_TIMEOUT_MS, new Runnable() {
                             @Override
                             public void run() {
                                 if (advertiseId == id) {
                                     advertiseId = 0;
+                                    holdNewLinks(0);
                                     try {
                                         host.stopAdvertising();
                                     } catch (Throwable e) {
@@ -2181,6 +2210,7 @@ public final class BluetoothLeCore {
                 int id = advertiseId;
                 advertiseId = 0;
                 if (errorCode != 0) {
+                    holdNewLinks(0);
                     failNumber(id, "advertiseFailure", errorCode);
                     return;
                 }
@@ -2205,6 +2235,8 @@ public final class BluetoothLeCore {
                     fail(id, BluetoothLeFailure.of("STOPPED", "stopAdvertising() during the start", "advertise").with("reason", "stopAdvertising"));
                 }
                 advertising = false;
+                // no hold for a link that comes from now on; a hold that is going ends at its time
+                holdNewLinks(0);
                 if (going || starting) {
                     try {
                         host.stopAdvertising();
@@ -2237,6 +2269,9 @@ public final class BluetoothLeCore {
         // link. When that connection ends by the module (disconnect(), an operation with no answer), the hold is
         // taken then. A connection that is not made yet, or that is going, holds nothing.
         Connection own = connections.get(centralId);
+        // The hold of holdNewConnectionsMs, when it has one, is its hold from now on: only its timer goes. The
+        // host makes one hold for a device, also when it is asked two times.
+        cancel(earlyHolds.remove(centralId));
         if (own == null || own.state != CONNECTED) {
             try {
                 host.holdCentral(centralId);
@@ -2245,6 +2280,74 @@ public final class BluetoothLeCore {
             }
         }
         emit("centralConnection", map("centralId", centralId, "connected", true));
+    }
+
+    /* Peripheral role: the hold of a new link (holdNewConnectionsMs) ==================================== */
+
+    /** The option of the advertisement that starts (ms > 0), or its end (0). */
+    private void holdNewLinks(int ms) {
+        boolean was = holdNewMs > 0;
+        holdNewMs = ms;
+        if (was != ms > 0) {
+            try {
+                host.watchNewLinks(ms > 0);
+            } catch (Throwable e) {
+                // the Bluetooth service is gone
+            }
+        }
+    }
+
+    /**
+     * A new link while an advertisement with holdNewConnectionsMs is on. Android 14 ends a link that only a
+     * GATT server uses 1 second after it was made; a central that makes its first request later than that
+     * meets a link that is down. With the option the module holds the new link at once, for the time of the
+     * option at most. NOT a central yet: no event, no state for JS. The cost, and the reason that it is an
+     * option: the callback comes for every Bluetooth LE link of the phone, so this hold is also taken on a
+     * link of another app (a watch) and on the link of a stranger, for that time.
+     */
+    private void holdNewLink(final String deviceId) {
+        if (centrals.contains(deviceId) || earlyHolds.containsKey(deviceId)) {
+            return;
+        }
+        // not: a device that this module connects to as a central (that connection holds the link), more
+        // than the limit at the same time
+        if (!serverOpen || connections.containsKey(deviceId) || earlyHolds.size() >= MAX_EARLY_HOLDS) {
+            forgetNewLink(deviceId);
+            return;
+        }
+        try {
+            host.holdCentral(deviceId);
+        } catch (Throwable e) {
+            forgetNewLink(deviceId);
+            return;
+        }
+        earlyHolds.put(deviceId, later(new Runnable() {
+            @Override
+            public void run() {
+                // no request in the time: the link is not held any more
+                if (earlyHolds.remove(deviceId) != null && !centrals.contains(deviceId)) {
+                    forgetNewLink(deviceId);
+                }
+            }
+        }, holdNewMs));
+    }
+
+    private void forgetNewLink(String deviceId) {
+        try {
+            host.releaseCentral(deviceId);
+        } catch (Throwable e) {
+            // the link is gone already
+        }
+    }
+
+    private void dropEarlyHolds() {
+        for (Map.Entry<String, Cancel> entry : new ArrayList<>(earlyHolds.entrySet())) {
+            cancel(entry.getValue());
+            if (!centrals.contains(entry.getKey())) {
+                forgetNewLink(entry.getKey());
+            }
+        }
+        earlyHolds.clear();
     }
 
     /** Everything the module has of a central. */
@@ -2292,14 +2395,24 @@ public final class BluetoothLeCore {
 
     /**
      * BluetoothGattServerCallback.onConnectionStateChange. It comes for every Bluetooth LE link of the phone. A
-     * new link is nothing yet (see knowCentral). The end of a link matters only for a central of this module.
+     * new link is nothing yet (see knowCentral), and the host does not tell it; with holdNewConnectionsMs it
+     * gets a hold for a short time (see holdNewLink). The end of a link matters only for a central of this
+     * module and for such a hold.
      */
     public void onCentralConnection(final String centralId, final boolean connected) {
         run(new Runnable() {
             @Override
             public void run() {
                 if (connected) {
+                    if (holdNewMs > 0) {
+                        holdNewLink(centralId);
+                    }
                     return;
+                }
+                Cancel early = earlyHolds.remove(centralId);
+                if (early != null) {
+                    cancel(early);
+                    forgetNewLink(centralId);
                 }
                 centralMtu.remove(centralId);
                 forgetCentral(centralId);
@@ -2318,6 +2431,7 @@ public final class BluetoothLeCore {
         for (String centralId : new ArrayList<>(centrals)) {
             forgetCentral(centralId);
         }
+        dropEarlyHolds();
         centralMtu.clear();
         writeCommands.clear();
         try {

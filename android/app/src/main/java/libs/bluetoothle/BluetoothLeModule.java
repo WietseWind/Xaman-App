@@ -143,6 +143,11 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     private final Map<String, BluetoothDevice> centrals = new ConcurrentHashMap<>();
     // the hold of this app on the link of each central (see holdCentral)
     private final Map<String, BluetoothGatt> holds = new ConcurrentHashMap<>();
+    // Only while an advertisement with holdNewConnectionsMs is on (watchNewLinks): the new links, each until
+    // the core holds it or forgets it. Not more than MAX_NEW_LINKS.
+    private volatile boolean watchNewLinks;
+    private final Map<String, BluetoothDevice> newLinks = new ConcurrentHashMap<>();
+    private static final int MAX_NEW_LINKS = 16;
     @Nullable
     private volatile AdvertiseCallback advertiseCallback;
 
@@ -997,6 +1002,7 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         serverCallback = null;
         List<BluetoothDevice> connected = new ArrayList<>(centrals.values());
         centrals.clear();
+        newLinks.clear();
         for (String centralId : new ArrayList<>(holds.keySet())) {
             releaseCentral(centralId);
         }
@@ -1139,6 +1145,10 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     @Override
     public void holdCentral(final String centralId) {
         BluetoothDevice device = centrals.get(centralId);
+        if (device == null) {
+            // a new link, before its first request (holdNewConnectionsMs)
+            device = newLinks.get(centralId);
+        }
         final Handler target;
         synchronized (threadLock) {
             target = handler;
@@ -1163,10 +1173,20 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
 
     @Override
     public void releaseCentral(String centralId) {
+        newLinks.remove(centralId);
         BluetoothGatt hold = holds.remove(centralId);
         if (hold != null) {
             hold.disconnect();
             hold.close();
+        }
+    }
+
+    @Override
+    public void watchNewLinks(boolean on) {
+        watchNewLinks = on;
+        if (!on) {
+            // a link that has a hold stays in `holds`; nothing else of a new link is kept
+            newLinks.clear();
         }
     }
 
@@ -1228,6 +1248,12 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
             if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 core.onCentralConnection(device.getAddress(), false);
                 centrals.remove(device.getAddress());
+                newLinks.remove(device.getAddress());
+            } else if (newState == BluetoothProfile.STATE_CONNECTED && watchNewLinks && newLinks.size() < MAX_NEW_LINKS) {
+                // An advertisement with holdNewConnectionsMs is on: the core holds this link for a short time
+                // (or tells releaseCentral, which forgets it here).
+                newLinks.put(device.getAddress(), device);
+                core.onCentralConnection(device.getAddress(), true);
             }
         }
 
@@ -1418,7 +1444,7 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         // the name as bytes: JS made them (UTF-8)
         String nameHex = options != null && options.hasKey("localNameHex") && options.getType("localNameHex") == ReadableType.String
                 ? options.getString("localNameHex") : null;
-        core.startAdvertising(text(uuid), nameHex, reply(promise));
+        core.startAdvertising(text(uuid), nameHex, number(options, "holdNewConnectionsMs", 0), reply(promise));
     }
 
     @ReactMethod
