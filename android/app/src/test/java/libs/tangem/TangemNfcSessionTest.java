@@ -206,11 +206,16 @@ public class TangemNfcSessionTest {
     /** RNTangemSdkModule after the fix: it gives every call to TangemNfcSession. */
     private static class After implements Module {
         final TangemNfcSession session;
+        // every call to the manager that threw, and the ones that the app gets a report of
         final List<String> reported = Collections.synchronizedList(new ArrayList<String>());
+        final List<String> firstReports = Collections.synchronizedList(new ArrayList<String>());
 
         After(FakeManager manager) {
-            session = new TangemNfcSession((step, ex) -> {
+            session = new TangemNfcSession((step, ex, first) -> {
                 reported.add(step);
+                if (first) {
+                    firstReports.add(step + " " + ex.getClass().getSimpleName());
+                }
                 return kotlin.Unit.INSTANCE;
             });
             session.attach(manager);
@@ -439,6 +444,41 @@ public class TangemNfcSessionTest {
             assertEquals(step, Collections.emptyList(), manager.broken);
             assertEquals(step, "ALREADY_STOPPED", module.stopSession());
         }
+    }
+
+    @Test
+    public void aStepThatThrowsIsReportedOncePerStep() {
+        FakeManager manager = new FakeManager("m");
+        After module = new After(manager);
+        for (int round = 0; round < 3; round++) {
+            assertEquals("ok", module.startSession());
+            manager.throwAt = STOP_READER;
+            assertEquals("ok", module.stopSession());
+            manager.throwAt = null;
+        }
+        manager.throwAt = START_READER;
+        assertEquals("rejected: " + START_READER + " throws", module.startSession());
+        assertEquals("rejected: " + START_READER + " throws", module.startSession());
+
+        assertEquals(Arrays.asList("onStop", "onStop", "onStop", "onStart", "onStart"), module.reported);
+        assertEquals(
+                Arrays.asList("onStop IllegalStateException", "onStart IllegalStateException"),
+                module.firstReports);
+    }
+
+    @Test
+    public void aReportThatThrowsChangesNothing() {
+        FakeManager manager = new FakeManager("m");
+        TangemNfcSession session = new TangemNfcSession((step, ex, first) -> {
+            throw new IllegalStateException("the report throws");
+        });
+        session.attach(manager);
+        assertTrue(session.startSession());
+        manager.throwAt = STOP_SESSION;
+        session.hostPause();
+        assertTrue(manager.state(), manager.off());
+        assertTrue(session.getSessionStarted());
+        assertFalse(session.getManagerStarted());
     }
 
     /** The crash of the issue, on the logic before the fix: this is what the fix takes away. */
