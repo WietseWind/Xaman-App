@@ -555,26 +555,27 @@ Seen and not explained, in about 60 runs: one scan of the Samsung found nothing 
 the Pixel advertised, and one connect of the Samsung to the iPhone failed with `gattStatus` 133 after 0.4 s.
 The next run worked each time. JS must expect both and try again.
 
-### Done after that: the gate of every call, one phone
+### Done after that: the gate of every call, two phones
 
 After the three-phone runs the module got one gate at the start of every call (see "A device without
 support"), and the Android question "is there Bluetooth LE for the app" moved to plain Java. That was checked
-on the Pixel 5 (Android 14) with the final Android code and JS wrapper, in a throwaway app with its own
-application id:
+on the Pixel 5 (Android 14) and on a OnePlus 9 Pro (Android 11, API 30) with the final Android code and JS
+wrapper, in a throwaway app with its own application id:
 
 | State of the phone | Result |
 | --- | --- |
-| Permission never asked, Bluetooth off | `isSupported()` true, `getState()` `supported: true`, `permission: 'notDetermined'`. Each of the 18 other calls: `PERMISSION_REQUIRED` in 1 to 4 ms. No question came on the screen, and the three permissions stayed "not granted". |
-| Permission given, Bluetooth on | The stop calls answer "nothing was going"; the calls for a connection: `NOT_CONNECTED`; `respond` / `notify`: `NOT_FOUND`; a connect to an address that is not there: `TIMEOUT` at its limit of 3 s; `addService`, `startAdvertising`, `startScan`: started; `stopAll()` ended them with `scanStopped`, `advertisingStopped`, `stopped` in that order. |
+| OnePlus, Android 11, Bluetooth on | `isSupported()` false. `getState()`: `supported: false`, `unsupportedReason: 'osVersion'`, `permission: 'notSupported'`, `adapterState: 'unsupported'`. Each of the 18 other calls: `NOT_SUPPORTED` with `native.reason: 'osVersion'` in 0 to 3 ms. No question on the screen. |
+| Pixel, permission never asked, Bluetooth off | `isSupported()` true, `getState()` `supported: true`, `permission: 'notDetermined'`. Each of the 18 other calls: `PERMISSION_REQUIRED` in 1 to 4 ms. No question came on the screen, and the three permissions stayed "not granted". |
+| Pixel, permission given, Bluetooth on | The stop calls answer "nothing was going"; the calls for a connection: `NOT_CONNECTED`; `respond` / `notify`: `NOT_FOUND`; a connect to an address that is not there: `TIMEOUT` at its limit of 3 s; `addService`, `startAdvertising`, `startScan`: started; `stopAll()` ended them with `scanStopped`, `advertisingStopped`, `stopped` in that order. |
 
 ### Not done
 
 - iOS to iOS, and older OS versions (iOS 15 to 26; Android 13, 15, 16) and phones of other makes.
 - Bluetooth off on an iPhone while the app is in front (not possible without leaving the app, see above).
-- Android 11 and lower on a real phone ("not supported" is in the JVM tests only), and the other "not
-  supported" reasons on a real device.
+- The "not supported" reasons other than `osVersion` on a real device (no radio; a binary without the module):
+  unit tests only. Android 8 to 10 on a real phone (Android 11 was checked).
 - The gate on an iPhone, and a two-phone run after the gate came in. The gate is in the unit tests of both
-  platforms and was seen on the Pixel 5 (above); the iOS code of the radio (`BluetoothLeDriver.swift`) did not
+  platforms and was seen on two Android phones (above); the iOS code of the radio (`BluetoothLeDriver.swift`) did not
   change after the three-phone runs.
 - The iOS permission question with its final text (the phones showed the question with an earlier text; the
   text is a string in `Info.plist`).
