@@ -75,31 +75,28 @@ describe('AuthenticationService', () => {
         afterEach(() => {
             check.mockRestore();
             prompt.mockRestore();
+            authenticationService.reinstate();
+            NavigationService.emit('setRoot', RootType.DefaultRoot);
             appService.prevAppState = undefined;
             appService.currentAppState = AppStateStatus.Active;
         });
 
-        it('with the prompt open, the pause and the resume do not run the lock check', () => {
-            prompt.mockReturnValue(true);
+        // Since issue 660 the rule measures the pause (authenticationAutoLock.test.ts has the
+        // outcomes): every event is checked, with a prompt open too, and the prompt is not asked.
+        it.each([true, false])('prompt open = %p: the pause and the resume are checked', (open) => {
+            prompt.mockReturnValue(open);
             emit(AppStateStatus.Background, AppStateStatus.Active);
             emit(AppStateStatus.Active, AppStateStatus.Background);
-            expect(check).not.toHaveBeenCalled();
+            expect(check).toHaveBeenCalledTimes(2);
+            expect(prompt).not.toHaveBeenCalled();
         });
 
-        it('with the prompt open, an app that stays away until it is inactive is checked as before', () => {
+        it('an app that stays away until it is inactive is checked at each event', () => {
             prompt.mockReturnValue(true);
             emit(AppStateStatus.Background, AppStateStatus.Active);
             emit(AppStateStatus.Inactive, AppStateStatus.Background);
-            expect(check).toHaveBeenCalledTimes(1);
             emit(AppStateStatus.Active, AppStateStatus.Inactive);
-            expect(check).toHaveBeenCalledTimes(2);
-        });
-
-        it('without a prompt nothing changes: the pause and the resume are checked', () => {
-            prompt.mockReturnValue(false);
-            emit(AppStateStatus.Background, AppStateStatus.Active);
-            emit(AppStateStatus.Active, AppStateStatus.Background);
-            expect(check).toHaveBeenCalledTimes(2);
+            expect(check).toHaveBeenCalledTimes(3);
         });
     });
 

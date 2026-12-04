@@ -7,7 +7,7 @@ import { AppScreens } from '@common/constants';
 import { Navigator } from '@common/helpers/navigator';
 import { GetElapsedRealtime } from '@common/helpers/device';
 import { ExitApp } from '@common/helpers/app';
-import { tangemCardPromptOpen } from '@common/utils/tangemSession';
+import { autoLockRequired } from '@common/utils/autoLock';
 import CrashReporter from '@common/libs/crash';
 
 import { Biometric, BiometricErrors } from '@common/libs/biometric';
@@ -22,6 +22,7 @@ import NavigationService, { RootType } from '@services/NavigationService';
 import BackendService from '@services/BackendService';
 import LoggerService, { LoggerInstance } from '@services/LoggerService';
 import LinkingService from '@services/LinkingService';
+import StyleService from '@services/StyleService';
 import PushNotificationsService from '@services/PushNotificationsService';
 
 import Localize from '@locale';
@@ -55,6 +56,11 @@ class AuthenticationService extends EventEmitter {
     private postSuccess: Array<() => void>;
     private logger: LoggerInstance;
     private lockScreenTask?: Promise<void>;
+    // The moment the app left the front (elapsed real time, seconds), while that leave is not
+    // closed by a lock check that passed or by an authentication. Only in memory: a new process
+    // has no leave on record and uses the stored time of the last unlock. `at` = NaN: the clock
+    // gave no answer, which locks. `wall` = the wall clock at the same moment (ms), a second witness.
+    private leftActive?: { at: Promise<number>; wall: number };
 
     constructor() {
         super();
@@ -119,6 +125,7 @@ class AuthenticationService extends EventEmitter {
      */
     public reinstate = () => {
         this.lockScreenTask = undefined;
+        this.leftActive = undefined;
         // set locked to false
         this.setLockStatus(LockStatus.UNLOCKED);
 
@@ -224,6 +231,8 @@ class AuthenticationService extends EventEmitter {
             lastUnlockedTimestamp: ts,
         });
         this.lockScreenTask = undefined;
+        // the user is here now: a leave from before counts no more, the time of this unlock does
+        this.leftActive = undefined;
         this.setLockStatus(LockStatus.UNLOCKED);
 
         // run services/functions need to run after success auth
@@ -337,7 +346,13 @@ class AuthenticationService extends EventEmitter {
                 Navigator.showOverlay<LockOverlayProps>(
                     AppScreens.Overlay.Lock,
                     {},
-                    { overlay: { handleKeyboardEvents: false } },
+                    {
+                        overlay: { handleKeyboardEvents: false },
+                        // Navigator.showOverlay asks for light status bar icons for every overlay
+                        // (they have a dark backdrop). The lock overlay is light in the light
+                        // theme: light icons can not be read there (issue 660).
+                        statusBar: { style: StyleService.isDarkMode() ? 'light' : 'dark' },
+                    },
                 ),
             )
             .then(() => undefined);
@@ -350,7 +365,9 @@ class AuthenticationService extends EventEmitter {
     };
 
     /**
-     * check if the app needs to be lock base on the latest lock time and user settings
+     * Check if the app must lock (the rule is in `@common/utils/autoLock`): the app locks when it
+     * was away for longer than the auto lock time of the Settings. A new process has no leave on
+     * record: the time since the last unlock decides, as before issue 660.
      */
     checkLockScreen = async (): Promise<void> => {
         if (this.getLockStatus() === LockStatus.LOCKED) {
@@ -358,22 +375,35 @@ class AuthenticationService extends EventEmitter {
             return;
         }
 
+        // the leave that this check is for; a newer leave is not closed by this check
+        const left = this.leftActive;
+
         let requiresLock = true;
         try {
             const coreSettings = CoreRepository.getSettings();
+            // first the time of the leave, then the time now: the time away is never negative
+            const leftAt = left ? await left.at : undefined;
             const realTime = await GetElapsedRealtime();
-            requiresLock =
-                coreSettings.lastUnlockedTimestamp === 0 ||
-                realTime < (coreSettings.lastUnlockedTimestamp ?? 0) ||
-                realTime - (coreSettings.lastUnlockedTimestamp ?? 0) > coreSettings.minutesAutoLock * 60;
+            requiresLock = autoLockRequired({
+                now: realTime,
+                left: !!left,
+                leftAt,
+                awayByWallClock: left ? (Date.now() - left.wall) / 1000 : undefined,
+                lastUnlocked: coreSettings.lastUnlockedTimestamp,
+                minutesAutoLock: coreSettings.minutesAutoLock,
+            });
         } catch (error) {
-            // An unavailable clock/settings record cannot establish that the unlock is still fresh.
+            // An unavailable clock/settings record cannot establish that the time away was short.
             this.logger.error('checkLockScreen', error);
         }
 
         if (requiresLock || this.getLockStatus() === LockStatus.LOCKED) {
             await this.showLockScreen();
         } else {
+            // the app is in front again and the time away was short: this leave is over
+            if (left && this.leftActive === left && AppService.currentAppState === AppStateStatus.Active) {
+                this.leftActive = undefined;
+            }
             this.runAfterSuccessAuth();
         }
     };
@@ -439,18 +469,24 @@ class AuthenticationService extends EventEmitter {
      * Listen for app state change to check for lock the app
      */
     onAppStateChange = async (state?: AppStateStatus, previous?: AppStateStatus) => {
-        // A card prompt of the Tangem SDK can pause and resume the app (the scan, on Android). That
-        // is not the user leaving Xaman: the pause is shorter than the 15 s after which the app
-        // counts as inactive, and the prompt of Xaman itself is open. The lock check does not run
-        // for it; a lock at that moment closed a flow in the middle (the back-up card set-up needs
-        // three scans). A pause that lasts until the app is inactive is checked as before.
-        const shortPause =
-            state === AppStateStatus.Background ||
-            (state === AppStateStatus.Active && previous === AppStateStatus.Background);
-        if (shortPause && tangemCardPromptOpen()) {
-            this.logger.debug('no lock check: a Tangem card prompt is open');
-            return;
+        // The app leaves the front: keep the moment. The time away counts from here. The clock is
+        // read at once (not after an await), so that a resume a moment later waits for this answer.
+        // A second event of the same leave (background, then inactive after 15 s) keeps the first
+        // moment.
+        const leaves = state === AppStateStatus.Background || state === AppStateStatus.Inactive;
+        if (leaves && (previous === AppStateStatus.Active || !this.leftActive)) {
+            this.leftActive = {
+                at: GetElapsedRealtime().catch((error) => {
+                    this.logger.error('onAppStateChange: no time for the leave', error);
+                    return NaN;
+                }),
+                wall: Date.now(),
+            };
         }
+
+        // No exception for a card prompt of the Tangem SDK any more (it can pause and resume the
+        // app, on Android): the rule measures the pause, and a scan pauses the app for a moment
+        // only. A pause of more than 5 s is the user leaving, with a prompt open too.
 
         // let's check the lock screen in any app state change
         try {
