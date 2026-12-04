@@ -17,15 +17,24 @@ on:
 jobs:
   lint:
     if: github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
+    # the runner of this repository
+    runs-on: [ self-hosted, macOS, ARM64 ]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          persist-credentials: false
+
+      # every job of every workflow file names our own runners (bash only: before the Node set-up)
+      - name: Own runners only
+        run: ./scripts/check-workflow-runners.sh
 
       - name: Prepare Environment
         uses: ./.github/actions/prepare-env
+
+      - name: Test the own runners check
+        run: node --test scripts/tests/workflow-runners.test.cjs
 
       - run: npm run validate
         if: ${{ always() }}
