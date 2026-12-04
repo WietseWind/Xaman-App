@@ -130,6 +130,13 @@ Then('I close the account switcher', async () => {
 });
 
 Given('the scanner is open, not the actions sheet', async () => {
+    if (process.env.E2E_IOS_DEVICE) {
+        // A real iPhone asks for the camera when the scanner opens for the first time, and the scanner shows
+        // nothing of its own until there is an answer. The phone driver answers such a question, as it does
+        // at an app start.
+        // eslint-disable-next-line global-require
+        await require('detox').answerSystemQuestions(3000);
+    }
     const view = await firstOf(SCANNER_VIEWS, 15000);
     if (!view) {
         const actions = await has('home-actions-overlay');
