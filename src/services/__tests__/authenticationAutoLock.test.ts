@@ -9,16 +9,24 @@
  * - Both: 15 s after "background" AppService goes to its own Inactive state (a native timer).
  */
 import { NativeModules } from 'react-native';
+import RNTangemSdk from 'tangem-sdk-react-native';
 
 import { AppScreens } from '@common/constants';
 import { Navigator } from '@common/helpers/navigator';
 import { Biometric } from '@common/libs/biometric';
 import { InAppPurchase } from '@common/libs/iap';
+import { TangemCard } from '@common/utils/tangemSession';
 import CoreRepository from '@store/repositories/core';
 
 import AppService, { AppStateStatus } from '../AppService';
 import NavigationService, { RootType } from '../NavigationService';
 import AuthenticationService, { LockStatus } from '../AuthenticationService';
+
+jest.mock('tangem-sdk-react-native', () => ({
+    __esModule: true,
+    default: { startSession: jest.fn(), stopSession: jest.fn(), scanCard: jest.fn() },
+    EllipticCurve: { Secp256k1: 'secp256k1', Secp256r1: 'secp256r1', Ed25519: 'ed25519' },
+}));
 
 // every value that Settings > Security > Auto lock offers, minutes ("0 seconds" has its own tests)
 const SETTINGS_VALUES = [1, 5, 10, 15, 30, 60, 240, 480, 1440, 10080];
@@ -641,15 +649,17 @@ describe('"0 seconds": the app locks after more than 5 s away', () => {
 
 describe('a card prompt of the Tangem SDK is no exception any more', () => {
     // Before issue 660 the lock check did not run for a pause + resume while a card prompt was
-    // open. The rule now measures the pause, so the service does not ask for the prompt state.
-    let prompt: jest.SpyInstance;
-    beforeEach(() => {
-        // eslint-disable-next-line global-require
-        prompt = jest.spyOn(require('@common/utils/tangemSession'), 'tangemCardPromptOpen').mockReturnValue(true);
-    });
+    // open (and 2 s after). The rule now measures the pause; the prompt state is gone.
+    const scanning = () => {
+        // a scan that does not answer: the prompt is open for the whole test
+        jest.mocked(RNTangemSdk.scanCard).mockImplementation(() => new Promise(() => {}) as any);
+        TangemCard.scanCard();
+        expect(RNTangemSdk.scanCard).toHaveBeenCalled();
+    };
 
     it.each([0, 1, 5, 10080])('auto lock %s min: the pause of a scan (1 s) does not lock', async (minutes) => {
         settings.minutesAutoLock = minutes;
+        scanning();
         pass(600);
         await leaveAndReturn(1);
         await leaveAndReturn(1);
@@ -660,26 +670,29 @@ describe('a card prompt of the Tangem SDK is no exception any more', () => {
 
     it('"0 seconds", prompt open, away for 6 s: lock (before: no lock under 15 s)', async () => {
         settings.minutesAutoLock = 0;
+        scanning();
         await leaveAndReturn(6);
         expect(status()).toBe(LockStatus.LOCKED);
     });
 
     it('auto lock 1 minute, prompt open, away for 61 s: lock', async () => {
+        scanning();
         await leaveAndReturn(61);
         expect(status()).toBe(LockStatus.LOCKED);
     });
 
     it('auto lock 1 minute, prompt open, away for 61 s with no timer event: lock', async () => {
         // before issue 660 this return was not checked at all (resume after "background" + prompt open)
+        scanning();
         await os('background');
         pass(61);
         await os('active');
         expect(status()).toBe(LockStatus.LOCKED);
     });
 
-    it('the lock check does not read the prompt state', async () => {
-        await leaveAndReturn(1);
-        await leaveAndReturn(61);
-        expect(prompt).not.toHaveBeenCalled();
+    it('the service does not use the Tangem session helpers', () => {
+        // eslint-disable-next-line global-require
+        const source = require('fs').readFileSync(require.resolve('../AuthenticationService'), 'utf8');
+        expect(source).not.toMatch(/tangemSession/);
     });
 });

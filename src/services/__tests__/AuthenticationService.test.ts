@@ -4,7 +4,6 @@ import LinkingService from '../LinkingService';
 import NavigationService, { RootType } from '../NavigationService';
 import PushNotificationsService from '../PushNotificationsService';
 import AuthenticationService from '../AuthenticationService';
-import * as tangemSession from '@common/utils/tangemSession';
 
 describe('AuthenticationService', () => {
     const authenticationService = AuthenticationService;
@@ -60,44 +59,24 @@ describe('AuthenticationService', () => {
         spy.mockRestore();
     });
 
-    describe('a Tangem card prompt pauses the app (the scan, on Android)', () => {
+    // Until issue 660 a pause + resume with a Tangem card prompt open was not checked. The rule now
+    // measures the pause (authenticationAutoLock.test.ts has the outcomes): every event is checked.
+    it('checks the pause, the inactive state and the resume, one check for each event', () => {
+        const check = jest.spyOn(authenticationService, 'checkLockScreen').mockImplementation(jest.fn());
         const emit = (state: AppStateStatus, previous: AppStateStatus) => {
             appService.prevAppState = previous;
             appService.currentAppState = state;
             appService.emit('appStateChange', state, previous);
         };
-        let check: jest.SpyInstance;
-        let prompt: jest.SpyInstance;
-        beforeEach(() => {
-            check = jest.spyOn(authenticationService, 'checkLockScreen').mockImplementation(jest.fn());
-            prompt = jest.spyOn(tangemSession, 'tangemCardPromptOpen');
-        });
-        afterEach(() => {
-            check.mockRestore();
-            prompt.mockRestore();
-            authenticationService.reinstate();
-            NavigationService.emit('setRoot', RootType.DefaultRoot);
-            appService.prevAppState = undefined;
-            appService.currentAppState = AppStateStatus.Active;
-        });
-
-        // Since issue 660 the rule measures the pause (authenticationAutoLock.test.ts has the
-        // outcomes): every event is checked, with a prompt open too, and the prompt is not asked.
-        it.each([true, false])('prompt open = %p: the pause and the resume are checked', (open) => {
-            prompt.mockReturnValue(open);
-            emit(AppStateStatus.Background, AppStateStatus.Active);
-            emit(AppStateStatus.Active, AppStateStatus.Background);
-            expect(check).toHaveBeenCalledTimes(2);
-            expect(prompt).not.toHaveBeenCalled();
-        });
-
-        it('an app that stays away until it is inactive is checked at each event', () => {
-            prompt.mockReturnValue(true);
-            emit(AppStateStatus.Background, AppStateStatus.Active);
-            emit(AppStateStatus.Inactive, AppStateStatus.Background);
-            emit(AppStateStatus.Active, AppStateStatus.Inactive);
-            expect(check).toHaveBeenCalledTimes(3);
-        });
+        emit(AppStateStatus.Background, AppStateStatus.Active);
+        emit(AppStateStatus.Inactive, AppStateStatus.Background);
+        emit(AppStateStatus.Active, AppStateStatus.Inactive);
+        expect(check).toHaveBeenCalledTimes(3);
+        check.mockRestore();
+        authenticationService.reinstate();
+        NavigationService.emit('setRoot', RootType.DefaultRoot);
+        appService.prevAppState = undefined;
+        appService.currentAppState = AppStateStatus.Active;
     });
 
     it('should run the required functions after success auth', async () => {
