@@ -383,6 +383,108 @@ Android, `AndroidManifest.xml` (26 → 29 permissions in a Release APK):
 
 ## Check on two phones
 
-A simulator and an emulator have no Bluetooth radio: they show only "not supported".
+A simulator and an emulator have no Bluetooth radio: they show only "not supported". The checks that still need
+other phones are on tracking issue 632.
 
-RESULTS-PLACEHOLDER
+### Done: 2026-12-04, three phones
+
+| Phone | OS | Driven by |
+| --- | --- | --- |
+| iPhone 12 | iOS 27.2.1 | USB, `devicectl` (start with arguments, the record file) and WebDriverAgent (system alerts, Settings) |
+| Samsung Galaxy M21 | Android 12 | `adb` |
+| Pixel 5 | Android 14 | `adb` |
+
+Release builds of commit `30547574e` with a temporary hook (not in the repository) that runs a scenario from a
+start argument and writes a record. iOS: development-signed, the files of the module compared with the commit
+(SHA-256). Android: a test app with its own application id next to the app. The three phones were 0.5 to 2 m
+apart.
+
+One pair run: the peripheral adds a service with 9 characteristics and advertises it with a name; the central
+scans for the service UUID, connects, discovers, and does every exchange below. Each side writes down what it
+got, so each value is checked on the other phone.
+
+| Check | Result (10 runs: every pair of the three phones in both roles; the Android to Android and iPhone-as-peripheral pairs also at MTU 23) |
+| --- | --- |
+| Scan by service UUID | found in 75 to 583 ms; the name and the UUID that the scanner reports are the advertised ones in every run (iPhone: `localName`; Android: the service data form); signal -29 to -73 dBm in the scan, -28 to -56 dBm on the connection |
+| Connect | 295 to 724 ms |
+| MTU | Android central: 23, after `requestMtu(517)` 517 (24 to 28 ms). iPhone central: 23 in the answer of `connect`, 515 from `requestMtu` after `discover` |
+| Discover | 738 to 846 ms to an Android peripheral, 1353 to 1984 ms from an Android central to the iPhone |
+| Read of a fixed value, read of 300 bytes that JS answers | the same bytes; 60 to 103 ms; at MTU 23 (14 packets) 1261 to 1431 ms, and JS got ONE request for it |
+| Write of 5, 300 and 512 bytes with response, read back | the same bytes; 300 bytes: 60 to 88 ms; 512 bytes: 56 to 169 ms; at MTU 23 as a long write: 1612 to 1618 ms and 2690 to 2823 ms, and JS got ONE request with the whole value |
+| Write without response | arrived; one byte more than `mtu - 3` is refused with `VALUE_TOO_LONG` before it is sent |
+| The peer JS refuses a read / a write | `NOT_PERMITTED` (iOS: `CBATTErrorDomain` 2 / 3; Android: `gattStatus` 2 / 3) |
+| The peer JS does not answer a read | the native time limit of the peripheral answers: the central gets `FAILED` (ATT 14) after 3045 to 3232 ms; the peripheral gets `requestTimedOut` |
+| A characteristic that was not discovered | `NOT_FOUND`, nothing is sent |
+| Notifications | 3 small ones and a 300 byte message in parts: all arrived in order, the message is the same bytes (3 parts of 100 bytes; at MTU 23: 17 parts of 18 bytes in 11 to 156 ms). One byte more than `maxUpdateLength` is refused with `VALUE_TOO_LONG` |
+| Indication | arrived, `sent: 1` |
+| `disconnect()` on the central | `connectionState` (`local`) before the answer; 1 ms on the iPhone, 19 to 67 ms on Android. The Android peripheral gets `centralConnection` false and the end of the subscriptions; the iPhone peripheral gets the end of the subscriptions |
+| After the end | `NOT_CONNECTED` for a read, `disconnect()` again answers false, `stopAll()`, state empty |
+
+iOS to iOS: not done (one iPhone).
+
+Fault cases (the same builds):
+
+| Case | Phones | Result |
+| --- | --- | --- |
+| No permission yet | all three | every call `PERMISSION_REQUIRED`, no question on the screen (iOS: no alert in the WebDriverAgent tree; Android: no dialog in the UI dump) |
+| `requestPermission()`, the user allows | all three | the question of the OS shows (iOS with the text of `Info.plist`), then `granted`; a second call answers without a question |
+| The user refuses (Android) | Pixel (the Samsung before correction 2 below: the same answers of `requestPermission()`) | first no: `denied`, `blocked: false`; second no: `blocked: true`; a later call answers without a question; calls give `PERMISSION_DENIED` |
+| The permission is taken away in Settings (iOS) | iPhone | `denied`, `adapterState: unauthorized`, calls give `PERMISSION_DENIED`, `requestPermission()` answers `blocked: true` without a question |
+| Bluetooth off at the start | Samsung, iPhone | every call `POWERED_OFF`; `poweredOn: false`; no alert of the OS |
+| Bluetooth off with a scan and an advertisement going | Samsung | `stateChanged`, `scanStopped`, `advertisingStopped`, `stopped` in 70 ms; `stateChanged` again when Bluetooth is on; a new scan starts |
+| Bluetooth off on the iPhone | iPhone | iOS has the switch only in Settings, so the app goes to the background first: `stopped` (`background`). Back in the app: one `stateChanged` (off), calls give `POWERED_OFF`. "Off while the app is in front" exists only in the unit tests |
+| The app goes to the background | Samsung, iPhone | `scanStopped`, `advertisingStopped`, `stopped` (`background`); a call from the background gives `STOPPED`; back in front a new scan starts |
+| The peripheral switches Bluetooth off during a read loop of the central | Samsung → Pixel, Pixel → Samsung, Samsung → iPhone | the peripheral: `stopped` (`poweredOff`). The central: `servicesChanged`, the open read fails (`FAILED` with `gattStatus` 133, or `NOT_FOUND`), then `connectionState` (`remote`; `gattStatus` 19, iOS `CBErrorDomain` 7) and `NOT_CONNECTED`. With the Pixel as the one that goes off, the Samsung got no end of the link in the 4 seconds of the run |
+| The central switches Bluetooth off | Pixel (Samsung peripheral) | the central: `stateChanged`, `connectionState` (`poweredOff`), `stopped`; the peripheral: `centralConnection` false |
+| Only the APP of the peripheral ends | Pixel → Samsung, iPhone → Samsung | the radio link stays. From the Pixel: `servicesChanged`, then `NOT_FOUND`. From the iPhone: the read fails (`gattStatus` 242, then 1 = `NOT_FOUND`) |
+| The central goes to the background | iPhone (Samsung, Pixel peripheral), Pixel (Samsung peripheral) | the central, at once: the open read gets `STOPPED`, `connectionState` (`background`), `stopped`. The Android peripheral gets `centralConnection` false when the radio link ends: 2.5 s later for the Pixel as central (no traffic). For the iPhone as central: 17 s later with no traffic, 30 to 32 s with a read loop: iOS keeps the radio link that long after an app let go of it in the background (the same 17 s when the app is ended). A connect from that peripheral phone to the iPhone in that time failed with `gattStatus` 133 after 5 s |
+| The peripheral goes to the background during a read loop of the central | iPhone → Samsung | the peripheral: `advertisingStopped`, `stopped` (`background`). The radio link stays; the central gets `NOT_FOUND` (`gattStatus` 1) for its reads |
+| 20 seconds without traffic on a connection | all pairs with an Android peripheral | the link stays, the next read works (this is the case that found the "hold" fault below) |
+
+What this check found, each corrected in the commit with a unit test:
+
+1. Android 14 (Pixel) ended a link that only its GATT server used after 1 second without traffic. The usual
+   remedy (`BluetoothGattServer.connect`) then made a classic Bluetooth connection attempt to the iPhone that
+   came back as a false "central disconnected". The module now holds the link with a GATT client object on the
+   LE transport.
+2. Android: after a refusal `getPermissionStatus()` said `notDetermined` and calls said `PERMISSION_REQUIRED`.
+3. With Bluetooth off, every call made a new manager object on iOS and sent `stopped` again. Now `stopped`
+   comes only when something was going, `stateChanged` only for a change, and the module keeps its look at
+   the switch.
+4. A central did not learn that the services of its peer went away: the `servicesChanged` event.
+5. A name of 14 bytes or more cannot go out on Android: the limit of 13 bytes.
+
+Seen and not explained, in about 60 runs: one scan of the Samsung found nothing in 20 seconds (no error) while
+the Pixel advertised, and one connect of the Samsung to the iPhone failed with `gattStatus` 133 after 0.4 s.
+The next run worked each time. JS must expect both and try again.
+
+### Not done
+
+- iOS to iOS, and older OS versions (iOS 15 to 26; Android 13, 15, 16) and phones of other makes.
+- Bluetooth off on an iPhone while the app is in front (not possible without leaving the app, see above).
+- Android 11 and lower on a real phone ("not supported" is in the JVM tests only).
+- A phone that cannot advertise; more than one central on one peripheral at the same time; more than one
+  connection of one central.
+- Distance: all runs were at 0.5 to 2 m.
+- Long sessions and battery use.
+
+### Steps for more phones
+
+A throwaway build with a temporary hook that is not in the repository. Android: its own application id, so that
+the app on the phone is not touched. iOS: only on a phone that the owner named for it.
+
+1. Before any question: `getState()`, `startScan()` → `PERMISSION_REQUIRED`, no question on the screen.
+2. `requestPermission()`: the question shows; allow. Run it again: no question.
+3. Phone A: `addService` (a fixed value, a value that JS answers, a writable one, one with `notify`), then
+   `startAdvertising` with a name of 9 to 13 bytes. Phone B: `startScan` with the service UUID: write down the
+   time, `name`, `localName`, the UUIDs and `rssi`, and compare them with what A advertised.
+4. B: `connect`, `discover`, `requestMtu`; read both values; write 5, 300 and 512 bytes and read them back;
+   write without response; `subscribe`; A sends notifications, also a message in parts. Compare the bytes on
+   both sides.
+5. A does not answer one read: B gets an error after about 3 seconds, A gets `requestTimedOut`.
+6. B: `disconnect()`. Then the same with A and B in the other roles.
+7. Faults, one at a time, during a read loop of B: Bluetooth off on A; the app of A to the background; the app
+   of A ended; the same three on B. Write down what each side reports and after how many seconds. No crash,
+   and no call that stays without an answer.
+8. Leave a connection without traffic for 20 seconds, then read.
+9. At the end: remove the test build, and switch Bluetooth back to what it was.

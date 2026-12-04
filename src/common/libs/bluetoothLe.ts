@@ -165,8 +165,8 @@ export interface BluetoothLeState {
 
 export interface BluetoothLePermissionResult {
     status: BluetoothLePermission;
-    // Android: true when the OS showed no question (the user said no before, two times or "do not ask again"):
-    // only the settings of the phone can change it. iOS: true when the status is denied or restricted.
+    // true: the OS does not ask again, only the settings of the phone can change it. iOS: the status is denied or
+    // restricted. Android: the second "no", or an answer that came without a question.
     blocked: boolean;
 }
 
