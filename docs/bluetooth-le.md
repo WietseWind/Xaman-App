@@ -69,8 +69,16 @@ module, and the app cannot change that:
   other apps that have a GATT server).
 - And it can read every characteristic of this module that JS answers (see above).
 
-What each phone gives was not measured yet at this commit: the check (read `1800` / `2A00` of each test phone
-while it advertises) is in "Check on two phones", "Not done".
+Measured (2026-12-04, with no pairing, by a phone with this module as the central, while the other phone
+advertised with this module):
+
+| Phone that advertises | "Device Name" (`2A00`) | What else a stranger can read |
+| --- | --- | --- |
+| iPhone 12, iOS 27.2.1 | `iPhone`: the general name, NOT the name that the user gave the phone | appearance `0040` (a phone); "Device Information" (`180A`): `Apple Inc.`, model `iPhone13,2`; battery level (`180F`); the current time (`1805`); the list of services: `1800`, `1801`, `180A`, `180F`, `1805`, four services of Apple, and the service of the module |
+| Samsung Galaxy M21 (Android 12), Pixel 5 (Android 14) | not measured yet (it needs a second Android phone as the central: an iPhone does not see `1800` of another phone, see below) | |
+
+An iPhone as the central does not see these services of another phone: iOS hides `1800`, `1801` and `180A`
+from apps. An Android phone, a computer or a scanner tool sees them.
 
 The owner knows this and decided (2026-12-04): it comes with the use of the feature, and the user accepts it
 by starting it. Two rules for every feature follow from it:
@@ -786,17 +794,43 @@ wrapper, in a throwaway app with its own application id:
 | Pixel, permission never asked, Bluetooth off | `isSupported()` true, `getState()` `supported: true`, `permission: 'notDetermined'`. Each of the 18 other calls: `PERMISSION_REQUIRED` in 1 to 4 ms. No question came on the screen, and the three permissions stayed "not granted". |
 | Pixel, permission given, Bluetooth on | The stop calls answer "nothing was going"; the calls for a connection: `NOT_CONNECTED`; `respond` / `notify`: `NOT_FOUND`; a connect to an address that is not there: `TIMEOUT` at its limit of 3 s; `addService`, `startAdvertising`, `startScan`: started; `stopAll()` ended them with `scanStopped`, `advertisingStopped`, `stopped` in that order. |
 
+### Done: 2026-12-04, the round after the three audit rounds
+
+Commit `190c7afcd`. iPhone 12: a development-signed build of that commit with the test hook (the module files
+are the files of the commit, SHA-256 compared). Android phones: the test app with its own application id from
+the same commit (the same check; `BluetoothLeModule.java` has two more lines there, which write the facts of
+a permission question to the record).
+
+| Check | Phones | Result |
+| --- | --- | --- |
+| Pair run, Samsung M21 peripheral, iPhone 12 central | | passed: scan 177 ms, connect 592 ms, MTU 23 → 515, 300 bytes read 62 ms, 512 bytes written 57 ms, the 3 s answer limit 3053 ms, notifications in 3 parts, disconnect 7 ms |
+| Pair run, iPhone 12 peripheral, Samsung M21 central | | passed: scan 121 ms, connect 440 ms, MTU 23 → 517, 300 bytes read 85 ms, 512 bytes written 76 ms, the answer limit 3190 ms, notifications in 3 parts, disconnect 53 ms |
+| The same at MTU 23 | | passed: 300 bytes read 1321 ms, 512 bytes written 2872 ms, notifications in 17 parts |
+| The gate on an iPhone (permission given) | iPhone 12 | The stop calls answer "nothing was going"; the calls for a connection: `NOT_CONNECTED`; a connect to an id that no scan found: `NOT_FOUND`; `addService`, `startAdvertising`, `startScan` start, `stopAll()` ends them with the events in order |
+| Which device is a central (Android) | Samsung M21 + iPhone 12 | The Samsung had its GATT server open and advertised, and held its OWN link as a central to the iPhone for 12 seconds: no `centralConnection` event for the iPhone and no hold. `disconnect()`, `removeAllServices()`, `stopAll()`: clean. The second half (a third phone connects as a real central while that link is up, and only it gives the event) is not done yet |
+| The permission question with a second question (Android) | Samsung M21 | Bluetooth question and a camera question of React Native in the same moment: Android showed them one after the other, both got their answer (on the listener path of before, the camera question never got its answer: seen on the Pixel 5). The camera question first: the Bluetooth request got `STOPPED` / `background` in 315 ms and asked nothing; the camera question got its answer; a Bluetooth request after it asked normally |
+| "Refused for good" (Android) | Samsung M21 | First "no": `denied`, `blocked: false`. Second "no": `blocked: true`. App stopped and started, three requests: no question came, the answers came in 84 to 163 ms with `blocked: true` (another window had the focus for 24 ms and 0 ms; with a real question: 7.1 to 15 seconds). The request in the middle came 36 ms after the first answer and got `STOPPED` / `background` (the focus was not back yet; the module now waits 250 ms one time before it says that) |
+| `stopAll()` during the question (Android) | Pixel 5 (commit `90d0ab7ca`) | `stopAll()` resolved in 3 ms, the question stayed on the screen, the "no" of the user came as `denied`, the status after it was `denied` |
+| Writes without response, as fast as the phone sends | iPhone 12 central, Samsung M21 peripheral | 1500 writes in 3.7 seconds (406 in a second). The Samsung gave 800 of them to JS (200 in a second), and a read after it worked. The other way round the Samsung sent 109 in a second (under the limit) |
+| Scan with `allowDuplicates`, 6 seconds, one advertiser | both directions | 17 events (iPhone 12 scans) and 22 events (Samsung scans) for the device; the limit for 6 seconds is 26 |
+| Fault cases | Samsung M21 + iPhone 12 | Bluetooth off on the Samsung peripheral; the app of the iPhone peripheral stopped; the Samsung central to the background; the Samsung peripheral to the background; Bluetooth off at the start and with work going; the app to the background with work going: the same events and errors as in the first round, every call answered, `internalErrors` 0 |
+| What a stranger can read | see "Security" | |
+
 ### Not done
 
-Not done yet for the changes of the audit round (the code after the runs above). One round on the phones is
-planned for all of them:
-
-- The pair runs and the fault cases again (the native code of both platforms changed).
-- Which device is a central (Android): a phone as peripheral with a second, foreign Bluetooth LE link up.
-- What a stranger can read while a phone advertises: `1800` / `2A00` of each test phone.
-- The permission question on Android with a second question open, and with `stopAll()` during the question.
-- An operation without an answer on a real link; the limits for scan events and for writes without response.
-- The gate on an iPhone.
+- With the Pixel 5 (it was in use for another check): the pair runs with it on the final commit; a real central
+  next to the foreign link; the "Device Name" of the two Android phones; the numbers of the permission rule
+  on Android 14; the time after which Android 14 ends a link with no request.
+- An operation that gets no answer of the OS on a real link (the connection then ends): no way was found to make
+  a real phone not answer. Unit tests on both platforms.
+- The limits that need an attacker: 256 devices in one scan (`scanFull`), 200 scan events in a second, 200
+  notifications in a second (`valuesDropped`), a long write of more than 64 parts, a GATT server that is
+  closed and opened again in the same moment (the identity check of its callbacks). Unit tests, and for the
+  identity checks the jest tests that read the source.
+- Services that the module ended while Bluetooth was off on an iPhone (the app must be in front for it, and
+  iOS has the switch only in Settings).
+- A permission question of an xApp page (its WebView) at the same moment as the Bluetooth question. The camera
+  question of React Native was used; it goes the same way through the activity.
 
 Not done, other:
 
