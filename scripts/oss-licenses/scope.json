@@ -50,17 +50,17 @@
         }
     },
     "android": {
-        "about": "Lines of android/app/build.gradle (under 'React Native Core Dependencies') that React Native does not declare and that our own code does not use. Found on 2026-12-04 with a search for the package names of each module in: the classes of android/app/libs/ReactAndroid-release.aar and hermes-engine-release.aar, android/app/src/main, the Android code and Gradle files of every npm package, and every jar / aar in the Gradle cache of a full build. The lines stay in the build file (issue 678 does not change the build).",
+        "about": "Lines of android/app/build.gradle (under 'React Native Core Dependencies') that React Native does not declare and that our own code does not use. Found on 2026-12-04 with a search for the package names of each module in: the classes of android/app/libs/ReactAndroid-release.aar and hermes-engine-release.aar, android/app/src/main, the Android code and Gradle files of every npm package, and every jar / aar in the Gradle cache of a full build. The lines stay in the build file (issue 678 does not change the build). Used by nobody is not the same as not shipped: in a Release build (run i678r2-android, 2026-12-04) R8 keeps the classes of these modules, okhttp3.** by the keep rule of android/app/proguard-rules.pro, and com.fasterxml.jackson through other keep rules. They are not shown because no function of the app uses them.",
         "usedByOthers": {
             "androidx.sqlite:sqlite": "used by expo-updates (its Room database: androidx.room:room-runtime refers to androidx.sqlite); expo-updates brings it, so it is a dependency of a dependency",
             "androidx.webkit:webkit": "used by react-native-webview (its Android code and build.gradle); a dependency of a dependency"
         },
         "usedByNobody": {
-            "com.fasterxml.jackson.core:jackson-annotations": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson",
-            "com.fasterxml.jackson.core:jackson-core": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson",
-            "com.fasterxml.jackson.core:jackson-databind": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson",
-            "com.squareup.okhttp3:logging-interceptor": "no class of React Native, of our native code, of an npm package or of another library refers to okhttp3.logging",
-            "com.squareup.okhttp3:okhttp-tls": "no class of React Native, of our native code, of an npm package or of another library refers to okhttp3.tls"
+            "com.fasterxml.jackson.core:jackson-annotations": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson; R8 still keeps 189 of its classes in a Release build",
+            "com.fasterxml.jackson.core:jackson-core": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson; R8 still keeps 189 of its classes in a Release build",
+            "com.fasterxml.jackson.core:jackson-databind": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson; R8 still keeps 189 of its classes in a Release build",
+            "com.squareup.okhttp3:logging-interceptor": "no class of React Native, of our native code, of an npm package or of another library refers to okhttp3.logging; its 8 classes ship through the keep rule okhttp3.** of android/app/proguard-rules.pro",
+            "com.squareup.okhttp3:okhttp-tls": "no class of React Native, of our native code, of an npm package or of another library refers to okhttp3.tls; its 79 classes ship through the keep rule okhttp3.** of android/app/proguard-rules.pro"
         }
     },
     "declaredForBuildSettings": {
