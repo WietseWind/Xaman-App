@@ -293,7 +293,11 @@ On such a device:
   keeps its hold; a link that makes none loses the hold at the end of the time, or before it with
   `stopAdvertising()`, `removeAllServices()`, `stopAll()` and every other end (the app to the background,
   Bluetooth off). A hold is one GATT client object of the app on that link; nothing is sent on it. JS gets no
-  event for a link before its first request, with or without the option. **The cost:** before the first request the module
+  event for a link before its first request, with or without the option. **After the time:** when the module
+  lets go of the hold and no other app uses the link, Android ends the link about 1 second later (measured on
+  Android 14 and on Android 12; Android 12 without the option kept such a link). So give the option a time
+  that is longer than the longest wait of the central before its first request. A link that comes again
+  while the advertisement is on gets a new hold. **The cost:** before the first request the module
   cannot tell a central of the app from another Bluetooth LE link of the phone (the watch of the user that
   connects in that moment, a stranger near), so each of them is held for that time (8 at the same time at
   most). Without the option such a link gets nothing. Use it only for an advertisement that the user started
@@ -693,7 +697,8 @@ goes over the link). The line for it is on tracking issue 632.
   link comes and goes under the central app. A request that falls in such a gap gets no answer: `TIMEOUT`
   after 10 or 30 seconds, and the connection ends.
 - A peripheral whose central cannot do that (it shows a screen first, or it is not our app): start the
-  advertisement with `holdNewConnectionsMs` (for example 5000). Know its cost (see "Peripheral role"): every
+  advertisement with `holdNewConnectionsMs`, with a time longer than the wait of the central before its first
+  request (a central that makes no request in that time loses the link about 1 second after it). Know its cost (see "Peripheral role"): every
   new Bluetooth LE link of the phone is held for that time, also one that is not for the app. Only for an
   advertisement that the user started, and stop it when the exchange is done. The option is in the native
   code from the store build that has it; JS can start to use it, or stop, with an update of the JS.
@@ -849,6 +854,23 @@ a permission question to the record).
 | Scan with `allowDuplicates`, 6 seconds, one advertiser | both directions | 17 events (iPhone 12 scans) and 22 events (Samsung scans) for the device; the limit for 6 seconds is 26 |
 | Fault cases | Samsung M21 + iPhone 12 | Bluetooth off on the Samsung peripheral; the app of the iPhone peripheral stopped; the Samsung central to the background; the Samsung peripheral to the background; Bluetooth off at the start and with work going; the app to the background with work going: the same events and errors as in the first round, every call answered, `internalErrors` 0 |
 | What a stranger can read | see "Security" | |
+
+### Done: 2026-12-04, the option `holdNewConnectionsMs`
+
+Commit `37d2ca961`. The test app with its own application id (the module files are the files of the commit,
+SHA-256 compared). Pixel 5 (Android 14) and Samsung M21 (Android 12). The central connects, discovers and
+then makes no request for a time. The stack log of the peripheral gives the times.
+
+| Check | Peripheral, central | Result |
+| --- | --- | --- |
+| Without the option, no request for 10 seconds | Pixel 5, Samsung M21 | As before: the stack of the Pixel ended the link 6 times in the 10 seconds, 1.0 second after it was made (the first time, with the discovery on it: 1.8 seconds) (`idle_timeout=1`, `l2c_link_timeout`); the Samsung made it again each time. No event for JS |
+| Option 10 000 ms, first request after 8 seconds | Pixel 5, Samsung M21 | The hold was there 28 ms after the link (`idle_timeout=65535, is_active=1`). No end of the link in the 8 seconds. The read worked (74 ms). `centralConnection` came at that read, not before |
+| Option 5000 ms, no request for 10 seconds | Pixel 5, Samsung M21 | Hold after 27 ms; let go 5.002 seconds later (`idle_timeout=1`); the stack ended the link 1.0 second after that. The Samsung made the link again 0.7 seconds later, and the new link got a new hold (33 ms). The read after the 10 seconds worked. No event for JS before the read |
+| Option 5000 ms, no request for 8 seconds | Samsung M21, Pixel 5 | The link ended 6.2 seconds after it was made (the 5 seconds of the hold and 1 more): the central got `connectionState` `disconnected`, `remote`, and its read got `NOT_CONNECTED`. No event for JS on the Samsung. (Android 12 without the option kept such a link for 10 seconds: with the option the link of a central that makes no request ends after the time) |
+| The normal pair run with the option on (5000 ms) | both directions, each also at MTU 23 | 4 of 4 passed |
+
+Not done for the option: an iPhone as central or peripheral (iOS has no code for it); a link of another app at
+the moment of the advertisement (a watch); 8 links at the same time.
 
 ### Not done
 
