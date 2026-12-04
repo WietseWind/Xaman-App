@@ -41,20 +41,19 @@ describe('PushNotificationsService.isAvailableOnDevice', () => {
         expect(PushNotificationsService.isAvailableOnDevice()).toBe(true);
     });
 
-    it.each([
-        [1, 'SERVICE_MISSING'],
-        [9, 'SERVICE_INVALID'],
-    ])('Android, Play services status %s (%s): not available on this phone', (status) => {
+    it('Android, Play services status 1 (SERVICE_MISSING): not available on this phone', () => {
         Platform.OS = 'android';
-        state.value = { isAvailable: false, status, isUserResolvableError: true };
+        state.value = { isAvailable: false, status: 1, isUserResolvableError: true };
         expect(PushNotificationsService.isAvailableOnDevice()).toBe(false);
     });
 
     it.each([
         [2, 'SERVICE_VERSION_UPDATE_REQUIRED'],
         [3, 'SERVICE_DISABLED'],
+        // audit L3: a phone with a replacement for the services can report this and still get a token
+        [9, 'SERVICE_INVALID'],
         [18, 'SERVICE_UPDATING'],
-    ])('Android, Play services status %s (%s): the user can repair it, the texts from before stay', (status) => {
+    ])('Android, Play services status %s (%s): the texts from before stay', (status) => {
         Platform.OS = 'android';
         state.value = { isAvailable: false, status };
         expect(PushNotificationsService.isAvailableOnDevice()).toBe(true);
