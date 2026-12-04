@@ -23,8 +23,12 @@ E2E_AVD=<avd name> E2E_IOS_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-26-5 s
 ```
 
 `--only ios|android` runs one platform, `--rounds 3` runs everything three times to show that the result repeats,
-`-- e2e/01_setup.feature e2e/02_generate_account.feature` runs some features (a feature needs the ones before it
-that it builds on: at least 01 and 02). The round's outcome is in `~/Code/e2e-runs/results/<name>/outcome.txt`.
+`-- e2e/01_setup.feature e2e/02_generate_account.feature` runs some features. A feature needs the ones before it
+that it builds on: at least 01 and 02, and feature 05 also needs 04 (02 and 03 add a token, 04 removes it, 05 adds
+it again). `e2e/support/featureOrder.js` has these rules; a selection that breaks one stops before anything is
+built or started, with a text that names the missing feature (`E2E_FEATURE_ORDER_CHECK=no` turns the check off,
+for an app that is already in the state those features leave). The round's outcome is in
+`~/Code/e2e-runs/results/<name>/outcome.txt`.
 
 ### Throwaway runs
 `scripts/e2e/run-throwaway.sh ios|android [--debug] [--cleanup] [-- ./e2e/03_import_account.feature]`
@@ -103,6 +107,7 @@ whose result counts.
 | `E2E_CRED_FILE` | faucet account file (default: one per artifacts directory, in the temp directory) |
 | `E2E_RETRY` | attempts after the first for a failed scenario (default 1) |
 | `E2E_RERUN_FAILED=no` | no rerun of the story after a failed run |
+| `E2E_FEATURE_ORDER_CHECK=no` | no check that the selected features have the features before them that they need |
 | `E2E_TAP_REPEAT=no`, `E2E_TAP_CHECK=no` | Android: never send a tap twice / do not look at the screen around taps |
 | `E2E_PARALLEL=yes` | do not wait for another run on this machine |
 
