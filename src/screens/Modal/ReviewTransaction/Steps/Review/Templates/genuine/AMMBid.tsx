@@ -57,7 +57,9 @@ class AMMBidTemplate extends Component<Props, State> {
         return (
             <>
                 {/* the same currency code from two issuers: two different tokens that look the same */}
-                <SameCodeWarning amounts={[transaction.Asset, transaction.Asset2]} />
+                <SameCodeWarning
+                    amounts={[transaction.Asset, transaction.Asset2, transaction.BidMin, transaction.BidMax]}
+                />
 
                 {!isUndefined(transaction.Asset) && (
                     <>

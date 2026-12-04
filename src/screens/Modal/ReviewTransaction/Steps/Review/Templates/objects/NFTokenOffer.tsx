@@ -135,7 +135,12 @@ class NFTokenOfferTemplate extends Component<Props, State> {
             LedgerService.getLedgerEntry<LedgerNFTokenOffer>({ index: nfTokenOffer })
                 .then((resp) => {
                     if ('error' in resp) {
-                        this.setState({ isLoading: false }, resolve);
+                        this.setState({ isLoading: false }, () => {
+                            // no offer was read: its amount is not known
+                            const { onAmount } = this.props;
+                            onAmount?.(undefined);
+                            resolve();
+                        });
                         return;
                     }
 
@@ -158,7 +163,11 @@ class NFTokenOfferTemplate extends Component<Props, State> {
                     );
                 })
                 .catch(() => {
-                    this.setState({ isLoading: false }, resolve);
+                    this.setState({ isLoading: false }, () => {
+                        const { onAmount } = this.props;
+                        onAmount?.(undefined);
+                        resolve();
+                    });
                 });
         });
     };

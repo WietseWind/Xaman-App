@@ -90,8 +90,12 @@ class ClawbackTemplate extends Component<Props, State> {
         //   of its own below, not as the holder.
         // - an MPT: the Holder field.
         const isMPT = !!transaction.Amount?.mpt_issuance_id;
+        // also an amount with the native code and an issuer: the `issuer` is on screen as the holder
         const issuedAmount =
-            !!transaction.Amount && !isMPT && transaction.Amount.currency !== NetworkService.getNativeAsset();
+            !!transaction.Amount &&
+            !isMPT &&
+            (transaction.Amount.issuer !== undefined ||
+                transaction.Amount.currency !== NetworkService.getNativeAsset());
         const holderValue: unknown = issuedAmount ? transaction.Amount!.issuer : transaction.Holder;
         const holder = classicIssuer(holderValue);
         // a request can leave the Account out: the account that signs is the account of the transaction
@@ -127,12 +131,19 @@ class ClawbackTemplate extends Component<Props, State> {
 
                 <Text style={styles.label}>{Localize.t('global.amount')}</Text>
                 <View style={styles.contentBox}>
-                    <AmountText
-                        value={transaction.Amount!.value}
-                        currency={transaction.Amount!.currency}
-                        style={styles.amount}
-                        immutable
-                    />
+                    {transaction.Amount ? (
+                        <AmountText
+                            value={transaction.Amount.value}
+                            currency={transaction.Amount.currency}
+                            style={styles.amount}
+                            immutable
+                        />
+                    ) : (
+                        // a request without an Amount: the review says so, it does not stop
+                        <Text testID="clawback-no-amount" style={styles.value}>
+                            {Localize.t('global.empty')}
+                        </Text>
+                    )}
                     <AmountIssuer
                         row="amount"
                         issuer={issuedAmount ? issuer : undefined}

@@ -43,6 +43,7 @@ class AMMDepositTemplate extends Component<Props, State> {
                         transaction.Amount,
                         transaction.Amount2,
                         transaction.EPrice,
+                        transaction.LPTokenOut,
                     ]}
                 />
 

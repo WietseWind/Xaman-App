@@ -7,7 +7,7 @@ import { InfoMessage } from '@components/General/InfoMessage';
 import Localize from '@locale';
 import { AppStyles } from '@theme';
 import { readableHexText } from './extraFieldText';
-import AmountIssuer, { IssuedAmount, SameCodeWarning } from './Templates/genuine/AmountIssuer';
+import AmountIssuer, { anyIssuerOfPayment, IssuedAmount, SameCodeWarning } from './Templates/genuine/AmountIssuer';
 import styles from './Templates/styles';
 
 const ExtraFieldValue = ({ value }: { value: string }) => {
@@ -72,22 +72,34 @@ const fieldRows = (name: string, value: unknown, counts: boolean): FieldRow[] =>
     return [{ name, value }];
 };
 
+// the amount rows of a Payment whose issuer value can mean "any issuer" (see AmountIssuer)
+const PAYMENT_ROWS: Record<string, 'amount' | 'sendmax' | 'delivermin'> = {
+    Amount: 'amount',
+    SendMax: 'sendmax',
+    DeliverMin: 'delivermin',
+};
+
 /**
  * The amounts and assets that the screen of the transaction type shows itself. A token of an extra field can
- * have the same code as one of these from another issuer: the warning looks at both.
+ * have the same code as one of these from another issuer: the warning looks at both. The "any issuer" values
+ * of a Payment are left out, by the rule of the Payment screen: they name no issuer.
  */
 const amountsOfScreen = (transaction: BaseTransaction): IssuedAmount[] => {
-    const declared = ((transaction as any)?.constructor?.Fields ?? {}) as Record<string, { type?: unknown }>;
+    const tx = transaction as any;
+    const declared = (tx?.constructor?.Fields ?? {}) as Record<string, { type?: unknown }>;
     const amounts: IssuedAmount[] = [];
     for (const name of Object.keys(declared)) {
         if (declared[name]?.type !== Amount && declared[name]?.type !== Issue) continue;
-        let value: unknown;
+        let value: any;
         try {
-            value = (transaction as any)[name];
+            value = tx[name];
         } catch {
             value = undefined;
         }
-        if (value !== null && typeof value === 'object') amounts.push(value as IssuedAmount);
+        if (value === null || typeof value !== 'object') continue;
+        const row = tx.TransactionType === 'Payment' ? PAYMENT_ROWS[name] : undefined;
+        if (row && anyIssuerOfPayment(row, value.issuer, tx.Account, tx.Destination)) continue;
+        amounts.push(value as IssuedAmount);
     }
     return amounts;
 };
@@ -116,7 +128,9 @@ const ExtraFields = ({ transaction, omitIntro = false }: { transaction: BaseTran
                 </>
             )}
             {/* the same currency code from two issuers: two different tokens that look the same */}
-            <SameCodeWarning amounts={[...ofScreen, ...ofFields]} shownElsewhere={ofScreen} />
+            {/* for the codes of these fields, with the issuers of the whole review. The screen above has a warning
+                of its own for its own amounts; when both see the same code, both say it. */}
+            <SameCodeWarning amounts={[...ofScreen, ...ofFields]} onlyCodesOf={ofFields} />
             {rows.map((field) => (
                 <View key={field.name} style={styles.contentBox}>
                     <Text selectable style={[styles.value, AppStyles.bold]}>{field.name}</Text>

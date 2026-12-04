@@ -58,7 +58,9 @@ export type AmountIssuerRow =
     | 'brokerfee'
     | 'offeramount'
     // a field of a transaction that has no screen of its own: the path of the field
-    | `field-${string}`;
+    | `field-${string}`
+    // one amount of a Remit: the key of its block
+    | `remit-${string}`;
 
 // an amount, or the two names of a token without a value (the `Asset` of an AMM). The values are as the sign
 // request has them: an issuer can be in another form than a classic address, or no address at all.
@@ -81,9 +83,10 @@ interface Props {
 interface WarningProps {
     // only amounts that are on screen and whose issuer names one issuer
     amounts: IssuedAmount[];
-    // amounts that another part of the same review warns about already: a code that these alone have from more
-    // than one issuer is left out here
-    shownElsewhere?: IssuedAmount[];
+    // The warning is only for the codes that one of these has (they are in `amounts` too). For a part of the
+    // review that adds amounts to the amounts of the screen above it: it warns for its own codes, with the
+    // issuers of the whole review.
+    onlyCodesOf?: IssuedAmount[];
 }
 
 /* Helpers ==================================================================== */
@@ -149,31 +152,45 @@ const ACCOUNT_HEX = /^[A-F0-9]{40}$/;
 const MPT_ISSUANCE_ID = /^[A-Fa-f0-9]{48}$/;
 
 /**
- * The classic address of an issuer value, in each form that the ledger format takes: a classic address, 40
- * characters of hex, an X-address without a tag. Undefined for each other value: that is no issuer.
+ * The classic address of an account value, in one canonical form: the address that the 20 bytes of the account
+ * give. The ledger format takes an account as a classic address, as 40 characters of hex and as an X-address;
+ * each of them gives the same canonical text, so that accounts are compared in one form. Undefined for each
+ * other value.
  */
-export const classicIssuer = (issuer: unknown): string | undefined => {
-    if (typeof issuer !== 'string' || !issuer) {
+const canonicalAccount = (value: unknown, tagAllowed: boolean): string | undefined => {
+    if (typeof value !== 'string' || !value) {
         return undefined;
     }
     const { rippleAddressCodec } = libraries;
     try {
-        if (rippleAddressCodec.isValidClassicAddress(issuer)) {
-            return issuer;
+        if (rippleAddressCodec.isValidClassicAddress(value)) {
+            // from the bytes, not the text as it came: two texts can give the same account
+            return rippleAddressCodec.encodeAccountID(rippleAddressCodec.decodeAccountID(value));
         }
-        if (ACCOUNT_HEX.test(issuer)) {
-            return rippleAddressCodec.encodeAccountID(Buffer.from(issuer, 'hex'));
+        if (ACCOUNT_HEX.test(value)) {
+            return rippleAddressCodec.encodeAccountID(Buffer.from(value, 'hex'));
         }
-        if (rippleAddressCodec.isValidXAddress(issuer)) {
-            const { classicAddress, tag } = rippleAddressCodec.xAddressToClassicAddress(issuer);
-            // an issuer has no tag in the ledger format: such a value can not be signed
-            return tag === false ? classicAddress : undefined;
+        if (rippleAddressCodec.isValidXAddress(value)) {
+            const { classicAddress, tag } = rippleAddressCodec.xAddressToClassicAddress(value);
+            if (tag !== false && !tagAllowed) {
+                return undefined;
+            }
+            return rippleAddressCodec.encodeAccountID(rippleAddressCodec.decodeAccountID(classicAddress));
         }
     } catch {
         // no address
     }
     return undefined;
 };
+
+/**
+ * The issuer of an amount, in the canonical form. An issuer has no tag in the ledger format: an X-address
+ * with a tag is no issuer (such a value can not be signed).
+ */
+export const classicIssuer = (issuer: unknown): string | undefined => canonicalAccount(issuer, false);
+
+/** An account of the transaction itself (the sender, the destination), in the same canonical form. */
+export const classicAccount = (account: unknown): string | undefined => canonicalAccount(account, true);
 
 /** The issuer that the id of an MPT issuance holds, or undefined when the id has not the form of one. */
 export const issuerOfMptIssuance = (id: unknown): string | undefined => {
@@ -202,19 +219,15 @@ const shownValue = (value: unknown): string => {
     }
 };
 
-/**
- * The currency codes (as the review shows them) that these amounts have from more than one issuer.
- * The amounts look the same by their code, but they are different tokens.
- * Pass only amounts whose issuer names one issuer (not the "any issuer" values).
- */
-export const currencyCodesWithMoreIssuers = (amounts: IssuedAmount[]): string[] => {
+// the issuers of each currency code, by the code as the eye sees it
+const issuersByCode = (amounts: IssuedAmount[]): Map<string, { shown: string; issuers: Set<string> }> => {
     const byCode = new Map<string, { shown: string; issuers: Set<string> }>();
 
     for (const amount of amounts) {
         if (!amount || amount.mpt_issuance_id || typeof amount.currency !== 'string' || !amount.currency) {
             continue;
         }
-        // one account in two forms (a classic address and its hex or X-address form) is one issuer
+        // issuers are compared in one canonical form: one account in two forms is one issuer
         const issuer = classicIssuer(amount.issuer);
         if (!issuer) {
             continue;
@@ -228,9 +241,21 @@ export const currencyCodesWithMoreIssuers = (amounts: IssuedAmount[]): string[] 
         byCode.get(key)!.issuers.add(issuer);
     }
 
-    return Array.from(byCode.values())
-        .filter(({ issuers }) => issuers.size > 1)
-        .map(({ shown }) => shown);
+    return byCode;
+};
+
+/**
+ * The currency codes (as the review shows them) that these amounts have from more than one issuer.
+ * The amounts look the same by their code, but they are different tokens.
+ * Pass only amounts whose issuer names one issuer (not the "any issuer" values).
+ * `onlyCodesOf`: only the codes that one of these amounts has (they are part of `amounts` too).
+ */
+export const currencyCodesWithMoreIssuers = (amounts: IssuedAmount[], onlyCodesOf?: IssuedAmount[]): string[] => {
+    const only = onlyCodesOf ? issuersByCode(onlyCodesOf) : undefined;
+
+    return Array.from(issuersByCode(amounts).entries())
+        .filter(([key, { issuers }]) => issuers.size > 1 && (!only || only.has(key)))
+        .map(([, { shown }]) => shown);
 };
 
 /**
@@ -240,18 +265,18 @@ export const currencyCodesWithMoreIssuers = (amounts: IssuedAmount[]): string[] 
 export const anyIssuerOfPayment = (
     row: 'amount' | 'sendmax' | 'delivermin' | 'limit',
     issuerValue: unknown,
-    sender: string | undefined,
-    destination: string | undefined,
+    senderValue: unknown,
+    destinationValue: unknown,
 ): 'sender' | 'destination' | undefined => {
-    // the account in each form that the ledger format takes
+    // both sides of each comparison in the one canonical form
     const issuer = classicIssuer(issuerValue);
     if (!issuer) {
         return undefined;
     }
     if (row === 'sendmax') {
-        return sender && issuer === sender ? 'sender' : undefined;
+        return issuer === classicAccount(senderValue) ? 'sender' : undefined;
     }
-    return destination && issuer === destination ? 'destination' : undefined;
+    return issuer === classicAccount(destinationValue) ? 'destination' : undefined;
 };
 
 /* Components ==================================================================== */
@@ -259,9 +284,8 @@ export const anyIssuerOfPayment = (
  * The warning for one currency code from more than one issuer, for the amounts of one review.
  * Nothing when each code has one issuer.
  */
-export const SameCodeWarning = ({ amounts, shownElsewhere }: WarningProps) => {
-    const elsewhere = shownElsewhere ? currencyCodesWithMoreIssuers(shownElsewhere) : [];
-    const codes = currencyCodesWithMoreIssuers(amounts).filter((code) => !elsewhere.includes(code));
+export const SameCodeWarning = ({ amounts, onlyCodesOf }: WarningProps) => {
+    const codes = currencyCodesWithMoreIssuers(amounts, onlyCodesOf);
 
     if (!codes.length) {
         return null;

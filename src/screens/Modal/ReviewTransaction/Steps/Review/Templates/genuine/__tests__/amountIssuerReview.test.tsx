@@ -343,6 +343,51 @@ describe('Payment review', () => {
             expect(warnings).toHaveLength(0);
         });
 
+        it.each([
+            ['an empty text', ''],
+            ['no text', { a: 1 }],
+        ])('says so for an Amount whose issuer is %s', (_n, issuer) => {
+            const { ids, accounts } = rowOf({ Amount: { currency: 'USD', issuer, value: '100' } }, 'amount');
+            expect(ids).toEqual(['amount-issuer-invalid-amount']);
+            expect(accounts).toEqual([]);
+        });
+
+        // an MPT Amount whose id has not the form of one
+        const mptReview = (id: string, state: Record<string, unknown> = {}) => {
+            const view = new PaymentTemplate({
+                source: { address: OWNER, balance: 100, lines: [] },
+                transaction: new Payment({
+                    ...payment,
+                    SendMax: undefined,
+                    Amount: { mpt_issuance_id: id, value: '1' },
+                } as any),
+                payload: { isPathFinding: () => false },
+            } as any);
+            Object.assign(view.state, { account: OWNER }, state);
+            let tree: any[] = [];
+            expect(() => {
+                tree = elements(view.render());
+            }).not.toThrow();
+            return {
+                invalid: tree.filter((el) => el.props.testID === 'payment-mpt-issuer-invalid').length,
+                accounts: tree.filter((el) => el.type === AccountElement).map((el) => el.props.address),
+                errors: tree.filter((el) => el.type === InfoMessage && el.props.type === 'error').length,
+            };
+        };
+
+        it('does not stop on an MPT Amount with an id that is too short: the issuer row says so', () => {
+            expect(mptReview('00')).toEqual({ invalid: 1, accounts: [DESTINATION], errors: 0 });
+        });
+
+        it('an id of 48 characters that are no hex: the error of the read, and no stop', () => {
+            // the screen first reads the issuance from the ledger; that read ends without one
+            const read = mptReview('Z'.repeat(48), { mptIssuanceError: { error: 'entryNotFound' } });
+            expect(read).toEqual({ invalid: 0, accounts: [], errors: 1 });
+            // also when a node gives details for such an id, the issuer row does not stop the review
+            const answered = mptReview('Z'.repeat(48), { mptIssuanceDetails: { AssetScale: 0 } });
+            expect(answered).toEqual({ invalid: 1, accounts: [DESTINATION], errors: 0 });
+        });
+
         it('shows the block of the issuance for an MPT Send Max', () => {
             const { ids } = rowOf({ SendMax: { mpt_issuance_id: MPT_ID, value: '110' } }, 'sendmax');
             expect(ids).toEqual(['amount-mpt-sendmax']);

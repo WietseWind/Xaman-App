@@ -10,7 +10,7 @@ import { Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import { InfoMessage } from '@components/General';
-import { AccountElement } from '@components/Modules';
+import { AccountElement, CurrencyElement } from '@components/Modules';
 import {
     AMMBid,
     AMMClawback,
@@ -63,6 +63,8 @@ import NFTokenOfferTemplate from '../../objects/NFTokenOffer';
 import URITokenOfferTemplate from '../../objects/URITokenOffer';
 import ExtraFields from '../../../ExtraFields';
 import AmountIssuer, {
+    anyIssuerOfPayment,
+    classicAccount,
     classicIssuer,
     currencyCodesWithMoreIssuers,
     issuerOfMptIssuance,
@@ -122,6 +124,9 @@ const ISSUER_A_HEX = 'E5E961C6A025C9404AA7B662DD1DF975BE75D13E';
 const ISSUER_A_X = 'XVdiazNJ3wJ9PEGv9XyDVAX8jSqFWA8X5Vcc3mMtNTgG2og';
 const X_ADDRESS_WITH_TAG = 'XVdiazNJ3wJ9PEGv9XyDVAX8jSqFWAtSW3X6XZQq5aHbju7';
 const USD_HEX = '5553440000000000000000000000000000000000';
+// Issuer A with a character that the eye does not see after its first letter. The address check takes it and
+// it gives the same account: one account, another text.
+const ISSUER_A_OTHER_TEXT = `r${String.fromCharCode(0x200b)}${ISSUER_A.slice(1)}`;
 // the code of the token of a pool (an LP token)
 const LP_CODE = '03930D02208264E2E40EC1B0C09E4DB96EE197B1';
 
@@ -514,6 +519,33 @@ describe('AMM reviews', () => {
         expect(warned).toEqual([]);
     });
 
+    it('AMMBid: warns when the two bids name different pools (one pool token code, two issuers)', () => {
+        const transaction = new AMMBid({
+            TransactionType: 'AMMBid',
+            ...common,
+            Asset: { currency: 'XRP' },
+            Asset2: { currency: 'USD', issuer: ISSUER_B },
+            BidMin: lp('1'),
+            BidMax: { currency: LP_CODE, issuer: ISSUER_A, value: '2' },
+        } as any);
+        expect(reviewOf(AMMBidTemplate, transaction).warned).toHaveLength(1);
+    });
+
+    it.each([
+        ['AMMDeposit', AMMDeposit, AMMDepositTemplate, 'LPTokenOut'],
+        ['AMMWithdraw', AMMWithdraw, AMMWithdrawTemplate, 'LPTokenIn'],
+    ])('%s: the pool token is in the warning of the screen', (type, Transaction: any, Template, field) => {
+        const transaction = new Transaction({
+            TransactionType: type,
+            ...common,
+            Asset: { currency: 'XRP' },
+            // a pool whose asset has the code of the pool token, from another account
+            Asset2: { currency: LP_CODE, issuer: ISSUER_A },
+            [field]: lp(),
+        });
+        expect(reviewOf(Template, transaction).warned).toHaveLength(1);
+    });
+
     it.each([
         ['AMMBid', AMMBid, AMMBidTemplate],
         ['AMMVote', AMMVote, AMMVoteTemplate],
@@ -704,6 +736,43 @@ describe('NFT offer reviews', () => {
         expect(onAmount.mock.calls[0][0]).toMatchObject({ currency: 'USD', issuer: ISSUER_A, value: '25' });
     });
 
+    it.each([
+        ['the ledger has no such offer', () => Promise.resolve({ error: 'entryNotFound' })],
+        ['the read fails', () => Promise.reject(new Error('no connection'))],
+    ])('the offer block says that it has no amount when %s', async (_name, answer) => {
+        (LedgerService.getLedgerEntry as jest.Mock).mockImplementation(answer);
+        const onAmount = jest.fn();
+        let tree: renderer.ReactTestRenderer;
+        await act(async () => {
+            tree = renderer.create(
+                <NFTokenOfferTemplate
+                    source={{ address: OWNER } as any}
+                    nfTokenOffer={HASH}
+                    createdInBatch
+                    onAmount={onAmount}
+                />,
+            );
+        });
+        await act(async () => {
+            await (tree!.getInstance() as any).fetchObject();
+        });
+        expect(onAmount.mock.calls).toEqual([[undefined]]);
+    });
+
+    it('NFTokenAcceptOffer: an offer that could not be read gives no warning and no stop', () => {
+        const transaction = new NFTokenAcceptOffer({
+            TransactionType: 'NFTokenAcceptOffer',
+            ...common,
+            NFTokenSellOffer: HASH,
+            NFTokenBuyOffer: HASH_2,
+            NFTokenBrokerFee: usd(ISSUER_B, '1'),
+        } as any);
+        const state = { sellAmount: undefined, buyAmount: undefined };
+        const { warned, issuers } = reviewOf(NFTokenAcceptOfferTemplate, transaction, state);
+        expect(warned).toEqual([]);
+        expect(issuers).toEqual({ brokerfee: ISSUER_B });
+    });
+
     it('NFTokenMint with a price: the issuer of the amount', () => {
         const transaction = new NFTokenMint({
             TransactionType: 'NFTokenMint',
@@ -782,6 +851,25 @@ describe('Clawback review', () => {
         expect(testIds).toContain('clawback-holder-invalid');
     });
 
+    it('an amount with the native code and an issuer: the issuer still shows as the holder', () => {
+        const transaction = new Clawback({
+            TransactionType: 'Clawback',
+            ...common,
+            Amount: { currency: 'XRP', issuer: DESTINATION, value: '5' },
+        } as any);
+        expect(reviewOf(ClawbackTemplate, transaction).accounts).toEqual([DESTINATION]);
+    });
+
+    it('a request without an Amount: the review says so and does not stop', () => {
+        const transaction = new Clawback({ TransactionType: 'Clawback', ...common } as any);
+        let result: ReturnType<typeof reviewOf>;
+        expect(() => {
+            result = reviewOf(ClawbackTemplate, transaction);
+        }).not.toThrow();
+        expect(result!.testIds).toContain('clawback-no-amount');
+        expect(result!.issuers).toEqual({});
+    });
+
     it('a holder in the hex form shows as the classic address', () => {
         const transaction = new Clawback({
             TransactionType: 'Clawback',
@@ -804,6 +892,44 @@ describe('Remit review', () => {
     it('warns when two amounts have one code from two issuers', () => {
         const { warned } = reviewOf(RemitTemplate, remit([usd(ISSUER_A), usd(ISSUER_B), '1000000']));
         expect(warned).toEqual(['USD']);
+    });
+
+    it.each([
+        ['an empty issuer', ''],
+        ['an issuer that is no address', 'nobody'],
+    ])('an issued amount with %s is no clean row: it says that the issuer is no address', (_name, issuer) => {
+        const view = new RemitTemplate({
+            source: { address: OWNER },
+            transaction: remit([{ currency: 'USD', issuer, value: '1' }]),
+            payload: {},
+        } as any);
+        const tree = elements(view.render());
+        const rows = tree.filter((el) => el.type === AmountIssuer);
+        expect(rows.map((el) => shownBy(el.props.row, el))).toEqual(['invalid']);
+        // not the row of a native amount, and no token block of an issuer
+        expect(tree.filter((el) => el.props.testID === 'remit-native-amount')).toHaveLength(0);
+        expect(tree.filter((el) => el.type === CurrencyElement)).toHaveLength(0);
+    });
+
+    it('an issuer in the hex form shows as the classic address', () => {
+        const view = new RemitTemplate({
+            source: { address: OWNER },
+            transaction: remit([{ currency: 'USD', issuer: ISSUER_A_HEX, value: '1' }]),
+            payload: {},
+        } as any);
+        const tree = elements(view.render());
+        expect(tree.filter((el) => el.type === CurrencyElement).map((el) => el.props.issuer)).toEqual([ISSUER_A]);
+    });
+
+    it('a native amount keeps its own row', () => {
+        const view = new RemitTemplate({
+            source: { address: OWNER },
+            transaction: remit(['1000000']),
+            payload: {},
+        } as any);
+        const tree = elements(view.render());
+        expect(tree.filter((el) => el.props.testID === 'remit-native-amount')).toHaveLength(1);
+        expect(tree.filter((el) => el.type === AmountIssuer)).toHaveLength(0);
     });
 
     it.each([
@@ -1023,9 +1149,16 @@ describe('Fields without a screen of their own (the fallback review and "Extra f
             expect(warnedIn(view)).toBe(false);
         });
 
-        it('leaves a code to the screen when the amounts of the screen have it from two issuers already', () => {
+        it('warns also when the screen has that code from two issuers already: no part waits for another', () => {
             const view = reviewWith(usd(ISSUER_A), { currency: 'USD', issuer: ISSUER_B }, [
                 { name: 'SendMax', value: usd(ISSUER_B) },
+            ]);
+            expect(warnedIn(view)).toBe(true);
+        });
+
+        it('does not warn for a code that only the screen has (that is for the warning of the screen)', () => {
+            const view = reviewWith(usd(ISSUER_A), { currency: 'USD', issuer: ISSUER_B }, [
+                { name: 'SendMax', value: { currency: 'EUR', issuer: ISSUER_B, value: '1' } },
             ]);
             expect(warnedIn(view)).toBe(false);
         });
@@ -1152,19 +1285,61 @@ describe('currencyCodesWithMoreIssuers with issuers in other forms', () => {
     });
 });
 
-describe('SameCodeWarning with amounts that another part of the review warns about', () => {
-    it('leaves out a code that those amounts alone have from two issuers', () => {
-        const elsewhere = [usd(ISSUER_A), usd(ISSUER_B)];
-        const view = renderer.create(
-            <SameCodeWarning amounts={[...elsewhere, usd(ISSUER_B)]} shownElsewhere={elsewhere} />,
-        );
-        expect(view.toJSON()).toBeNull();
-    });
+describe('SameCodeWarning for the codes of one part of the review', () => {
+    const eur = (issuer: string) => ({ currency: 'EUR', issuer, value: '1' });
 
-    it('warns for a code that only the whole set has from two issuers', () => {
+    it('warns for a code of that part, with the issuers of the whole review', () => {
         const view = renderer.create(
-            <SameCodeWarning amounts={[usd(ISSUER_A), usd(ISSUER_B)]} shownElsewhere={[usd(ISSUER_A)]} />,
+            <SameCodeWarning amounts={[usd(ISSUER_A), usd(ISSUER_B)]} onlyCodesOf={[usd(ISSUER_B)]} />,
         );
         expect(view.root.findAllByType(InfoMessage)).toHaveLength(1);
+    });
+
+    it('does not warn for a code that the part does not have', () => {
+        const view = renderer.create(
+            <SameCodeWarning amounts={[usd(ISSUER_A), usd(ISSUER_B), eur(ISSUER_A)]} onlyCodesOf={[eur(ISSUER_A)]} />,
+        );
+        expect(view.toJSON()).toBeNull();
+        expect(currencyCodesWithMoreIssuers([usd(ISSUER_A), usd(ISSUER_B), eur(ISSUER_A)], [eur(ISSUER_A)])).toEqual(
+            [],
+        );
+    });
+});
+
+describe('Accounts are compared in one canonical form', () => {
+    it('gives one text for an address that comes in another text', () => {
+        expect(ISSUER_A_OTHER_TEXT).not.toBe(ISSUER_A);
+        expect(classicIssuer(ISSUER_A_OTHER_TEXT)).toBe(ISSUER_A);
+        expect(classicAccount(ISSUER_A_OTHER_TEXT)).toBe(ISSUER_A);
+    });
+
+    it('takes the two texts as one issuer: no warning', () => {
+        expect(currencyCodesWithMoreIssuers([usd(ISSUER_A), usd(ISSUER_A_OTHER_TEXT)])).toEqual([]);
+        expect(currencyCodesWithMoreIssuers([usd(ISSUER_A_OTHER_TEXT), usd(ISSUER_B)])).toEqual(['USD']);
+    });
+
+    it('shows the account block with the canonical address', () => {
+        const view = renderer.create(<AmountIssuer row="amount" amount={usd(ISSUER_A_OTHER_TEXT)} />);
+        expect(view.root.findByType(AccountElement).props.address).toBe(ISSUER_A);
+    });
+
+    it('keeps the "any issuer" rule of a Payment for each form of the issuer, the sender and the destination', () => {
+        // the issuer in another text, the sender as it is
+        expect(anyIssuerOfPayment('sendmax', ISSUER_A_OTHER_TEXT, ISSUER_A, DESTINATION)).toBe('sender');
+        // the sender in another text or in hex, the issuer as it is
+        expect(anyIssuerOfPayment('sendmax', ISSUER_A, ISSUER_A_OTHER_TEXT, DESTINATION)).toBe('sender');
+        expect(anyIssuerOfPayment('sendmax', ISSUER_A, ISSUER_A_HEX, DESTINATION)).toBe('sender');
+        // the destination as an X-address, also with a tag (a destination can have one)
+        expect(anyIssuerOfPayment('amount', ISSUER_A, OWNER, ISSUER_A_X)).toBe('destination');
+        expect(anyIssuerOfPayment('delivermin', ISSUER_A, OWNER, X_ADDRESS_WITH_TAG)).toBe('destination');
+        expect(anyIssuerOfPayment('amount', ISSUER_A_OTHER_TEXT, OWNER, ISSUER_A)).toBe('destination');
+        // other accounts: no
+        expect(anyIssuerOfPayment('sendmax', ISSUER_A, ISSUER_B, DESTINATION)).toBeUndefined();
+        expect(anyIssuerOfPayment('amount', ISSUER_A, OWNER, 'nobody')).toBeUndefined();
+    });
+
+    it('an X-address with a tag is an account of the transaction, and no issuer', () => {
+        expect(classicAccount(X_ADDRESS_WITH_TAG)).toBe(ISSUER_A);
+        expect(classicIssuer(X_ADDRESS_WITH_TAG)).toBeUndefined();
     });
 });
