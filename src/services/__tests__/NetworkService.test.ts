@@ -15,6 +15,8 @@ import xrplReply from '@common/libs/ledger/utils/__tests__/fixtures/definitions/
 import xahauReply from '@common/libs/ledger/utils/__tests__/fixtures/definitions/live-xahau.json';
 import packageXrpl from '@common/libs/ledger/utils/__tests__/fixtures/definitions/package-xrpl.json';
 import packageXahau from '@common/libs/ledger/utils/__tests__/fixtures/definitions/package-xahau.json';
+import realXrpl from '@common/libs/ledger/utils/__tests__/fixtures/definitions/real-2026-12-04/xrpl-testnet.json';
+import realXahau from '@common/libs/ledger/utils/__tests__/fixtures/definitions/real-2026-12-04/xahau-testnet.json';
 
 describe('NetworkService', () => {
     const networkService = NetworkService;
@@ -66,6 +68,7 @@ describe('NetworkService', () => {
                 return { then: Promise.resolve().then.bind(Promise.resolve()), cancel: jest.fn() } as any;
             });
             (networkService as any).definitionsCache.clear();
+            (networkService as any).definitionsRejected.clear();
             jest.replaceProperty(networkService, 'network', network() as any);
             send = jest.spyOn(networkService, 'send');
             update = jest.spyOn(NetworkRepository, 'update').mockImplementation((data) => {
@@ -407,6 +410,160 @@ describe('NetworkService', () => {
             expect(update).toHaveBeenCalledTimes(1);
             networkService.setConnectionStatus(NetworkStateStatus.Disconnected);
             jest.replaceProperty(networkService, 'connection', priorConnection);
+        });
+
+        describe('known names must have the built-in codes', () => {
+            // the answer of a node that gives another code for a transaction type that the app knows
+            const remapped = (source: any = xrplReply) => {
+                const reply = JSON.parse(JSON.stringify(source));
+                const types = reply.result.TRANSACTION_TYPES;
+                [types.Payment, types.TrustSet] = [types.TrustSet, types.Payment];
+                reply.result.hash = 'REMAPPED';
+                return reply;
+            };
+            const connected = () => {
+                const priorConnection = networkService.connection;
+                jest.replaceProperty(networkService, 'connection', {} as any);
+                networkService.setConnectionStatus(NetworkStateStatus.Connected);
+                return () => {
+                    networkService.setConnectionStatus(NetworkStateStatus.Disconnected);
+                    jest.replaceProperty(networkService, 'connection', priorConnection);
+                };
+            };
+
+            it('does not store or use such definitions, keeps the last good ones and marks the node', async () => {
+                const cached = fresh({ __xamanDefinitionsCheckedAt: Date.now() - 61 * 60 * 1000 });
+                jest.replaceProperty(networkService, 'network',
+                    network({ networkId: 0, definitionsString: JSON.stringify(cached) }) as any);
+                const parsed = networkService.getNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                send.mockResolvedValue(remapped());
+                await networkService.updateNetworkDefinitions();
+                expect(send).toHaveBeenCalledTimes(1);
+                expect(update).not.toHaveBeenCalled();
+                expect(networkService.getNetworkDefinitions()).toBe(parsed);
+                expect(networkService.getRawNetworkDefinitions().TRANSACTION_TYPES.Payment).toBe(0);
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+            });
+
+            it('uses the built-in table when there are no good definitions yet', async () => {
+                jest.replaceProperty(networkService, 'network', network({ networkId: 0 }) as any);
+                send.mockResolvedValue(remapped());
+                await networkService.updateNetworkDefinitions();
+                expect(update).not.toHaveBeenCalled();
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+                expect(networkService.getNetworkDefinitions().getHash())
+                    .toBe(createNetworkDefinitions(packageXrpl).getHash());
+            });
+
+            it('marks the node only: another node of the network is not refused', async () => {
+                jest.replaceProperty(networkService, 'network', network({ networkId: 0 }) as any);
+                send.mockResolvedValue(remapped());
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+                jest.replaceProperty(networkService as any, 'connectedEndpoint', 'wss://other-node.example');
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                // and the mark is of this network only
+                jest.replaceProperty(networkService as any, 'connectedEndpoint', undefined);
+                jest.replaceProperty(networkService, 'network', network({ id: 'other_network' }) as any);
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+            });
+
+            it('asks a marked node again after one minute, also with fresh stored definitions', async () => {
+                const cached = fresh();
+                jest.replaceProperty(networkService, 'network',
+                    network({ networkId: 0, definitionsString: JSON.stringify(cached) }) as any);
+                const disconnect = connected();
+                const parsed = networkService.getNetworkDefinitions();
+                send.mockResolvedValueOnce(remapped()).mockResolvedValueOnce(remapped())
+                    .mockResolvedValueOnce({ hash: cached.hash });
+                // the stored definitions are fresh: only a forced check (a new transaction type) asks the node
+                await networkService.updateNetworkDefinitions();
+                expect(send).not.toHaveBeenCalled();
+                await networkService.updateNetworkDefinitions(true);
+                expect(send).toHaveBeenCalledTimes(1);
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+                // still wrong after one minute: still marked, nothing stored
+                await jest.advanceTimersByTimeAsync(60 * 1000);
+                expect(send).toHaveBeenCalledTimes(2);
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+                expect(update).not.toHaveBeenCalled();
+                // the node agrees again: the mark goes away, the last good definitions were in use all the time
+                await jest.advanceTimersByTimeAsync(60 * 1000);
+                expect(send).toHaveBeenCalledTimes(3);
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                expect(networkService.getNetworkDefinitions()).toBe(parsed);
+                expect(update).toHaveBeenCalledTimes(1);
+                disconnect();
+            });
+
+            it('accepts the full definitions of the node when they agree again', async () => {
+                jest.replaceProperty(networkService, 'network', network({ networkId: 1 }) as any);
+                send.mockResolvedValueOnce(remapped(realXrpl)).mockResolvedValueOnce(realXrpl);
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                expect(update).toHaveBeenCalledTimes(1);
+                expect(networkService.getNetworkDefinitions().getHash()).toBe(realXrpl.result.hash);
+            });
+
+            it.each([
+                ['XRPL definitions on an XRPL network', realXrpl, 1, true],
+                ['Xahau definitions on a Xahau network', realXahau, 21338, true],
+                ['XRPL definitions on a network without a known family', realXrpl, 1337, true],
+                ['Xahau definitions on a network without a known family', realXahau, 1337, true],
+                ['Xahau definitions on an XRPL network', realXahau, 0, false],
+                ['XRPL definitions on a Xahau network', realXrpl, 21337, false],
+            ])('holds the definitions against the table of the network family: %s', async (
+                _name, reply, networkId, accepted,
+            ) => {
+                jest.replaceProperty(networkService, 'network', network({ networkId }) as any);
+                send.mockResolvedValue(reply);
+                await networkService.updateNetworkDefinitions();
+                expect(update).toHaveBeenCalledTimes(accepted ? 1 : 0);
+                expect(networkService.hasRejectedDefinitions()).toBe(!accepted);
+            });
+
+            it('keeps a new transaction type and a new field of the node', async () => {
+                const reply = JSON.parse(JSON.stringify(realXahau));
+                reply.result.TRANSACTION_TYPES.FutureTransaction = 4094;
+                reply.result.FIELDS.push(['FutureField', { type: 'UInt32', nth: 250, isSerialized: true,
+                    isSigningField: true, isVLEncoded: false }]);
+                jest.replaceProperty(networkService, 'network',
+                    network({ networkId: 21338, nativeAsset: { asset: 'XAH' } }) as any);
+                send.mockResolvedValue(reply);
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                expect(networkService.getNetworkDefinitions().transactionNames).toContain('FutureTransaction');
+                expect(networkService.getNetworkDefinitions().field.FutureField.nth).toBe(250);
+            });
+
+            it.each([
+                ['an XRPL network', 0, 'XRP', packageXrpl], ['a Xahau network', 21337, 'XAH', packageXahau],
+                ['a network without a known family', 1337, 'XRP', packageXrpl],
+            ])('does not use stored definitions that fail the check, on %s', async (
+                _name, networkId, asset, builtIn,
+            ) => {
+                // stored by a version of the app that did not check them
+                const good = networkId === 21337 ? realXahau : realXrpl;
+                const stored = { ...normalizeDefinitions(remapped(good), asset),
+                    __xamanDefinitionVersion: DEFINITION_CACHE_VERSION,
+                    __xamanDefinitionsCheckedAt: Date.now(), __xamanDefinitionsEndpoint: '' };
+                jest.replaceProperty(networkService, 'network', network({
+                    networkId, nativeAsset: { asset }, definitionsString: JSON.stringify(stored),
+                }) as any);
+                const raw = networkService.getRawNetworkDefinitions();
+                expect(raw.TRANSACTION_TYPES).toEqual({ ...builtIn.TRANSACTION_TYPES, SignIn: 999 });
+                expect(raw.native_currency_code).toBe(asset);
+                expect(networkService.getNetworkDefinitions()).toBe(networkService.getNetworkDefinitions());
+                // the node is not marked by this, and it is asked for its full definitions (no hash)
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                send.mockResolvedValue(good);
+                await networkService.updateNetworkDefinitions();
+                expect(send).toHaveBeenCalledWith({ command: 'server_definitions' });
+                expect(networkService.getNetworkDefinitions().getHash()).toBe(good.result.hash);
+            });
         });
 
     });

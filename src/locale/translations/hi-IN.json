@@ -1406,6 +1406,7 @@
     "universalTransactionWarning": "इस प्रकार के लेनदेन के लिए Xaman में कोई विशेष स्क्रीन नहीं है। सभी फ़ील्ड जाँचें। केवल तभी हस्ताक्षर करें जब आप इस अनुरोध को समझते हों और इसकी अपेक्षा कर रहे हों। यदि कोई पुरस्कार का वादा करे तो रुक जाएँ।",
     "universalTransactionUnavailable": "चुना गया नेटवर्क इस प्रकार के लेनदेन का समर्थन नहीं करता है।",
     "definitionsChanged": "नेटवर्क की जानकारी बदल गई है। अनुरोध बंद करके फिर से जाँचें।",
+    "nodeDefinitionsRejected": "यह नोड नेटवर्क की गलत जानकारी दे रहा है। Xaman इस नोड पर साइन नहीं करता। दूसरे नोड या नेटवर्क पर जाएँ।",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",

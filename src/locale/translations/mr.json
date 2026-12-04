@@ -1406,6 +1406,7 @@
     "universalTransactionWarning": "या व्यवहार प्रकारासाठी Xaman मध्ये विशिष्ट स्क्रीन नाही. सर्व फील्ड तपासा. ही विनंती समजत असेल आणि अपेक्षित असेल तरच स्वाक्षरी करा. कोणी बक्षीस देण्याचे आश्वासन दिल्यास थांबा.",
     "universalTransactionUnavailable": "निवडलेले नेटवर्क या व्यवहार प्रकाराला समर्थन देत नाही.",
     "definitionsChanged": "नेटवर्कचे तपशील बदलले. विनंती बंद करून पुन्हा तपासा.",
+    "nodeDefinitionsRejected": "हा नोड नेटवर्कचे चुकीचे तपशील देतो. Xaman या नोडवर स्वाक्षरी करत नाही. दुसऱ्या नोड किंवा नेटवर्कवर जा.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",

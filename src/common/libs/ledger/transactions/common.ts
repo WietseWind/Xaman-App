@@ -54,6 +54,10 @@ export abstract class BaseTransaction {
     }
 
     assertSigningContext(): void {
+        // no signature on a node whose definitions do not agree with the built-in table (issue 627)
+        if (NetworkService.hasRejectedDefinitions?.()) {
+            throw new Error(Localize.t('payload.nodeDefinitionsRejected'));
+        }
         const definitions = this.SigningDefinitions;
         const current = NetworkService.getNetworkDefinitions();
         if (this.signingNetworkId !== NetworkService.getNetworkId() ||

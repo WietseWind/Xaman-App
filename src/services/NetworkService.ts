@@ -54,6 +54,9 @@ import { Amendments } from '@common/libs/ledger/types/ledger';
 import {
     createNetworkDefinitions, DEFINITION_CACHE_VERSION, NetworkDefinitions,
 } from '@common/libs/ledger/utils/normalizeDefinitions';
+import {
+    builtInDefinitions, checkDefinitions, definitionFamilies, DefinitionsMismatchError,
+} from '@common/libs/ledger/utils/checkDefinitions';
 
 /* Types  ==================================================================== */
 // the ledger close time counts from 2000-01-01 (the "Ripple epoch")
@@ -133,6 +136,9 @@ class NetworkService extends EventEmitter {
         promise: Promise<void>;
     }>();
     private definitionsRefreshTimer?: ReturnType<typeof setTimeout>;
+    // Per network: the node (endpoint) whose definitions have another code for a name that the built-in
+    // table knows. The app keeps the last good definitions and does not sign on that node (issue 627).
+    private definitionsRejected = new Map<string, string>();
     // The connection never gives up. The client (xrpl-client) can end in a state that it does not leave by
     // itself, and that `reinstate` does not end either:
     //   - it stops for good after its last connection attempt when the network has one node (`onError`)
@@ -469,14 +475,34 @@ class NetworkService extends EventEmitter {
         const source = network?.definitionsString || network?.definitions || binary.DEFAULT_DEFINITIONS;
         const cached = this.definitionsCache.get(key);
         if (cached?.source === source && cached.nativeAsset === nativeAsset) return cached;
-        const definitions = createNetworkDefinitions(
+        let definitions = createNetworkDefinitions(
             typeof source === 'string' ? JSON.parse(source) : source, nativeAsset,
         );
+        // Stored definitions are held against the built-in table too: they can be from a version of the app
+        // that did not check them. If they fail, the built-in table of the network family is used, with no
+        // freshness record, so the next check asks the node for its full definitions.
+        const mismatches = source === binary.DEFAULT_DEFINITIONS ? []
+            : checkDefinitions(definitions.rawDefinitions, network?.networkId);
+        if (mismatches.length) {
+            this.logger.warn('Stored network definitions are not used', new DefinitionsMismatchError(mismatches));
+            definitions = createNetworkDefinitions(
+                builtInDefinitions(definitionFamilies(network?.networkId)[0]), nativeAsset,
+            );
+        }
         const raw = definitions.rawDefinitions;
         const snapshot = { source, nativeAsset, definitions, version: raw.__xamanDefinitionVersion,
             checkedAt: raw.__xamanDefinitionsCheckedAt, endpoint: raw.__xamanDefinitionsEndpoint };
         this.definitionsCache.set(key, snapshot);
         return snapshot;
+    };
+
+    /**
+     * The connected node gave definitions that do not agree with the built-in table for a known name.
+     * The app does not sign on this node.
+     */
+    hasRejectedDefinitions = (): boolean => {
+        const key = this.network?.id?.toString();
+        return !!key && this.definitionsRejected.get(key) === this.getConnectedEndpoint();
     };
 
     /** Keep parsed schemas for every visited network, including when switching back. */
@@ -864,7 +890,9 @@ class NetworkService extends EventEmitter {
                 const validCache = cached?.version === DEFINITION_CACHE_VERSION;
                 const currentCache = validCache && cached.endpoint === endpoint;
                 const age = now - (cached?.checkedAt ?? NaN);
-                if (!force && currentCache && age >= 0 && age < DEFINITIONS_TTL_MS) {
+                // a node that failed the check is asked again, also when the stored definitions are fresh
+                const rejected = this.definitionsRejected.get(key) === endpoint;
+                if (!force && !rejected && currentCache && age >= 0 && age < DEFINITIONS_TTL_MS) {
                     this.scheduleDefinitionsRefresh(DEFINITIONS_TTL_MS - age);
                     return;
                 }
@@ -884,6 +912,16 @@ class NetworkService extends EventEmitter {
                 if (!isCurrent()) return;
                 const definitions = unchanged && cached ? cached.definitions
                     : createNetworkDefinitions(reply, network.nativeAsset?.asset);
+                if (definitions !== cached?.definitions) {
+                    // A known name with another code: these definitions are not stored and not used, the
+                    // last good ones stay, and the node is marked.
+                    const mismatches = checkDefinitions(definitions.rawDefinitions, network.networkId);
+                    if (mismatches.length) {
+                        this.definitionsRejected.set(key, endpoint);
+                        throw new DefinitionsMismatchError(mismatches);
+                    }
+                }
+                if (this.definitionsRejected.get(key) === endpoint) this.definitionsRejected.delete(key);
                 const checkedAt = Date.now();
                 const data = { ...definitions.rawDefinitions, __xamanDefinitionVersion: DEFINITION_CACHE_VERSION,
                     __xamanDefinitionsCheckedAt: checkedAt, __xamanDefinitionsEndpoint: endpoint };

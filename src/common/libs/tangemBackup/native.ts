@@ -206,6 +206,10 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
         },
         sign: async (original, transaction) => {
             check();
+            // no signature on a node whose definitions do not agree with the built-in table (issue 627)
+            if (NetworkService.hasRejectedDefinitions?.()) {
+                throw new Error(Localize.t('payload.nodeDefinitionsRejected'));
+            }
             const publicKey = GetWalletDerivedPublicKey(original);
             if (utils.deriveAddress(publicKey) !== source.address) throw new TangemBackupError('cardChanged');
             const prepared = rawSigning.prepare(transaction, publicKey, false, definitions);

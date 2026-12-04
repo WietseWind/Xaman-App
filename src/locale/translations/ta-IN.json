@@ -1406,6 +1406,7 @@
     "universalTransactionWarning": "இந்தப் பரிவர்த்தனை வகைக்கு Xaman-இல் தனித் திரை இல்லை. எல்லாப் புலங்களையும் சரிபார்க்கவும். இந்தக் கோரிக்கையைப் புரிந்துகொண்டு எதிர்பார்த்திருந்தால் மட்டுமே கையொப்பமிடவும். யாராவது வெகுமதிகளை உறுதியளித்தால் நிறுத்தவும்.",
     "universalTransactionUnavailable": "தேர்ந்தெடுத்த பிணையம் இந்தப் பரிவர்த்தனை வகையை ஆதரிக்கவில்லை.",
     "definitionsChanged": "நெட்வொர்க் விவரங்கள் மாறிவிட்டன. கோரிக்கையை மூடி மீண்டும் சரிபார்க்கவும்.",
+    "nodeDefinitionsRejected": "இந்த node தவறான நெட்வொர்க் விவரங்களைத் தருகிறது. Xaman இந்த node-இல் கையொப்பமிடாது. வேறு node அல்லது நெட்வொர்க்கிற்கு மாறவும்.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",

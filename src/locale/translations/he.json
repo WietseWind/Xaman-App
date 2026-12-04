@@ -1406,6 +1406,7 @@
     "universalTransactionWarning": "ל-Xaman אין מסך ייעודי לסוג עסקה זה. בדקו את כל השדות. חתמו רק אם אתם מבינים את הבקשה וציפיתם לה. עצרו אם מישהו מבטיח תגמולים.",
     "universalTransactionUnavailable": "הרשת שנבחרה אינה תומכת בסוג עסקה זה.",
     "definitionsChanged": "פרטי הרשת השתנו. סגרו את הבקשה ובדקו אותה שוב.",
+    "nodeDefinitionsRejected": "הצומת הזה מספק פרטי רשת שגויים. Xaman לא חותם בצומת הזה. עברו לצומת אחר או לרשת אחרת.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",

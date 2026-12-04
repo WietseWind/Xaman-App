@@ -1406,6 +1406,7 @@
     "universalTransactionWarning": "Xaman ne dispose pas d’écran spécifique pour ce type de transaction. Vérifiez tous les champs. Signez uniquement si vous comprenez et attendiez cette demande. Arrêtez si quelqu’un promet des récompenses.",
     "universalTransactionUnavailable": "Le réseau sélectionné ne prend pas en charge ce type de transaction.",
     "definitionsChanged": "Les données du réseau ont changé. Fermez la demande et vérifiez-la à nouveau.",
+    "nodeDefinitionsRejected": "Ce nœud donne des données réseau incorrectes. Xaman ne signe pas sur ce nœud. Passez à un autre nœud ou réseau.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",

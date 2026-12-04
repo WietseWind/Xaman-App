@@ -1406,6 +1406,7 @@
     "universalTransactionWarning": "Xaman het geen spesifieke skerm vir hierdie transaksietipe nie. Kontroleer alle velde. Teken slegs as jy hierdie versoek verstaan en verwag het. Stop as iemand belonings belowe.",
     "universalTransactionUnavailable": "Die gekose netwerk ondersteun nie hierdie transaksietipe nie.",
     "definitionsChanged": "Netwerkbesonderhede het verander. Sluit hierdie versoek en hersien dit weer.",
+    "nodeDefinitionsRejected": "Hierdie node gee verkeerde netwerkbesonderhede. Xaman teken nie op hierdie node nie. Skakel oor na 'n ander node of netwerk.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",
