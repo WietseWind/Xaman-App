@@ -3,7 +3,7 @@
  * Endpoints
  */
 
-export const HOSTNAME = 'xaman.app';
+export const HOSTNAME = 'probe.example.invalid';
 // export const HOSTNAME = 'dev.wietse.com'; // iOS only
 export const ApiUrl = `https://${HOSTNAME}/api`;
 
