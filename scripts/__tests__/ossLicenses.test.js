@@ -1816,7 +1816,7 @@ describe('the list of this repository', () => {
     it('shows what the app adds, and not React Native, the dependencies of dependencies or the build tools (issue 678)', () => {
         const names = data.components.map((component) => component.n);
         const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-        // the packages that the app code imports and package.json does not name (the owner: an import is explicit use)
+        // the packages that the app code imports and package.json does not name: an import is explicit use
         ['buffer', 'events', 'expo-asset', 'process', 'xrpl-client', 'xrpl-secret-numbers'].forEach((name) => {
             expect([name, Object.keys(packageJson.dependencies).includes(name), names.includes(name)]).toEqual([
                 name,
@@ -2340,6 +2340,35 @@ describe('the scope: only what the app adds (issue 678)', () => {
             write(dir, { 'maps/ios.map': map, 'maps/android.map': map });
             expect(generateIn(dir).status).toBe(0);
             expect(namesOf(dir)).toEqual(['newcomer', 'ours']);
+            expect(run(['check', '--root', dir]).status).toBe(0);
+        });
+
+        it('a new import of a package that package.json does not name fails the check until generate lists it', () => {
+            const dir = project();
+            // dep-of-ours ships already (ours needs it) and is not listed; the app code now imports it
+            expect(namesOf(dir)).toEqual(['ours']);
+            write(dir, {
+                'src/app.ts': 'import ours from "ours";\nimport { helper } from "dep-of-ours/lib/helper";\n',
+            });
+            const fast = run(['check', '--root', dir]);
+            expect(fast.status).toBe(1);
+            expect(fast.stderr).toContain('the app code has other imports from packages (new: dep-of-ours/lib/helper)');
+            expect(fast.stderr).toContain('Run: node scripts/oss-licenses.js generate --only js');
+            // the strict check makes everything again from the same inputs: it fails on the committed list too
+            const strict = run([
+                'check',
+                '--strict',
+                '--root',
+                dir,
+                '--maps',
+                path.join(dir, 'maps'),
+                '--classpath',
+                path.join(dir, 'classpath.json'),
+            ]);
+            expect(strict.status).toBe(1);
+            expect(strict.stderr).toContain('the committed list is not what the generator gives');
+            expect(generateIn(dir).status).toBe(0);
+            expect(namesOf(dir)).toEqual(['dep-of-ours', 'ours']);
             expect(run(['check', '--root', dir]).status).toBe(0);
         });
 
