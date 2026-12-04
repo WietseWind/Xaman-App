@@ -1406,7 +1406,7 @@
     "universalTransactionWarning": "Xaman har ingen særlig skærm til denne transaktionstype. Kontrollér alle felter. Underskriv kun, hvis du forstår og forventede denne anmodning. Stop, hvis nogen lover belønninger.",
     "universalTransactionUnavailable": "Det valgte netværk understøtter ikke denne transaktionstype.",
     "definitionsChanged": "Netværksoplysningerne er ændret. Luk anmodningen, og gennemgå den igen.",
-    "nodeDefinitionsRejected": "Denne node giver forkerte netværksoplysninger. Xaman signerer ikke på denne node. Skift til en anden node eller et andet netværk.",
+    "nodeDefinitionsRejected": "Denne node giver netværksoplysninger, der ikke stemmer. Xaman signerer ikke på denne node. Skift til en anden node eller et andet netværk.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",

@@ -17,6 +17,11 @@ import { NetworkDefinitionsData, normalizeDefinitions } from './normalizeDefinit
  *
  * There are two built-in tables, one per network family: on Xahau 23 transaction types and 11 fields
  * have another code than the same name on the XRP Ledger.
+ *
+ * The family of a network comes from what the app knows about that network (its own network record), never
+ * from the answer of a node: a node can not select the table that it is held against. Only the networks of
+ * the app configuration have a family. Each other network (a custom network, a network of a new amendment,
+ * a sidechain) has no table that is known to be right for it, and its definitions are used as before.
  */
 
 export type DefinitionFamily = 'xrpl' | 'xahau';
@@ -38,22 +43,29 @@ type Reference = {
     flags: FlagGroups;
 };
 
-// The networks with a known family, by their network id. Each other network (a network that the app got
-// later, a custom network) can be of either family: its definitions must agree with one of the two tables.
-const FAMILY_BY_NETWORK_ID: Record<number, DefinitionFamily> = {
-    0: 'xrpl', // XRP Ledger
-    1: 'xrpl', // XRPL Testnet
-    2: 'xrpl', // XRPL Devnet
-    21337: 'xahau', // Xahau
-    21338: 'xahau', // Xahau Testnet
-};
-
-// These names are not fields of a transaction: they name the parts of a ledger answer. The real networks
-// give other values for them than the built-in tables (`Generic` on the XRP Ledger, the other six on
-// Xahau), so a compare would refuse every real node. They are not compared.
-const NOT_TRANSACTION_FIELDS = new Set([
-    'Generic', 'hash', 'index', 'Transaction', 'LedgerEntry', 'Validation', 'Metadata',
+// The networks of the app configuration (`NetworkConfig.networks`), by the key and the network id of the
+// network record of the app. The real definitions of each of these were held against the table of its
+// family (see the test fixtures).
+const FAMILY_BY_NETWORK = new Map<string, { networkId: number; family: DefinitionFamily }>([
+    ['MAINNET', { networkId: 0, family: 'xrpl' }],
+    ['TESTNET', { networkId: 1, family: 'xrpl' }],
+    ['DEVNET', { networkId: 2, family: 'xrpl' }],
+    ['XAHAU', { networkId: 21337, family: 'xahau' }],
+    ['XAHAUTESTNET', { networkId: 21338, family: 'xahau' }],
 ]);
+
+// Field names that are not compared, per family. None of them is a field of a transaction: they name the
+// parts of a ledger answer (a transaction with its hash, a ledger entry with its index, the metadata), so
+// they are never in the bytes that the app signs. The real networks give other values for them than the
+// built-in table of the family, so a compare would refuse every real node:
+//   - XRP Ledger: `Generic` (type Unknown, nth 0) is "serialised" on the nodes and not in the table.
+//   - Xahau: the table has an old form of these six names (nth 1 and 2, where the nodes have 257 and 258).
+// A test holds the real definitions against the tables without this list: these names are the only
+// differences. A new difference on a real network shows there, as a test that fails.
+export const NOT_COMPARED_FIELDS: Record<DefinitionFamily, readonly string[]> = {
+    xrpl: ['Generic'],
+    xahau: ['hash', 'index', 'Transaction', 'LedgerEntry', 'Validation', 'Metadata'],
+};
 
 const FLAG_TABLES = ['TRANSACTION_FLAGS', 'TRANSACTION_FLAGS_INDICES', 'TRANSACTION_MUTABLE_FLAGS'];
 
@@ -96,10 +108,14 @@ const reference = (family: DefinitionFamily): Reference => {
 const fieldText = (field: FieldInfo) =>
     `${field.type}/${field.nth}/${[field.isSerialized, field.isSigningField, field.isVLEncoded].map(Number).join('')}`;
 
-/** The families that the definitions of this network can be of. */
-export const definitionFamilies = (networkId?: number): DefinitionFamily[] => {
-    const family = typeof networkId === 'number' ? FAMILY_BY_NETWORK_ID[networkId] : undefined;
-    return family ? [family] : ['xrpl', 'xahau'];
+/**
+ * The family of a network, from the network record of the app.
+ * @returns undefined for a network that is not one of the networks of the app configuration: there is no
+ * table that is known to be right for it, and its definitions are not held against one
+ */
+export const definitionFamily = (network?: { key?: string; networkId?: number }): DefinitionFamily | undefined => {
+    const known = typeof network?.key === 'string' ? FAMILY_BY_NETWORK.get(network.key) : undefined;
+    return known && known.networkId === network?.networkId ? known.family : undefined;
 };
 
 /** The built-in definitions of a family, in the form that `createNetworkDefinitions` takes. */
@@ -107,9 +123,14 @@ export const builtInDefinitions = (family: DefinitionFamily): NetworkDefinitions
 
 /**
  * Compare the (normalised) definitions of a node with the built-in table of one family.
+ * @param notCompared the field names that are left out (the list of the family)
  * @returns each known name that has another code on the node; empty when the node agrees
  */
-export function compareDefinitions(node: NetworkDefinitionsData, family: DefinitionFamily): DefinitionMismatch[] {
+export function compareDefinitions(
+    node: NetworkDefinitionsData,
+    family: DefinitionFamily,
+    notCompared: readonly string[] = NOT_COMPARED_FIELDS[family],
+): DefinitionMismatch[] {
     const builtIn = reference(family);
     const mismatches: DefinitionMismatch[] = [];
     const codes = (table: 'TYPES' | 'TRANSACTION_TYPES', known: Map<string, number>) => {
@@ -128,7 +149,7 @@ export function compareDefinitions(node: NetworkDefinitionsData, family: Definit
         const name = String(fieldName);
         const expected = builtIn.fields.get(name);
         const field = info as FieldInfo;
-        if (expected && !NOT_TRANSACTION_FIELDS.has(name) && (
+        if (expected && !notCompared.includes(name) && (
             expected.type !== field.type || expected.nth !== field.nth ||
             expected.isSerialized !== field.isSerialized || expected.isSigningField !== field.isSigningField ||
             expected.isVLEncoded !== field.isVLEncoded
@@ -152,13 +173,13 @@ export function compareDefinitions(node: NetworkDefinitionsData, family: Definit
 }
 
 /**
- * Check the (normalised) definitions of a node of the network with this network id.
- * @returns empty when the definitions agree with the built-in table of the network family (for a network
- * without a known family: with one of the tables); else the differences with the nearest table
+ * For a network without a family: the differences with the table that is nearest to the definitions.
+ * Only for a log line: such a network is not refused.
+ * @returns empty when the definitions agree with one of the built-in tables
  */
-export function checkDefinitions(node: NetworkDefinitionsData, networkId?: number): DefinitionMismatch[] {
+export function differencesWithNearestTable(node: NetworkDefinitionsData): DefinitionMismatch[] {
     let nearest: DefinitionMismatch[] | undefined;
-    for (const family of definitionFamilies(networkId)) {
+    for (const family of Object.keys(BUILT_IN) as DefinitionFamily[]) {
         const mismatches = compareDefinitions(node, family);
         if (!mismatches.length) return [];
         if (!nearest || mismatches.length < nearest.length) nearest = mismatches;

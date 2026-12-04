@@ -1406,7 +1406,7 @@
     "universalTransactionWarning": "لا توجد في Xaman شاشة خاصة بهذا النوع من المعاملات. تحقّق من جميع الحقول. لا توقّع إلا إذا كنت تفهم هذا الطلب وتتوقعه. توقّف إذا وعدك أحد بمكافآت.",
     "universalTransactionUnavailable": "الشبكة المحددة لا تدعم هذا النوع من المعاملات.",
     "definitionsChanged": "تغيّرت تفاصيل الشبكة. أغلق هذا الطلب وراجعه من جديد.",
-    "nodeDefinitionsRejected": "هذه العقدة تعطي تفاصيل شبكة خاطئة. لا يوقّع Xaman على هذه العقدة. انتقل إلى عقدة أو شبكة أخرى.",
+    "nodeDefinitionsRejected": "هذه العقدة تعطي تفاصيل شبكة غير متطابقة. لا يوقّع Xaman على هذه العقدة. انتقل إلى عقدة أو شبكة أخرى.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",

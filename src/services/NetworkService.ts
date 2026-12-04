@@ -55,7 +55,7 @@ import {
     createNetworkDefinitions, DEFINITION_CACHE_VERSION, NetworkDefinitions,
 } from '@common/libs/ledger/utils/normalizeDefinitions';
 import {
-    builtInDefinitions, checkDefinitions, definitionFamilies, DefinitionsMismatchError,
+    builtInDefinitions, compareDefinitions, definitionFamily, DefinitionsMismatchError, differencesWithNearestTable,
 } from '@common/libs/ledger/utils/checkDefinitions';
 
 /* Types  ==================================================================== */
@@ -137,7 +137,10 @@ class NetworkService extends EventEmitter {
     }>();
     private definitionsRefreshTimer?: ReturnType<typeof setTimeout>;
     // Per network: the node (endpoint) whose definitions have another code for a name that the built-in
-    // table knows. The app keeps the last good definitions and does not sign on that node (issue 627).
+    // table knows. The app keeps the last good definitions of the network and does not sign on that node
+    // (issue 627). The mark is in memory only. It goes away when that node gives definitions that agree
+    // (it is asked again each minute, and at each new connection to it); it does not apply to another node
+    // of the network, and not after a start of the app, when each node is checked again.
     private definitionsRejected = new Map<string, string>();
     // The connection never gives up. The client (xrpl-client) can end in a state that it does not leave by
     // itself, and that `reinstate` does not end either:
@@ -478,16 +481,15 @@ class NetworkService extends EventEmitter {
         let definitions = createNetworkDefinitions(
             typeof source === 'string' ? JSON.parse(source) : source, nativeAsset,
         );
-        // Stored definitions are held against the built-in table too: they can be from a version of the app
-        // that did not check them. If they fail, the built-in table of the network family is used, with no
-        // freshness record, so the next check asks the node for its full definitions.
-        const mismatches = source === binary.DEFAULT_DEFINITIONS ? []
-            : checkDefinitions(definitions.rawDefinitions, network?.networkId);
-        if (mismatches.length) {
+        // Stored definitions of a network with a built-in table are held against that table too: they can be
+        // from a version of the app that did not check them. If they fail, the built-in table of the network
+        // family is used, with no freshness record, so the next check asks the node for its full definitions.
+        const family = definitionFamily(network);
+        const mismatches = family && source !== binary.DEFAULT_DEFINITIONS
+            ? compareDefinitions(definitions.rawDefinitions, family) : [];
+        if (family && mismatches.length) {
             this.logger.warn('Stored network definitions are not used', new DefinitionsMismatchError(mismatches));
-            definitions = createNetworkDefinitions(
-                builtInDefinitions(definitionFamilies(network?.networkId)[0]), nativeAsset,
-            );
+            definitions = createNetworkDefinitions(builtInDefinitions(family), nativeAsset);
         }
         const raw = definitions.rawDefinitions;
         const snapshot = { source, nativeAsset, definitions, version: raw.__xamanDefinitionVersion,
@@ -913,12 +915,23 @@ class NetworkService extends EventEmitter {
                 const definitions = unchanged && cached ? cached.definitions
                     : createNetworkDefinitions(reply, network.nativeAsset?.asset);
                 if (definitions !== cached?.definitions) {
-                    // A known name with another code: these definitions are not stored and not used, the
-                    // last good ones stay, and the node is marked.
-                    const mismatches = checkDefinitions(definitions.rawDefinitions, network.networkId);
-                    if (mismatches.length) {
-                        this.definitionsRejected.set(key, endpoint);
-                        throw new DefinitionsMismatchError(mismatches);
+                    const family = definitionFamily(network);
+                    if (family) {
+                        // A known name with another code: these definitions are not stored and not used, the
+                        // last good ones stay, and the node is marked.
+                        const mismatches = compareDefinitions(definitions.rawDefinitions, family);
+                        if (mismatches.length) {
+                            this.definitionsRejected.set(key, endpoint);
+                            throw new DefinitionsMismatchError(mismatches);
+                        }
+                    } else {
+                        // A network without a built-in table (a custom network, a network of a new amendment):
+                        // its definitions are used as before. Only a log line when they agree with no table.
+                        const differences = differencesWithNearestTable(definitions.rawDefinitions);
+                        if (differences.length) {
+                            this.logger.warn('Definitions of a network without a built-in table are used as given',
+                                new DefinitionsMismatchError(differences));
+                        }
                     }
                 }
                 if (this.definitionsRejected.get(key) === endpoint) this.definitionsRejected.delete(key);

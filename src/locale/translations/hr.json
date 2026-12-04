@@ -1406,7 +1406,7 @@
     "universalTransactionWarning": "Xaman nema poseban zaslon za ovu vrstu transakcije. Provjerite sva polja. Potpišite samo ako razumijete i očekivali ste ovaj zahtjev. Zaustavite se ako netko obećava nagrade.",
     "universalTransactionUnavailable": "Odabrana mreža ne podržava ovu vrstu transakcije.",
     "definitionsChanged": "Podaci mreže su se promijenili. Zatvorite zahtjev i ponovno ga pregledajte.",
-    "nodeDefinitionsRejected": "Ovaj čvor daje pogrešne podatke mreže. Xaman ne potpisuje na ovom čvoru. Prebacite se na drugi čvor ili mrežu.",
+    "nodeDefinitionsRejected": "Ovaj čvor daje podatke mreže koji se ne podudaraju. Xaman ne potpisuje na ovom čvoru. Prebacite se na drugi čvor ili mrežu.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",

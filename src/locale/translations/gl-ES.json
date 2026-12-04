@@ -1406,7 +1406,7 @@
     "universalTransactionWarning": "Xaman non ten unha pantalla específica para este tipo de transacción. Revisa todos os campos. Asina só se entendes e esperabas esta solicitude. Detente se alguén promete recompensas.",
     "universalTransactionUnavailable": "A rede seleccionada non admite este tipo de transacción.",
     "definitionsChanged": "Os datos da rede cambiaron. Pecha a solicitude e revísaa de novo.",
-    "nodeDefinitionsRejected": "Este nodo dá datos de rede incorrectos. Xaman non asina neste nodo. Cambia a outro nodo ou rede.",
+    "nodeDefinitionsRejected": "Este nodo dá datos de rede que non coinciden. Xaman non asina neste nodo. Cambia a outro nodo ou rede.",
     "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
     "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
     "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",
