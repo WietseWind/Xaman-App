@@ -271,6 +271,18 @@ describe('NavigationService', () => {
         });
     });
 
+    it.each([[[AppScreens.Overlay.Lock]], [[AppScreens.Overlay.Lock, AppScreens.Overlay.Alert]]])(
+        'does not open the home actions overlay while the app is locked (overlays %j)',
+        (overlays) => {
+            const showOverlaySpy = jest.spyOn(Navigation, 'showOverlay').mockClear();
+            overlays.forEach((overlay) => navigationService.setCurrentOverlay(overlay));
+
+            navigationService.bottomTabPressedListener({ tabIndex: 2 });
+
+            expect(showOverlaySpy).not.toHaveBeenCalled();
+        },
+    );
+
     it('should set current overlay when shown', () => {
         navigationService.componentDidAppear({
             componentId: AppScreens.Overlay.SwitchAccount,

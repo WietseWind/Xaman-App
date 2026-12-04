@@ -187,6 +187,11 @@ class NavigationService extends EventEmitter {
     bottomTabPressedListener = ({ tabIndex }: BottomTabPressedEvent) => {
         if (tabIndex !== 2) return;
 
+        // nothing opens over the lock screen
+        if (this.overlays.includes(AppScreens.Overlay.Lock)) {
+            return;
+        }
+
         const currentOverlay = this.getCurrentOverlay();
         if (currentOverlay !== AppScreens.Overlay.HomeActions) {
             Navigation.showOverlay({
