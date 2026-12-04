@@ -446,9 +446,8 @@ public class BluetoothLeCoreTest {
         Call state = new Call();
         core.getState(state);
         host.run();
-        if (state.result != null) {
-            assertEquals("exceptions inside the core", expectedInternalErrors, state.result.get("internalErrors"));
-        }
+        assertNotNull("getState() answers in every state of the module", state.result);
+        assertEquals("exceptions inside the core", expectedInternalErrors, state.result.get("internalErrors"));
         core.stopAll(call());
         host.run();
         for (int i = 0; i < calls.size(); i++) {
@@ -1017,16 +1016,24 @@ public class BluetoothLeCoreTest {
     }
 
     @Test
-    public void aScanHasALimitOnTheNumberOfDevices() {
+    public void aScanHasALimitOnTheNumberOfDevicesAndTellsJs() {
         // a sender with a new address for each packet
         core.startScan(uuids(SERVICE), true, 30000, call());
         host.run();
         for (int i = 0; i < BluetoothLeCore.MAX_SCAN_DEVICES + 500; i++) {
+            if (i % 100 == 0) {
+                host.advance(1000);
+            }
             core.onScanResult("X" + i, new BluetoothLeCore.Advertisement(), -50);
         }
         host.run();
         assertEquals(BluetoothLeCore.MAX_SCAN_DEVICES, countOf("scanResult"));
+        // JS is told, one time: a device that starts now gives no event in this scan
+        assertEquals(1, countOf("scanFull"));
+        assertEquals(1, last("scanFull").get("scanId"));
+        assertEquals(BluetoothLeCore.MAX_SCAN_DEVICES, last("scanFull").get("maxDevices"));
         // a device from before the limit still reports
+        host.advance(1000);
         core.onScanResult("X0", new BluetoothLeCore.Advertisement(), -40);
         host.run();
         assertEquals(BluetoothLeCore.MAX_SCAN_DEVICES + 1, countOf("scanResult"));
@@ -1039,6 +1046,38 @@ public class BluetoothLeCoreTest {
         core.onScanResult("NEW", new BluetoothLeCore.Advertisement(), -50);
         host.run();
         assertEquals(1, countOf("scanResult"));
+        assertEquals(0, countOf("scanFull"));
+    }
+
+    @Test
+    public void theHostCanTellThatItsListOfDevicesIsFull() {
+        core.onScanListFull();
+        host.run();
+        assertEquals("no scan: nothing", 0, countOf("scanFull"));
+        core.startScan(uuids(SERVICE), false, 30000, call());
+        host.run();
+        core.onScanListFull();
+        core.onScanListFull();
+        host.run();
+        assertEquals(1, countOf("scanFull"));
+    }
+
+    @Test
+    public void allDevicesOfAScanTogetherHaveALimitInASecond() {
+        core.startScan(uuids(SERVICE), true, 30000, call());
+        host.run();
+        // 250 devices that each keep to their own limit
+        for (int i = 0; i < 250; i++) {
+            core.onScanResult("X" + i, new BluetoothLeCore.Advertisement(), -50);
+        }
+        host.run();
+        assertEquals(BluetoothLeCore.MAX_SCAN_EVENTS_PER_SECOND, countOf("scanResult"));
+        // a device that was dropped is not lost: it reports in the next second
+        host.advance(1000);
+        core.onScanResult("X249", new BluetoothLeCore.Advertisement(), -50);
+        host.run();
+        assertEquals(BluetoothLeCore.MAX_SCAN_EVENTS_PER_SECOND + 1, countOf("scanResult"));
+        assertEquals("X249", last("scanResult").get("deviceId"));
     }
 
     @Test
@@ -1257,7 +1296,10 @@ public class BluetoothLeCoreTest {
         core.readRssi("D1", next);
         host.run();
         host.log.clear();
+        // a read can be many packets: its limit is the long one
         host.advance(BluetoothLeCore.OPERATION_TIMEOUT_MS);
+        assertEquals(0, stuck.count);
+        host.advance(BluetoothLeCore.LONG_OPERATION_TIMEOUT_MS - BluetoothLeCore.OPERATION_TIMEOUT_MS);
         assertEquals("TIMEOUT", stuck.code());
         // The stack does not say for which call an answer is. The next operation is NOT started: the link ends.
         assertEquals(0, host.count("readRssi D1"));
@@ -2317,6 +2359,10 @@ public class BluetoothLeCoreTest {
         host.run();
         assertNotNull(remove.result);
         assertEquals(Arrays.asList("clearServices", "releaseCentral C1", "closeServer"), host.log);
+        // JS hears of each subscription that ended, then of the central
+        assertEquals(Arrays.asList("subscriptionChanged", "centralConnection"), types());
+        assertEquals(false, last("subscriptionChanged").get("subscribed"));
+        assertEquals("C1", last("subscriptionChanged").get("centralId"));
         assertEquals(false, last("centralConnection").get("connected"));
 
         // the advertisement goes on (it does not need the server), and a link event is nothing now
@@ -2357,10 +2403,15 @@ public class BluetoothLeCoreTest {
     @Test
     public void aLongWriteHasALimitInPartsAndInTime() {
         addTestService();
-        // an empty part
+        // an empty part: refused, and so is the rest of this long write, to its "execute"
         core.onWriteRequest("C1", 1, SERVICE, RX, true, true, 0, new byte[0]);
+        core.onWriteRequest("C1", 2, SERVICE, RX, true, true, 0, new byte[]{1});
         host.run();
         assertEquals(BluetoothLeCodec.ATT_INVALID_LENGTH, status(lastResponse()));
+        core.onExecuteWrite("C1", 3, true);
+        host.run();
+        assertEquals("the central is NOT told that the write was done", BluetoothLeCodec.ATT_UNLIKELY_ERROR, status(lastResponse()));
+        assertNull(last("writeRequest"));
 
         // parts of one byte: the one after the limit is refused, and all parts are dropped
         for (int i = 0; i < BluetoothLeCore.MAX_PREPARED_PARTS; i++) {
@@ -2373,6 +2424,8 @@ public class BluetoothLeCoreTest {
         assertEquals(BluetoothLeCodec.ATT_INVALID_LENGTH, status(lastResponse()));
         core.onExecuteWrite("C1", 99, true);
         host.run();
+        assertEquals(99, lastResponse()[1]);
+        assertEquals(BluetoothLeCodec.ATT_UNLIKELY_ERROR, status(lastResponse()));
         assertNull(last("writeRequest"));
 
         // parts and no "execute": gone after the time limit, which a new part does not make longer
@@ -2384,7 +2437,22 @@ public class BluetoothLeCoreTest {
         assertEquals(timers, host.liveTimers());
         core.onExecuteWrite("C1", 103, true);
         host.run();
+        assertEquals(103, lastResponse()[1]);
+        assertEquals("out of time is not \"done\"", BluetoothLeCodec.ATT_UNLIKELY_ERROR, status(lastResponse()));
         assertNull(last("writeRequest"));
+
+        // after the end of a refused long write the central can write again, and a long write that the central
+        // gives up itself ("cancel") is not an error
+        core.onWriteRequest("C1", 110, SERVICE, RX, true, true, 0, new byte[]{7});
+        core.onExecuteWrite("C1", 111, true);
+        host.run();
+        assertEquals("07", last("writeRequest").get("value"));
+        Call respond = call();
+        core.respond((Integer) last("writeRequest").get("requestId"), 0, "", respond);
+        core.onWriteRequest("C1", 112, SERVICE, RX, true, true, 0, new byte[0]);
+        core.onExecuteWrite("C1", 113, false);
+        host.run();
+        assertEquals(0, status(lastResponse()));
     }
 
     @Test
@@ -2399,6 +2467,7 @@ public class BluetoothLeCoreTest {
         assertEquals("no time limit is left: nothing is kept", timers, host.liveTimers());
         core.onExecuteWrite("C1", 10001, true);
         host.run();
+        assertEquals(BluetoothLeCodec.ATT_UNLIKELY_ERROR, status(lastResponse()));
         assertNull(last("writeRequest"));
     }
 
@@ -2459,8 +2528,17 @@ public class BluetoothLeCoreTest {
         assertNull("the next part comes from the value JS gave", last("readRequest"));
         assertEquals(8, ((byte[]) lastResponse()[4]).length);
 
+        // the time starts again with each part: a long read on a slow link stays one read for JS
+        host.advance(BluetoothLeCore.READ_CACHE_MS - 1);
+        core.onReadRequest("C1", 3, 24, SERVICE, RX);
+        host.advance(BluetoothLeCore.READ_CACHE_MS - 1);
+        core.onReadRequest("C1", 4, 26, SERVICE, RX);
+        host.run();
+        assertNull(last("readRequest"));
+        assertEquals(4, ((byte[]) lastResponse()[4]).length);
+
         host.advance(BluetoothLeCore.READ_CACHE_MS);
-        core.onReadRequest("C1", 3, 22, SERVICE, RX);
+        core.onReadRequest("C1", 5, 22, SERVICE, RX);
         host.run();
         assertNotNull("after the time JS is asked again", last("readRequest"));
         assertEquals(22, last("readRequest").get("offset"));
@@ -2477,11 +2555,16 @@ public class BluetoothLeCoreTest {
             host.run();
             assertNotNull(respond.result);
         }
-        // the list was emptied when it was full: the first central is asked again for the next part
+        // the oldest value went when the list was full: the first central is asked again for the next part
         host.events.clear();
         core.onReadRequest("C0", 900, 1, SERVICE, RX);
         host.run();
         assertNotNull(last("readRequest"));
+        // only the oldest one: a central in the middle of its read keeps its value
+        host.events.clear();
+        core.onReadRequest("C1", 902, 1, SERVICE, RX);
+        host.run();
+        assertNull(last("readRequest"));
         // the last one still has its value
         host.events.clear();
         core.onReadRequest("C" + BluetoothLeCore.MAX_READ_CACHE, 901, 1, SERVICE, RX);
@@ -2556,6 +2639,114 @@ public class BluetoothLeCoreTest {
         assertEquals(BluetoothLeCore.MAX_SERVICES, more.fact("maxServices"));
     }
 
+    /* Round two ==================================================================== */
+
+    @Test
+    public void notificationsOfOneConnectionHaveARateLimit() {
+        connectAndDiscover();
+        Call subscribe = call();
+        core.setNotify("D1", SERVICE, TX, true, subscribe);
+        host.run();
+        core.onNotifyState("D1", SERVICE, TX, 0);
+        host.run();
+        assertNotNull(subscribe.result);
+        for (int i = 0; i < BluetoothLeCore.MAX_VALUES_PER_SECOND + 300; i++) {
+            core.onCharacteristicChanged("D1", SERVICE, TX, new byte[]{(byte) i});
+        }
+        host.run();
+        assertEquals(BluetoothLeCore.MAX_VALUES_PER_SECOND, countOf("valueChanged"));
+        host.advance(1000);
+        core.onCharacteristicChanged("D1", SERVICE, TX, new byte[]{9});
+        host.run();
+        assertEquals(BluetoothLeCore.MAX_VALUES_PER_SECOND + 1, countOf("valueChanged"));
+        assertEquals("09", last("valueChanged").get("value"));
+    }
+
+    @Test
+    public void aSubscriptionIsWrittenWithARequestThatHasAnAnswer() {
+        // a write without response to the subscription descriptor has no limit of the link: it is not used
+        addTestService();
+        host.events.clear();
+        for (int i = 0; i < 1000; i++) {
+            core.onSubscriptionWrite("C1", i, SERVICE, TX, false, new byte[]{(byte) (i % 2), 0});
+        }
+        host.run();
+        assertEquals(0, countOf("subscriptionChanged"));
+        assertEquals(0, countOf("centralConnection"));
+        Call notify = call();
+        core.notify(SERVICE, TX, "01", null, notify);
+        host.run();
+        assertEquals("NOT_SUBSCRIBED", notify.code());
+    }
+
+    @Test
+    public void theTimeLimitOfAnOperationIsLongerForManyPackets() {
+        connectAndDiscover();
+        // one packet: 10 seconds
+        Call small = call();
+        core.write("D1", SERVICE, RX, "0102", true, small);
+        host.run();
+        host.advance(BluetoothLeCore.OPERATION_TIMEOUT_MS - 1);
+        assertEquals(0, small.count);
+        host.advance(1);
+        assertEquals("TIMEOUT", small.code());
+        assertEquals(BluetoothLeCore.OPERATION_TIMEOUT_MS, small.fact("timeoutMs"));
+
+        // more than one packet (the MTU is 23): 30 seconds
+        setUp();
+        connectAndDiscover();
+        Call large = call();
+        core.write("D1", SERVICE, RX, BluetoothLeCodec.toHex(new byte[300]), true, large);
+        host.run();
+        host.advance(BluetoothLeCore.LONG_OPERATION_TIMEOUT_MS - 1);
+        assertEquals("a write of 300 bytes that is only slow is not cut at 10 seconds", 0, large.count);
+        core.onCharacteristicWrite("D1", SERVICE, RX, 0);
+        host.run();
+        assertNotNull(large.result);
+    }
+
+    @Test
+    public void aDeviceThatIsAlsoACentralKeepsItsLinkWhenTheModuleDisconnectsFromIt() {
+        // both roles on one radio link: this phone is connected to D1, and D1 uses the GATT server of this phone
+        connectAndDiscover();
+        addTestService();
+        core.onReadRequest("D1", 1, 0, SERVICE, FIXED);
+        host.run();
+        assertEquals("no hold while the connection holds the link", 0, host.count("holdCentral D1"));
+        host.log.clear();
+
+        Call disconnect = call();
+        core.disconnect("D1", disconnect);
+        host.run();
+        assertEquals("the hold comes before the connection lets go", Arrays.asList("holdCentral D1", "disconnect D1"), host.log);
+        core.onConnectionState("D1", 0, false);
+        host.run();
+        assertEquals(true, disconnect.result.get("disconnected"));
+        // D1 is still a central of the server
+        host.events.clear();
+        core.onReadRequest("D1", 2, 0, SERVICE, RX);
+        host.run();
+        assertNotNull(last("readRequest"));
+        assertEquals(0, countOf("centralConnection"));
+        // and its hold goes when it leaves
+        core.onCentralConnection("D1", false);
+        host.run();
+        assertEquals(1, host.count("releaseCentral D1"));
+    }
+
+    @Test
+    public void noHoldAtADisconnectFromADeviceThatIsNotACentral() {
+        connectAndDiscover();
+        addTestService();
+        host.log.clear();
+        Call disconnect = call();
+        core.disconnect("D1", disconnect);
+        host.run();
+        assertEquals(Collections.singletonList("disconnect D1"), host.log);
+        core.onConnectionState("D1", 0, false);
+        host.run();
+    }
+
     /* Nothing goes wrong without a trace ==================================================================== */
 
     @Test
@@ -2586,7 +2777,9 @@ public class BluetoothLeCoreTest {
     /* The permission question always has an end ============================================================== */
 
     @Test
-    public void theAnswerToTheQuestionIsUsedAlsoWhenTheModuleStoppedInBetween() {
+    public void aStopCallWithTheQuestionOpenDoesNotAnswerIt() {
+        // (stopAll() is refused by the gate here and nothing is active, so no stop runs: the question is not
+        // touched. A real stop with a question open is the next test.)
         host.permission = "notDetermined";
         Call request = call();
         core.requestPermission(request);
@@ -2721,7 +2914,7 @@ public class BluetoothLeCoreTest {
                     while (running.get()) {
                         host.advance(50);
                     }
-                    host.advance(BluetoothLeCore.OPERATION_TIMEOUT_MS + BluetoothLeCore.NOTIFY_TIMEOUT_MS);
+                    host.advance(BluetoothLeCore.LONG_OPERATION_TIMEOUT_MS + BluetoothLeCore.NOTIFY_TIMEOUT_MS);
                 } catch (Throwable e) {
                     thrown.add(e);
                 }

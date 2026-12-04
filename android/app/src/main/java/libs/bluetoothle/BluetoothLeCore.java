@@ -41,6 +41,8 @@ public final class BluetoothLeCore {
     /** And of one central: one central cannot take all the places. */
     public static final int MAX_OPEN_REQUESTS_PER_CENTRAL = 8;
     public static final int OPERATION_TIMEOUT_MS = 10000;
+    /** A read (its length is not known before) and a write of more than one packet: they can take many packets. */
+    public static final int LONG_OPERATION_TIMEOUT_MS = 30000;
     public static final int DISCONNECT_TIMEOUT_MS = 2000;
     public static final int REQUEST_TIMEOUT_MS = 3000;
     public static final int NOTIFY_TIMEOUT_MS = 5000;
@@ -53,11 +55,18 @@ public final class BluetoothLeCore {
     public static final int MAX_PREPARED_PARTS = 64;
     /** A central has this long from the first part of a long write to its "execute". */
     public static final int PREPARED_TIMEOUT_MS = 10000;
-    /** The value JS gave for a read is used for the next parts of that read (offset above 0) for this long. */
+    /**
+     * The value JS gave for a read is used for the next parts of that read (offset above 0) for this long after
+     * the last part.
+     */
     public static final int READ_CACHE_MS = 5000;
     public static final int MAX_READ_CACHE = 64;
     /** Writes without response of one central that go to JS in one second; more are dropped (they have no answer). */
     public static final int MAX_WRITE_COMMANDS_PER_SECOND = 200;
+    /** Scan events of all devices together that go to JS in one second; more are dropped. */
+    public static final int MAX_SCAN_EVENTS_PER_SECOND = 200;
+    /** Notifications of one connection that go to JS in one second; more are dropped (they have no answer). */
+    public static final int MAX_VALUES_PER_SECOND = 200;
     /** MTU values kept for links that made no request yet. */
     private static final int MAX_LINK_MTUS = 32;
     public static final int DEFAULT_MTU = 23;
@@ -282,6 +291,10 @@ public final class BluetoothLeCore {
         final Map<String, String> signatures = new LinkedHashMap<>();
         final Map<String, Long> times = new LinkedHashMap<>();
         final Map<String, Integer> counts = new LinkedHashMap<>();
+        /** JS was told that the list of devices is full. */
+        boolean full;
+        long windowStart;
+        int windowCount;
 
         Scan(int scanId, boolean allowDuplicates) {
             this.scanId = scanId;
@@ -328,6 +341,8 @@ public final class BluetoothLeCore {
         @Nullable
         Operation current;
         final Set<String> subscribed = new HashSet<>();
+        long valueWindowStart;
+        int valueWindowCount;
     }
 
     private static final class OpenRequest {
@@ -426,6 +441,11 @@ public final class BluetoothLeCore {
     private int requestCounter;
     private final Map<String, CachedRead> readCache = new LinkedHashMap<>();
     private final Map<String, PreparedWrite> prepared = new LinkedHashMap<>();
+    /**
+     * Centrals whose long write was dropped (a limit, or its time): their "execute" gets an error, not "done".
+     * 64 at most, gone with the central.
+     */
+    private final Set<String> droppedWrites = new java.util.LinkedHashSet<>();
     /** central to {start of its second, writes without response in it} */
     private final Map<String, long[]> writeCommands = new LinkedHashMap<>();
     /** Exceptions that the module caught inside itself. A number for diagnosis: getState() gives it. */
@@ -841,6 +861,7 @@ public final class BluetoothLeCore {
             cancel(write.timer);
         }
         prepared.clear();
+        droppedWrites.clear();
         centralMtu.clear();
         writeCommands.clear();
         centrals.clear();
@@ -1174,6 +1195,23 @@ public final class BluetoothLeCore {
         });
     }
 
+    private void scanIsFull() {
+        if (scan != null && !scan.full) {
+            scan.full = true;
+            emit("scanFull", map("scanId", scan.scanId, "maxDevices", MAX_SCAN_DEVICES));
+        }
+    }
+
+    /** The host has no place for one more device of the scan (its list has the same limit, see scanIsFull). */
+    public void onScanListFull() {
+        run(new Runnable() {
+            @Override
+            public void run() {
+                scanIsFull();
+            }
+        });
+    }
+
     public void onScanResult(final String deviceId, final Advertisement advertisement, final int rssi) {
         run(new Runnable() {
             @Override
@@ -1186,7 +1224,10 @@ public final class BluetoothLeCore {
                 String before = scan.signatures.get(deviceId);
                 if (before == null) {
                     // A sender can use a new address for each packet: the number of devices of a scan has a limit.
+                    // JS is told one time: a device that starts to advertise now gives no event in THIS scan, and
+                    // only a new scan finds it.
                     if (scan.signatures.size() >= MAX_SCAN_DEVICES) {
+                        scanIsFull();
                         return;
                     }
                 } else {
@@ -1205,6 +1246,15 @@ public final class BluetoothLeCore {
                         return;
                     }
                 }
+                // and all devices together: many devices that each keep to their own limit
+                if (now - scan.windowStart >= 1000) {
+                    scan.windowStart = now;
+                    scan.windowCount = 0;
+                }
+                if (scan.windowCount >= MAX_SCAN_EVENTS_PER_SECOND) {
+                    return;
+                }
+                scan.windowCount += 1;
                 Integer sent = scan.counts.get(deviceId);
                 scan.counts.put(deviceId, sent == null ? 1 : Math.min(sent + 1, SCAN_FIRST_EVENTS));
                 scan.signatures.put(deviceId, signature);
@@ -1373,6 +1423,16 @@ public final class BluetoothLeCore {
                 }
                 connection.state = DISCONNECTING;
                 failOperations(connection, null);
+                // The same device can be a central of the GATT server of this module, on the same radio link.
+                // It had no hold while this connection held the link (knowCentral); it gets one now, so that
+                // the link stays for the server after this connection lets go of it.
+                if (centrals.contains(deviceId)) {
+                    try {
+                        host.holdCentral(deviceId);
+                    } catch (Throwable e) {
+                        // the link is going
+                    }
+                }
                 try {
                     host.disconnect(deviceId);
                 } catch (Throwable e) {
@@ -1414,7 +1474,9 @@ public final class BluetoothLeCore {
                 continue;
             }
             connection.current = operation;
-            limit(operation.id, OPERATION_TIMEOUT_MS, new Runnable() {
+            boolean manyPackets = operation.kind == OP_READ
+                    || (operation.kind == OP_WRITE && operation.flag && operation.value.length > connection.mtu - 3);
+            limit(operation.id, manyPackets ? LONG_OPERATION_TIMEOUT_MS : OPERATION_TIMEOUT_MS, new Runnable() {
                 @Override
                 public void run() {
                     endAfterTimeout(deviceId, connection);
@@ -1633,6 +1695,17 @@ public final class BluetoothLeCore {
                 if (connection == null || !connection.subscribed.contains(service + "|" + characteristic)) {
                     return;
                 }
+                // A peer can send notifications as fast as the radio goes. Above the limit they are dropped,
+                // which the protocol allows (a notification has no answer).
+                long now = host.now();
+                if (now - connection.valueWindowStart >= 1000) {
+                    connection.valueWindowStart = now;
+                    connection.valueWindowCount = 0;
+                }
+                if (connection.valueWindowCount >= MAX_VALUES_PER_SECOND) {
+                    return;
+                }
+                connection.valueWindowCount += 1;
                 emit("valueChanged", map(
                         "deviceId", deviceId, "service", service, "characteristic", characteristic,
                         "value", BluetoothLeCodec.toHex(value)));
@@ -1973,11 +2046,11 @@ public final class BluetoothLeCore {
                 addGoing = false;
                 notifyJobs.clear();
                 services.clear();
-                subscriptions.clear();
                 readCache.clear();
                 for (String centralId : new ArrayList<>(prepared.keySet())) {
                     dropPrepared(centralId);
                 }
+                droppedWrites.clear();
                 if (serverOpen) {
                     try {
                         host.clearServices();
@@ -1985,9 +2058,11 @@ public final class BluetoothLeCore {
                         // the server is gone with the radio
                     }
                 }
-                // nothing is offered any more: the server does not stay open (its callback would go on to tell
-                // about every link of the phone)
+                // Nothing is offered any more: the server does not stay open (its callback would go on to tell
+                // about every link of the phone). Each central goes with it: JS gets `subscriptionChanged` (not
+                // subscribed) for what it listened to, then `centralConnection` (not connected).
                 closeServerWhenNothingIsOffered();
+                subscriptions.clear();
                 reply.resolve(map());
             }
         });
@@ -2130,6 +2205,7 @@ public final class BluetoothLeCore {
             }
         }
         dropPrepared(centralId);
+        droppedWrites.remove(centralId);
         centralMtu.remove(centralId);
         writeCommands.remove(centralId);
         for (Iterator<String> it = readCache.keySet().iterator(); it.hasNext(); ) {
@@ -2294,6 +2370,9 @@ public final class BluetoothLeCore {
                     cached = null;
                 }
                 if (offset > 0 && cached != null) {
+                    // the time starts again with each part: a long read on a slow link is one read
+                    readCache.remove(cacheKey);
+                    readCache.put(cacheKey, new CachedRead(cached.value, host.now()));
                     answerRead(centralId, token, cached.value, offset);
                     return;
                 }
@@ -2363,10 +2442,12 @@ public final class BluetoothLeCore {
                     // end (also empty ones) and never "execute" must not make the list grow.
                     boolean refused = bytes.length == 0
                             || offset + bytes.length > BluetoothLeCodec.MAX_VALUE_BYTES
+                            || droppedWrites.contains(centralId)
                             || (write != null && (write.parts.size() >= MAX_PREPARED_PARTS
                             || write.bytes + bytes.length > BluetoothLeCodec.MAX_VALUE_BYTES));
                     if (refused) {
-                        dropPrepared(centralId);
+                        // until the central ends this long write ("execute" or "cancel"), no part of it is taken
+                        refusePrepared(centralId);
                         respond(centralId, token, BluetoothLeCodec.ATT_INVALID_LENGTH, offset, null);
                         return;
                     }
@@ -2378,7 +2459,7 @@ public final class BluetoothLeCore {
                             @Override
                             public void run() {
                                 if (prepared.get(centralId) == made) {
-                                    prepared.remove(centralId);
+                                    refusePrepared(centralId);
                                 }
                             }
                         }, PREPARED_TIMEOUT_MS);
@@ -2414,6 +2495,17 @@ public final class BluetoothLeCore {
         }
     }
 
+    /** The parts of a long write are thrown away before its "execute": the central must not hear "done" for it. */
+    private void refusePrepared(String centralId) {
+        dropPrepared(centralId);
+        if (droppedWrites.size() >= 64) {
+            Iterator<String> oldest = droppedWrites.iterator();
+            oldest.next();
+            oldest.remove();
+        }
+        droppedWrites.add(centralId);
+    }
+
     /** BluetoothGattServerCallback.onExecuteWrite: the end of a long write. execute false = the central gave it up. */
     public void onExecuteWrite(final String centralId, final int token, final boolean execute) {
         run(new Runnable() {
@@ -2422,6 +2514,13 @@ public final class BluetoothLeCore {
                 PreparedWrite write = prepared.get(centralId);
                 List<BluetoothLeCodec.Part> parts = write != null ? write.parts : null;
                 dropPrepared(centralId);
+                boolean dropped = droppedWrites.remove(centralId);
+                if (execute && dropped) {
+                    // its parts were thrown away (a limit, or its time): nothing was written, and the central
+                    // must know
+                    respond(centralId, token, BluetoothLeCodec.ATT_UNLIKELY_ERROR, 0, null);
+                    return;
+                }
                 if (!execute || parts == null || parts.isEmpty()) {
                     respond(centralId, token, BluetoothLeCodec.ATT_SUCCESS, 0, null);
                     return;
@@ -2463,6 +2562,11 @@ public final class BluetoothLeCore {
                     if (responseNeeded) {
                         respond(centralId, token, notifies ? BluetoothLeCodec.ATT_INVALID_LENGTH : 0x03, 0, null);
                     }
+                    return;
+                }
+                if (!responseNeeded) {
+                    // This descriptor is written with a request that has an answer (Bluetooth Core): one at a
+                    // time for a link. A write without response to it has no such limit and is not used.
                     return;
                 }
                 knowCentral(centralId);
@@ -2533,8 +2637,13 @@ public final class BluetoothLeCore {
                 }
                 cancel(request.timer);
                 if (request.isRead && status == BluetoothLeCodec.ATT_SUCCESS) {
+                    // the oldest value goes when the list is full (not all of them: other centrals are in the
+                    // middle of a read)
+                    readCache.remove(request.cacheKey);
                     if (readCache.size() >= MAX_READ_CACHE) {
-                        readCache.clear();
+                        Iterator<String> oldest = readCache.keySet().iterator();
+                        oldest.next();
+                        oldest.remove();
                     }
                     readCache.put(request.cacheKey, new CachedRead(value, host.now()));
                     answerRead(request.centralId, request.token, value, request.offset);

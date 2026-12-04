@@ -62,6 +62,8 @@ protocol BluetoothLeCentralEvents: AnyObject {
   func centralRssi(deviceId: String, rssi: Int, error: Error?)
   func centralReadyToWrite(deviceId: String)
   func centralServicesChanged(deviceId: String)
+  /// There is no place for one more device of the scan.
+  func centralScanListFull()
 }
 
 /// A method that returns Bool gives false when the device, service or characteristic is not known.
@@ -204,7 +206,7 @@ final class BluetoothLeCoreCentral: NSObject, BluetoothLeCentralDriver, CBCentra
 
   private let manager: CBCentralManager
   // The devices of the scan results and of the connections: Core Bluetooth needs the object to connect.
-  private var peripherals = [String: CBPeripheral]()
+  private var peripherals = BluetoothLeDeviceList<CBPeripheral>(max: BluetoothLeLimits.maxScanDevices + BluetoothLeLimits.maxConnections)
 
   init(queue: DispatchQueue) {
     // no alert of the OS when Bluetooth is off: JS gets POWERED_OFF and decides what to show
@@ -219,6 +221,10 @@ final class BluetoothLeCoreCentral: NSObject, BluetoothLeCentralDriver, CBCentra
 
   func startScan(serviceUuids: [String], allowDuplicates: Bool) {
     guard poweredOn else { return }
+    // Devices of a scan before this one are of no use (the address of a phone changes), and a scan with very
+    // many addresses must not leave the list full for this one. The devices of the connections stay.
+    for peripheral in peripherals.all where peripheral.state == .disconnected { peripheral.delegate = nil }
+    peripherals.keep { _, peripheral in peripheral.state != .disconnected }
     manager.scanForPeripherals(
       withServices: serviceUuids.map { CBUUID(string: $0) },
       options: [CBCentralManagerScanOptionAllowDuplicatesKey: allowDuplicates])
@@ -230,13 +236,8 @@ final class BluetoothLeCoreCentral: NSObject, BluetoothLeCentralDriver, CBCentra
   }
 
   func connect(deviceId: String) -> Bool {
-    var found = peripherals[deviceId]
-    if found == nil, let uuid = UUID(uuidString: deviceId) {
-      // a device of an earlier scan that the OS still knows
-      found = manager.retrievePeripherals(withIdentifiers: [uuid]).first
-    }
-    guard let peripheral = found, poweredOn else { return false }
-    peripherals[deviceId] = peripheral
+    // only a device that a scan of this module found: JS cannot make a connection to an identifier of its choice
+    guard let peripheral = peripherals[deviceId], poweredOn else { return false }
     peripheral.delegate = self
     manager.connect(peripheral, options: nil)
     return true
@@ -309,7 +310,7 @@ final class BluetoothLeCoreCentral: NSObject, BluetoothLeCentralDriver, CBCentra
   }
 
   func reset() {
-    for peripheral in peripherals.values { peripheral.delegate = nil }
+    for peripheral in peripherals.all { peripheral.delegate = nil }
     peripherals.removeAll()
   }
 
@@ -318,11 +319,11 @@ final class BluetoothLeCoreCentral: NSObject, BluetoothLeCentralDriver, CBCentra
     manager.delegate = nil
     if poweredOn {
       if manager.isScanning { manager.stopScan() }
-      for peripheral in peripherals.values where peripheral.state != .disconnected {
+      for peripheral in peripherals.all where peripheral.state != .disconnected {
         manager.cancelPeripheralConnection(peripheral)
       }
     }
-    for peripheral in peripherals.values { peripheral.delegate = nil }
+    for peripheral in peripherals.all { peripheral.delegate = nil }
     peripherals.removeAll()
   }
 
@@ -334,11 +335,12 @@ final class BluetoothLeCoreCentral: NSObject, BluetoothLeCentralDriver, CBCentra
 
   func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
     let deviceId = peripheral.identifier.uuidString
-    // a sender can use a new address for each packet: the list has a limit (the scan, and the connections)
-    if peripherals[deviceId] == nil && peripherals.count >= BluetoothLeLimits.maxScanDevices + BluetoothLeLimits.maxConnections {
+    // a sender can use a new address for each packet: the list has a limit (the rules count the same way and
+    // tell JS when the scan is full)
+    guard peripherals.put(deviceId, peripheral) else {
+      events?.centralScanListFull()
       return
     }
-    peripherals[deviceId] = peripheral
     events?.centralDiscovered(deviceId: deviceId, advertisement: BluetoothLeNames.advertisement(advertisementData), rssi: RSSI.intValue)
   }
 
@@ -420,9 +422,8 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
   /// The centrals that made a request or that listen: Core Bluetooth needs the object for a notification to
   /// one central. Core Bluetooth does not tell when a central leaves, so the list has a limit: when it is
   /// full, the centrals that do not listen go out of it.
-  private var centrals = [String: CBCentral]()
+  private var centrals = BluetoothLeDeviceList<CBCentral>(max: BluetoothLeLimits.maxCentrals)
   private var listening = [String: Int]()
-  private static let maxCentrals = 32
   /// removeAllServices() / stopAdvertising() came while Bluetooth was off: Core Bluetooth takes no call then.
   /// The work is done when Bluetooth is on again, before anything else.
   private var servicesAreStale = false
@@ -559,10 +560,11 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
 
   private func remember(_ central: CBCentral) -> String {
     let centralId = central.identifier.uuidString
-    if centrals[centralId] == nil && centrals.count >= BluetoothLeCorePeripheral.maxCentrals {
-      centrals = centrals.filter { (listening[$0.key] ?? 0) > 0 }
+    if !centrals.put(centralId, central) {
+      // full: the centrals that do not listen go out (Core Bluetooth does not tell when a central leaves)
+      centrals.keep { id, _ in (listening[id] ?? 0) > 0 }
+      _ = centrals.put(centralId, central)
     }
-    centrals[centralId] = central
     return centralId
   }
 

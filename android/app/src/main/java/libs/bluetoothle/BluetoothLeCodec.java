@@ -47,6 +47,18 @@ public final class BluetoothLeCodec {
         return hasLowEnergy && hasAdapter ? null : "noHardware";
     }
 
+    /**
+     * Is a refusal of the permission "for good" (Android does not ask again)? Android has no API for it.
+     *
+     * answered: Android gave an answer for the permissions (false: it cancelled the request, the user was not
+     * asked). rationaleBefore / rationaleAfter: Android wanted the app to explain the permission (it does after
+     * the first "no"). shown: a question took the screen. For good = the second "no" (an explanation was wanted
+     * before, and is not any more), or a "no" with no question on the screen.
+     */
+    public static boolean permissionBlocked(boolean granted, boolean answered, boolean rationaleBefore, boolean rationaleAfter, boolean shown) {
+        return !granted && answered && !rationaleAfter && (rationaleBefore || !shown);
+    }
+
     public static boolean isResponseStatus(int status) {
         return status == 0x00 || status == 0x02 || status == 0x03 || status == 0x06 || status == 0x07
                 || status == 0x0D || status == 0x0E;

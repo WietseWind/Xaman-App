@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
+/* eslint-disable max-len */
+// (max-len: the patterns that read the native sources are long, and a pattern cannot be cut)
 import { DeviceEventEmitter, NativeModules } from 'react-native';
 
 import BluetoothLe, { BluetoothLeError, BluetoothLeErrors, BLUETOOTH_LE_MAX_VALUE_BYTES } from '../bluetoothLe';
@@ -352,6 +354,82 @@ describe('BluetoothLe', () => {
             remove();
         });
 
+        it.each([
+            ['no support', rejection('NOT_SUPPORTED', { platform: 'android', reason: 'osVersion' })],
+            ['the permission not asked', rejection('PERMISSION_REQUIRED', { platform: 'ios' })],
+            ['the permission refused', rejection('PERMISSION_DENIED', { platform: 'ios' })],
+        ])('a start that the gate refuses (%s) leaves no listener', async (_what, refusal) => {
+            const starts: [string, string][] = [
+                ['startScan', 'startScan'],
+                ['connect', 'connect'],
+                ['subscribe', 'setNotify'],
+                ['addService', 'addService'],
+                ['startAdvertising', 'startAdvertising'],
+            ];
+            for (const [name, nativeName] of starts) {
+                (native as any)[nativeName].mockRejectedValueOnce(refusal);
+                // eslint-disable-next-line no-await-in-loop
+                await expect(OTHER_CALLS[name]()).rejects.toBeInstanceOf(BluetoothLeError);
+                expect(`${name}: ${nativeListeners()}`).toBe(`${name}: 0`);
+            }
+        });
+
+        it('a refused start does not take the listener of work that is going', async () => {
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            native.addService.mockRejectedValueOnce(rejection('PERMISSION_DENIED', { platform: 'ios' }));
+            await expectCode(OTHER_CALLS.addService(), BluetoothLeErrors.PERMISSION_DENIED);
+            expect(nativeListeners()).toBe(1);
+
+            // and not the listener that a start under way needs
+            await BluetoothLe.stopAll();
+            let release: (value: any) => void = () => undefined;
+            native.startScan.mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        release = resolve;
+                    }),
+            );
+            const scan = BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            native.connect.mockRejectedValueOnce(rejection('PERMISSION_REQUIRED', { platform: 'ios' }));
+            await expectCode(BluetoothLe.connect(DEVICE), BluetoothLeErrors.PERMISSION_REQUIRED);
+            expect(nativeListeners()).toBe(1);
+            release({ scanId: 2 });
+            await scan;
+            expect(nativeListeners()).toBe(1);
+        });
+
+        it('a start that fails for another reason keeps the listener (something can be going)', async () => {
+            native.startScan.mockRejectedValueOnce(rejection('BUSY', { platform: 'android' }));
+            await expectCode(BluetoothLe.startScan({ serviceUuids: [SERVICE] }), BluetoothLeErrors.BUSY);
+            expect(nativeListeners()).toBe(1);
+            native.connect.mockRejectedValueOnce(rejection('TIMEOUT', { platform: 'android' }));
+            await expectCode(BluetoothLe.connect(DEVICE), BluetoothLeErrors.TIMEOUT);
+            expect(nativeListeners()).toBe(1);
+        });
+
+        it('two stopAll() at the same time', async () => {
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            await Promise.all([BluetoothLe.stopAll(), BluetoothLe.stopAll()]);
+            expect(nativeListeners()).toBe(0);
+            expect(native.stopAll).toHaveBeenCalledTimes(2);
+            // and with a start between them: the listener stays
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            const first = BluetoothLe.stopAll();
+            const second = BluetoothLe.stopAll();
+            const scan = BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            await Promise.all([first, second, scan]);
+            expect(nativeListeners()).toBe(1);
+        });
+
+        it('gives the scanFull event', async () => {
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            const full: any[] = [];
+            const remove = BluetoothLe.addListener('scanFull', (event) => full.push(event));
+            nativeEvent({ type: 'scanFull', scanId: 1, maxDevices: 256 });
+            expect(full).toEqual([{ scanId: 1, maxDevices: 256 }]);
+            remove();
+        });
+
         it('a stopAll() with no start after it takes the listener away', async () => {
             await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
             await BluetoothLe.stopAll();
@@ -383,7 +461,11 @@ describe('BluetoothLe', () => {
         it.each([
             ['a character that turns the text around', 'Wallet\u202Egnp.exe', 'Walletgnp.exe'],
             ['direction marks and isolates', '\u200Fabc\u2066def\u2069', 'abcdef'],
-            ['characters without width', 'Xa\u200Bm\u200Dan\uFEFF', 'Xaman'],
+            ['characters without width', 'Xa\u200Bm\u2060an\uFEFF', 'Xaman'],
+            ['blank fillers', 'Xa\u3164m\u2800a\u115Fn\u1160\uFFA0', 'Xaman'],
+            ['old format characters and a joiner of marks', 'Xa\u206Am\u206Fa\u034Fn', 'Xaman'],
+            ['a joiner at an end joins nothing', '\u200DXaman\u200C', 'Xaman'],
+            ['tag characters that are not a flag', 'Xa\u{E0061}man\u{E007F}', 'Xaman'],
             ['control characters and line breaks', 'one\u0007\ntwo\u2028three\u0085', 'onetwothree'],
             ['a soft hyphen and a tag character', 'Xa\u00ADman\u{E0041}', 'Xaman'],
             ['space at the ends', '  Xaman  ', 'Xaman'],
@@ -399,9 +481,55 @@ describe('BluetoothLe', () => {
         });
 
         it('a normal name stays as it is, also with letters of other scripts', () => {
-            for (const name of ['Xaman 4F2A', 'Żółć-9', '財布 12', 'محفظة']) {
+            const names = [
+                'Xaman 4F2A',
+                'Żółć-9',
+                '財布 12',
+                'محفظة',
+                // Persian: the letters need U+200C between them
+                '\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645',
+                // an emoji made of three with U+200D, and one with a variation selector
+                '\u{1F468}\u200D\u{1F469}\u200D\u{1F467} A',
+                '\u2764\uFE0F Xaman',
+                // the flag of Scotland: a black flag, tag letters, the end tag
+                '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} 1',
+            ];
+            for (const name of names) {
                 expect(scanResultOf({ localName: name }).localName).toBe(name);
             }
+        });
+
+        it('half of a character pair is gone (a name field), and bytes that are not text are no name (service data)', () => {
+            expect(scanResultOf({ localName: 'Xa\uD83Dman\uDE00' })).toMatchObject({
+                localName: 'Xaman',
+                name: 'Xaman',
+            });
+            // ED A0 BD: half of a pair as bytes, which is not UTF-8
+            const fromData = scanResultOf({ serviceUuids: [SERVICE], serviceData: { [SERVICE]: '5861EDA0BD6D' } });
+            expect(fromData).toMatchObject({ localName: null, name: null });
+        });
+
+        it('a flag that is not complete keeps only its flag sign', () => {
+            // tag letters with no end tag
+            expect(scanResultOf({ localName: 'A\u{1F3F4}\u{E0067}\u{E0062}B' }).localName).toBe('A\u{1F3F4}B');
+        });
+
+        it('a name is cut at whole characters', () => {
+            // 70 emoji: each one is two units of the string; a cut in the middle of one would leave a half
+            const name = scanResultOf({ localName: '\u{1F600}'.repeat(70) }).localName;
+            expect(Array.from(name)).toHaveLength(64);
+            expect(name).toBe('\u{1F600}'.repeat(64));
+        });
+
+        it('a name of only characters that show nothing is no name', () => {
+            for (const name of ['\u200D\u200C', ' \u00A0\u3000 ', '\uFE0F', '\u{E0061}\u{E007F}']) {
+                expect(scanResultOf({ localName: name })).toMatchObject({ localName: null, name: null });
+            }
+        });
+
+        it('startAdvertising() takes a name with a joiner inside or a flag', async () => {
+            await BluetoothLe.startAdvertising({ serviceUuid: SERVICE, localName: '\u2764\uFE0F ab' });
+            expect(native.startAdvertising).toHaveBeenCalledTimes(1);
         });
 
         it('startAdvertising() refuses a name that a screen would not show as it is', async () => {
@@ -488,6 +616,17 @@ describe('BluetoothLe', () => {
             handled.forEach((name) => expect(type).toMatch(new RegExp(`^ {4}${name}: `, 'm')));
         });
 
+        // the function that a place in a source is in: from the line of its head to the place
+        const functionAround = (source: string, index: number): string => {
+            const heads =
+                /\n {2,4}(?:(?:private|public|@objc) )?(?:static )?(?:func |void |boolean |int |Map<)[^\n]*\{\n/g;
+            let from = 0;
+            for (let m = heads.exec(source); m && m.index < index; m = heads.exec(source)) {
+                from = m.index;
+            }
+            return source.slice(from, index);
+        };
+
         it.each(handled)('%s: every key that the wrapper reads is a key that each native side sends', (name) => {
             const keys = keysRead(name).filter((key) => key !== 'type');
             [
@@ -498,15 +637,262 @@ describe('BluetoothLe', () => {
                 if (calls.length === 0) {
                     return;
                 }
-                // a call that passes a map made before it: the keys are near, in the same file
-                const text = calls.some((call) => !/"[A-Za-z]+"\s*[,:]\s/.test(call.slice(call.indexOf(','))))
-                    ? source
-                    : calls.join('\n');
-                keys.forEach((key) => {
-                    expect(`${platform} ${name}: ${text.includes(`"${key}"`) ? key : `no "${key}"`}`).toBe(
-                        `${platform} ${name}: ${key}`,
-                    );
+                // the keys of each call: in the call, or (a map that is made before the call) in the function
+                // that the call is in
+                calls.forEach((call) => {
+                    const inline = /"[A-Za-z]+"\s*[,:]\s/.test(call.slice(call.indexOf(',')));
+                    const text = inline ? call : functionAround(source, source.indexOf(call)) + call;
+                    expect(text.length).toBeLessThan(6000);
+                    keys.forEach((key) => {
+                        expect(`${platform} ${name}: ${text.includes(`"${key}"`) ? key : `no "${key}"`}`).toBe(
+                            `${platform} ${name}: ${key}`,
+                        );
+                    });
                 });
+            });
+        });
+
+        const javaModule = read('android/app/src/main/java/libs/bluetoothle/BluetoothLeModule.java');
+        const objc = read('ios/Xaman/Libs/Common/BluetoothLE/BluetoothLeModule.m');
+        const swiftCodec = read('ios/Xaman/Libs/Common/BluetoothLE/BluetoothLeCodec.swift');
+        const javaFailure = read('android/app/src/main/java/libs/bluetoothle/BluetoothLeFailure.java');
+
+        it('the module name and the event channel are the same in the three sources', () => {
+            expect(wrapper).toMatch(/NativeModules\.BluetoothLeModule\b/);
+            expect(wrapper).toMatch(/const NATIVE_EVENT = 'BluetoothLeEvent';/);
+            expect(javaModule).toMatch(/String NAME = "BluetoothLeModule";/);
+            expect(javaModule).toMatch(/String EVENT = "BluetoothLeEvent";/);
+            expect(objc).toMatch(/RCT_EXPORT_MODULE\(BluetoothLeModule\)/);
+            expect(objc).toMatch(/kBluetoothLeEvent = @"BluetoothLeEvent"/);
+        });
+
+        it('every native method that the wrapper calls is there on both platforms, and no other', () => {
+            const called = Array.from(
+                new Set(Array.from(wrapper.matchAll(/\bmodule\.([A-Za-z]+)\(/g)).map((m) => m[1])),
+            ).sort();
+            const inJava = Array.from(javaModule.matchAll(/@ReactMethod\s+public void ([A-Za-z]+)\(/g))
+                .map((m) => m[1])
+                .filter((name) => name !== 'addListener' && name !== 'removeListeners')
+                .sort();
+            const inObjc = Array.from(objc.matchAll(/RCT_EXPORT_METHOD\(([A-Za-z]+):/g))
+                .map((m) => m[1])
+                .sort();
+            expect(called.length).toBeGreaterThanOrEqual(20);
+            expect(inJava).toEqual(called);
+            expect(inObjc).toEqual(called);
+        });
+
+        it('every key of an answer that the wrapper reads is a key that both native sides give', () => {
+            // `(await module.x()).key` and `result.key` / `state.key` in the wrapper
+            const lib = wrapper.slice(wrapper.indexOf('const BluetoothLe = {'));
+            const keys = Array.from(
+                new Set([
+                    ...Array.from(lib.matchAll(/\(await module\.[A-Za-z]+\([^)]*\)\)\.([A-Za-z]+)/g)).map((m) => m[1]),
+                    ...Array.from(lib.matchAll(/\b(?:result|state)\.([A-Za-z]+)\b/g)).map((m) => m[1]),
+                ]),
+            ).sort();
+            expect(keys).toEqual(
+                expect.arrayContaining(['scanId', 'stopped', 'disconnected', 'mtu', 'rssi', 'value', 'sent']),
+            );
+            expect(keys).toEqual(
+                expect.arrayContaining(['supported', 'unsupportedReason', 'permission', 'internalErrors']),
+            );
+            keys.forEach((key) => {
+                expect(`Java: ${java.includes(`"${key}"`) ? key : `no "${key}"`}`).toBe(`Java: ${key}`);
+                expect(`Swift: ${swift.includes(`"${key}"`) ? key : `no "${key}"`}`).toBe(`Swift: ${key}`);
+            });
+        });
+
+        it('every option that a native side reads is an option that the wrapper sends', () => {
+            const sent = wrapper.slice(wrapper.indexOf('const BluetoothLe = {'));
+            const checks = wrapper.slice(0, wrapper.indexOf('const BluetoothLe = {'));
+            const javaReads = Array.from(
+                javaModule.matchAll(
+                    /\b(?:strings|flag|number|text|\w+\.(?:hasKey|getString|getArray|getMap|getBoolean|getInt|getDouble))\((?:\w+, )?"([A-Za-z]+)"/g,
+                ),
+            ).map((m) => m[1]);
+            const swiftReads = Array.from(swift.matchAll(/\b(?:options|service|item)\["([A-Za-z]+)"\]/g)).map(
+                (m) => m[1],
+            );
+            const reads = Array.from(new Set([...javaReads, ...swiftReads])).sort();
+            expect(reads).toEqual(
+                expect.arrayContaining([
+                    'serviceUuids',
+                    'allowDuplicates',
+                    'timeoutMs',
+                    'serviceUuid',
+                    'localName',
+                    'localNameHex',
+                ]),
+            );
+            reads.forEach((key) => {
+                const there = new RegExp(`\\b${key}\\b`).test(sent) || new RegExp(`\\b${key}\\b`).test(checks);
+                expect(`${key}: ${there ? 'sent' : 'not sent by the wrapper'}`).toBe(`${key}: sent`);
+            });
+        });
+
+        it('every fact of a failure that the wrapper reads is a fact that a native side gives', () => {
+            const mapping = wrapper.slice(wrapper.indexOf('const describeFacts ='), wrapper.indexOf('const toError ='));
+            const facts = Array.from(
+                new Set(Array.from(mapping.matchAll(/\bfacts\.([A-Za-z]+)\b/g)).map((m) => m[1])),
+            ).sort();
+            expect(facts).toEqual([
+                'advertiseFailure',
+                'code',
+                'domain',
+                'exception',
+                'gattStatus',
+                'scanFailure',
+                'stage',
+            ]);
+            const nativeSources = java + javaFailure + swift + swiftCodec;
+            facts.forEach((fact) => {
+                expect(`${fact}: ${nativeSources.includes(`"${fact}"`) ? 'given' : 'not given'}`).toBe(`${fact}: given`);
+            });
+            // the reason of "not supported" and of a stop, which the docs and the type promise
+            expect(java).toMatch(/\.with\("reason", /);
+            expect(swift).toMatch(/facts: \["reason": /);
+        });
+
+        it('every reason in the types is a reason that a native side sends, and the other way round', () => {
+            const typeOf = (name: string): string[] => {
+                const m = new RegExp(`${name}[^;]*;`).exec(wrapper);
+                return m ? Array.from(m[0].matchAll(/'([A-Za-z]+)'/g)).map((x) => x[1]) : [];
+            };
+            const stop = typeOf('export type BluetoothLeStopReason =');
+            expect(stop.sort()).toEqual([
+                'background',
+                'poweredOff',
+                'reload',
+                'stopAll',
+                'unauthorized',
+                'unsupported',
+            ]);
+            const events = wrapper.slice(
+                wrapper.indexOf('export interface BluetoothLeEvents {'),
+                wrapper.indexOf('export type BluetoothLeEventName'),
+            );
+            const inEvents = Array.from(
+                new Set(
+                    Array.from(events.matchAll(/reason: ([^;]*);/g)).flatMap((m) =>
+                        Array.from(m[1].matchAll(/'([A-Za-z]+)'/g)).map((x) => x[1]),
+                    ),
+                ),
+            ).sort();
+            expect(inEvents).toEqual(['failed', 'local', 'remote', 'stopped', 'timeout']);
+            const bothCores = java + swift;
+            [...stop, ...inEvents].forEach((reason) => {
+                expect(`${reason}: ${bothCores.includes(`"${reason}"`) ? 'sent' : 'not sent'}`).toBe(`${reason}: sent`);
+            });
+            // the reasons of an end on each platform, as the docs say ("unauthorized" and "unsupported": iOS only)
+            const stops = (source: string): string[] =>
+                Array.from(new Set(Array.from(source.matchAll(/\bstop\("([A-Za-z]+)"/g)).map((m) => m[1]))).sort();
+            expect(stops(java)).toEqual(['background', 'poweredOff', 'reload', 'stopAll']);
+            expect(stops(swift)).toEqual([
+                'background',
+                'poweredOff',
+                'reload',
+                'stopAll',
+                'unauthorized',
+                'unsupported',
+            ]);
+            // a scan that the OS could not do: Android only
+            expect(swift.includes('endScan("failed"')).toBe(false);
+        });
+
+        describe('the code next to the OS, which no unit test runs', () => {
+            // BluetoothLeModule.java and BluetoothLeDriver.swift are calls into the OS: these checks read them and
+            // fail when a rule of the module is taken out of them.
+            const driver = read('ios/Xaman/Libs/Common/BluetoothLE/BluetoothLeDriver.swift');
+            const overrides = (source: string, from: string, to: string): string[] => {
+                const body = source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+                return body.split(/\n {8}@Override\n/).slice(1);
+            };
+
+            it('Android: every callback of a connection looks if the connection object is the one in use', () => {
+                const callbacks = overrides(
+                    javaModule,
+                    'private final class GattCallback',
+                    '    /* BluetoothLeCore.Host: peripheral role',
+                );
+                expect(callbacks.length).toBeGreaterThanOrEqual(10);
+                callbacks.forEach((callback) => {
+                    const name = /public void (\w+)\(/.exec(callback)?.[1];
+                    expect(`${name}: ${/\bmine\(gatt\)/.test(callback)}`).toBe(`${name}: true`);
+                });
+            });
+
+            it('Android: every callback of the GATT server looks if the server is the one in use', () => {
+                const callbacks = overrides(javaModule, 'private final class ServerCallback', '    /* Methods for JS');
+                expect(callbacks.length).toBe(9);
+                callbacks.forEach((callback) => {
+                    const name = /public void (\w+)\(/.exec(callback)?.[1];
+                    expect(`${name}: ${/if \(!mine\(\)\) \{\s+return;/.test(callback)}`).toBe(`${name}: true`);
+                });
+                expect(javaModule).toMatch(/server = null;\s+\/\/[^\n]*\n\s+serverCallback = null;/);
+            });
+
+            it('Android: a new link is not passed on as a central, and only a request remembers a device', () => {
+                const callbacks = overrides(javaModule, 'private final class ServerCallback', '    /* Methods for JS');
+                const connection = callbacks.find((callback) => /onConnectionStateChange/.test(callback)) || '';
+                expect(connection).not.toMatch(/remember\(/);
+                expect(connection).not.toMatch(/onCentralConnection\([^)]*true\)/);
+                expect(callbacks.find((callback) => /onMtuChanged/.test(callback))).not.toMatch(/remember\(/);
+            });
+
+            it('Android: the permission question does not use the one listener of the activity', () => {
+                const code = javaModule.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+                expect(code).not.toMatch(/PermissionListener|PermissionAwareActivity/);
+                expect(javaModule).toMatch(/getActivityResultRegistry\(\)\s*\.register\(/);
+                expect(javaModule).toMatch(/BluetoothLeCodec\.permissionBlocked\(/);
+                // an answer in every case: the activity that goes away ends the question
+                expect(javaModule).toMatch(/onActivityDestroyed[\s\S]{0,300}finish\(false\)/);
+            });
+
+            it('both: a connection only to a device of a scan of the module', () => {
+                expect(javaModule).not.toMatch(/getRemoteDevice|getBondedDevices|getConnectedDevices/);
+                expect(driver).not.toMatch(/retrievePeripherals|retrieveConnectedPeripherals/);
+            });
+
+            it('both: the list of device objects has a limit, and each scan starts with the devices in use only', () => {
+                expect(javaModule).toMatch(/BluetoothLeDeviceList<BluetoothDevice> scanned/);
+                const javaStart = javaModule.slice(
+                    javaModule.indexOf('public void startScan(List<String>'),
+                    javaModule.indexOf('private void report('),
+                );
+                expect(javaStart).toMatch(/scanned\.keepOnly\(gatts\.keySet\(\)\)/);
+                expect(javaModule).toMatch(
+                    /if \(!scanned\.put\(address, device\)\) \{\s+core\.onScanListFull\(\);\s+return;/,
+                );
+
+                expect(driver).toMatch(/peripherals = BluetoothLeDeviceList<CBPeripheral>\(/);
+                const real = driver.slice(driver.indexOf('final class BluetoothLeCoreCentral'));
+                const swiftStart = real.slice(
+                    real.indexOf('func startScan(serviceUuids'),
+                    real.indexOf('func stopScan()'),
+                );
+                expect(swiftStart).toMatch(/peripherals\.keep \{[^}]*\.disconnected/);
+                expect(driver).toMatch(
+                    /guard peripherals\.put\(deviceId, peripheral\) else \{\s+events\?\.centralScanListFull\(\)\s+return/,
+                );
+            });
+
+            it('iOS: the list of centrals has a limit, and what ended with Bluetooth off is taken out at "on"', () => {
+                expect(driver).toMatch(
+                    /centrals = BluetoothLeDeviceList<CBCentral>\(max: BluetoothLeLimits\.maxCentrals\)/,
+                );
+                expect(driver).toMatch(/if !centrals\.put\(centralId, central\) \{[\s\S]{0,200}centrals\.keep \{/);
+                const state = driver.slice(
+                    driver.indexOf('func peripheralManagerDidUpdateState'),
+                    driver.indexOf('func peripheralManager(_ peripheral: CBPeripheralManager, didAdd'),
+                );
+                expect(state).toMatch(/if servicesAreStale \{ peripheral\.removeAllServices\(\) \}/);
+                expect(state).toMatch(
+                    /if advertisementIsStale, peripheral\.isAdvertising \{ peripheral\.stopAdvertising\(\) \}/,
+                );
+                expect(state.indexOf('removeAllServices')).toBeLessThan(
+                    state.indexOf('events?.peripheralStateChanged'),
+                );
             });
         });
 

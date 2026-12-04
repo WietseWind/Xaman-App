@@ -39,6 +39,9 @@ import android.os.ParcelUuid;
 import android.os.SystemClock;
 import android.util.SparseArray;
 
+import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
@@ -59,8 +62,6 @@ import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.common.LifecycleState;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
-import com.facebook.react.modules.core.PermissionAwareActivity;
-import com.facebook.react.modules.core.PermissionListener;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -90,7 +91,6 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     static final String NAME = "BluetoothLeModule";
 
     private static final String EVENT = "BluetoothLeEvent";
-    private static final int PERMISSION_REQUEST = 58701;
     // the "client characteristic configuration" descriptor: a central writes it to get notifications
     private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final String[] PERMISSIONS = {
@@ -117,13 +117,12 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     @Nullable
     private BroadcastReceiver adapterReceiver;
 
-    // a permission question that did not come on the screen ends after this time
-    private static final int NO_QUESTION_MS = 1500;
-    // the answer of the listener comes before the activity is in front again; without it, the wait after that
-    private static final int AFTER_QUESTION_MS = 500;
+    // permission questions of this object (UI thread): each one has its own key in the result registry
+    private int questionCounter;
 
-    // central role. The devices of the scan (BluetoothLeCore.MAX_SCAN_DEVICES at most) and of the connections.
-    private final Map<String, BluetoothDevice> scanned = new ConcurrentHashMap<>();
+    // central role. The devices of the scan and of the connections, with a limit (see BluetoothLeDeviceList).
+    private final BluetoothLeDeviceList<BluetoothDevice> scanned =
+            new BluetoothLeDeviceList<>(BluetoothLeCore.MAX_SCAN_DEVICES + BluetoothLeCore.MAX_CONNECTIONS);
     private final Map<String, BluetoothGatt> gatts = new ConcurrentHashMap<>();
     @Nullable
     private volatile ScanCallback scanCallback;
@@ -131,6 +130,9 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     // peripheral role
     @Nullable
     private volatile BluetoothGattServer server;
+    // the callback object of the server that is open: a callback of a server before it is not used
+    @Nullable
+    private volatile ServerCallback serverCallback;
     private final Map<String, BluetoothDevice> centrals = new ConcurrentHashMap<>();
     // the hold of this app on the link of each central (see holdCentral)
     private final Map<String, BluetoothGatt> holds = new ConcurrentHashMap<>();
@@ -303,34 +305,34 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     @Override
     public void requestPermission(final BluetoothLeCore.PermissionAnswer answer) {
         final Activity activity = getCurrentActivity();
-        if (!(activity instanceof PermissionAwareActivity)) {
+        if (!(activity instanceof ComponentActivity)) {
             throw new IllegalStateException("no activity");
         }
-        UiThreadUtil.runOnUiThread(() -> new PermissionQuestion(activity, answer).ask());
+        UiThreadUtil.runOnUiThread(() -> new PermissionQuestion((ComponentActivity) activity, answer).ask());
     }
 
     /**
      * One permission question, with an answer for the core in every case. All of it on the UI thread.
      *
-     * The answer of Android comes through ONE listener that the activity keeps (react-native-navigation), and
-     * that is not enough:
-     * - another permission request of the app while this question is open takes the place of the listener: the
-     *   answer for this question then reaches nobody. So the activity is watched: when it is in front again
-     *   after the question, the permission of that moment is the answer.
-     * - a request while another question is open is cancelled by Android at once (an empty answer), or the
-     *   question never comes on the screen. The user was not asked then: that is not "refused for good".
+     * The question goes through the result registry of the activity (androidx.activity), NOT through
+     * PermissionAwareActivity: the activity of react-native-navigation keeps ONE permission listener for the
+     * whole app. Two requests at the same time then take each other's listener: seen on a Pixel 5, a camera
+     * question of React Native that was open with the Bluetooth question never got its answer. The registry
+     * gives each request its own answer: this question cannot take the answer of another module, and another
+     * module cannot take the answer of this one. Android answers every request, also one that it cancelled
+     * (an empty answer: another question was open, the user did not see this one).
      */
-    private final class PermissionQuestion implements PermissionListener, Application.ActivityLifecycleCallbacks {
-        private final Activity activity;
+    private final class PermissionQuestion implements Application.ActivityLifecycleCallbacks {
+        private final ComponentActivity activity;
         private final BluetoothLeCore.PermissionAnswer answer;
-        private final Handler ui = new Handler(android.os.Looper.getMainLooper());
+        @Nullable
+        private ActivityResultLauncher<String[]> launcher;
         private boolean before;
-        private long started;
-        // the question took the screen (the activity was paused)
+        // a question took the screen (the activity was paused between the request and its answer)
         private boolean shown;
         private boolean done;
 
-        PermissionQuestion(Activity activity, BluetoothLeCore.PermissionAnswer answer) {
+        PermissionQuestion(ComponentActivity activity, BluetoothLeCore.PermissionAnswer answer) {
             this.activity = activity;
             this.answer = answer;
         }
@@ -338,49 +340,34 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         void ask() {
             try {
                 before = rationale(activity);
-                started = SystemClock.elapsedRealtime();
                 activity.getApplication().registerActivityLifecycleCallbacks(this);
-                // no question on the screen and no answer through the listener: the permission of then is the answer
-                ui.postDelayed(() -> {
-                    if (!shown) {
-                        finish(false);
-                    }
-                }, NO_QUESTION_MS);
-                ((PermissionAwareActivity) activity).requestPermissions(PERMISSIONS, PERMISSION_REQUEST, this);
+                questionCounter += 1;
+                launcher = activity.getActivityResultRegistry().register(
+                        "xaman-bluetooth-le-" + System.identityHashCode(BluetoothLeModule.this) + "-" + questionCounter,
+                        new ActivityResultContracts.RequestMultiplePermissions(),
+                        result -> finish(result != null && !result.isEmpty()));
+                launcher.launch(PERMISSIONS);
             } catch (Throwable e) {
                 finish(false);
             }
         }
 
-        @Override
-        public boolean onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-            if (requestCode != PERMISSION_REQUEST) {
-                return false;
-            }
-            // an empty answer: Android cancelled the request, the user did not see a question
-            finish(grantResults != null && grantResults.length > 0);
-            return true;
-        }
-
-        /** answered: Android gave an answer for the permissions through the listener. */
+        /** answered: Android gave an answer for the permissions (not: it cancelled the request). */
         private void finish(boolean answered) {
             if (done) {
                 return;
             }
             done = true;
-            ui.removeCallbacksAndMessages(null);
             try {
                 activity.getApplication().unregisterActivityLifecycleCallbacks(this);
+                if (launcher != null) {
+                    launcher.unregister();
+                }
             } catch (Throwable e) {
-                // the application object is going away
+                // the activity is going away
             }
             boolean granted = granted();
-            // "Refused for good" (Android has no API for it): the user said no before and Android does not want
-            // an explanation any more, or Android answered "no" at once without a question. Never for a
-            // request that was cancelled.
-            boolean blocked = !granted && !rationale(activity)
-                    && (before || (answered && SystemClock.elapsedRealtime() - started < 400));
-            answer.answer(granted, blocked, answered || shown);
+            answer.answer(granted, BluetoothLeCodec.permissionBlocked(granted, answered, before, rationale(activity), shown), answered);
         }
 
         @Override
@@ -391,19 +378,15 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         }
 
         @Override
-        public void onActivityResumed(@NonNull Activity resumed) {
-            // The question is gone. The answer of the listener comes before this; when the listener was lost it
-            // does not come at all, and this is the end of the question.
-            if (resumed == activity && shown) {
-                ui.postDelayed(() -> finish(false), AFTER_QUESTION_MS);
+        public void onActivityDestroyed(@NonNull Activity destroyed) {
+            // the answer of Android would go to the new activity object: the permission of now is the answer
+            if (destroyed == activity) {
+                finish(false);
             }
         }
 
         @Override
-        public void onActivityDestroyed(@NonNull Activity destroyed) {
-            if (destroyed == activity) {
-                finish(false);
-            }
+        public void onActivityResumed(@NonNull Activity a) {
         }
 
         @Override
@@ -590,12 +573,9 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         // the app is in front and the user waits: the fast mode
         ScanSettings settings = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
 
-        // devices of a scan before this one are of no use: the address of a phone changes
-        for (String address : new ArrayList<>(scanned.keySet())) {
-            if (!gatts.containsKey(address)) {
-                scanned.remove(address);
-            }
-        }
+        // Devices of a scan before this one are of no use: the address of a phone changes. And a scan with very
+        // many addresses must not leave the list full for this one.
+        scanned.keepOnly(gatts.keySet());
         ScanCallback callback = new ScanCallback() {
             @Override
             public void onScanResult(int callbackType, ScanResult result) {
@@ -624,11 +604,12 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     private void report(ScanResult result) {
         BluetoothDevice device = result.getDevice();
         String address = device.getAddress();
-        // a sender can use a new address for each packet: the list has a limit
-        if (!scanned.containsKey(address) && scanned.size() >= BluetoothLeCore.MAX_SCAN_DEVICES) {
+        // a sender can use a new address for each packet: the list has a limit (the core counts the same way and
+        // tells JS when the scan is full)
+        if (!scanned.put(address, device)) {
+            core.onScanListFull();
             return;
         }
-        scanned.put(address, device);
 
         BluetoothLeCore.Advertisement advertisement = new BluetoothLeCore.Advertisement();
         ScanRecord record = result.getScanRecord();
@@ -667,11 +648,7 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
 
     @Override
     public void forgetDevices() {
-        for (String address : new ArrayList<>(scanned.keySet())) {
-            if (!gatts.containsKey(address)) {
-                scanned.remove(address);
-            }
-        }
+        scanned.keepOnly(gatts.keySet());
     }
 
     @Override
@@ -932,8 +909,11 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     @Override
     public void openServer() {
         BluetoothManager manager = manager();
-        BluetoothGattServer opened = manager != null ? manager.openGattServer(getReactApplicationContext(), new ServerCallback()) : null;
+        ServerCallback callback = new ServerCallback();
+        serverCallback = callback;
+        BluetoothGattServer opened = manager != null ? manager.openGattServer(getReactApplicationContext(), callback) : null;
         if (opened == null) {
+            serverCallback = null;
             throw new IllegalStateException("no GATT server");
         }
         server = opened;
@@ -943,6 +923,8 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     public void closeServer() {
         BluetoothGattServer old = server;
         server = null;
+        // a callback of this server that is on its way is not used any more
+        serverCallback = null;
         List<BluetoothDevice> connected = new ArrayList<>(centrals.values());
         centrals.clear();
         for (String centralId : new ArrayList<>(holds.keySet())) {
@@ -1147,6 +1129,14 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
 
     /** The callbacks of the GATT server (binder threads): the core takes each to its own thread. */
     private final class ServerCallback extends BluetoothGattServerCallback {
+        /**
+         * A callback of a server that the module closed is not used: a late "service added" of the old server
+         * would be taken as the answer for a service of the new one.
+         */
+        private boolean mine() {
+            return serverCallback == this;
+        }
+
         private String remember(BluetoothDevice device) {
             String address = device.getAddress();
             centrals.put(address, device);
@@ -1159,6 +1149,9 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
 
         @Override
         public void onConnectionStateChange(BluetoothDevice device, int status, int newState) {
+            if (!mine()) {
+                return;
+            }
             // This comes for EVERY Bluetooth LE link of the phone while the server is open, also a link that this
             // phone made as a central and a link of another app. A new link is nothing for the module: a device
             // is a central of the module from its first request (remember). Only the end of a link is passed on.
@@ -1170,28 +1163,43 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
 
         @Override
         public void onServiceAdded(int status, BluetoothGattService service) {
+            if (!mine()) {
+                return;
+            }
             core.onServiceAdded(name(service.getUuid()), status);
         }
 
         @Override
         public void onCharacteristicReadRequest(BluetoothDevice device, int requestId, int offset, BluetoothGattCharacteristic characteristic) {
+            if (!mine()) {
+                return;
+            }
             core.onReadRequest(remember(device), requestId, offset, service(characteristic), name(characteristic.getUuid()));
         }
 
         @Override
         public void onCharacteristicWriteRequest(BluetoothDevice device, int requestId, BluetoothGattCharacteristic characteristic,
                                                  boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
+            if (!mine()) {
+                return;
+            }
             core.onWriteRequest(remember(device), requestId, service(characteristic), name(characteristic.getUuid()),
                     preparedWrite, responseNeeded, offset, value != null ? value.clone() : null);
         }
 
         @Override
         public void onExecuteWrite(BluetoothDevice device, int requestId, boolean execute) {
+            if (!mine()) {
+                return;
+            }
             core.onExecuteWrite(remember(device), requestId, execute);
         }
 
         @Override
         public void onDescriptorReadRequest(BluetoothDevice device, int requestId, int offset, BluetoothGattDescriptor descriptor) {
+            if (!mine()) {
+                return;
+            }
             if (CCCD.equals(descriptor.getUuid())) {
                 String centralId = remember(device);
                 BluetoothGattCharacteristic characteristic = descriptor.getCharacteristic();
@@ -1204,6 +1212,9 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         @Override
         public void onDescriptorWriteRequest(BluetoothDevice device, int requestId, BluetoothGattDescriptor descriptor,
                                              boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
+            if (!mine()) {
+                return;
+            }
             if (CCCD.equals(descriptor.getUuid()) && !preparedWrite && offset == 0) {
                 String centralId = remember(device);
                 BluetoothGattCharacteristic characteristic = descriptor.getCharacteristic();
@@ -1216,11 +1227,17 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
 
         @Override
         public void onNotificationSent(BluetoothDevice device, int status) {
+            if (!mine()) {
+                return;
+            }
             core.onNotificationSent(device.getAddress(), status);
         }
 
         @Override
         public void onMtuChanged(BluetoothDevice device, int mtu) {
+            if (!mine()) {
+                return;
+            }
             core.onCentralMtu(device.getAddress(), mtu);
         }
 

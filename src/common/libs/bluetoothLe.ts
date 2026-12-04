@@ -284,9 +284,13 @@ export interface BluetoothLeEvents {
         // disconnected: why. local = disconnect() of this side. timeout = an operation got no answer of the OS in
         // 10 seconds: the module ended the connection (an answer that comes late cannot be told from the answer
         // to the next call)
-        reason: 'local' | 'remote' | 'failed' | 'timeout' | BluetoothLeStopReason | null;
+        reason: 'local' | 'remote' | 'timeout' | BluetoothLeStopReason | null;
         error: BluetoothLeError | null;
     };
+    // The scan has events for its limit of devices (256): a device that starts to advertise now gives NO event in
+    // this scan. It comes one time for a scan. Stop the scan and start a new one to find such a device. (A place
+    // with that many devices of the service is not normal: it can be one sender that changes its address.)
+    scanFull: { scanId: number; maxDevices: number };
     // The peer changed its services (or the app of the peer ended and its services went away, while the radio
     // link stays). What discover() gave is of no use: discover again, or disconnect.
     servicesChanged: { deviceId: string };
@@ -332,6 +336,9 @@ const listeners: { [name: string]: Set<Handler> } = {};
 let nativeSubscription: { remove: () => void } | undefined;
 // the number of calls that can start something (activeModule): stopAll() looks at it, see there
 let starts = 0;
+// start calls that have no answer yet, and: one of them worked since the listener came (startCall)
+let startsOpen = 0;
+let somethingStarted = false;
 
 /* Helpers ==================================================================== */
 const getNativeModule = (): any => {
@@ -648,6 +655,7 @@ const unsubscribeNative = () => {
         nativeSubscription.remove();
         nativeSubscription = undefined;
     }
+    somethingStarted = false;
 };
 
 const uuidOut = (value: any): string => normalizeUuid(value) || '';
@@ -657,29 +665,73 @@ const numberOrNull = (value: any): number | null => (typeof value === 'number' ?
 
 /**
  * A name of an advertisement comes from a stranger and a feature will show it to the user. This is the ONE place
- * that makes it safe to show: no control characters, no characters that change the direction of the text
- * (they can make a name read as another name), no characters without width, no line breaks; 64 characters at
- * most. Returns null when nothing is left.
+ * that makes it safe to show. Taken out: control characters, characters that change the direction of the text
+ * (they can make a name read as another name), characters that show nothing (no width, blank fillers), line
+ * breaks, halves of a character pair. Kept: the two "joiner" characters U+200C / U+200D (Persian and other
+ * scripts and emoji need them) but not at the ends, and the tag characters of a flag emoji, but only inside a
+ * complete flag. 64 characters at most (whole characters). Returns null when nothing that shows is left.
  */
-const NOT_IN_A_NAME = new RegExp(
-    [
-        '[\\u0000-\\u001F\\u007F-\\u009F]', // control characters
-        '[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]', // text direction
-        '[\\u00AD\\u180E\\u200B-\\u200D\\u2060-\\u2064\\uFEFF]', // no width
-        '[\\u2028\\u2029]', // line and paragraph separators
-        '[\\uFFF9-\\uFFFB]', // annotation marks
-        '\\uDB40[\\uDC00-\\uDC7F]', // tag characters
-    ].join('|'),
-    'g',
-);
+const hiddenInAName = (cp: number): boolean =>
+    cp <= 0x1f || // control characters
+    (cp >= 0x7f && cp <= 0x9f) ||
+    cp === 0x00ad || // soft hyphen
+    cp === 0x034f || // combining grapheme joiner
+    cp === 0x061c || // text direction
+    cp === 0x115f || // blank fillers
+    cp === 0x1160 ||
+    cp === 0x180e ||
+    cp === 0x200b || // no width (not U+200C / U+200D)
+    cp === 0x200e || // text direction
+    cp === 0x200f ||
+    cp === 0x2028 || // line and paragraph separators
+    cp === 0x2029 ||
+    (cp >= 0x202a && cp <= 0x202e) || // text direction
+    (cp >= 0x2060 && cp <= 0x206f) || // no width, text direction, old format characters
+    cp === 0x2800 || // blank filler (braille)
+    cp === 0x3164 || // blank filler (hangul)
+    (cp >= 0xd800 && cp <= 0xdfff) || // half of a pair
+    cp === 0xfeff || // no width
+    cp === 0xffa0 || // blank filler
+    (cp >= 0xfff9 && cp <= 0xfffb); // annotation marks
+
+const isTag = (cp: number): boolean => cp >= 0xe0000 && cp <= 0xe007f;
+const isJoiner = (cp: number): boolean => cp === 0x200c || cp === 0x200d;
+// characters that show nothing by themselves: a name of only these is no name
+const showsNothing = (cp: number): boolean =>
+    isJoiner(cp) || isTag(cp) || (cp >= 0xfe00 && cp <= 0xfe0f) || cp === 0x20 || cp === 0xa0 || cp === 0x3000;
 const MAX_NAME_LENGTH = 64;
+const BLACK_FLAG = 0x1f3f4;
+const END_OF_TAGS = 0xe007f;
 
 const cleanName = (value: any): string | null => {
     if (typeof value !== 'string') {
         return null;
     }
-    const text = value.replace(NOT_IN_A_NAME, '').trim().slice(0, MAX_NAME_LENGTH);
-    return text.length > 0 ? text : null;
+    const points = Array.from(value).map((character) => character.codePointAt(0) as number);
+    const kept: number[] = [];
+    for (let i = 0; i < points.length; i++) {
+        const cp = points[i];
+        if (cp === BLACK_FLAG) {
+            // a flag: the black flag, tag letters, the end tag. Tag characters in any other place are not kept.
+            let end = i + 1;
+            while (end < points.length && points[end] >= 0xe0020 && points[end] < END_OF_TAGS) end += 1;
+            kept.push(cp);
+            if (end > i + 1 && points[end] === END_OF_TAGS) {
+                kept.push(...points.slice(i + 1, end + 1));
+            }
+            while (i + 1 < points.length && isTag(points[i + 1])) i += 1;
+        } else if (!hiddenInAName(cp) && !isTag(cp)) {
+            kept.push(cp);
+        }
+    }
+    let cut = kept.slice(0, MAX_NAME_LENGTH);
+    // a joiner at an end joins nothing (also after the cut)
+    while (cut.length > 0 && isJoiner(cut[0])) cut = cut.slice(1);
+    while (cut.length > 0 && isJoiner(cut[cut.length - 1])) cut = cut.slice(0, -1);
+    if (!cut.some((cp) => !showsNothing(cp))) {
+        return null;
+    }
+    return String.fromCodePoint(...cut).trim();
 };
 
 const utf8OrNull = (hex: HexString | undefined): string | null => {
@@ -771,6 +823,12 @@ const onNativeEvent = (event: any) => {
         case 'scanResult':
             emit('scanResult', toScanResult(event));
             break;
+        case 'scanFull':
+            emit('scanFull', {
+                scanId: event.scanId,
+                maxDevices: typeof event.maxDevices === 'number' ? event.maxDevices : 0,
+            });
+            break;
         case 'scanStopped':
             emit('scanStopped', {
                 scanId: event.scanId,
@@ -861,6 +919,37 @@ const call = async <T>(work: () => Promise<T>): Promise<T> => {
         return await work();
     } catch (error) {
         throw toError(error);
+    }
+};
+
+// what the native gate answers when it lets nothing start
+const GATE_CODES = [
+    BluetoothLeErrors.NOT_SUPPORTED,
+    BluetoothLeErrors.PERMISSION_REQUIRED,
+    BluetoothLeErrors.PERMISSION_DENIED,
+];
+
+/**
+ * A call that can start something (a scan, a connection, notifications, a service, an advertisement). The
+ * listener for native events is there BEFORE the call, so that no event of the new work is lost.
+ * A call that the native gate refused (no support, no permission) started nothing: when no other start is under
+ * way and none worked since the listener came, the listener goes again. So a device without support, or a user
+ * who did not give the permission, never has a listener.
+ */
+const startCall = async <T>(work: (module: any) => Promise<T>): Promise<T> => {
+    const module = activeModule();
+    startsOpen += 1;
+    try {
+        const result = await call(() => work(module));
+        somethingStarted = true;
+        return result;
+    } catch (error: any) {
+        if (GATE_CODES.includes(error?.code) && startsOpen === 1 && !somethingStarted) {
+            unsubscribeNative();
+        }
+        throw error;
+    } finally {
+        startsOpen -= 1;
     }
 };
 
@@ -992,8 +1081,7 @@ const BluetoothLe = {
         if (options.timeoutMs !== undefined) {
             checked.timeoutMs = checkedNumber(options.timeoutMs, 'timeoutMs', 1000, 300000);
         }
-        const module = activeModule();
-        return call(async () => ({ scanId: (await module.startScan(checked)).scanId }));
+        return startCall(async (module) => ({ scanId: (await module.startScan(checked)).scanId }));
     },
 
     /**
@@ -1019,8 +1107,7 @@ const BluetoothLe = {
         checkedObject(options);
         const timeoutMs =
             options.timeoutMs !== undefined ? checkedNumber(options.timeoutMs, 'timeoutMs', 1000, 60000) : 15000;
-        const module = activeModule();
-        return call(async () => {
+        return startCall(async (module) => {
             const result = await module.connect(id, { timeoutMs });
             return { deviceId: id, mtu: result.mtu };
         });
@@ -1090,8 +1177,7 @@ const BluetoothLe = {
      */
     subscribe: async (ref: BluetoothLeCharacteristicRef): Promise<void> => {
         const checked = checkedRef(ref);
-        const module = activeModule();
-        await call(() => module.setNotify(checked.deviceId, checked.service, checked.characteristic, true));
+        await startCall((module) => module.setNotify(checked.deviceId, checked.service, checked.characteristic, true));
     },
 
     unsubscribe: async (ref: BluetoothLeCharacteristicRef): Promise<void> => {
@@ -1127,8 +1213,7 @@ const BluetoothLe = {
      */
     addService: async (service: BluetoothLeLocalService): Promise<void> => {
         const checked = checkedService(service);
-        const module = activeModule();
-        await call(() => module.addService(checked));
+        await startCall((module) => module.addService(checked));
     },
 
     /**
@@ -1164,8 +1249,7 @@ const BluetoothLe = {
             // Android sends the name as bytes (service data)
             checked.localNameHex = Buffer.from(options.localName, 'utf8').toString('hex').toUpperCase();
         }
-        const module = activeModule();
-        await call(() => module.startAdvertising(checked));
+        await startCall((module) => module.startAdvertising(checked));
     },
 
     /**

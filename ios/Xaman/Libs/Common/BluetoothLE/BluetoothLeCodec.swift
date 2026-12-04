@@ -88,8 +88,10 @@ enum BluetoothLeLimits {
   static let maxLocalNameBytes = 13
   /// Connections of the central role at one time.
   static let maxConnections = 8
-  /// One GATT operation (read, write, discover, ...) without an answer.
+  /// One GATT operation (write of one packet, discover, subscribe, ...) without an answer.
   static let operationTimeoutMs = 10_000
+  /// A read (its length is not known before) and a write of more than one packet: they can take many packets.
+  static let longOperationTimeoutMs = 30_000
   /// The wait for the radio state after the manager is made.
   static let stateTimeoutMs = 3_000
   /// The wait for the OS to report the end of a connection after disconnect().
@@ -113,6 +115,12 @@ enum BluetoothLeLimits {
   static let maxReadCache = 64
   /// Writes without response of one central that go to JS in one second; more are dropped (they have no answer).
   static let maxWriteCommandsPerSecond = 200
+  /// Scan events of all devices together that go to JS in one second; more are dropped.
+  static let maxScanEventsPerSecond = 200
+  /// Notifications of one connection that go to JS in one second; more are dropped (they have no answer).
+  static let maxValuesPerSecond = 200
+  /// Central objects that the peripheral side keeps (see BluetoothLeDeviceList).
+  static let maxCentrals = 32
 }
 
 /// ATT error codes the module sends to a central.
@@ -124,6 +132,48 @@ enum BluetoothLeAtt {
   static let unlikelyError = 0x0E
   /// What JS may give to respond().
   static let allowed: Set<Int> = [0x00, 0x02, 0x03, 0x06, 0x07, 0x0D, 0x0E]
+}
+
+// MARK: - Device objects
+
+/// The device objects that the Core Bluetooth side must keep for the rules (the rules know a device by its id
+/// only). Tested in BluetoothLeTest.
+///
+/// The list has a limit: a sender can use a new address for each packet. A device above the limit is not kept
+/// (and then gets no event). The list is cut back to the devices in use at the start of each scan and at each
+/// end of the module, so that one scan with many addresses does not make the next scans blind.
+struct BluetoothLeDeviceList<Device> {
+  let max: Int
+  private var devices = [String: Device]()
+
+  init(max: Int) {
+    self.max = max
+  }
+
+  /// false: the list is full and this device is not in it. It is not kept.
+  mutating func put(_ id: String, _ device: Device) -> Bool {
+    if devices[id] == nil && devices.count >= max {
+      return false
+    }
+    devices[id] = device
+    return true
+  }
+
+  subscript(id: String) -> Device? {
+    return devices[id]
+  }
+
+  /// Only the devices that are in use stay.
+  mutating func keep(where inUse: (String, Device) -> Bool) {
+    devices = devices.filter { inUse($0.key, $0.value) }
+  }
+
+  mutating func removeAll() {
+    devices.removeAll()
+  }
+
+  var count: Int { return devices.count }
+  var all: [Device] { return Array(devices.values) }
 }
 
 // MARK: - Failure

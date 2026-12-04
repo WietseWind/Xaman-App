@@ -96,6 +96,8 @@ required" attribute or a call for a device list comes in (`bluetoothLe.test.ts`,
 - Nothing in `src/` imports `bluetoothLe.ts` (a jest test fails when a file does). The JS bundle of the app is
   the same with and without this change.
 - The wrapper looks the native module up at the first call, not at import. A listener alone does not touch it.
+  The listener for native events is added by the first call that can start something, and a start that the
+  native gate refuses takes it away again (see "Events").
 - iOS: the module (JS name `BluetoothLeModule`) has no constants and `requiresMainQueueSetup` is `NO`, so React
   Native makes the module object when JS first asks for it. The Swift object with the rules is made at the
   first method call. The two Core Bluetooth manager objects are made later still: at the first call that needs
@@ -157,13 +159,16 @@ It is not the same on another phone, and it changes. Do not store it.
   (no manager, no call to the stack, no listener, no timer, no event). A clean-up needs no `catch` for it.
 - `internalErrors`: for diagnosis. The number of exceptions that the native module caught inside itself since
   it was made (Android; iOS gives 0). Not 0 is a fault in the module; the call that it was in got `FAILED`.
-- Android, the permission question always has an end. The answer of Android comes through one listener of the
-  activity, which another permission request of the app can take away. So the module also looks at the
-  permission when the activity is in front again after the question, and after 1.5 seconds when no question
-  came on the screen. A request that Android cancelled (another question was open) is not a refusal: the
-  status stays `notDetermined` and `blocked` is false. A question that is open stays open when the module
-  stops its work (`stopAll()`, Bluetooth off): its answer says what the user did. Only a reload answers it
-  early, with the status of that moment.
+- Android, the permission question always has an end, and it does not touch the questions of other modules.
+  The module asks through the result registry of the activity (`androidx.activity`), not through the one
+  permission listener that the activity of react-native-navigation keeps for the whole app: with that
+  listener, two questions at the same time take each other's answer (seen on a Pixel 5: a camera question of
+  React Native never got its answer). Android answers every request, also one that it cancelled; a cancelled
+  request is not a refusal: the status stays `notDetermined` and `blocked` is false. `blocked` is true for
+  the second "no" (Android wanted an explanation before the question and does not any more) and for a "no"
+  with no question on the screen. A question that is open stays open when the module stops its work
+  (`stopAll()`, Bluetooth off): its answer says what the user did. Only a reload, or the end of the activity,
+  answers it early, with the status of that moment.
 
 #### A device without support
 
@@ -214,18 +219,30 @@ On such a device:
   With `allowDuplicates` it comes again also with the same data (signal strength over time).
 - **The events of a scan have limits**, for both settings: the first 2 events of a device come at once (the
   advertisement, then its scan response); after that one device gives at most one event each 250 ms, with the
-  data of that moment, also when it changes its data with every packet. One scan gives events for 256 devices
-  at most: a device above that number gives none (one sender can use a new address for each packet).
+  data of that moment, also when it changes its data with every packet. All devices together give 200 events
+  in a second at most. One scan gives events for 256 devices at most: a device above that number gives none
+  (one sender can use a new address for each packet).
+- **`scanFull`**: the scan reached its 256 devices. The event comes one time for a scan. From then on a device
+  that starts to advertise gives NO event in this scan: stop the scan and start a new one (each scan starts
+  with an empty list). This is the limit of the defence: a sender near that uses many addresses can fill the
+  list of each scan again, and the module cannot tell its addresses from real devices. A feature must not
+  wait for ever on one scan: give the user a way to try again, and take `scanFull` as "something near is not
+  normal".
 - `connect` takes only a `deviceId` of a scan result of this module, from a scan since the last end (see "One
   rule for the end"); every other value gives `NOT_FOUND`. JS cannot make a connection to an address of its
   choice. It has a time limit (1 to 60 seconds, 15 when not given). `discover` must come before `read`, `write`
   and `subscribe`: a characteristic that was not discovered gives `NOT_FOUND`.
-- The calls for one connection run one after the other, in the order of the calls. Each has a time limit of
-  10 seconds. **A call that gets no answer of the OS in that time ends the connection**: the call rejects with
-  `TIMEOUT`, the calls that waited behind it reject with `DISCONNECTED` (`native.reason: 'timeout'`), and
-  `connectionState` comes with `disconnected` / `timeout`. The reason: the OS does not say for which call an
-  answer is, so an answer that comes late would be taken as the answer to the next call of that kind, and
-  every answer after it would be one behind. Connect again when you need the device.
+- The calls for one connection run one after the other, in the order of the calls. Each has a time limit: 10
+  seconds, and 30 seconds for a call that can be many packets (every `read`, and a `write` with response of
+  more than one packet), so that a long value on a slow link is not cut. **A call that gets no answer of the
+  OS in that time ends the connection**: the call rejects with `TIMEOUT`, the calls that waited behind it
+  reject with `DISCONNECTED` (`native.reason: 'timeout'`), and `connectionState` comes with `disconnected` /
+  `timeout`. The reason: the OS does not say for which call an answer is, so an answer that comes late would
+  be taken as the answer to the next call of that kind, and every answer after it would be one behind.
+  Connect again when you need the device. (iOS: the event comes when iOS reported the end of the link, 2
+  seconds at most, and a `connect` to that device before it gets `BUSY`: the report of iOS has no mark of
+  which connection it is for. The same `BUSY`, for 2 seconds at most, after a connect that the module gave
+  up: its time limit, or `disconnect()` during the connect.)
 - A peer with two characteristics of the same UUID in one service: the module uses the first one. (A service
   of this module with the same characteristic UUID two times is refused: `INVALID_OPTIONS`.)
 - `write` with response: a value longer than one packet goes as a long write (the OS does it), 512 bytes at
@@ -250,7 +267,9 @@ On such a device:
   of a central is one request for JS. That value is kept for 5 seconds, for that central and that
   characteristic (64 values at most; when the list is full it is emptied). In those 5 seconds a read of that
   central from an offset above 0 is answered from it without a `readRequest`; a read from offset 0 always
-  asks JS. After the 5 seconds JS is asked again (with the `offset` of the request).
+  asks JS. The 5 seconds start again with each part. A central that waits longer than that between two parts
+  of one read makes a second `readRequest` (with the `offset` of the request): answer it with the same whole
+  value, or the central gets a value made of two answers. When 64 values are kept, the oldest one goes.
 - A long write comes as ONE `writeRequest` with the whole value. A write without response comes with
   `requestId: null`: no answer is needed.
 - **JS has 3 seconds to answer** (`respond`). After that the native side answers the central with an error
@@ -271,6 +290,13 @@ On such a device:
   at most, and no empty part. Above a limit the parts are dropped and the central gets an error.
 - The GATT server of Android is open only while the module has a service: `removeAllServices()` closes it, and
   with it the links that only the server held. The advertisement can go on without it.
+- `removeAllServices()` tells JS what ended with the services: `subscriptionChanged` (`subscribed: false`) for
+  each central that listened, on both platforms; then, on Android, `centralConnection` (`connected: false`)
+  for each central.
+- Both roles on one radio link (this phone is connected to a device as a central, and that device uses the
+  services of this phone): `disconnect()` ends the connection of the central role (`connectionState`
+  `local`), and the radio link stays for as long as the other device is a central of this phone (Android: the
+  module takes its hold of the link at that moment).
 
 ### Events
 
@@ -280,11 +306,12 @@ On such a device:
 | --- | --- | --- |
 | `stateChanged` | `{ adapterState, poweredOn }` | The state of the radio is not the last one the module knew. Only while the module is in use (see "One rule for the end"). |
 | `scanResult` | `{ scanId, deviceId, localName, name, serviceUuids, serviceData, manufacturerData, rssi, txPower, connectable }` | `name`: see "The name in an advertisement". |
+| `scanFull` | `{ scanId, maxDevices }` | The scan has events for its 256 devices: a device that starts now gives no event in this scan. One time for a scan. Scan again to find such a device. |
 | `scanStopped` | `{ scanId, reason, error }` | `reason`: `stopped`, `timeout`, `failed` (Android: the OS could not scan, `error` has the number), or a reason of the end. |
 | `connectionState` | `{ deviceId, state, reason, error }` | `disconnected` with `reason`: `local` (`disconnect()`), `remote` (the peer or the radio link; `error` has the facts), `timeout` (a call got no answer of the OS in 10 seconds: the module ended the connection), or a reason of the end. The event of `disconnect()` comes before its answer. A connection that was never made has no event: `connect` rejects. |
 | `servicesChanged` | `{ deviceId }` | The peer changed its services. Also what a central sees when only the APP of the peer ends: the radio link stays, its services go. What `discover` gave is of no use (`NOT_FOUND`): discover again, or disconnect. |
 | `valueChanged` | `{ deviceId, service, characteristic, value }` | A notification or indication, after `subscribe`. |
-| `advertisingStopped` | `{ reason }` | |
+| `advertisingStopped` | `{ reason }` | `stopped` (`stopAdvertising()`), or a reason of the end. |
 | `centralConnection` | `{ centralId, connected }` | **Android only.** `connected: true`: a device made its FIRST request to a characteristic of this module (a read, a write, a subscription). Not: a device made a radio link; Android tells an app about every Bluetooth LE link of the phone (also the links of other apps), and the module reports none of those. `connected: false`: that device left, or the services were removed. iOS does not tell an app that a central left: there the first sign of a central is its first request or subscription. |
 | `readRequest` | `{ requestId, centralId, service, characteristic, offset }` | |
 | `writeRequest` | `{ requestId, centralId, service, characteristic, value, responseNeeded }` | |
@@ -293,7 +320,10 @@ On such a device:
 | `stopped` | `{ reason }` | Everything ended: `stopAll`, `background`, `poweredOff`, `unauthorized` (iOS), `unsupported` (iOS: the OS reported that the device has no radio). Only when something was going (a scan, an advertisement, a service, a connection or a connect). |
 
 Events come after the first call that can start something (`startScan`, `connect`, `subscribe`, `addService`,
-`startAdvertising`).
+`startAdvertising`): that call puts the one listener for native events in place, before it goes to the native
+side. The listener goes away again with `stopAll()` (when no start came after it), and at once when the
+native gate refused the start (no support, no permission) and nothing else was started: a device without
+support, or a user who did not give the permission, never has a listener.
 
 ### Errors
 
@@ -344,27 +374,33 @@ All limits of the module in one place. The numbers are the same on both platform
 | A write without response, a notification | one packet: `mtu - 3` / `maxUpdateLength` bytes | `VALUE_TOO_LONG` with `native.maxLength` |
 | `localName` | 13 bytes (UTF-8) | `INVALID_OPTIONS` |
 | A name in a scan result | 64 characters | cut |
-| `deviceId` / `centralId` given by JS | 64 characters | `INVALID_OPTIONS` |
+| `deviceId` / `centralId` given by JS | 64 characters | `INVALID_VALUE` |
 | Service UUIDs of a scan | 1 to 8 | `INVALID_OPTIONS` |
 | Scan time (`timeoutMs`) | 1 to 300 seconds | `INVALID_OPTIONS`; at its end `scanStopped` with `timeout` |
-| Devices of one scan | 256 | no event for more devices |
+| Devices of one scan | 256 (each scan starts from zero) | no event for more devices; `scanFull` one time |
+| Device objects that the native side keeps for a scan | 256 + the connections (8); cut back to the connections at each `startScan` and at each end | the same as above |
 | Events of one device in a scan | the first 2 at once, then 1 each 250 ms | dropped; the next one has the data of then |
+| Events of all devices of a scan together | 200 in a second | dropped; the device reports again later |
 | Connections (central role) | 8 | `BUSY` with `native.maxConnections` |
 | Connect time (`timeoutMs`) | 1 to 60 seconds | `INVALID_OPTIONS`; at its end `TIMEOUT` |
-| One operation of a connection | 10 seconds | `TIMEOUT`, and the connection ends |
+| One operation of a connection | 10 seconds; 30 seconds for a `read` and for a `write` with response of more than one packet | `TIMEOUT`, and the connection ends |
+| `requestMtu` | 23 to 517 | the value is brought into the range |
+| Notifications of one connection to JS (`valueChanged`) | 200 in a second | dropped (a notification has no answer) |
 | The wait for the OS after `disconnect()` | 2 seconds | the module reports the end itself |
 | Calls of JS that wait for one connection | no limit in number | each one ends by its answer, by `TIMEOUT` of the one before it (the connection ends) or with the connection |
 | Services | 4 | `BUSY` with `native.maxServices` |
 | Characteristics of a service | 16 | `INVALID_OPTIONS` |
+| `addService`, the start of an advertisement | 10 seconds for the answer of the OS | `TIMEOUT` |
 | Requests of centrals that wait for JS | 32, and 8 of one central | the central gets an error answer |
+| `readRequest`, `writeRequest` with an answer, `subscriptionChanged` | no limit in the module | a central sends these one at a time for a link and waits for each answer (about 100 in a second at most); Android: a write WITHOUT response to the subscription descriptor is not used |
 | The answer of JS to a request | 3 seconds | the central gets an error answer; `requestTimedOut` |
-| The value of a read, kept for the next parts | 5 seconds; 64 values | JS is asked again; the list is emptied |
-| Writes without response of one central to JS | 200 in a second | dropped |
-| A long write of a central (Android) | 512 bytes, 64 parts, 10 seconds, no empty part | the parts are dropped, the central gets an error |
+| The value of a read, kept for the next parts | 5 seconds after the last part; 64 values | JS is asked again (with the `offset`); the oldest value goes |
+| Writes without response of one central to JS | 200 in a second. iOS: also the writes to a characteristic with `write` AND `writeWithoutResponse` (iOS does not tell which kind a write is) | dropped; iOS, for the second kind: the central gets an error answer |
+| A long write of a central (Android) | 512 bytes, 64 parts, 10 seconds, no empty part | the parts are dropped; the part gets an error, every later part of that long write too, and its "execute" gets an error (the central is not told "done") |
 | A notification that the OS does not take | 5 seconds | `TIMEOUT` |
 | `notify` calls that wait | no limit in number | each one ends by its answer or by its 5 seconds |
 | The state of the radio after the first use (iOS) | 3 seconds | `TIMEOUT` |
-| The permission question | no limit while it is on the screen. Android: 1.5 seconds when no question comes on the screen | the status of then is the answer |
+| The permission question | no limit: it ends with the answer of the OS (Android answers every request, also a cancelled one), with a reload or with the end of the activity | |
 | MTU values kept for links that made no request (Android) | 32 | not kept (the central then has 23 until it asks again) |
 | Central objects kept (iOS) | 32, then the ones that do not listen go | nothing for JS (a central that listens stays) |
 
@@ -460,6 +496,7 @@ The same call with the same input gives the same result on both platforms, with 
 | A long write that touches two characteristics in one go | refused ("request not supported") | refused ("request not supported") |
 | `centralConnection` event | none | yes, at the first request of a central |
 | The OS does not take an operation (the characteristic is gone, the link is going) | `NOT_FOUND` | `FAILED` when the characteristic was discovered, `NOT_FOUND` when not |
+| A call of a connection that ran out of time | the calls are answered at once; `connectionState` (`timeout`) comes when iOS reported the end (2 seconds at most), and a `connect` before it gets `BUSY` | everything at once |
 | `sent` of `notify` | the centrals that listened | the centrals for which the stack reported "sent" |
 | A long write of a central | the OS collects the parts and gives them in one go | the module collects the parts: 64 parts, 10 seconds, no empty part |
 | The link to a central that makes no request | iOS decides | Android (seen on Android 14) ends a link that only a GATT server uses after about 1 second without traffic. The module holds the link from the first request of the central |
@@ -604,7 +641,8 @@ goes over the link). The line for it is on tracking issue 632.
   as peripheral keeps the link only from the first request; before it, Android can end a link without
   traffic after about 1 second.
 - A call that rejects with `TIMEOUT` on a connection: that connection is gone (`connectionState` `timeout`).
-  Connect again.
+  Connect again (iOS: after the event; before it the connect gets `BUSY`).
+- `scanFull`: stop the scan and start a new one. Never wait for ever on one scan.
 - Show `name` / `localName` of a scan result, never text that you make from `serviceData` yourself.
 - A device id is not an identity (it changes).
 - Answer a `readRequest` / `writeRequest` at once. For an answer that needs the user, answer "not ready" in
@@ -619,17 +657,23 @@ goes over the link). The line for it is on tracking issue 632.
 | XCTest `BluetoothLeTest` | iOS: the rules (`BluetoothLe.swift`) with a fake of Core Bluetooth, of the app state and of the clock: nothing made before a call needs it, the gate (every call, for each "not supported" reason and each permission status: the right error or, for a stop call, "nothing was going"; no manager, no observer, no timer, no event; the list of calls is read from the class so that a new call cannot miss the gate), an operation without an answer ends the connection and a late answer is never the answer of the next call, the scan limits (2 events then 1 each 250 ms, 256 devices), the limits for one central (8 open requests, 200 writes without response a second), the life of a read value, the limits of connections and services, the permission rules, scan, connection, the operation queue and its time limits, the peripheral role (requests, long read, long write, the answer time limit, notifications), the end rule (every open call answered one time, the order of the events, nothing left), reload, two module objects. Also hex, UUIDs, error facts. Not covered: `BluetoothLeCoreCentral` / `BluetoothLeCorePeripheral`, the adapter to Core Bluetooth; it needs two phones. | `xcodebuild test … -only-testing:XamanTests/BluetoothLeTest` |
 | JVM `libs.bluetoothle.*` | Android: the rules (`BluetoothLeCore`) with a fake host: the same list as iOS (the gate for every call: `osVersion`, `noHardware`, a phone that gives no answer, no permission: no call to the stack), which device is a central (a link without a request is nothing; a central from its first request; a device that was connected before the server; no hold for a device of the central role; the server closes when nothing is offered), a long write (empty part, 65th part, 10 seconds, two centrals, a central that leaves in the middle), the permission question (its answer is used after a stop; a cancelled request is not a refusal), an exception inside the core (counted, the call ends), which Android versions are supported (API 26 to 30 = `osVersion`, `BluetoothLeCodec.unsupportedReason`), and the Android cases: status 133, `close()` after each end, one operation / notification / `addService` at a time, the MTU limit of a write without response, a stack that refuses or throws, a long write in parts, the subscription descriptor, a central that leaves, a scan that fails after its start, calls from many threads at the same time. The fake writes down every use of the stack on another thread than the module's. Not covered: `BluetoothLeModule`, the adapter to `android.bluetooth`; it needs two phones. | `cd android && ./gradlew :app:testDebugUnitTest --tests 'libs.bluetoothle.*'` |
 
-Every test ends with two checks of its own: no call is left without an answer (a call that a test leaves
-open on purpose is named in the test), and on Android no exception was caught inside the core
-(`internalErrors` is 0).
+Every XCTest and JVM test ends with a check of its own: no call is left without an answer (a call that a test
+leaves open on purpose is named in the test). Every JVM test also ends with: no exception was caught inside
+the core (`internalErrors` is 0), and `getState()` answers. (The jest tests of the wrapper have no such check:
+the wrapper keeps no calls.)
 
 Not covered by unit tests, and what covers it:
 
 | Code | Why no unit test | What covers it |
 | --- | --- | --- |
-| `BluetoothLeModule.java` (the adapter to `android.bluetooth`, the permission question, the lifecycle listeners) | it is calls into the Android framework | the runs on real phones (below); the jest source guards (no pairing call, no state outside the object); the permission list test |
-| `BluetoothLeCoreCentral` / `BluetoothLeCorePeripheral` (`BluetoothLeDriver.swift`) | it is calls into Core Bluetooth | the runs on real phones; the XCTest for the attribute permissions |
-| `BluetoothLeModule.m` | it passes each call on | the XCTest that the module makes nothing when it is made; the contract test (event name) |
+| `BluetoothLeModule.java` (the adapter to `android.bluetooth`, the permission question, the lifecycle listeners) | it is calls into the Android framework | Its rules with logic are in plain Java with JVM tests: the list of device objects (`BluetoothLeDeviceList`), "refused for good" (`BluetoothLeCodec.permissionBlocked`), which Android version is supported. jest reads the file ("the code next to the OS") and fails when one of these is taken out: the identity check in every callback of a connection and of the server, no central from a new link, the permission question through the result registry, no connect without a scan, the device list at each scan start. The runs on real phones (below) |
+| `BluetoothLeCoreCentral` / `BluetoothLeCorePeripheral` (`BluetoothLeDriver.swift`) | it is calls into Core Bluetooth | The list of device objects is `BluetoothLeDeviceList` (XCTest). jest reads the file: no connect without a scan, the device list at each scan start, the limit of the central list, the work that is done when Bluetooth is on again. The XCTest for the attribute permissions. The runs on real phones |
+| `BluetoothLeModule.m` | it passes each call on | the XCTest that the module makes nothing when it is made; the contract test |
+
+The contract test (jest) reads the Java, Swift and Objective-C sources and compares them with the wrapper: the
+module name and the event channel; the list of native methods; every event name; every key of an event and of
+an answer that the wrapper reads; every option that a native side reads; the facts of a failure; the reasons
+in the types. It does not prove the TYPE of a value, and not what a key means.
 
 ## Check on two phones
 
