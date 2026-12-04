@@ -95,6 +95,7 @@ whose result counts.
 |---|---|
 | `DETOX_CONFIGURATION` | `ios.e2e+xaman.ios`, `android.e2e+xaman.android.arm64` (Release) or `android.e2e+xaman.android.debug.arm64` (Debug + Metro) |
 | `ANDROID_SERIAL` | the emulator to use. Android configs match only this serial, and every adb call in the helpers uses it |
+| `E2E_USB_SERIAL` | the adb serial of the USB phone for the device `android.attached.usb` (a Debug build that is on the phone already). Not set: that device matches no phone, so a run with it finds no device. No serial is kept in the repository. The throwaway runner does not read it: it takes the phone from `--usb SERIAL` |
 | `E2E_IOS_SIMULATOR` | simulator name for `ios.e2e` (default `Xaman-e2e`) |
 | `DETOX_REINSTALL=yes` | install the freshly built app first |
 | `DETOX_REUSE=yes` | keep the installed app and its state (split runs). After feature 05 also set `E2E_PASSCODE=958347` |
