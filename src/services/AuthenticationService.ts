@@ -46,6 +46,14 @@ const HEARTBEAT_MS = 2000;
 const HEARTBEAT_LATE_MS = HEARTBEAT_MS + 500;
 const HEARTBEAT_LATE_SECONDS = 4;
 
+// Log lines for a state that nothing else shows: the device gave no identity of its run (the wall
+// clock is then the witness of a stored unlock), or the witness of an unlock was not stored (the
+// next start in a new process then asks for the passcode). Fixed texts: no identity, no time, no
+// stored value.
+const NO_RUN_IDENTITY_AT_UNLOCK = 'the device gave no identity of its run: the unlock is stored without one';
+const NO_RUN_IDENTITY_AT_CHECK = 'the device gave no identity of its run: the wall clock is the witness';
+const UNLOCK_WITNESS_NOT_STORED = 'the witness of the unlock could not be stored';
+
 interface Leave {
     // elapsed real time at the leave, seconds; NaN = the clock gave no answer, which locks
     at: Promise<number>;
@@ -479,12 +487,15 @@ class AuthenticationService extends EventEmitter {
     private storeUnlockWitness = async (ts: number): Promise<void> => {
         try {
             const boot = await GetBootId();
+            // the native call is there and gave nothing: this line is the only trace of it
+            if (boot === null) this.logger.warn(NO_RUN_IDENTITY_AT_UNLOCK);
             await Preferences.set(
                 Preferences.keys.LAST_UNLOCK_WITNESS,
                 JSON.stringify({ at: ts, boot: typeof boot === 'string' ? boot : null, wall: Date.now() }),
             );
-        } catch (error) {
-            this.logger.error('storeUnlockWitness', error);
+        } catch {
+            // (the same result for the user: the next start in a new process asks for the passcode)
+            this.logger.warn(UNLOCK_WITNESS_NOT_STORED);
         }
     };
 
@@ -502,12 +513,14 @@ class AuthenticationService extends EventEmitter {
                 return { unlockRun: 'not-same-run' };
             }
             const boot = await GetBootId();
-            if (boot === undefined) {
-                // native code from before this call: the wall clock is the witness
+            if (typeof boot !== 'string') {
+                // No identity from the native side (native code from before the call, or a device
+                // that gives none): the wall clock of the unlock is the witness.
+                if (boot === null) this.logger.warn(NO_RUN_IDENTITY_AT_CHECK);
                 const wall = typeof witness.wall === 'number' ? (Date.now() - witness.wall) / 1000 : NaN;
                 return { unlockRun: 'no-identity', wallSinceUnlock: wall };
             }
-            if (boot === null || typeof witness.boot !== 'string' || witness.boot !== boot) {
+            if (typeof witness.boot !== 'string' || witness.boot !== boot) {
                 return { unlockRun: 'not-same-run' };
             }
             return { unlockRun: 'same-run' };

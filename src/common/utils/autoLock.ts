@@ -40,7 +40,8 @@ export const WALL_CLOCK_TOLERANCE_SECONDS = 10;
  * time, which starts again with each start of the device.
  * - 'same-run': the identity of the run that was stored with the unlock is the one of now;
  * - 'not-same-run': another identity, none stored, not the one of this unlock, or none readable;
- * - 'no-identity': this native build has no such call; the wall clock of the unlock is the witness.
+ * - 'no-identity': the native side gives no identity (a build with no such call, or a device that
+ *   gives none); the wall clock of the unlock is the witness.
  */
 export type UnlockRun = 'same-run' | 'not-same-run' | 'no-identity';
 
