@@ -1340,6 +1340,81 @@ final class BluetoothLeTest: XCTestCase {
     leftOpen = [fourth]
   }
 
+  func testADisconnectDuringAConnectFollowedByALateReport() {
+    let first = answer()
+    core.connect("D1", options: [:], completion: first.completion)
+    flush()
+    let disconnect = answer()
+    core.disconnect("D1", completion: disconnect.completion)
+    flush()
+    XCTAssertEqual(first.code, "DISCONNECTED")
+    // the report of the OS for that connect comes after its 2 seconds, with a new connect under way
+    advance(BluetoothLeLimits.disconnectTimeoutMs)
+    let second = answer()
+    core.connect("D1", options: [:], completion: second.completion)
+    flush()
+    XCTAssertEqual(second.count, 0)
+    let cancels = central.log.filter { $0 == "cancel D1" }.count
+    onQueue { self.central.events?.centralDisconnected(deviceId: "D1", error: nil) }
+    XCTAssertEqual(second.code, "CONNECT_FAILED")
+    XCTAssertEqual(central.log.filter { $0 == "cancel D1" }.count, cancels + 1, "the OS must not keep the connect as one that waits")
+    XCTAssertNil(last("connectionState"), "a connection that was never made has no event")
+    // and the device is not "in use" for ever: after the report (or 2 seconds) a connect goes again
+    onQueue { self.central.events?.centralDisconnected(deviceId: "D1", error: nil) }
+    let third = answer()
+    core.connect("D1", options: [:], completion: third.completion)
+    flush()
+    onQueue { self.central.events?.centralConnected(deviceId: "D1") }
+    XCTAssertNotNil(third.result)
+  }
+
+  func testAConnectAfterAStopDoesNotWaitForReportsOfBefore() {
+    // a connect that was given up, then stopAll(): the report for it has nowhere to come from any more
+    let first = answer()
+    core.connect("D1", options: ["timeoutMs": 1000], completion: first.completion)
+    flush()
+    advance(1000)
+    XCTAssertEqual(first.code, "TIMEOUT")
+    let stop = answer()
+    core.stopAll(stop.completion)
+    flush()
+    let second = answer()
+    core.connect("D1", options: [:], completion: second.completion)
+    flush()
+    XCTAssertEqual(second.count, 0, "no BUSY for a report that will not come")
+    onQueue { self.central.events?.centralConnected(deviceId: "D1") }
+    XCTAssertNotNil(second.result)
+  }
+
+  func testDroppedNotificationsAreCountedAndJsIsToldOneTimeForEachSecond() {
+    connectAndDiscover()
+    let subscribe = answer()
+    core.setNotify("D1", service: service, characteristic: tx, enabled: true, completion: subscribe.completion)
+    flush()
+    onQueue { self.central.events?.centralNotifyState(deviceId: "D1", service: self.service, characteristic: self.tx, enabled: true, error: nil) }
+    func send(_ count: Int) {
+      onQueue {
+        for _ in 0..<count {
+          self.central.events?.centralValue(deviceId: "D1", service: self.service, characteristic: self.tx, value: Data([1]), error: nil)
+        }
+      }
+    }
+    send(BluetoothLeLimits.maxValuesPerSecond + 37)
+    XCTAssertEqual(types().filter { $0 == "valuesDropped" }.count, 0, "not before the second is over")
+    advance(1000)
+    XCTAssertEqual(types().filter { $0 == "valuesDropped" }.count, 1)
+    XCTAssertEqual(last("valuesDropped")?["deviceId"] as? String, "D1")
+    XCTAssertEqual(last("valuesDropped")?["count"] as? Int, 37)
+    // a second with no drop: no event; then the count starts again
+    send(1)
+    advance(2000)
+    XCTAssertEqual(types().filter { $0 == "valuesDropped" }.count, 1)
+    send(BluetoothLeLimits.maxValuesPerSecond + 5)
+    advance(1000)
+    XCTAssertEqual(types().filter { $0 == "valuesDropped" }.count, 2)
+    XCTAssertEqual(last("valuesDropped")?["count"] as? Int, 5)
+  }
+
   func testTheTimeLimitOfAnOperationIsLongerForManyPackets() {
     connectAndDiscover()
     // one packet: 10 seconds

@@ -96,6 +96,12 @@ public final class BluetoothLeCore {
          * the permissions (false: the request was cancelled, or no question came).
          */
         void answer(boolean granted, boolean blocked, boolean asked);
+
+        /**
+         * The question was not asked: the app is not in front, or something of the OS is over it (another
+         * permission question, for example).
+         */
+        void notInFront();
     }
 
     public static final class Characteristic {
@@ -200,7 +206,8 @@ public final class BluetoothLeCore {
         void emit(String type, Map<String, Object> event);
 
         /* central role */
-        void startScan(List<String> serviceUuids) throws Exception;
+        /** scanId: the host gives it back with onScanListFull, so that a late call of an old scan is not used. */
+        void startScan(List<String> serviceUuids, int scanId) throws Exception;
 
         void stopScan() throws Exception;
 
@@ -343,6 +350,7 @@ public final class BluetoothLeCore {
         final Set<String> subscribed = new HashSet<>();
         long valueWindowStart;
         int valueWindowCount;
+        int valuesDropped;
     }
 
     private static final class OpenRequest {
@@ -1092,6 +1100,23 @@ public final class BluetoothLeCore {
                                 }
                             });
                         }
+
+                        @Override
+                        public void notInFront() {
+                            BluetoothLeCore.this.run(new Runnable() {
+                                @Override
+                                public void run() {
+                                    // the same answer as every call that needs the app in front
+                                    questionGoing = false;
+                                    List<Integer> waiting = new ArrayList<>(permissionWaiters);
+                                    permissionWaiters.clear();
+                                    for (Integer waiter : waiting) {
+                                        fail(waiter, BluetoothLeFailure.of("STOPPED", "The app is not in front", "permission")
+                                                .with("reason", "background"));
+                                    }
+                                }
+                            });
+                        }
                     });
                 } catch (Throwable e) {
                     questionGoing = false;
@@ -1132,7 +1157,7 @@ public final class BluetoothLeCore {
                             return;
                         }
                         try {
-                            host.startScan(uuids);
+                            host.startScan(uuids, scanCounter + 1);
                         } catch (Throwable e) {
                             fail(id, e);
                             return;
@@ -1202,12 +1227,18 @@ public final class BluetoothLeCore {
         }
     }
 
-    /** The host has no place for one more device of the scan (its list has the same limit, see scanIsFull). */
-    public void onScanListFull() {
+    /**
+     * The host has no place for one more device of the scan (its list has the same limit, see scanIsFull).
+     * scanId: the scan that the host means. The call comes from another thread: the scan of this moment can be
+     * a newer one, which is not full.
+     */
+    public void onScanListFull(final int scanId) {
         run(new Runnable() {
             @Override
             public void run() {
-                scanIsFull();
+                if (scan != null && scan.scanId == scanId) {
+                    scanIsFull();
+                }
             }
         });
     }
@@ -1498,6 +1529,14 @@ public final class BluetoothLeCore {
         }
         connections.remove(deviceId);
         cancel(connection.disconnectTimer);
+        // the device can be a central of the GATT server on the same radio link: the link stays for that
+        if (centrals.contains(deviceId)) {
+            try {
+                host.holdCentral(deviceId);
+            } catch (Throwable e) {
+                // the link is going
+            }
+        }
         release(deviceId);
         connection.current = null;
         List<Operation> waiting = new ArrayList<>(connection.waiting);
@@ -1703,6 +1742,21 @@ public final class BluetoothLeCore {
                     connection.valueWindowCount = 0;
                 }
                 if (connection.valueWindowCount >= MAX_VALUES_PER_SECOND) {
+                    // JS is told, one time for each second in which values were dropped: what it has can be old
+                    // (the last value of a burst), or a value in several notifications can have a hole.
+                    connection.valuesDropped += 1;
+                    if (connection.valuesDropped == 1) {
+                        final Connection dropping = connection;
+                        later(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (connections.get(deviceId) == dropping && dropping.valuesDropped > 0) {
+                                    emit("valuesDropped", map("deviceId", deviceId, "count", dropping.valuesDropped));
+                                    dropping.valuesDropped = 0;
+                                }
+                            }
+                        }, 1000 - (now - connection.valueWindowStart));
+                    }
                     return;
                 }
                 connection.valueWindowCount += 1;
@@ -2179,9 +2233,11 @@ public final class BluetoothLeCore {
             return;
         }
         // A link that only a GATT server uses is ended by Android after a short time without traffic: the hold
-        // keeps it. Not for a device that this module is connected to as a central: that connection is the hold,
-        // and after disconnect() the link must be free to end.
-        if (!connections.containsKey(centralId)) {
+        // keeps it. Not for a device that this module is connected to as a central: that connection holds the
+        // link. When that connection ends by the module (disconnect(), an operation with no answer), the hold is
+        // taken then. A connection that is not made yet, or that is going, holds nothing.
+        Connection own = connections.get(centralId);
+        if (own == null || own.state != CONNECTED) {
             try {
                 host.holdCentral(centralId);
             } catch (Throwable e) {

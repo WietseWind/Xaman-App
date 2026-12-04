@@ -282,8 +282,8 @@ export interface BluetoothLeEvents {
         deviceId: string;
         state: 'connected' | 'disconnected';
         // disconnected: why. local = disconnect() of this side. timeout = an operation got no answer of the OS in
-        // 10 seconds: the module ended the connection (an answer that comes late cannot be told from the answer
-        // to the next call)
+        // its time (10 seconds; 30 for a read and for a write of more than one packet): the module ended the
+        // connection (an answer that comes late cannot be told from the answer to the next call)
         reason: 'local' | 'remote' | 'timeout' | BluetoothLeStopReason | null;
         error: BluetoothLeError | null;
     };
@@ -296,6 +296,10 @@ export interface BluetoothLeEvents {
     servicesChanged: { deviceId: string };
     // a notification or indication of a characteristic that subscribe() was called for
     valueChanged: BluetoothLeCharacteristicRef & { value: HexString };
+    // More than 200 notifications of this connection came in one second: `count` of them did NOT go to JS. It
+    // comes one time for each second in which that was so. What JS has can be old (the last value of a burst) or
+    // have a hole (a value in several notifications): read the value again, or ask the peer again.
+    valuesDropped: { deviceId: string; count: number };
     advertisingStopped: { reason: 'stopped' | BluetoothLeStopReason };
     // Android only. connected: a device made its FIRST request to a characteristic of this module (a read, a
     // write, a subscription); not: a device made a radio link. Not connected: that device left, or the services
@@ -679,7 +683,9 @@ const hiddenInAName = (cp: number): boolean =>
     cp === 0x061c || // text direction
     cp === 0x115f || // blank fillers
     cp === 0x1160 ||
-    cp === 0x180e ||
+    cp === 0x17b4 || // vowels that show nothing
+    cp === 0x17b5 ||
+    (cp >= 0x180b && cp <= 0x180f) || // variation selectors that show nothing alone, a vowel separator
     cp === 0x200b || // no width (not U+200C / U+200D)
     cp === 0x200e || // text direction
     cp === 0x200f ||
@@ -692,13 +698,17 @@ const hiddenInAName = (cp: number): boolean =>
     (cp >= 0xd800 && cp <= 0xdfff) || // half of a pair
     cp === 0xfeff || // no width
     cp === 0xffa0 || // blank filler
-    (cp >= 0xfff9 && cp <= 0xfffb); // annotation marks
+    (cp >= 0xfff9 && cp <= 0xfffb) || // annotation marks
+    (cp >= 0x1d173 && cp <= 0x1d17a) || // format characters of music notation
+    (cp >= 0xe0100 && cp <= 0xe01ef); // variation selectors (the second block)
 
 const isTag = (cp: number): boolean => cp >= 0xe0000 && cp <= 0xe007f;
 const isJoiner = (cp: number): boolean => cp === 0x200c || cp === 0x200d;
+// every kind of space (also U+1680, U+2000 to U+200A, U+202F, U+205F, U+3000)
+const isSpace = (cp: number): boolean => /\s/.test(String.fromCodePoint(cp));
 // characters that show nothing by themselves: a name of only these is no name
 const showsNothing = (cp: number): boolean =>
-    isJoiner(cp) || isTag(cp) || (cp >= 0xfe00 && cp <= 0xfe0f) || cp === 0x20 || cp === 0xa0 || cp === 0x3000;
+    isJoiner(cp) || isTag(cp) || isSpace(cp) || (cp >= 0xfe00 && cp <= 0xfe0f);
 const MAX_NAME_LENGTH = 64;
 const BLACK_FLAG = 0x1f3f4;
 const END_OF_TAGS = 0xe007f;
@@ -715,9 +725,12 @@ const cleanName = (value: any): string | null => {
             // a flag: the black flag, tag letters, the end tag. Tag characters in any other place are not kept.
             let end = i + 1;
             while (end < points.length && points[end] >= 0xe0020 && points[end] < END_OF_TAGS) end += 1;
-            kept.push(cp);
-            if (end > i + 1 && points[end] === END_OF_TAGS) {
-                kept.push(...points.slice(i + 1, end + 1));
+            const complete = end > i + 1 && points[end] === END_OF_TAGS;
+            // a flag that would go over the limit is not started: a cut inside it leaves tag characters alone
+            if (complete && kept.length + (end + 1 - i) <= MAX_NAME_LENGTH) {
+                kept.push(...points.slice(i, end + 1));
+            } else {
+                kept.push(cp);
             }
             while (i + 1 < points.length && isTag(points[i + 1])) i += 1;
         } else if (!hiddenInAName(cp) && !isTag(cp)) {
@@ -725,13 +738,14 @@ const cleanName = (value: any): string | null => {
         }
     }
     let cut = kept.slice(0, MAX_NAME_LENGTH);
-    // a joiner at an end joins nothing (also after the cut)
-    while (cut.length > 0 && isJoiner(cut[0])) cut = cut.slice(1);
-    while (cut.length > 0 && isJoiner(cut[cut.length - 1])) cut = cut.slice(0, -1);
+    // A space or a joiner at an end is not part of the name (a joiner there joins nothing). Until nothing
+    // more goes: a joiner can be next to a space.
+    while (cut.length > 0 && (isJoiner(cut[0]) || isSpace(cut[0]))) cut = cut.slice(1);
+    while (cut.length > 0 && (isJoiner(cut[cut.length - 1]) || isSpace(cut[cut.length - 1]))) cut = cut.slice(0, -1);
     if (!cut.some((cp) => !showsNothing(cp))) {
         return null;
     }
-    return String.fromCodePoint(...cut).trim();
+    return String.fromCodePoint(...cut);
 };
 
 const utf8OrNull = (hex: HexString | undefined): string | null => {
@@ -853,6 +867,12 @@ const onNativeEvent = (event: any) => {
                 service: uuidOut(event.service),
                 characteristic: uuidOut(event.characteristic),
                 value: hexOut(event.value),
+            });
+            break;
+        case 'valuesDropped':
+            emit('valuesDropped', {
+                deviceId: String(event.deviceId),
+                count: typeof event.count === 'number' ? event.count : 0,
             });
             break;
         case 'advertisingStopped':
@@ -1059,6 +1079,10 @@ const BluetoothLe = {
     /**
      * Look for devices that advertise one of the services. Each device comes with the `scanResult` event. The
      * scan stops with stopScan(), after timeoutMs, or with everything else (`scanStopped` has the reason).
+     *
+     * A new scan starts with an empty list of devices: a `deviceId` of a scan before this one that JS did not
+     * connect to is not known any more (connect() gives NOT_FOUND) until this scan finds the device again.
+     * Connect with the ids of the scan of now.
      */
     startScan: async (options: BluetoothLeScanOptions): Promise<{ scanId: number }> => {
         checkedObject(options);

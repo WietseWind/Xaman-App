@@ -421,6 +421,15 @@ describe('BluetoothLe', () => {
             expect(nativeListeners()).toBe(1);
         });
 
+        it('gives the valuesDropped event', async () => {
+            await BluetoothLe.subscribe(REF);
+            const dropped: any[] = [];
+            const remove = BluetoothLe.addListener('valuesDropped', (event) => dropped.push(event));
+            nativeEvent({ type: 'valuesDropped', deviceId: DEVICE, count: 37 });
+            expect(dropped).toEqual([{ deviceId: DEVICE, count: 37 }]);
+            remove();
+        });
+
         it('gives the scanFull event', async () => {
             await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
             const full: any[] = [];
@@ -522,9 +531,39 @@ describe('BluetoothLe', () => {
         });
 
         it('a name of only characters that show nothing is no name', () => {
-            for (const name of ['\u200D\u200C', ' \u00A0\u3000 ', '\uFE0F', '\u{E0061}\u{E007F}']) {
+            const names = [
+                '\u200D\u200C',
+                ' \u00A0\u3000 ',
+                '\uFE0F',
+                '\u{E0061}\u{E007F}',
+                // every other kind of space
+                '\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u202F\u205F',
+                '\u2003',
+                // a joiner next to a space
+                ' \u200D \u200C ',
+                // characters that show nothing alone
+                '\u{E0100}\u{1D173}\u17B4\u180B',
+            ];
+            for (const name of names) {
                 expect(scanResultOf({ localName: name })).toMatchObject({ localName: null, name: null });
             }
+        });
+
+        it('a joiner or a space at an end goes, also when they are next to each other', () => {
+            expect(scanResultOf({ localName: '\u200D \u2003Xaman \u200C\u205F' }).localName).toBe('Xaman');
+            expect(scanResultOf({ localName: 'Xa\u{E0100}m\u17B4a\u{1D173}n\u180B' }).localName).toBe('Xaman');
+        });
+
+        it('the cut at 64 characters does not go through a flag', () => {
+            const flag = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+            // 60 letters, then a flag of 7 characters: the flag does not fit, so only its flag sign stays
+            const name = scanResultOf({ localName: `${'a'.repeat(60)}${flag}zzz` }).localName;
+            const points = Array.from(name as string).map((character) => character.codePointAt(0) as number);
+            expect(points).toHaveLength(64);
+            expect(points.filter((cp) => cp >= 0xe0000 && cp <= 0xe007f)).toEqual([]);
+            expect(name).toBe(`${'a'.repeat(60)}\u{1F3F4}zzz`);
+            // a flag that fits stays whole
+            expect(scanResultOf({ localName: `${'a'.repeat(57)}${flag}` }).localName).toBe(`${'a'.repeat(57)}${flag}`);
         });
 
         it('startAdvertising() takes a name with a joiner inside or a flag', async () => {
@@ -747,7 +786,9 @@ describe('BluetoothLe', () => {
             ]);
             const nativeSources = java + javaFailure + swift + swiftCodec;
             facts.forEach((fact) => {
-                expect(`${fact}: ${nativeSources.includes(`"${fact}"`) ? 'given' : 'not given'}`).toBe(`${fact}: given`);
+                expect(`${fact}: ${nativeSources.includes(`"${fact}"`) ? 'given' : 'not given'}`).toBe(
+                    `${fact}: given`,
+                );
             });
             // the reason of "not supported" and of a stop, which the docs and the type promise
             expect(java).toMatch(/\.with\("reason", /);
@@ -845,8 +886,21 @@ describe('BluetoothLe', () => {
                 expect(code).not.toMatch(/PermissionListener|PermissionAwareActivity/);
                 expect(javaModule).toMatch(/getActivityResultRegistry\(\)\s*\.register\(/);
                 expect(javaModule).toMatch(/BluetoothLeCodec\.permissionBlocked\(/);
-                // an answer in every case: the activity that goes away ends the question
+                // an answer in every case: the activity that goes away ends the question, and so does a reload
                 expect(javaModule).toMatch(/onActivityDestroyed[\s\S]{0,300}finish\(false\)/);
+                expect(javaModule).toMatch(/core\.invalidate\(\);[\s\S]{0,300}question\.finish\(false\)/);
+                // no question while the app is not in front or another question of the OS is over it
+                const ask = javaModule.slice(
+                    javaModule.indexOf('void ask() {'),
+                    javaModule.indexOf('private void askNow() {'),
+                );
+                expect(ask).toMatch(/if \(inFrontWithTheFocus\(\)\) \{\s+askNow\(\);\s+return;/);
+                expect(ask).toMatch(/answer\.notInFront\(\);/);
+                expect(javaModule).toMatch(/Lifecycle\.State\.RESUMED\) && activity\.hasWindowFocus\(\)/);
+                // "was a question on the screen" is the time without the window focus, not "the activity paused"
+                expect(javaModule).toMatch(/BluetoothLeCodec\.questionWasShown\(focusLostMs\)/);
+                // the key of the registry is let go after the callback of the registry is over
+                expect(javaModule).toMatch(/ui\.post\(\(\) -> \{\s+try \{\s+used\.unregister\(\);/);
             });
 
             it('both: a connection only to a device of a scan of the module', () => {
@@ -862,7 +916,7 @@ describe('BluetoothLe', () => {
                 );
                 expect(javaStart).toMatch(/scanned\.keepOnly\(gatts\.keySet\(\)\)/);
                 expect(javaModule).toMatch(
-                    /if \(!scanned\.put\(address, device\)\) \{\s+core\.onScanListFull\(\);\s+return;/,
+                    /if \(!scanned\.put\(address, device\)\) \{\s+core\.onScanListFull\(scanId\);\s+return;/,
                 );
 
                 expect(driver).toMatch(/peripherals = BluetoothLeDeviceList<CBPeripheral>\(/);

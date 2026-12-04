@@ -55,6 +55,18 @@ public final class BluetoothLeCodec {
      * the first "no"). shown: a question took the screen. For good = the second "no" (an explanation was wanted
      * before, and is not any more), or a "no" with no question on the screen.
      */
+    /**
+     * Did the user see a permission question? Android starts its permission screen for every request, also when
+     * it answers "no" at once with no question: the window of the app then loses the focus for a moment, or not
+     * at all. With a real question another window has the focus until the user answers.
+     */
+    public static boolean questionWasShown(long focusLostMs) {
+        return focusLostMs >= QUESTION_SHOWN_MS;
+    }
+
+    /** See questionWasShown. Measured on real phones: docs/bluetooth-le.md, "Check on two phones". */
+    public static final int QUESTION_SHOWN_MS = 400;
+
     public static boolean permissionBlocked(boolean granted, boolean answered, boolean rationaleBefore, boolean rationaleAfter, boolean shown) {
         return !granted && answered && !rationaleAfter && (rationaleBefore || !shown);
     }

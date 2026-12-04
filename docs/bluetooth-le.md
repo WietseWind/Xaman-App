@@ -146,8 +146,15 @@ It is not the same on another phone, and it changes. Do not store it.
   one time (the OS asks again at the next `requestPermission()`) and after every answer "no" while the app
   runs; else it is `notDetermined`, also after a restart of the app with a refusal for good.
 - `requestPermission()` gives `blocked: true` when the OS does not ask again: iOS after any "no"; Android after
-  the second "no", or when the answer came without a question. Then only the settings of the phone can give
-  the permission.
+  the second "no", or when the answer came with no question on the screen (also after a restart of the app,
+  and at each later request). Then only the settings of the phone can give the permission. How Android is
+  read, because it has no API for it: Android starts its permission screen for every request, also when it
+  answers "no" at once, so the module measures for how long another window had the focus between the request
+  and the answer. On a Samsung M21 (Android 12): 0 and 24 ms with no question, 7.5 and 9.0 seconds with a
+  question that the user answered. The line is 400 ms.
+- `requestPermission()` asks only with the app in front and nothing of the OS over it. Else it rejects with
+  `STOPPED` (`native.reason: 'background'`) and asks nothing: on iOS when the app is not in front; on Android
+  also when another window has the focus, which is the case while another permission question is open.
 - Without the permission every call that starts or uses something rejects with `PERMISSION_REQUIRED` (not
   asked yet) or `PERMISSION_DENIED`: `startScan`, `connect`, `discover`, `read`, `write`, `subscribe`,
   `unsubscribe`, `requestMtu`, `readRssi`, `addService`, `startAdvertising`, `respond`, `notify`. It starts
@@ -159,16 +166,22 @@ It is not the same on another phone, and it changes. Do not store it.
   (no manager, no call to the stack, no listener, no timer, no event). A clean-up needs no `catch` for it.
 - `internalErrors`: for diagnosis. The number of exceptions that the native module caught inside itself since
   it was made (Android; iOS gives 0). Not 0 is a fault in the module; the call that it was in got `FAILED`.
-- Android, the permission question always has an end, and it does not touch the questions of other modules.
-  The module asks through the result registry of the activity (`androidx.activity`), not through the one
-  permission listener that the activity of react-native-navigation keeps for the whole app: with that
-  listener, two questions at the same time take each other's answer (seen on a Pixel 5: a camera question of
-  React Native never got its answer). Android answers every request, also one that it cancelled; a cancelled
-  request is not a refusal: the status stays `notDetermined` and `blocked` is false. `blocked` is true for
-  the second "no" (Android wanted an explanation before the question and does not any more) and for a "no"
-  with no question on the screen. A question that is open stays open when the module stops its work
+- Android, the permission question always has an end. The module asks through the result registry of the
+  activity (`androidx.activity`), not through the one permission listener that the activity of
+  react-native-navigation keeps for the whole app: with that listener, two questions at the same time take
+  each other's answer (seen on a Pixel 5: a camera question of React Native never got its answer). Android
+  answers every request, also one that it cancelled; a cancelled request is not a refusal: the status stays
+  `notDetermined` and `blocked` is false. A question that is open stays open when the module stops its work
   (`stopAll()`, Bluetooth off): its answer says what the user did. Only a reload, or the end of the activity,
   answers it early, with the status of that moment.
+- Android, the limit of that: the activity still passes EVERY permission answer to its one listener, also the
+  answer for the Bluetooth question, and not every listener looks at the request number (the WebView of an
+  xApp does not). So a listener of another part of the app can take the Bluetooth answer for its own. The
+  module keeps away from the case that it can see: it does not ask while another question is open (see
+  above). The other order is not in its hands: when another part of the app asks WHILE the Bluetooth question
+  is open, that part can get a wrong answer. The Bluetooth answer still comes. **Rule for a feature: never
+  call `requestPermission()` at a moment when another permission question can be open or can come** (a camera
+  or microphone question of an xApp page, the notification question).
 
 #### A device without support
 
@@ -228,8 +241,10 @@ On such a device:
   list of each scan again, and the module cannot tell its addresses from real devices. A feature must not
   wait for ever on one scan: give the user a way to try again, and take `scanFull` as "something near is not
   normal".
-- `connect` takes only a `deviceId` of a scan result of this module, from a scan since the last end (see "One
-  rule for the end"); every other value gives `NOT_FOUND`. JS cannot make a connection to an address of its
+- `connect` takes only a `deviceId` of a scan result of this module, of the LAST scan (each `startScan` starts
+  with an empty list; an end of the module empties it too, see "One rule for the end"); every other value
+  gives `NOT_FOUND`. So: connect with the ids of the scan of now. A device of a scan before the last one that
+  JS did not connect to is not known any more until the new scan finds it again. JS cannot make a connection to an address of its
   choice. It has a time limit (1 to 60 seconds, 15 when not given). `discover` must come before `read`, `write`
   and `subscribe`: a characteristic that was not discovered gives `NOT_FOUND`.
 - The calls for one connection run one after the other, in the order of the calls. Each has a time limit: 10
@@ -265,7 +280,7 @@ On such a device:
 - A read of another characteristic comes as `readRequest`. JS answers with the WHOLE value; the native side
   cuts it for the offset of the request and uses the same value for the next parts of a long read, so one read
   of a central is one request for JS. That value is kept for 5 seconds, for that central and that
-  characteristic (64 values at most; when the list is full it is emptied). In those 5 seconds a read of that
+  characteristic (64 values at most; when the list is full the oldest one goes). In those 5 seconds a read of that
   central from an offset above 0 is answered from it without a `readRequest`; a read from offset 0 always
   asks JS. The 5 seconds start again with each part. A central that waits longer than that between two parts
   of one read makes a second `readRequest` (with the `offset` of the request): answer it with the same whole
@@ -310,7 +325,8 @@ On such a device:
 | `scanStopped` | `{ scanId, reason, error }` | `reason`: `stopped`, `timeout`, `failed` (Android: the OS could not scan, `error` has the number), or a reason of the end. |
 | `connectionState` | `{ deviceId, state, reason, error }` | `disconnected` with `reason`: `local` (`disconnect()`), `remote` (the peer or the radio link; `error` has the facts), `timeout` (a call got no answer of the OS in 10 seconds: the module ended the connection), or a reason of the end. The event of `disconnect()` comes before its answer. A connection that was never made has no event: `connect` rejects. |
 | `servicesChanged` | `{ deviceId }` | The peer changed its services. Also what a central sees when only the APP of the peer ends: the radio link stays, its services go. What `discover` gave is of no use (`NOT_FOUND`): discover again, or disconnect. |
-| `valueChanged` | `{ deviceId, service, characteristic, value }` | A notification or indication, after `subscribe`. |
+| `valueChanged` | `{ deviceId, service, characteristic, value }` | A notification or indication, after `subscribe`. 200 of one connection in a second at most. |
+| `valuesDropped` | `{ deviceId, count }` | More than 200 notifications of this connection came in one second: `count` of them did not go to JS. One time for each second in which that was so. What JS has can be old (the last value of a burst), or have a hole (a value in several notifications): read the value again, or ask the peer again. |
 | `advertisingStopped` | `{ reason }` | `stopped` (`stopAdvertising()`), or a reason of the end. |
 | `centralConnection` | `{ centralId, connected }` | **Android only.** `connected: true`: a device made its FIRST request to a characteristic of this module (a read, a write, a subscription). Not: a device made a radio link; Android tells an app about every Bluetooth LE link of the phone (also the links of other apps), and the module reports none of those. `connected: false`: that device left, or the services were removed. iOS does not tell an app that a central left: there the first sign of a central is its first request or subscription. |
 | `readRequest` | `{ requestId, centralId, service, characteristic, offset }` | |
@@ -357,7 +373,7 @@ passed: it can name a device.
 | `NOT_CONNECTED` | No connection to this device. |
 | `CONNECT_FAILED` | The connection could not be made (Android: `gattStatus` 133 and others in the stage `connect`). The module does not try again by itself. |
 | `DISCONNECTED` | The connection ended during the call: the peer went away, or `disconnect()`. |
-| `TIMEOUT` | No answer in time: a connect, one operation (10 seconds), the state of the radio after the start (iOS, 3 seconds), a notification that the OS did not take (5 seconds). |
+| `TIMEOUT` | No answer in time: a connect, one operation (10 or 30 seconds, and the connection ends with it), the state of the radio after the start (iOS, 3 seconds), a notification that the OS did not take (5 seconds). |
 | `NOT_PERMITTED` | The peer refused: read or write not permitted, request not supported, authentication or encryption needed. |
 | `NOT_SUBSCRIBED` | `notify`: no central listens to this characteristic. |
 | `ADVERTISE_NOT_SUPPORTED`, `ADVERTISE_FAILED` | The phone cannot advertise; the advertisement did not start (Android: `advertiseFailure`; 1 = the data is too large). |
@@ -385,7 +401,7 @@ All limits of the module in one place. The numbers are the same on both platform
 | Connect time (`timeoutMs`) | 1 to 60 seconds | `INVALID_OPTIONS`; at its end `TIMEOUT` |
 | One operation of a connection | 10 seconds; 30 seconds for a `read` and for a `write` with response of more than one packet | `TIMEOUT`, and the connection ends |
 | `requestMtu` | 23 to 517 | the value is brought into the range |
-| Notifications of one connection to JS (`valueChanged`) | 200 in a second | dropped (a notification has no answer) |
+| Notifications of one connection to JS (`valueChanged`) | 200 in a second | dropped (a notification has no answer); `valuesDropped` with the number, one time for that second |
 | The wait for the OS after `disconnect()` | 2 seconds | the module reports the end itself |
 | Calls of JS that wait for one connection | no limit in number | each one ends by its answer, by `TIMEOUT` of the one before it (the connection ends) or with the connection |
 | Services | 4 | `BUSY` with `native.maxServices` |
@@ -520,7 +536,7 @@ The same call with the same input gives the same result on both platforms, with 
   call into the Bluetooth service is made on the UI thread.
 - Android, the known traps and what the module does:
   - one GATT operation at a time for each connection: a queue, the next one starts at the callback of the one
-    before. An operation with no callback in 10 seconds ends the connection (`disconnect()` + `close()`): the
+    before. An operation with no callback in its time (10 or 30 seconds) ends the connection (`disconnect()` + `close()`): the
     callbacks of Android do not say for which call they are, and after `close()` none of that connection comes
     any more;
   - `connectGatt` with `autoConnect = false` and `TRANSPORT_LE`;
@@ -539,8 +555,10 @@ The same call with the same input gives the same result on both platforms, with 
     for 32 links at most, because the MTU is agreed before the first request);
   - the module takes hold of the link to each central, from its first request: a GATT client object of the
     app on that link (`connectGatt` with `TRANSPORT_LE`; no new link, nothing is sent). Not for a device that
-    the module is connected to as a central: that connection holds the link, and after `disconnect()` the
-    link must be free to end. Without a hold the stack of a
+    the module is connected to as a central: that connection holds the link. When the module ends that
+    connection (`disconnect()`, an operation with no answer) while the device is still a central, the hold is
+    taken at that moment, so the link stays for the server. A connection that is not made yet, or that is
+    going, holds nothing: a central gets its hold then too. Without a hold the stack of a
     Pixel 5 (Android 14) ended the link after 1 second without traffic ("l2c_link_timeout All channels
     closed"), and the central (Android 12) connected again and again without a word to its app. The usual
     advice, `BluetoothGattServer.connect(device, false)`, has no transport parameter: for an iPhone as central
@@ -550,8 +568,8 @@ The same call with the same input gives the same result on both platforms, with 
     (`cancelConnection`) before `close()`;
   - the server is closed when the module has no service any more (`removeAllServices()`, an `addService`
     that failed with nothing else there);
-  - `connect` takes only a device object of a scan of the module; the list has 256 devices at most and is
-    emptied at each end;
+  - `connect` takes only a device object of a scan of the module; the list has 256 devices and the connections
+    at most, and is cut back to the connections at each `startScan` and at each end;
   - a `SecurityException` or any other exception of the stack becomes the failure of the call. An exception
     that the module did not expect is caught, counted (`getState().internalErrors`) and ends the call that it
     was in with `FAILED`.
@@ -617,7 +635,7 @@ goes over the link). The line for it is on tracking issue 632.
 ## For the JS author of a feature
 
 - Call `requestPermission()` when the user started something that needs Bluetooth, after your own screen told
-  them why. Then look at `getState()`: `poweredOn` false → ask the user to switch Bluetooth on (the module
+  them why, and never at a moment when another permission question can be open (see "State and permission"). Then look at `getState()`: `poweredOn` false → ask the user to switch Bluetooth on (the module
   shows nothing by itself, and the OS alert for it is switched off).
 - Listen for `stopped`. After it, everything is gone: build your state again when the user comes back.
 - Central: `startScan` → `scanResult` → `stopScan` → `connect` → `discover` → `subscribe` / `read` / `write` →
@@ -643,6 +661,9 @@ goes over the link). The line for it is on tracking issue 632.
 - A call that rejects with `TIMEOUT` on a connection: that connection is gone (`connectionState` `timeout`).
   Connect again (iOS: after the event; before it the connect gets `BUSY`).
 - `scanFull`: stop the scan and start a new one. Never wait for ever on one scan.
+- Connect with a `deviceId` of the scan of now: a new `startScan` forgets the devices of the scan before it.
+- `valuesDropped`: the peer sent more than 200 notifications in a second and some did not come. Read the
+  value again. A protocol that sends a value in several notifications needs a counter in each part anyway.
 - Show `name` / `localName` of a scan result, never text that you make from `serviceData` yourself.
 - A device id is not an identity (it changes).
 - Answer a `readRequest` / `writeRequest` at once. For an answer that needs the user, answer "not ready" in

@@ -121,6 +121,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     var endReason: String?
     var valueWindowStartMs = 0
     var valueWindowCount = 0
+    var valuesDropped = 0
   }
 
   /// Devices for which the module gave up a connect and the OS has not reported the end yet (2 seconds at most).
@@ -450,6 +451,10 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       }
     }
     connections = [:]
+    // The reports of the OS for these connects have nowhere to go any more (the manager object goes, or the
+    // radio is off): a connect after this stop must not wait for them.
+    ending.values.forEach { $0.cancel() }
+    ending = [:]
 
     for request in requests.values {
       request.timer?.cancel()
@@ -843,6 +848,10 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     connection.disconnectTimer?.cancel()
 
     if connection.state == .connecting {
+      // "Disconnected" for a connection that was never made: the report of a connect before this one that came
+      // after its 2 seconds. The connect of now ends with it; the OS must not keep it as a connect that waits.
+      central?.cancelConnection(deviceId: deviceId)
+      expectEnd(of: deviceId)
       if let id = connection.connectId {
         fail(id, error: error, otherwise: "CONNECT_FAILED", "The connection could not be made")
       }
@@ -1107,7 +1116,19 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       connection.valueWindowStartMs = now
       connection.valueWindowCount = 0
     }
-    guard connection.valueWindowCount < BluetoothLeLimits.maxValuesPerSecond else { return }
+    guard connection.valueWindowCount < BluetoothLeLimits.maxValuesPerSecond else {
+      // JS is told, one time for each second in which values were dropped: what it has can be old (the last
+      // value of a burst), or a value in several notifications can have a hole.
+      connection.valuesDropped += 1
+      if connection.valuesDropped == 1 {
+        _ = environment.schedule(afterMs: 1000 - (now - connection.valueWindowStartMs), on: queue) { [weak self, weak connection] in
+          guard let self = self, let connection = connection, self.connections[deviceId] === connection, connection.valuesDropped > 0 else { return }
+          self.emit("valuesDropped", ["deviceId": deviceId, "count": connection.valuesDropped])
+          connection.valuesDropped = 0
+        }
+      }
+      return
+    }
     connection.valueWindowCount += 1
     emit("valueChanged", ["deviceId": deviceId, "service": service, "characteristic": characteristic, "value": BluetoothLeHex.string(value)])
   }

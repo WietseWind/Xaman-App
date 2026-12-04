@@ -35,9 +35,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.ParcelUuid;
 import android.os.SystemClock;
 import android.util.SparseArray;
+import android.view.ViewTreeObserver;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.result.ActivityResultLauncher;
@@ -117,8 +119,13 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     @Nullable
     private BroadcastReceiver adapterReceiver;
 
+    // the wait for the focus to come back after a question that Android answered with no screen
+    private static final int FOCUS_BACK_MS = 250;
     // permission questions of this object (UI thread): each one has its own key in the result registry
     private int questionCounter;
+    // the question that is open (UI thread)
+    @Nullable
+    private PermissionQuestion question;
 
     // central role. The devices of the scan and of the connections, with a limit (see BluetoothLeDeviceList).
     private final BluetoothLeDeviceList<BluetoothDevice> scanned =
@@ -154,6 +161,12 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         try {
             // a reload: everything this module object started ends, on the thread of the core
             core.invalidate();
+            // and a permission question that is open lets go of the activity (its answer has nobody to go to)
+            UiThreadUtil.runOnUiThread(() -> {
+                if (question != null) {
+                    question.finish(false);
+                }
+            });
         } catch (Throwable e) {
             // nothing may leave invalidate()
         }
@@ -322,14 +335,18 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
      * module cannot take the answer of this one. Android answers every request, also one that it cancelled
      * (an empty answer: another question was open, the user did not see this one).
      */
-    private final class PermissionQuestion implements Application.ActivityLifecycleCallbacks {
+    private final class PermissionQuestion implements Application.ActivityLifecycleCallbacks, ViewTreeObserver.OnWindowFocusChangeListener {
         private final ComponentActivity activity;
         private final BluetoothLeCore.PermissionAnswer answer;
+        private final Handler ui = new Handler(Looper.getMainLooper());
         @Nullable
         private ActivityResultLauncher<String[]> launcher;
         private boolean before;
-        // a question took the screen (the activity was paused between the request and its answer)
-        private boolean shown;
+        // For how long another window had the focus between the request and its answer. Android starts its
+        // permission screen for EVERY request (the activity is paused each time), so "paused" does not tell if
+        // the user saw a question; the time without the focus does (see BluetoothLeCodec.questionWasShown).
+        private long focusLostAt;
+        private long focusLostMs;
         private boolean done;
 
         PermissionQuestion(ComponentActivity activity, BluetoothLeCore.PermissionAnswer answer) {
@@ -337,10 +354,36 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
             this.answer = answer;
         }
 
+        private boolean inFrontWithTheFocus() {
+            return activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED) && activity.hasWindowFocus();
+        }
+
         void ask() {
+            // Only with the app in front and nothing of the OS over it. Another permission question that is
+            // open belongs to another part of the app (an xApp page that asks for the camera, for example):
+            // Android would cancel this request, and the cancelled answer would go through the one permission
+            // listener of the activity, which that other part needs for the answer of the user.
+            if (inFrontWithTheFocus()) {
+                askNow();
+                return;
+            }
+            // One short wait: the screen of a question that Android answered a moment ago is still closing
+            // (measured: the focus is back in 0 to 24 ms). A real question of another part of the app stays.
+            ui.postDelayed(() -> {
+                if (inFrontWithTheFocus()) {
+                    askNow();
+                } else {
+                    answer.notInFront();
+                }
+            }, FOCUS_BACK_MS);
+        }
+
+        private void askNow() {
+            question = this;
             try {
                 before = rationale(activity);
                 activity.getApplication().registerActivityLifecycleCallbacks(this);
+                activity.getWindow().getDecorView().getViewTreeObserver().addOnWindowFocusChangeListener(this);
                 questionCounter += 1;
                 launcher = activity.getActivityResultRegistry().register(
                         "xaman-bluetooth-le-" + System.identityHashCode(BluetoothLeModule.this) + "-" + questionCounter,
@@ -353,28 +396,55 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         }
 
         /** answered: Android gave an answer for the permissions (not: it cancelled the request). */
-        private void finish(boolean answered) {
+        void finish(boolean answered) {
             if (done) {
                 return;
             }
             done = true;
+            if (question == this) {
+                question = null;
+            }
+            if (focusLostAt != 0) {
+                focusLostMs += SystemClock.elapsedRealtime() - focusLostAt;
+                focusLostAt = 0;
+            }
             try {
                 activity.getApplication().unregisterActivityLifecycleCallbacks(this);
-                if (launcher != null) {
-                    launcher.unregister();
-                }
+                activity.getWindow().getDecorView().getViewTreeObserver().removeOnWindowFocusChangeListener(this);
             } catch (Throwable e) {
                 // the activity is going away
             }
+            // After the callback of the registry is over: inside it the registry still holds the key as "launched"
+            // and does not let go of its request code.
+            final ActivityResultLauncher<String[]> used = launcher;
+            if (used != null) {
+                ui.post(() -> {
+                    try {
+                        used.unregister();
+                    } catch (Throwable e) {
+                        // the activity is going away
+                    }
+                });
+            }
             boolean granted = granted();
-            answer.answer(granted, BluetoothLeCodec.permissionBlocked(granted, answered, before, rationale(activity), shown), answered);
+            boolean after = rationale(activity);
+            boolean shown = BluetoothLeCodec.questionWasShown(focusLostMs);
+            answer.answer(granted, BluetoothLeCodec.permissionBlocked(granted, answered, before, after, shown), answered);
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean hasFocus) {
+            long now = SystemClock.elapsedRealtime();
+            if (!hasFocus && focusLostAt == 0) {
+                focusLostAt = now;
+            } else if (hasFocus && focusLostAt != 0) {
+                focusLostMs += now - focusLostAt;
+                focusLostAt = 0;
+            }
         }
 
         @Override
         public void onActivityPaused(@NonNull Activity paused) {
-            if (paused == activity) {
-                shown = true;
-            }
         }
 
         @Override
@@ -560,7 +630,7 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     /* BluetoothLeCore.Host: central role ==================================================================== */
 
     @Override
-    public void startScan(List<String> serviceUuids) {
+    public void startScan(List<String> serviceUuids, final int scanId) {
         BluetoothAdapter adapter = adapter();
         BluetoothLeScanner scanner = adapter != null ? adapter.getBluetoothLeScanner() : null;
         if (scanner == null) {
@@ -583,7 +653,7 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
                     return;
                 }
                 try {
-                    report(result);
+                    report(result, scanId);
                 } catch (Throwable e) {
                     // nothing of an advertisement may stop the callback thread
                 }
@@ -601,13 +671,13 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         scanner.startScan(filters, settings, callback);
     }
 
-    private void report(ScanResult result) {
+    private void report(ScanResult result, int scanId) {
         BluetoothDevice device = result.getDevice();
         String address = device.getAddress();
         // a sender can use a new address for each packet: the list has a limit (the core counts the same way and
         // tells JS when the scan is full)
         if (!scanned.put(address, device)) {
-            core.onScanListFull();
+            core.onScanListFull(scanId);
             return;
         }
 

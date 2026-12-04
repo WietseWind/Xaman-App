@@ -71,6 +71,7 @@ public class BluetoothLeCoreTest {
         long now;
 
         String unsupported;
+        int lastScanId;
         RuntimeException unsupportedThrows;
         volatile String permission = "granted";
         volatile String adapter = "poweredOn";
@@ -263,7 +264,8 @@ public class BluetoothLeCoreTest {
         /* central role */
 
         @Override
-        public void startScan(List<String> serviceUuids) {
+        public void startScan(List<String> serviceUuids, int scanId) {
+            lastScanId = scanId;
             call("startScan " + serviceUuids.size());
         }
 
@@ -1051,15 +1053,29 @@ public class BluetoothLeCoreTest {
 
     @Test
     public void theHostCanTellThatItsListOfDevicesIsFull() {
-        core.onScanListFull();
+        core.onScanListFull(1);
         host.run();
         assertEquals("no scan: nothing", 0, countOf("scanFull"));
         core.startScan(uuids(SERVICE), false, 30000, call());
         host.run();
-        core.onScanListFull();
-        core.onScanListFull();
+        assertEquals("the host gets the id of the scan", 1, host.lastScanId);
+        core.onScanListFull(1);
+        core.onScanListFull(1);
         host.run();
         assertEquals(1, countOf("scanFull"));
+
+        // a late call of the scan before must not mark the next scan as full
+        core.stopScan(call());
+        core.startScan(uuids(SERVICE), false, 30000, call());
+        host.run();
+        host.events.clear();
+        core.onScanListFull(1);
+        host.run();
+        assertEquals(0, countOf("scanFull"));
+        core.onScanListFull(2);
+        host.run();
+        assertEquals(1, countOf("scanFull"));
+        assertEquals(2, last("scanFull").get("scanId"));
     }
 
     @Test
@@ -2743,6 +2759,110 @@ public class BluetoothLeCoreTest {
         core.disconnect("D1", disconnect);
         host.run();
         assertEquals(Collections.singletonList("disconnect D1"), host.log);
+        core.onConnectionState("D1", 0, false);
+        host.run();
+    }
+
+    /* Round three ==================================================================== */
+
+    @Test
+    public void droppedNotificationsAreCountedAndJsIsToldOneTimeForEachSecond() {
+        connectAndDiscover();
+        Call subscribe = call();
+        core.setNotify("D1", SERVICE, TX, true, subscribe);
+        host.run();
+        core.onNotifyState("D1", SERVICE, TX, 0);
+        host.run();
+        for (int i = 0; i < BluetoothLeCore.MAX_VALUES_PER_SECOND + 37; i++) {
+            core.onCharacteristicChanged("D1", SERVICE, TX, new byte[]{1});
+        }
+        host.run();
+        assertEquals("not before the second is over", 0, countOf("valuesDropped"));
+        host.advance(1000);
+        assertEquals(1, countOf("valuesDropped"));
+        assertEquals("D1", last("valuesDropped").get("deviceId"));
+        assertEquals(37, last("valuesDropped").get("count"));
+        // a second with no drop: no event
+        core.onCharacteristicChanged("D1", SERVICE, TX, new byte[]{2});
+        host.advance(2000);
+        assertEquals(1, countOf("valuesDropped"));
+        // and the count starts again
+        for (int i = 0; i < BluetoothLeCore.MAX_VALUES_PER_SECOND + 5; i++) {
+            core.onCharacteristicChanged("D1", SERVICE, TX, new byte[]{3});
+        }
+        host.advance(1000);
+        assertEquals(2, countOf("valuesDropped"));
+        assertEquals(5, last("valuesDropped").get("count"));
+    }
+
+    @Test
+    public void aQuestionThatCannotBeAskedNowIsNotAnAnswerOfTheUser() {
+        // the app is not in front, or another question of the OS is over it
+        host.permission = "notDetermined";
+        Call first = call();
+        Call second = call();
+        core.requestPermission(first);
+        core.requestPermission(second);
+        host.run();
+        host.permissionAnswer.notInFront();
+        host.run();
+        assertEquals("STOPPED", first.code());
+        assertEquals("background", first.fact("reason"));
+        assertEquals("STOPPED", second.code());
+        Call status = call();
+        core.getPermissionStatus(status);
+        host.run();
+        assertEquals("it does not count as a refusal", "notDetermined", status.result.get("status"));
+        // the next call asks again
+        Call again = call();
+        core.requestPermission(again);
+        host.run();
+        assertEquals(2, host.questions);
+        host.permission = "granted";
+        host.permissionAnswer.answer(true, false, true);
+        host.run();
+        assertEquals("granted", again.result.get("status"));
+    }
+
+    @Test
+    public void theHoldComesWhenTheModuleEndsItsConnectionThroughATimeOut() {
+        connectAndDiscover();
+        addTestService();
+        core.onReadRequest("D1", 1, 0, SERVICE, FIXED);
+        host.run();
+        assertEquals(0, host.count("holdCentral D1"));
+        Call stuck = call();
+        core.readRssi("D1", stuck);
+        host.run();
+        host.log.clear();
+        host.advance(BluetoothLeCore.OPERATION_TIMEOUT_MS);
+        assertEquals("TIMEOUT", stuck.code());
+        assertEquals("the hold comes before the connection is let go", Arrays.asList("holdCentral D1", "disconnect D1", "close D1"), host.log);
+    }
+
+    @Test
+    public void aCentralWhoseConnectionIsNotMadeYetOrIsGoingGetsItsHold() {
+        addTestService();
+        // connecting: the connection of the central role holds nothing yet
+        Call connect = call();
+        core.connect("D1", 15000, connect);
+        host.run();
+        core.onReadRequest("D1", 1, 0, SERVICE, FIXED);
+        host.run();
+        assertEquals(1, host.count("holdCentral D1"));
+        leftOpen.add(connect);
+
+        // disconnecting: that connection is on its way out
+        setUp();
+        connectAndDiscover();
+        addTestService();
+        Call disconnect = call();
+        core.disconnect("D1", disconnect);
+        host.run();
+        assertEquals(0, host.count("holdCentral D1"));
+        core.onReadRequest("D1", 1, 0, SERVICE, FIXED);
+        host.run();
+        assertEquals(1, host.count("holdCentral D1"));
         core.onConnectionState("D1", 0, false);
         host.run();
     }
