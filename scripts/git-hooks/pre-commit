@@ -9,7 +9,11 @@
 # It fails closed: when the checks of the checkout can not run, the commit is refused with the reason.
 #
 # Keep this file small and stable: an installed copy changes only when the hooks are installed again
-# (npm ci / npm install in the main checkout, or: cp scripts/git-hooks/pre-commit .git/hooks/pre-commit).
+# (npm ci / npm install in the main checkout, or by hand: scripts/git-hooks/install.sh).
+# Do NOT copy this file onto .git/hooks/pre-commit by hand: an older install made that a link to
+# scripts/pre-commit.sh, and a copy onto the link overwrites that file. The install script replaces the link.
+#
+# XAMAN-PRE-COMMIT-DISPATCHER (this line marks the file; see the look for it below)
 
 refuse() {
     echo "ERROR: pre-commit: $1"
@@ -29,6 +33,14 @@ if [ ! -f "$CHECKS" ] || [ ! -r "$CHECKS" ]; then
     refuse "this checkout has no scripts/pre-commit.sh, so its checks can not run." \
         "Merge the release branch into this branch: it has that file."
 fi
+
+# This file must never run itself. That happens when scripts/pre-commit.sh of the checkout is a copy of this
+# file (a hand copy onto an old hook link gives that): it would start itself again without end.
+if [ -n "$XAMAN_PRE_COMMIT_DISPATCH" ] || grep -q 'XAMAN-PRE-COMMIT-DISPATCHER' "$CHECKS" 2>/dev/null; then
+    refuse "scripts/pre-commit.sh of this checkout is the installed hook file, not the checks." \
+        "Put the file back (git checkout -- scripts/pre-commit.sh) and run scripts/git-hooks/install.sh."
+fi
+export XAMAN_PRE_COMMIT_DISPATCH=1
 
 # The checks lint the staged source files. An eslint that can not start (a config that it can not load, no
 # node_modules) gave a commit without a lint before: look at that here, for every branch, also an older one.

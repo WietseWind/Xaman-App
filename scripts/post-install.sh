@@ -17,18 +17,11 @@ function _git_hook() {
         echo -e "    a linked worktree: the main checkout's hooks apply"
         return 0
     fi
-    mkdir -p "$GIT_DIR/hooks"
-
     # pre-commit: lint and type checks. post-merge and post-checkout: say when node_modules no longer
     # matches the checkout after a pull or a branch switch (scripts/check-native-deps.sh).
-    for hook in pre-commit post-merge post-checkout; do
-        rm -f "$GIT_DIR/hooks/$hook" 2> /dev/null
-    done
-    cp scripts/git-hooks/pre-commit "$GIT_DIR/hooks/pre-commit"
-    chmod +x "$GIT_DIR/hooks/pre-commit"
-    ln -s ../../scripts/git-hooks/post-merge "$GIT_DIR/hooks/post-merge"
-    ln -s ../../scripts/git-hooks/post-checkout "$GIT_DIR/hooks/post-checkout"
-    chmod +x scripts/pre-commit.sh scripts/git-hooks/pre-commit scripts/git-hooks/post-merge scripts/git-hooks/post-checkout
+    chmod +x scripts/pre-commit.sh scripts/git-hooks/pre-commit scripts/git-hooks/install.sh \
+        scripts/git-hooks/post-merge scripts/git-hooks/post-checkout
+    scripts/git-hooks/install.sh
 }
 
 function _patch(){
