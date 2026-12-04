@@ -6,7 +6,9 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main, 'update/**' ]
+    # release branches too: work goes to main through a release branch, so a lint or type error has to
+    # show on the pull request to that branch, not only at the end of the cycle
+    branches: [ main, 'update/**', 'release/**' ]
 
 jobs:
   lint:
