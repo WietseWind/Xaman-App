@@ -7,7 +7,7 @@
 // the same code passed there. Measured for issue 641 (Release build, Android 16 emulator): taps came
 // 388 ms or more after a push started, and the lost ones were 184 to 304 px too low, the place of
 // about 200 ms into the push. The app itself took every tap at the right place from 257 ms on
-// (121 of 121), and none before 254 ms (0 of 140): the element is not at its place before that.
+// (121 of 121), and none before 254 ms (0 of 141): the element is not at its place before that.
 //
 // So the place that a tap (or a swipe) uses is read until two looks in a row give the same place.
 // The looks are at least SETTLE_LOOK_GAP_MS apart: half of the push, so two looks inside one push
