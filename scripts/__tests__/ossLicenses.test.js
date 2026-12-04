@@ -23,6 +23,12 @@ const { buildData, serialize, textOf, chunksOf } = require('../oss-licenses/buil
 
 const root = path.join(__dirname, '..', '..');
 const cli = path.join(root, 'scripts', 'oss-licenses.js');
+const generator = require('../oss-licenses');
+
+// the real text of the Apache License 2.0 (with its section 4 and its appendix)
+const REAL_APACHE = text.normalizeText(
+    fs.readFileSync(path.join(root, 'scripts', 'oss-licenses', 'texts', 'Apache-2.0.txt'), 'utf8'),
+);
 
 const MIT = (holder) =>
     [
@@ -173,7 +179,9 @@ describe('licence texts', () => {
         expect(text.chooseLicence('(MIT AND BSD-3-Clause)', [MIT('A')]).licence).toBe('MIT AND BSD-3-Clause');
         expect(text.chooseLicence('CC0-1.0 OR Apache-2.0', [APACHE]).licence).toBe('CC0-1.0 OR Apache-2.0');
         // no name: the text names it, and a text that is not a known licence gives nothing
-        expect(text.chooseLicence(null, [MIT('A'), BSD3]).licence).toBe('MIT AND BSD-3-Clause');
+        // more than one licence text and no name: no id is right
+        expect(text.chooseLicence(null, [MIT('A'), BSD3]).licence).toBe(null);
+        expect(text.chooseLicence(null, [MIT('A')]).licence).toBe('MIT');
         expect(text.chooseLicence(null, ['words']).licence).toBe(null);
     });
 
@@ -188,6 +196,71 @@ describe('licence texts', () => {
         expect(
             text.extractCopyright('subject to the copyright notice above\nCopyright (c) <year> <copyright holders>'),
         ).toEqual([]);
+    });
+
+    it('a list item or a heading of a licence text is not a copyright line (the real Apache-2.0 text has none)', () => {
+        // section 4 of the licence has the items (a) (b) (c) (d): "(c) You must retain, in the Source form…"
+        expect(REAL_APACHE).toContain('(c) You must retain, in the Source form');
+        expect(text.extractCopyright(REAL_APACHE)).toEqual([]);
+        expect(
+            text.extractCopyright(
+                [
+                    '(c) The licenses granted in Sections 2.1(a) and 2.1(b) above are effective',
+                    'Copyright (C)',
+                    'COPYRIGHT AND PERMISSION NOTICE',
+                    'copyright years updated, but no other changes have been made to the APSL 2.0.',
+                ].join('\n'),
+            ),
+        ).toEqual([]);
+        // the line of the Free Software Foundation at the head of the GPL is about the licence document
+        expect(
+            text.extractCopyright(
+                [
+                    '                    GNU GENERAL PUBLIC LICENSE',
+                    '                       Version 2, June 1991',
+                    '',
+                    ' Copyright (C) 1989, 1991 Free Software Foundation, Inc.,',
+                    ' 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA',
+                    ' Everyone is permitted to copy and distribute verbatim copies',
+                    ' of this license document, but changing it is not allowed.',
+                ].join('\n'),
+            ),
+        ).toEqual([]);
+        // real holders stay, with and without a year
+        expect(
+            text.extractCopyright(
+                [
+                    'Copyright © 1991-2020 Unicode, Inc. All rights reserved.',
+                    '(c) 2011 Someone Else',
+                    'Copyright Fedor Indutny, 2014.',
+                    'Copyright (c) Meta Platforms, Inc. and affiliates.',
+                    'Portions Copyright (c) 2015 A Company',
+                ].join('\n'),
+            ),
+        ).toHaveLength(5);
+    });
+
+    it('gives a text without a declared name an id only when it is one plain licence text', () => {
+        expect(text.plainLicenceOf([MIT('A')])).toBe('MIT');
+        expect(text.plainLicenceOf([REAL_APACHE])).toBe('Apache-2.0');
+        // a short notice that names the licence, with the licence text
+        const header = 'Copyright 2012 The Dagger Authors\n\nLicensed under the Apache License, Version 2.0';
+        expect(text.plainLicenceOf([header, REAL_APACHE])).toBe('Apache-2.0');
+        // a notice file with more licences in it, also when only one of them has a signature here
+        expect(text.plainLicenceOf([MIT('A'), BSD3])).toBe(null);
+        expect(text.plainLicenceOf([`UNICODE LICENSE V3\n\n${MIT('Unicode')}`])).toBe(null);
+        expect(text.plainLicenceOf([`${REAL_APACHE}\n\nGNU GENERAL PUBLIC LICENSE\nVersion 2`])).toBe(null);
+        expect(text.plainLicenceOf([`${'A line of another notice.\n'.repeat(400)}${REAL_APACHE}`])).toBe(null);
+        expect(text.plainLicenceOf([MIT('A'), 'Terms of a kit'])).toBe(null);
+        expect(text.plainLicenceOf(['only words'])).toBe(null);
+    });
+
+    it('takes the version of the CDDL from the text', () => {
+        const name = 'CDDL + GPLv2 with classpath exception';
+        const v10 = 'COMMON DEVELOPMENT AND DISTRIBUTION LICENSE (CDDL) Version 1.0\n\n1. Definitions.';
+        const v11 = 'COMMON DEVELOPMENT AND DISTRIBUTION LICENSE (CDDL) Version 1.1\n\n1. Definitions.';
+        expect(text.chooseLicence(name, [v10]).licence).toBe('CDDL-1.0 OR GPL-2.0-only WITH Classpath-exception-2.0');
+        expect(text.chooseLicence(name, [v11]).licence).toBe('CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0');
     });
 
     it('knows the names of licence files', () => {
@@ -309,6 +382,41 @@ describe('npm packages', () => {
         expect(problems).toEqual([]);
     });
 
+    it('a notice is not the licence text: the fixed text of the declared licence goes with it', () => {
+        const dir = project();
+        // as the Firebase packages have it: a LICENSE file with the short Apache header and no licence text
+        const header =
+            'Copyright (c) 2016-present A Company\n\nLicensed under the Apache License, Version 2.0 (the "License");';
+        write(dir, {
+            'node_modules/header-only/package.json': { name: 'header-only', version: '1.0.0', license: 'Apache-2.0' },
+            'node_modules/header-only/LICENSE': header,
+            'node_modules/whole/package.json': { name: 'whole', version: '1.0.0', license: 'Apache-2.0' },
+            'node_modules/whole/LICENSE': APACHE,
+            'node_modules/whole/NOTICE': 'A notice of whole',
+            'node_modules/mit-notice/package.json': { name: 'mit-notice', version: '1.0.0', license: 'MIT' },
+            'node_modules/mit-notice/NOTICE': 'A notice and no licence text',
+        });
+        const problems = [];
+        const record = collect.describeNpmPackage(dir, 'node_modules/header-only', manual, problems);
+        expect(record.texts.map((entry) => entry.from)).toEqual([
+            'scripts/oss-licenses/texts/Apache-2.0.txt',
+            'node_modules/header-only/LICENSE',
+        ]);
+        expect(
+            text.chooseLicence(
+                record.declared,
+                record.texts.map((entry) => entry.text),
+            ).licence,
+        ).toBe('Apache-2.0');
+        // the package that has the text is not given a second one
+        const whole = collect.describeNpmPackage(dir, 'node_modules/whole', manual, problems);
+        expect(whole.texts.map((entry) => entry.from)).toEqual([
+            'node_modules/whole/LICENSE',
+            'node_modules/whole/NOTICE',
+        ]);
+        expect(problems).toEqual([]);
+    });
+
     it('a package without a licence text is a problem, never a guess', () => {
         const problems = [];
         const record = collect.describeNpmPackage(project(), 'node_modules/nothing', manual, problems);
@@ -409,6 +517,26 @@ describe('iOS pods', () => {
         expect(records.every((record) => record.platform === 'ios')).toBe(true);
         // FirebaseCore has no text at any place
         expect(problems.map((problem) => problem.id)).toEqual(['pod:FirebaseCore']);
+    });
+
+    it('a pod with only a notice gets the fixed text of its declared licence', () => {
+        const dir = makeDir();
+        const lock =
+            'PODS:\n  - HeaderOnly (2.0.0)\n\nSPEC CHECKSUMS:\n  HeaderOnly: 1111111111111111111111111111111111111111\n';
+        write(dir, {
+            'ios/Podfile.lock': lock,
+            'ios/Pods/HeaderOnly/LICENSE':
+                'Copyright (c) 2016 A Company\n\nLicensed under the Apache License, Version 2.0',
+            'ios/Pods/Local Podspecs/HeaderOnly.podspec.json': { name: 'HeaderOnly', license: 'Apache-2.0' },
+            'scripts/oss-licenses/texts/Apache-2.0.txt': APACHE,
+        });
+        const problems = [];
+        const [record] = collect.collectPods(dir, {}, problems);
+        expect(record.texts.map((entry) => entry.from)).toEqual([
+            'scripts/oss-licenses/texts/Apache-2.0.txt',
+            'ios/Pods/HeaderOnly/LICENSE',
+        ]);
+        expect(problems).toEqual([]);
     });
 });
 
@@ -574,6 +702,95 @@ describe('Android libraries', () => {
     });
 });
 
+describe('Android modules without a file', () => {
+    const fixture = () => {
+        const dir = makeDir();
+        const at = (group, name, version, kind, file) => `cache/${group}/${name}/${version}/${kind}/${file}`;
+        const redirect = {
+            variants: [
+                {
+                    name: 'metadataApiElements',
+                    attributes: { 'org.gradle.category': 'library', 'org.jetbrains.kotlin.platform.type': 'common' },
+                    files: [{ name: 'okio-metadata.jar' }],
+                },
+                {
+                    name: 'sources',
+                    attributes: { 'org.gradle.category': 'documentation' },
+                    files: [{ name: 'okio-sources.jar' }],
+                },
+                {
+                    name: 'jvmRuntimeElements-published',
+                    attributes: { 'org.gradle.category': 'library', 'org.jetbrains.kotlin.platform.type': 'jvm' },
+                    'available-at': { url: '../../okio-jvm/3.6.0/okio-jvm-3.6.0.module' },
+                },
+            ],
+        };
+        const own = {
+            variants: [
+                {
+                    name: 'jvmRuntimeElements',
+                    attributes: { 'org.gradle.category': 'library', 'org.jetbrains.kotlin.platform.type': 'jvm' },
+                    files: [{ name: 'lost-1.0.jar' }],
+                },
+            ],
+        };
+        write(dir, {
+            [at('org.a', 'present', '1.0', 'aaa', 'present-1.0.pom')]: '<project><packaging>jar</packaging></project>',
+            [at('org.a', 'present', '1.0', 'bbb', 'present-1.0.jar')]: makeZip({ 'A.class': 'x' }),
+            [at('org.b', 'bom', '2.0', 'aaa', 'bom-2.0.pom')]:
+                '<project><parent><artifactId>p</artifactId></parent><packaging>pom</packaging></project>',
+            [at('com.squareup.okio', 'okio', '3.6.0', 'aaa', 'okio-3.6.0.pom')]:
+                '<project><packaging>jar</packaging></project>',
+            [at('com.squareup.okio', 'okio', '3.6.0', 'ccc', 'okio-3.6.0.module')]: redirect,
+            [at('org.c', 'lost', '1.0', 'aaa', 'lost-1.0.pom')]: '<project></project>',
+            [at('org.c', 'lost', '1.0', 'ccc', 'lost-1.0.module')]: own,
+        });
+        const module = (group, name, version, file) => ({
+            group,
+            name,
+            version,
+            pom: null,
+            files: file ? [path.join(dir, at(group, name, version, 'bbb', file))] : [],
+        });
+        return {
+            modules: [
+                module('org.a', 'present', '1.0', 'present-1.0.jar'),
+                module('org.b', 'bom', '2.0'),
+                module('com.squareup.okio', 'okio', '3.6.0'),
+                module('org.c', 'lost', '1.0'),
+                module('org.d', 'nowhere', '1.0'),
+            ],
+            projects: [],
+            files: [],
+            unresolved: ['org.e:missing:9.9'],
+        };
+    };
+
+    it('a BOM and the root of a multi-platform library are right to have no file; any other is a problem', () => {
+        const problems = [];
+        expect(collect.modulesWithoutFile(fixture(), problems)).toEqual([
+            'com.squareup.okio:okio:3.6.0',
+            'org.b:bom:2.0',
+        ]);
+        expect(problems.map((problem) => problem.id)).toEqual([
+            'maven:org.c:lost',
+            'maven:org.d:nowhere',
+            'maven:org.e:missing:9.9',
+        ]);
+        expect(problems[0].message).toContain(
+            'org.c:lost:1.0 is on the release classpath and has no jar / aar in the Gradle cache',
+        );
+        expect(problems[2].message).toBe('Gradle did not resolve org.e:missing:9.9 on the release classpath');
+    });
+
+    it('the Gradle script asks for the files in a way that fails when one is not there', () => {
+        const script = fs.readFileSync(path.join(root, 'scripts/oss-licenses/classpath.init.gradle'), 'utf8');
+        expect(script).not.toMatch(/lenient\s*=\s*true/);
+        expect(script.match(/lenient = false/g)).toHaveLength(2);
+        expect(script).toContain('UnresolvedDependencyResult');
+    });
+});
+
 describe('the data file', () => {
     const record = (over) => ({
         id: `npm:${over.name}`,
@@ -599,7 +816,7 @@ describe('the data file', () => {
         expect(textOf(built.data, built.data.components[0].t[0])).toBe(a);
         expect(textOf(built.data, built.data.components[1].t[0])).toBe(b);
         // 4 paragraphs each, 3 of them the same
-        expect(built.data.chunks).toHaveLength(5);
+        expect(Object.keys(built.data.chunks)).toHaveLength(5);
         expect(chunksOf('one\n\n\ntwo\nlines\n\nthree').join('')).toBe('one\n\n\ntwo\nlines\n\nthree');
     });
 
@@ -646,8 +863,8 @@ describe('the data file', () => {
         expect(
             built.data.components.map((component) => [component.n, component.v, component.p, component.l, component.i]),
         ).toEqual([
-            ['Inside', '', 'android', 'MIT', ['g:a', 'g:b']],
-            ['Inside', '', 'android', 'See the text', ['g:c']],
+            // one entry for a name: the libraries that hold it, and all its texts
+            ['Inside', '', 'android', 'See the text', ['g:a', 'g:b', 'g:c']],
             ['same', '1.0.0', 'both', 'MIT', undefined],
             ['same', '2.0.0', 'android', 'MIT', undefined],
         ]);
@@ -659,7 +876,39 @@ describe('the data file', () => {
                 reason: 'not open source: used under its own terms',
             },
         ]);
-        expect(built.report.counts).toEqual({ 'bundled android': 2, 'npm android': 2, 'npm ios': 1 });
+        expect(built.data.components[0].t).toHaveLength(2);
+        expect(built.report.counts).toEqual({ 'bundled android': 1, 'npm android': 2, 'npm ios': 1 });
+    });
+
+    it('a new component adds lines to the file and changes no other line', () => {
+        const entry = (name, holder) =>
+            record({ name, texts: [{ from: name, text: text.normalizeText(MIT(holder)) }] });
+        const before = serialize(buildData([entry('a', 'Alice'), entry('m', 'Mallory')]).data).split('\n');
+        const after = serialize(buildData([entry('a', 'Alice'), entry('b', 'Bob'), entry('m', 'Mallory')]).data);
+        const lines = new Set(after.split('\n').map((line) => line.replace(/,$/, '')));
+        expect(before.filter((line) => !lines.has(line.replace(/,$/, '')))).toEqual([]);
+        // 1 component, 1 text, 1 paragraph (the copyright line of Bob)
+        expect(after.split('\n').length - before.length).toBe(3);
+    });
+
+    it('rows with the same name do not open other texts: one entry with all texts', () => {
+        const notice = (inside, holder) =>
+            record({
+                name: 'Kotlin',
+                version: '',
+                kind: 'bundled',
+                declared: null,
+                inside,
+                platform: 'android',
+                texts: [{ from: inside, text: text.normalizeText(MIT(holder)) }],
+            });
+        const built = buildData([notice('g:one', 'First'), notice('g:two', 'Second'), notice('g:three', 'First')]);
+        expect(built.data.components).toHaveLength(1);
+        expect(built.data.components[0]).toMatchObject({ n: 'Kotlin', l: 'MIT', i: ['g:one', 'g:three', 'g:two'] });
+        expect(built.data.components[0].t).toHaveLength(2);
+        // the order of the texts does not come from the order of the libraries
+        const other = buildData([notice('g:two', 'Second'), notice('g:three', 'First'), notice('g:one', 'First')]);
+        expect(serialize(other.data)).toBe(serialize(built.data));
     });
 
     it('has no entry without a licence name, and the same input gives the same file', () => {
@@ -788,7 +1037,7 @@ describe('the check, on a small project', () => {
         expect(result.stderr).toContain(
             'package-lock.json has other production packages: the js part of the licence list must be made again',
         );
-        expect(result.stderr).toContain('the app code imports another set of packages');
+        expect(result.stderr).toContain('the app code has other imports from packages');
 
         // to make the list again is not enough: the new package has no licence text
         maps(dir, ['alpha', 'ios-only', 'newcomer']);
@@ -823,7 +1072,10 @@ describe('the check, on a small project', () => {
         fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('{"n":"ios-only"', '{"n":"ios-only-renamed"'));
         const result = check(dir);
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain('licenses.json is not what the generator gives');
+        expect(result.stderr).toContain(
+            'the committed list is not what the generator gives: src/screens/Settings/OpenSourceLicenses/licenses.json',
+        );
+        expect(result.stderr).toContain('Run: node scripts/oss-licenses.js generate');
         expect(result.stderr).toContain('ios-only-renamed');
     });
 
@@ -840,7 +1092,11 @@ describe('the check, on a small project', () => {
         fs.rmSync(path.join(dir, 'node_modules/ios-only'), { recursive: true });
         const result = check(dir);
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain('node_modules/ios-only is in the bundle list and is not installed');
+        // the licence list is not wrong: the install is. The hint is `npm ci`, not `generate`
+        expect(result.stderr).toContain('node_modules is not the install of package-lock.json');
+        expect(result.stderr).toContain('node_modules/ios-only');
+        expect(result.stderr).toContain('Run: npm ci');
+        expect(result.stderr).not.toContain('generate');
     });
 
     it('fails when the hand-kept file names a component that is no longer there', () => {
@@ -920,8 +1176,337 @@ describe('the check, on a small project', () => {
         );
         expect(result.stderr).toContain('the pod NewPod of ios/Podfile.lock has no entry in the licence list');
         expect(result.stderr).toContain(
-            'a Gradle file in android/ changed: the android part of the licence list must be made again',
+            'a Gradle file in android/ or a Maven file in vendor/ changed (not counted: the app version): the android part of the licence list must be made again',
         );
+    });
+
+    it('a build number bump does not fail the check (the change of bump commit b22cf6f0a)', () => {
+        const dir = project();
+        // the Gradle file of the app as it is in this repository, with the version line of a store build
+        const real = fs.readFileSync(path.join(root, 'android', 'app', 'build.gradle'), 'utf8');
+        expect(real).toMatch(/^def canonicalVersionCode = \d+$/m);
+        write(dir, {
+            'android/app/build.gradle': real.replace(
+                /^def canonicalVersionCode = \d+$/m,
+                'def canonicalVersionCode = 595',
+            ),
+        });
+        expect(generate(dir).status).toBe(0);
+
+        // the bump: 595 -> 642, and a comment and an empty line somewhere
+        const bumped = fs
+            .readFileSync(path.join(dir, 'android/app/build.gradle'), 'utf8')
+            .replace('def canonicalVersionCode = 595', 'def canonicalVersionCode = 642')
+            .replace('dependencies {', '// a note of the build\n\ndependencies {');
+        write(dir, { 'android/app/build.gradle': bumped });
+        const result = check(dir);
+        expect([result.status, result.stderr]).toEqual([0, '']);
+
+        // a dependency line is not the version of the app
+        write(dir, {
+            'android/app/build.gradle': bumped.replace(
+                'dependencies {',
+                'dependencies {\n    implementation "g:new:1.0"',
+            ),
+        });
+        const changed = check(dir);
+        expect(changed.status).toBe(1);
+        expect(changed.stderr).toContain('a Gradle file in android/ or a Maven file in vendor/ changed');
+    });
+
+    it('a Gradle file that another one applies and a Maven file in vendor/ decide the classpath too', () => {
+        const dir = project();
+        write(dir, {
+            'android/build.gradle': 'apply from: "recovery.gradle"\n',
+            'android/recovery.gradle': 'repositories { maven { url "../vendor/sdk/maven" } }\n',
+            'vendor/sdk/maven/g/a/1.0/a-1.0.pom': '<project><dependencies></dependencies></project>',
+            'vendor/sdk/maven/g/a/1.0/a-1.0.module': '{"variants":[]}',
+        });
+        const before = generator.inputMarks(dir).android.gradle;
+        write(dir, { 'android/recovery.gradle': 'repositories { maven { url "../vendor/other/maven" } }\n' });
+        const afterGradle = generator.inputMarks(dir).android.gradle;
+        expect(afterGradle).not.toBe(before);
+        write(dir, {
+            'vendor/sdk/maven/g/a/1.0/a-1.0.pom':
+                '<project><dependencies><dependency><groupId>junit</groupId></dependency></dependencies></project>',
+        });
+        const afterPom = generator.inputMarks(dir).android.gradle;
+        expect(afterPom).not.toBe(afterGradle);
+        write(dir, { 'vendor/sdk/maven/g/a/1.0/a-1.0.module': '{"variants":[{"name":"x"}]}' });
+        expect(generator.inputMarks(dir).android.gradle).not.toBe(afterPom);
+    });
+
+    it('reads imports from packages only: no words in a string, no path of the app, and the whole specifier', () => {
+        const dir = project();
+        write(dir, {
+            'package-lock.json': lock([
+                ['alpha', '1.0.0'],
+                ['ios-only', '1.1.0'],
+                ['lodash', '4.0.0'],
+                ['tool', '9.9.9', true],
+            ]),
+            'src/app.ts': [
+                'import alpha from "alpha";',
+                'import Service from "@services/Thing";',
+                'import { one,',
+                '    two } from "lodash/get";',
+                'export { z } from "lodash";',
+                'const lazy = require("alpha/extra");',
+                'const later = () => import("ios-only");',
+                'const label = Localize.t("global.from");',
+                'const next = "not/a/package";',
+                'const text = `words from "lodash/never" in a text`;',
+                'import "./local";',
+                '',
+            ].join('\n'),
+        });
+        expect(generator.importedPackages(dir)).toEqual(['alpha', 'alpha/extra', 'ios-only', 'lodash', 'lodash/get']);
+        const mark = () => generator.inputMarks(dir).js.imports;
+        const before = mark();
+
+        // other spaces around the string with "from" in it, and a new file of the app that is imported by its alias
+        const source = fs.readFileSync(path.join(dir, 'src/app.ts'), 'utf8');
+        write(dir, {
+            'src/app.ts': source
+                .replace(
+                    'const label = Localize.t("global.from");',
+                    'const label =\n        Localize.t("global.from");',
+                )
+                .replace('import "./local";', 'import "./local";\nimport NewService from "@services/NewService";'),
+            'src/services/NewService.ts': 'export default 1;\n',
+        });
+        expect(mark()).toBe(before);
+
+        // another entry file of a package that is imported already can bring other packages into the bundle
+        write(dir, { 'src/other.ts': 'import more from "alpha/more";\n' });
+        expect(mark()).not.toBe(before);
+    });
+
+    it('a damaged data file gives the normal list of problems and what to run', () => {
+        const dir = project();
+        // a library with a notice inside, as the Google libraries have: its record is the short form in the state file
+        const notices = `${APACHE}\n----\n${MIT('Inside')}`;
+        const index = {
+            'Lib One': { start: 0, length: Buffer.byteLength(APACHE) },
+            'Lib Two': { start: Buffer.byteLength(APACHE) + 6, length: Buffer.byteLength(MIT('Inside')) },
+        };
+        write(dir, {
+            'cache/com.closed/sdk/1.0/aaa/sdk-1.0.pom':
+                '<project><licenses><license><name>Terms</name></license></licenses></project>',
+            'cache/com.closed/sdk/1.0/bbb/sdk-1.0.aar': makeZip({
+                'third_party_licenses.json': JSON.stringify(index),
+                'third_party_licenses.txt': notices,
+            }),
+            'scripts/oss-licenses/texts/Apache-2.0.txt': APACHE,
+        });
+        const file = path.join(dir, 'scripts/oss-licenses/manual.json');
+        const manual = JSON.parse(fs.readFileSync(file, 'utf8'));
+        manual.notListed = [{ match: 'maven:com.closed:sdk', reason: 'not open source: used under its own terms' }];
+        fs.writeFileSync(file, JSON.stringify(manual));
+        write(dir, {
+            'classpath.json': {
+                modules: [
+                    {
+                        group: 'com.closed',
+                        name: 'sdk',
+                        version: '1.0',
+                        pom: null,
+                        files: [path.join(dir, 'cache/com.closed/sdk/1.0/bbb/sdk-1.0.aar')],
+                    },
+                ],
+                projects: [],
+                files: [],
+            },
+        });
+        expect(generate(dir).status).toBe(0);
+        expect(check(dir).status).toBe(0);
+        expect(dataOf(dir).components.map((component) => component.n)).toEqual([
+            'alpha',
+            'ios-only',
+            'Lib One',
+            'Lib Two',
+            'Vendored Lib',
+        ]);
+
+        // one id of a paragraph is another id: the text of "Lib Two" is no longer the text of the state file
+        const dataFile = path.join(dir, 'src/screens/Settings/OpenSourceLicenses/licenses.json');
+        const good = fs.readFileSync(dataFile, 'utf8');
+        const data = JSON.parse(good);
+        const libTwo = data.components.find((component) => component.n === 'Lib Two');
+        const [first, second] = data.texts[libTwo.t[0]];
+        fs.writeFileSync(dataFile, good.split(`"${first}","${second}"`).join(`"${second}","${first}"`));
+        const changed = check(dir);
+        expect(changed.status).toBe(1);
+        expect(changed.stderr).not.toContain('Cannot read properties');
+        expect(changed.stderr).toContain('the committed list is not what the generator gives');
+        expect(changed.stderr).toContain('Run: node scripts/oss-licenses.js generate');
+
+        // a file that is not JSON (a merge that went wrong)
+        fs.writeFileSync(dataFile, `${good.slice(0, 400)}\n<<<<<<< HEAD\n${good.slice(400)}`);
+        const broken = check(dir);
+        expect(broken.status).toBe(1);
+        expect(broken.stderr).not.toContain('Cannot read properties');
+        expect(broken.stderr).toContain('licenses.json can not be read');
+        expect(broken.stderr).toContain('Run: node scripts/oss-licenses.js generate');
+
+        fs.writeFileSync(dataFile, good);
+        const stateFile = path.join(dir, 'scripts/oss-licenses/state.json');
+        fs.writeFileSync(
+            stateFile,
+            fs.readFileSync(stateFile, 'utf8').replace('"androidRecords": [', '"androidRecords": [\n=======\n'),
+        );
+        const brokenState = check(dir);
+        expect(brokenState.status).toBe(1);
+        expect(brokenState.stderr).toContain('state.json can not be read');
+        expect(brokenState.stderr).toContain('Run: node scripts/oss-licenses.js generate');
+    });
+
+    it('fails when a text file of this repository changes that a pod uses (a pod is not made again in the fast check)', () => {
+        const dir = project();
+        const podfileLock = [
+            'PODS:',
+            '  - Vendored (3.4.0)',
+            '',
+            'EXTERNAL SOURCES:',
+            '  Vendored:',
+            '    :path: "../vendor/sdk"',
+            '',
+            'SPEC CHECKSUMS:',
+            '  Vendored: 4444444444444444444444444444444444444444',
+            '',
+            'COCOAPODS: 1.15.2',
+            '',
+        ].join('\n');
+        write(dir, {
+            'ios/Podfile.lock': podfileLock,
+            'ios/Pods/Manifest.lock': podfileLock,
+            'vendor/sdk/LICENSE': MIT('Vendored SDK'),
+        });
+        expect(generate(dir).status).toBe(0);
+        expect(check(dir).status).toBe(0);
+
+        write(dir, { 'vendor/sdk/LICENSE': MIT('Somebody Else') });
+        const result = check(dir);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('vendor/sdk/LICENSE changed, and Vendored uses it');
+        expect(result.stderr).toContain('generate --only ios');
+    });
+});
+
+/* 2b. the step of the pre-commit hook ==================================================================== */
+
+describe('the step of the pre-commit hook (scripts/oss-licenses/hook.sh)', () => {
+    const FILES = ['src/screens/Settings/OpenSourceLicenses/licenses.json', 'scripts/oss-licenses/state.json'];
+    const git = (dir, ...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+
+    // a checkout with the hook step, the two generated files (staged), and a stand-in for the check that says
+    // that it ran
+    const checkout = () => {
+        const dir = makeDir();
+        write(dir, {
+            'scripts/oss-licenses/hook.sh': fs.readFileSync(path.join(root, 'scripts/oss-licenses/hook.sh'), 'utf8'),
+            'scripts/oss-licenses.js': 'require("fs").writeFileSync("check-ran.txt", "yes");\n',
+            [FILES[0]]: '{"format": 2}\n',
+            [FILES[1]]: '{"marks": {}}\n',
+        });
+        expect(git(dir, 'init', '-q').status).toBe(0);
+        expect(git(dir, 'add', '-A').status).toBe(0);
+        return dir;
+    };
+    const hook = (dir) => spawnSync('bash', ['scripts/oss-licenses/hook.sh'], { cwd: dir, encoding: 'utf8' });
+    const ran = (dir) => fs.existsSync(path.join(dir, 'check-ran.txt'));
+
+    it('says that it is skipped, and passes, in a checkout with no node_modules (a linked worktree)', () => {
+        const dir = checkout();
+        const result = hook(dir);
+        expect([result.status, result.stdout.trim()]).toEqual([
+            0,
+            'Open Source Licenses check skipped: no node_modules in this checkout',
+        ]);
+        expect(ran(dir)).toBe(false);
+    });
+
+    it('runs the check when node_modules is there', () => {
+        const dir = checkout();
+        fs.mkdirSync(path.join(dir, 'node_modules'));
+        const result = hook(dir);
+        expect([result.status, result.stdout]).toEqual([0, '']);
+        expect(ran(dir)).toBe(true);
+    });
+
+    it('fails when the list was made again and is not staged: the commit would go in without it', () => {
+        const dir = checkout();
+        fs.mkdirSync(path.join(dir, 'node_modules'));
+        fs.writeFileSync(path.join(dir, FILES[0]), '{"format": 2, "components": []}\n');
+        const result = hook(dir);
+        expect(result.status).toBe(1);
+        expect(result.stdout).toContain('the Open Source Licenses list was made again and is not staged');
+        expect(result.stdout).toContain(FILES[0]);
+        expect(result.stdout).toContain(`Run: git add ${FILES.join(' ')}`);
+        expect(ran(dir)).toBe(false);
+
+        expect(git(dir, 'add', FILES[0]).status).toBe(0);
+        expect(hook(dir).status).toBe(0);
+        expect(ran(dir)).toBe(true);
+    });
+
+    it('gives the message of a failed check and stops the commit', () => {
+        const dir = checkout();
+        fs.mkdirSync(path.join(dir, 'node_modules'));
+        write(dir, {
+            'scripts/oss-licenses.js': 'process.stderr.write("oss-licenses: check failed (1):\\n");process.exit(1);\n',
+        });
+        git(dir, 'add', '-A');
+        const result = hook(dir);
+        expect(result.status).toBe(1);
+        expect(result.stdout).toContain('ERROR: Check the Open Source Licenses list');
+        expect(result.stdout).toContain('oss-licenses: check failed (1):');
+    });
+
+    it('the pre-commit hook calls the step only on a branch that has it, and says so when it has not', () => {
+        const preCommit = fs.readFileSync(path.join(root, 'scripts/pre-commit.sh'), 'utf8');
+        expect(preCommit).toContain('if [ -f scripts/oss-licenses/hook.sh ]; then');
+        expect(preCommit).toContain('bash scripts/oss-licenses/hook.sh || exit 1');
+        expect(preCommit).toContain(
+            'Open Source Licenses check skipped: this branch has no scripts/oss-licenses/hook.sh',
+        );
+    });
+});
+
+/* 2c. the same result on every machine ==================================================================== */
+
+describe('the same result on every machine', () => {
+    it('sorts names by their characters, not by the language of the machine', () => {
+        expect(['Yoga', 'ionic', 'Jest', 'boost', 'Ionic', 'Čech'].sort(collect.compareNames)).toEqual([
+            'boost',
+            'Ionic',
+            'ionic',
+            'Jest',
+            'Yoga',
+            'Čech',
+        ]);
+        // in Lithuanian "y" sorts next to "i": the order of the pods must not follow the language
+        const script = [
+            `const collect = require(${JSON.stringify(path.join(root, 'scripts/oss-licenses/collect.js'))});`,
+            'const lock = "SPEC CHECKSUMS:\\n  Yoga: 1\\n  Ionic: 2\\n  Jest: 3\\n";',
+            'process.stdout.write(collect.parsePodfileLock(lock).names.join(","));',
+        ].join('\n');
+        ['lt_LT.UTF-8', 'cs_CZ.UTF-8', 'en_US.UTF-8'].forEach((language) => {
+            const result = spawnSync(process.execPath, ['-e', script], {
+                encoding: 'utf8',
+                env: { ...process.env, LC_ALL: language, LANG: language },
+            });
+            expect([language, result.stdout]).toEqual([language, 'Ionic,Jest,Yoga']);
+        });
+    });
+
+    it('keeps the line ends of the generated files and the licence texts the same (.gitattributes)', () => {
+        const rules = fs.readFileSync(path.join(root, '.gitattributes'), 'utf8');
+        [
+            'src/screens/Settings/OpenSourceLicenses/licenses.json text eol=lf',
+            'scripts/oss-licenses/state.json text eol=lf',
+            'scripts/oss-licenses/texts/** text eol=lf',
+        ].forEach((rule) => expect(rules).toContain(rule));
     });
 });
 
@@ -949,6 +1534,52 @@ describe('the list of this repository', () => {
                 component.t.some((index) => !data.texts[index] || textOf(data, index).trim().length < 20),
         );
         expect(bad.map((component) => component.n)).toEqual([]);
+    });
+
+    it('the hand-kept file gives a text to an npm package by its name, never by a pattern', () => {
+        const manual = JSON.parse(fs.readFileSync(path.join(root, 'scripts/oss-licenses/manual.json'), 'utf8'));
+        expect(Object.keys(manual.npm).filter((name) => name.includes('*'))).toEqual([]);
+        expect(Object.keys(manual.npm)).toContain('expo-updates');
+    });
+
+    it('shows no line of a licence text as a copyright line, and no two rows that look the same', () => {
+        const wrong = data.components.filter((component) =>
+            component.c.some((line) => /^\(c\) (?:You|The) |^Copyright \(C\)$|^COPYRIGHT AND |^copyright /.test(line)),
+        );
+        expect(wrong.map((component) => component.n)).toEqual([]);
+        ['ios', 'android'].forEach((platform) => {
+            const rows = data.components
+                .filter((component) => component.p === platform || component.p === 'both')
+                .map((component) => [component.n, component.v, component.l].join(' | '));
+            expect(rows.filter((row, index) => rows.indexOf(row) !== index)).toEqual([]);
+        });
+    });
+
+    it('names a licence only where the text is that licence', () => {
+        const byName = (name) => data.components.filter((component) => component.n === name);
+        // the three Java API jars hold the text of CDDL 1.0 (and the GPL 2 with the Classpath exception)
+        ['javax.el:javax.el-api', 'javax.interceptor:javax.interceptor-api', 'javax.servlet:javax.servlet-api'].forEach(
+            (name) => {
+                const [component] = byName(name);
+                expect([name, component.l]).toEqual([name, 'CDDL-1.0 OR GPL-2.0-only WITH Classpath-exception-2.0']);
+                expect(textOf(data, component.t[0])).toContain(
+                    'COMMON DEVELOPMENT AND DISTRIBUTION LICENSE (CDDL) Version 1.0',
+                );
+            },
+        );
+        // a package that ships only a notice has the Apache-2.0 text with it
+        ['@react-native-firebase/app', 'RNFBApp', 'com.squareup.okhttp3:okhttp'].forEach((name) => {
+            const [component] = byName(name);
+            expect([name, component.l]).toEqual([name, 'Apache-2.0']);
+            expect(component.t.map((id) => textOf(data, id)).join('\n')).toContain('Apache License\n');
+            expect(component.t.map((id) => textOf(data, id)).join('\n')).toContain(
+                'TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION',
+            );
+        });
+        // notices with the texts of more licences have no id of one of them
+        ['ICU4C', 'Kotlin', 'J2ObjC'].forEach((name) => {
+            expect(byName(name).map((component) => [component.n, component.l])).toEqual([[name, 'See the text']]);
+        });
     });
 
     it('has components for iOS and for Android, and the hand-kept ones are in it', () => {

@@ -31,28 +31,54 @@ terms). The check knows it. The open source notices inside such a library are sh
 
 ## When a dependency changes
 
-The pre-commit hook and the unit test `scripts/__tests__/ossLicenses.test.js` run
+The pre-commit hook (`scripts/oss-licenses/hook.sh`) and the unit test `scripts/__tests__/ossLicenses.test.js` run
 
     node scripts/oss-licenses.js check
 
-It fails when a lock file, a Gradle file, a patch or the set of imported packages changed and the list was not
-made again, when a component has no licence text, when the committed files are not what the generator gives, and
-when `manual.json` names something that is gone. The message says what to run:
+It takes half a second and needs only `node_modules`. It fails when:
+
+- the production packages of `package-lock.json`, a patch, the Metro / Babel configuration, `ios/Podfile.lock`,
+  a Gradle file in `android/` or a Maven file in `vendor/` changed and the list was not made again (the version
+  of the app in `android/app/build.gradle` does not count: a build number bump passes),
+- the app code has another import from a package (`lodash/get`; a new file of the app itself does not count),
+- a component has no licence text, or a font file is in no entry,
+- the committed files are not what the generator gives,
+- `manual.json` names something that is gone, or a text file that it names changed.
+
+The message says what to run:
 
     node scripts/oss-licenses.js generate                 # all sources: needs node_modules, ios/Pods, Gradle
     node scripts/oss-licenses.js generate --only js       # only the npm part (makes two Metro bundles)
     node scripts/oss-licenses.js check --strict           # makes all sources again and compares
     node scripts/oss-licenses.js report                   # numbers and lists for a pull request
 
+The hook step does not check in two cases, and says so: a checkout with no `node_modules` (a linked git worktree
+uses the hook of the main checkout), and a branch from before this script. It stops a commit when `licenses.json`
+or `state.json` was made again and is not staged.
+
+`check --strict` is the gate that makes the Metro, pod and Gradle parts again. Who runs it:
+
+- the author of a pull request that changes a dependency, a patch or a Gradle file (the fast check says so),
+- the store build, in the clean clone after `npm ci` and `pod install`.
+
+On a failure it prints the file that differs, the first line that differs (committed and generated) and
+`Run: node scripts/oss-licenses.js generate`, and exits 1. A library whose jar / aar is not in the Gradle cache,
+or a dependency that Gradle did not resolve, is an error and not a shorter list.
+
 When the generator says that a component has no licence text: find the licence file of that version at its
 source, put it in `scripts/oss-licenses/texts/upstream/`, name it in `manual.json` with the reason, and add a
 line to `texts/SOURCES.md`. Do not write a text from memory. When there is no text at any place, say so in a
-note (`texts/notes/`).
+note (`texts/notes/`). An npm package gets a text by its name, never by a pattern: a new package must be looked
+at.
 
-Run `check --strict` before a store build: it is the only check that makes the Metro, pod and Gradle parts again.
+A merge conflict in `licenses.json` or `state.json`: take either side, then run `generate` and commit the result.
+The ids in `licenses.json` come from the content, and the lines are sorted by id, so two branches that each add
+a dependency change other lines and merge without a conflict most of the time.
 
 ## The screen
 
 `OpenSourceLicensesView.tsx` is one virtual list. An entry is one row; each paragraph of an open licence text is
-a row of its own, so a long text costs no more than a short one. The data file is read when the screen opens,
-not when the app starts. The texts are not translated.
+a row of its own, and a very long paragraph is cut into rows of at most 40 lines, so a long text costs no more
+than a short one. The data file is read when the screen opens, not when the app starts. The texts are not
+translated. A notice inside a library that holds the texts of more than one licence has the licence name
+"See the text".

@@ -10,7 +10,16 @@ import { FlatList, Platform } from 'react-native';
 import { Navigator } from '@common/helpers/navigator';
 
 import OpenSourceLicensesView from '../OpenSourceLicensesView';
-import { getLicensesData, componentsForPlatform, paragraphForDisplay, paragraphsOf, fullText } from '../data';
+import {
+    getLicensesData,
+    componentsForPlatform,
+    paragraphForDisplay,
+    paragraphsOf,
+    rowsOfParagraph,
+    fullText,
+    ROW_LINES,
+    ROW_CHARACTERS,
+} from '../data';
 
 jest.mock('@services/StyleService', () => ({
     __esModule: true,
@@ -114,6 +123,52 @@ describe('Open Source Licenses screen', () => {
         ).toBeTruthy();
     });
 
+    it('each paragraph of an open text has a test id and its words: the e2e test reads the text, not only its head', () => {
+        const tree = mount('ios');
+        const components = componentsForPlatform(data, 'ios');
+        [0, components.length - 1].forEach((index) => {
+            const button = renderRow(
+                tree,
+                rowsOf(tree).filter((row) => row.type === 'component')[index],
+            ).root.findByProps({
+                accessibilityRole: 'button',
+            });
+            act(() => {
+                button.props.onPress();
+            });
+        });
+        const paragraphs = rowsOf(tree).filter((row) => row.type === 'paragraph');
+        const first = paragraphs.find((row) => row.testID === 'oss-license-paragraph-0-0');
+        const last = paragraphs.find((row) => row.testID === 'oss-license-paragraph-last-0');
+        // the first entry is @babel/runtime (MIT): feature 20 of the e2e suite reads these words
+        expect(components[0].n).toBe('@babel/runtime');
+        expect(renderRow(tree, first).root.findByProps({ testID: 'oss-license-paragraph-0-0' }).props.children).toBe(
+            'MIT License',
+        );
+        expect(
+            String(
+                renderRow(tree, last).root.findByProps({ testID: 'oss-license-paragraph-last-0' }).props.children,
+            ).trim().length,
+        ).toBeGreaterThan(8);
+        expect(new Set(paragraphs.map((row) => row.testID)).size).toBe(paragraphs.length);
+    });
+
+    it('two copyright lines that are the same do not give two rows with one key', () => {
+        const tree = mount('android');
+        const components = componentsForPlatform(data, 'android');
+        const view = tree.root.findByType(OpenSourceLicensesView).instance;
+        const index = components.findIndex((component) => component.c.length > 0);
+        components[index] = { ...components[index], c: ['Copyright 2020 Same', 'Copyright 2020 Same'] };
+        view.components = components;
+        const notice = renderer.create(view.renderNotice(index, true));
+        const lines = notice.root.findAll((node) => (node.type as any) === 'Text');
+        expect(lines.map((line) => [].concat(line.props.children).join(''))).toEqual([
+            ...(components[index].i ? [components[index].i!.join('\n')] : []),
+            'Copyright 2020 Same',
+            'Copyright 2020 Same',
+        ]);
+    });
+
     it.each(['ios', 'android'] as const)(
         '%s: a tap on an entry shows its copyright lines and its whole licence text, a second tap closes it',
         (platform) => {
@@ -193,7 +248,7 @@ describe('the data file', () => {
         jest.isolateModules(() => {
             jest.doMock('../licenses.json', () => {
                 loaded += 1;
-                return { format: 1, chunks: [], texts: [], components: [] };
+                return { format: 2, chunks: {}, texts: {}, components: [] };
             });
             // eslint-disable-next-line global-require
             const isolated = require('../data');
@@ -227,7 +282,69 @@ describe('the paragraphs of a licence text on the screen', () => {
         expect(paragraphForDisplay(centred)).toBe(centred.trimEnd());
         const names = 'Copyright (c) 2015 Jane Doe\nCopyright (c) 2016 John Roe\n\n';
         expect(paragraphForDisplay(names)).toBe(names.trimEnd());
+        // long lines too: every holder stays on a line of its own
+        const holders = [
+            'Copyright 2005-2025 Colin Percival.  All rights reserved.',
+            'Copyright 2011-2025 Tarsnap Backup Inc.  All rights reserved.',
+            '(c) 2014 Sean Kelly and other people with a long name.  All rights reserved.',
+            '© 2016 One More Holder With A Long Name, Incorporated. All rights reserved.',
+        ].join('\n');
+        expect(paragraphForDisplay(`${holders}\n\n`)).toBe(holders);
         expect(paragraphForDisplay('MIT License\n\n')).toBe('MIT License');
+    });
+
+    it('cuts a very long paragraph into rows of a bounded size, with all its words in order', () => {
+        // a table of 700 lines
+        const table = Array.from({ length: 700 }, (_, line) => `  ${line}  a line of a long table of names`).join('\n');
+        const tableRows = rowsOfParagraph(table);
+        expect(tableRows.length).toBeGreaterThanOrEqual(Math.ceil(700 / ROW_LINES));
+        expect(tableRows.every((row) => row.split('\n').length <= ROW_LINES && row.length <= ROW_CHARACTERS)).toBe(
+            true,
+        );
+        expect(tableRows.join('\n')).toBe(table);
+
+        // one paragraph of 10,000 characters with no line end
+        const prose = Array.from({ length: 400 }, (_, sentence) => `Sentence ${sentence} has some words.`).join(' ');
+        const proseRows = rowsOfParagraph(prose);
+        expect(proseRows.length).toBeGreaterThan(4);
+        expect(proseRows.every((row) => row.length <= ROW_CHARACTERS)).toBe(true);
+        expect(proseRows.every((row) => row.endsWith('.'))).toBe(true);
+        expect(words(proseRows.join(' '))).toBe(words(prose));
+
+        // a word with no space at all is cut, and nothing of it is lost
+        const noSpaces = 'x'.repeat(ROW_CHARACTERS * 2 + 10);
+        expect(rowsOfParagraph(noSpaces).join('')).toBe(noSpaces);
+
+        // a paragraph of a common size is one row, as it is
+        const common = 'Permission is hereby granted, free of charge, to any person.\nAnd a second line.';
+        expect(rowsOfParagraph(common)).toEqual([common]);
+    });
+
+    it('no row of a licence text in the data file is larger than the bound', () => {
+        let largest = { lines: 0, characters: 0, rows: 0 };
+        data.components.forEach((component) => {
+            paragraphsOf(data, component).forEach((paragraph) => {
+                largest = {
+                    lines: Math.max(largest.lines, paragraph.text.split('\n').length),
+                    characters: Math.max(largest.characters, paragraph.text.length),
+                    rows: largest.rows + 1,
+                };
+            });
+        });
+        expect(largest.lines).toBeLessThanOrEqual(ROW_LINES);
+        expect(largest.characters).toBeLessThanOrEqual(ROW_CHARACTERS);
+        // the data has paragraphs that are larger: 28,000 characters in 720 lines, and two of 10,000 characters
+        const chunks = Object.values(data.chunks);
+        expect(Math.max(...chunks.map((chunk) => chunk.length))).toBeGreaterThan(20000);
+    });
+
+    it('the next part of a long paragraph goes on with no space above it', () => {
+        const component = data.components.find((entry) => entry.n === 'Eigen 3');
+        expect(component).toBeDefined();
+        const paragraphs = paragraphsOf(data, component!);
+        expect(paragraphs.filter((paragraph) => paragraph.more).length).toBeGreaterThan(10);
+        expect(paragraphs[0]).toMatchObject({ first: true, more: false });
+        expect(paragraphs.filter((paragraph) => paragraph.first)).toHaveLength(component!.t.length);
     });
 
     it('every text of the data file comes back whole from its paragraphs', () => {

@@ -1,5 +1,5 @@
 {
-    "about": "Hand-kept part of the Open Source Licenses list (issue 645). scripts/oss-licenses.js reads it. components: what is in this repository or inside a prebuilt binary and has no lock file. npm / pods / maven: a licence text or a licence name for a component that ships without one (the key is a name, or a name that ends with *). notListed: components and font files (font:<file name>) that ship and are not in the list. Every other entry says why. texts/SOURCES.md says where each text file comes from.",
+    "about": "Hand-kept part of the Open Source Licenses list (issue 645). scripts/oss-licenses.js reads it. components: what is in this repository or inside a prebuilt binary and has no lock file. npm / pods / maven: a licence text or a licence name for a component that ships without one (the key is a name; for Android libraries of one project, a group that ends with *). notListed: components and font files (font:<file name>) that ship and are not in the list. Every other entry says why. texts/SOURCES.md says where each text file comes from.",
     "components": [
         {
             "name": "scrypt",
@@ -308,11 +308,25 @@
         }
     ],
     "npm": {
-        "@react-native/*": { "textFrom": "npm:react-native", "reason": "published from the React Native repository; the package has no licence file" },
+        "@react-native/assets-registry": { "textFrom": "npm:react-native", "reason": "published from the React Native repository; the package has no licence file" },
+        "@react-native/js-polyfills": { "textFrom": "npm:react-native", "reason": "published from the React Native repository; the package has no licence file" },
+        "@react-native/normalize-colors": { "textFrom": "npm:react-native", "reason": "published from the React Native repository; the package has no licence file" },
+        "@react-native/virtualized-lists": { "textFrom": "npm:react-native", "reason": "published from the React Native repository; the package has no licence file" },
         "react-devtools-core": { "textFrom": "npm:react", "reason": "published from the React repository; the package has no licence file" },
         "metro-runtime": { "texts": ["scripts/oss-licenses/texts/upstream/metro.txt"], "reason": "the package has no licence file; text of its repository at v0.80.3" },
         "expo": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
-        "expo-*": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-asset": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-constants": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-eas-client": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-file-system": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-font": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-json-utils": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-keep-awake": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-manifests": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-modules-core": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-structured-headers": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-updates": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
+        "expo-updates-interface": { "texts": ["scripts/oss-licenses/texts/upstream/expo.txt"], "reason": "the package has no licence file; text of the Expo repository at sdk-51" },
         "react-native-vision-camera": { "texts": ["scripts/oss-licenses/texts/upstream/react-native-vision-camera.txt"], "reason": "the package has no licence file; text of its repository at v4.6.4" },
         "bs58": { "texts": ["scripts/oss-licenses/texts/upstream/bs58.txt"], "reason": "the package has no licence file; text of its repository" },
         "ripple-lib-transactionparser": { "licence": "ISC", "texts": ["scripts/oss-licenses/texts/notes/ripple-lib-transactionparser.txt"], "reason": "the package states ISC; the package and its repository have no licence text. The entry shows a note" },

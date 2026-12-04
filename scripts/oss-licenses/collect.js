@@ -24,6 +24,14 @@ const { openZip } = require('./zip');
 
 const readText = (file) => normalizeText(fs.readFileSync(file, 'utf8'));
 
+/** The same order on every machine: by code unit, not by the language of the machine. */
+const compareText = (a, b) => {
+    if (a < b) return -1;
+    return a > b ? 1 : 0;
+};
+/** Without regard to capitals first, then with: `boost`, `Closed`, `Firebase`. */
+const compareNames = (a, b) => compareText(a.toLowerCase(), b.toLowerCase()) || compareText(a, b);
+
 /* hand-kept overrides ==================================================================== */
 
 /** A pattern of manual.json: an exact id, or an id that ends with `*`. */
@@ -83,7 +91,7 @@ const licenceFilesIn = (dir) =>
     fs
         .readdirSync(dir)
         .filter((name) => isLicenceFileName(name) && fs.statSync(path.join(dir, name)).isFile())
-        .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b));
+        .sort(compareNames);
 
 /**
  * Some packages have their licence text only in the README, under a "License" heading.
@@ -120,6 +128,22 @@ const fixedTextOf = (root, declared) => {
     if (!id || !FIXED_TEXT.includes(id)) return null;
     const file = `scripts/oss-licenses/texts/${id}.txt`;
     return fs.existsSync(path.join(root, file)) ? { from: file, text: readText(path.join(root, file)) } : null;
+};
+
+/**
+ * A notice is not a licence text. When the files of a component do not hold the text of its declared licence and
+ * that licence has one fixed text, the fixed text goes first. The same rule for npm packages, pods and Android
+ * libraries.
+ */
+const addFixedText = (root, declaredNames, texts) => {
+    const held = texts.flatMap((entry) => detectLicences(entry.text));
+    declaredNames.forEach((name) => {
+        const fixed = fixedTextOf(root, name);
+        if (fixed && !held.includes(canonicalLicenceName(name)) && !texts.some((entry) => entry.text === fixed.text)) {
+            texts.unshift(fixed);
+        }
+    });
+    return texts;
 };
 
 /** The texts that a hand-kept override gives: files of this repository, or the licence files of an npm package. */
@@ -178,12 +202,10 @@ const describeNpmPackage = (root, packagePath, manual, problems) => {
         texts = textsOfOverride(root, override, problems, id);
         byHand = override.reason || 'no reason given';
     }
-    if (texts.length === 0) {
-        const fixed = fixedTextOf(root, declared);
-        if (fixed) {
-            texts = [fixed];
-            if (override && override.licence) byHand = override.reason || 'no reason given';
-        }
+    const before = texts.length;
+    texts = addFixedText(root, declared ? [declared] : [], texts);
+    if (before === 0 && texts.length > 0 && override && override.licence) {
+        byHand = override.reason || 'no reason given';
     }
 
     if (texts.length === 0) {
@@ -268,7 +290,7 @@ const parsePodfileLock = (content) => {
     return {
         pods,
         external,
-        names: checksums.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b)),
+        names: checksums.sort(compareNames),
     };
 };
 
@@ -367,10 +389,7 @@ const collectPods = (root, manual, problems) => {
             byHand = override.reason || 'no reason given';
         }
         if (override && override.licence) declared = override.licence;
-        if (texts.length === 0) {
-            const fixed = fixedTextOf(root, declared);
-            if (fixed) texts = [fixed];
-        }
+        texts = addFixedText(root, declared ? [declared] : [], texts);
 
         if (texts.length === 0) {
             problems.push({
@@ -509,6 +528,65 @@ const thirdPartyNoticesOfArchive = (file) => {
 const hasLicenceText = (texts) => texts.some((entry) => detectLicences(entry.text).length > 0);
 
 /**
+ * A module of the classpath that has no jar / aar. That is right for a BOM (a POM with packaging "pom") and for
+ * the root of a multi-platform library, whose Gradle metadata sends every platform variant to another module
+ * ("available-at": `okio` → `okio-jvm`). For every other module it means that the file is not in the Gradle
+ * cache: the library would leave the list with no word, so it is a problem.
+ * Returns the `group:name:version` of the modules that are right to have no file.
+ */
+const modulesWithoutFile = (classpath, problems) => {
+    const withFile = classpath.modules.find((module) => module.files.length > 0);
+    // <cache>/group/name/version/<hash>/file
+    const cacheRoot = withFile ? path.resolve(path.dirname(withFile.files[0]), '..', '..', '..', '..') : null;
+    const fine = [];
+    classpath.modules
+        .filter((module) => module.files.length === 0)
+        .forEach((module) => {
+            const label = `${module.group}:${module.name}:${module.version}`;
+            const pom = module.pom || (cacheRoot && findCachedPom(cacheRoot, module));
+            let reason = null;
+            if (pom && fs.existsSync(pom)) {
+                const xml = fs.readFileSync(pom, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+                if (xmlTag(xml.replace(/<parent>[\s\S]*?<\/parent>/, ''), 'packaging') === 'pom') reason = 'bom';
+                const versionDir = path.dirname(path.dirname(pom));
+                fs.readdirSync(versionDir).forEach((hash) => {
+                    const inner = path.join(versionDir, hash);
+                    if (reason || !fs.statSync(inner).isDirectory()) return;
+                    fs.readdirSync(inner)
+                        .filter((file) => file.endsWith('.module'))
+                        .forEach((file) => {
+                            const variants = JSON.parse(fs.readFileSync(path.join(inner, file), 'utf8')).variants || [];
+                            const elsewhere = variants.filter((variant) => variant['available-at']);
+                            // its own files are only sources, documents and the "common" Kotlin metadata
+                            const here = variants.filter((variant) => {
+                                const attributes = variant.attributes || {};
+                                return (
+                                    !variant['available-at'] &&
+                                    (variant.files || []).length > 0 &&
+                                    attributes['org.gradle.category'] === 'library' &&
+                                    attributes['org.jetbrains.kotlin.platform.type'] !== 'common'
+                                );
+                            });
+                            if (elsewhere.length > 0 && here.length === 0) reason = 'metadata';
+                        });
+                });
+            }
+            if (reason) {
+                fine.push(label);
+            } else {
+                problems.push({
+                    id: `maven:${module.group}:${module.name}`,
+                    message: `${label} is on the release classpath and has no jar / aar in the Gradle cache (it is not a BOM). Build the app once (or run with --online), then run the generator again`,
+                });
+            }
+        });
+    (classpath.unresolved || []).forEach((name) => {
+        problems.push({ id: `maven:${name}`, message: `Gradle did not resolve ${name} on the release classpath` });
+    });
+    return fine.sort();
+};
+
+/**
  * `classpath` is the JSON of classpath.init.gradle:
  * { modules: [{ group, name, version, files, pom }], projects, files }.
  */
@@ -582,18 +660,14 @@ const collectAndroid = (root, classpath, manual, problems) => {
             byHand = override.reason || 'no reason given';
         }
 
-        {
-            // the POM (or manual.json) names a licence that has one fixed text: take that text, when the files of
-            // the archive do not hold it (a notice of a part under another licence is not the licence text)
-            const names =
-                override && override.licence ? [override.licence] : pomLicences.map((licence) => licence.name);
-            const held = texts.flatMap((entry) => detectLicences(entry.text));
-            names.forEach((licenceName) => {
-                const fixed = fixedTextOf(root, licenceName);
-                if (fixed && !held.includes(canonicalLicenceName(licenceName))) texts.unshift(fixed);
-            });
-            if (override && override.licence && !byHand) byHand = override.reason || 'no reason given';
-        }
+        // the POM (or manual.json) names a licence that has one fixed text: take that text when the files of the
+        // archive do not hold it (a notice of a part under another licence is not the licence text)
+        addFixedText(
+            root,
+            override && override.licence ? [override.licence] : pomLicences.map((licence) => licence.name),
+            texts,
+        );
+        if (override && override.licence && !byHand) byHand = override.reason || 'no reason given';
 
         if (!hasLicenceText(texts)) {
             const named =
@@ -689,6 +763,9 @@ module.exports = {
     parsePodfileLock,
     parseAcknowledgements,
     licenceSectionOfReadme,
+    modulesWithoutFile,
+    compareText,
+    compareNames,
     collectPods,
     licencesOfPom,
     parentOfPom,

@@ -59,6 +59,19 @@ const styles = StyleService.create({
         paddingHorizontal: 12,
         paddingTop: 10,
     },
+    // the next part of a long paragraph: the lines go on
+    blockMore: {
+        paddingTop: 0,
+    },
+    // over the place where this row meets the row above (see renderParagraph)
+    seam: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        top: -1,
+        height: 2,
+        backgroundColor: '$tint',
+    },
     blockFirst: {
         borderTopLeftRadius: 12,
         borderTopRightRadius: 12,

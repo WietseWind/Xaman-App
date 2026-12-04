@@ -113,7 +113,8 @@ const NAMES = [
     [/^(?:mozilla public license 2\.0|mpl-2\.0)$/i, 'MPL-2.0'],
     [/^unicode-dfs-2016$/i, 'Unicode-DFS-2016'],
     [/^public domain$/i, 'Public Domain'],
-    [/^cddl \+ gplv2 with classpath exception$/i, 'CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0'],
+    // the CDDL version is not in the name: chooseLicence takes it from the text
+    [/^cddl \+ gplv2 with classpath exception$/i, 'CDDL OR GPL-2.0-only WITH Classpath-exception-2.0'],
 ];
 
 const canonicalLicenceName = (name) => {
@@ -123,10 +124,49 @@ const canonicalLicenceName = (name) => {
     return hit ? hit[1] : null;
 };
 
+// Words of a licence that has no signature above. A text with such words holds more than the licence that the
+// signatures found, so one id for it would be wrong.
+const OTHER_LICENCE =
+    /GNU (?:LESSER |LIBRARY )?GENERAL PUBLIC LICENSE|Mozilla Public License|UNICODE LICENSE V3|APPLE PUBLIC SOURCE LICENSE|Eclipse Public License|COMMON DEVELOPMENT AND DISTRIBUTION LICENSE|Artistic License|SIL OPEN FONT|Creative Commons|PYTHON SOFTWARE FOUNDATION LICENSE|ICU License|SOFTWARE DEVELOPMENT KIT|Terms of Service/i;
+const OWN_WORDS = ['MPL-2.0', 'EPL-1.0', 'CDDL-1.0', 'CDDL-1.1', 'CC0-1.0'];
+// A text that is much longer than its licence is a notice file with more in it.
+const LONGEST = { 'Apache-2.0': 13000, 'MPL-2.0': 18000, 'CC0-1.0': 8000, 'EPL-1.0': 13000 };
+
+/**
+ * The one licence that a text without a declared name is: one signature, no words of another licence, and not
+ * longer than that licence. `null` when the text is more than one licence text (a composite notice).
+ */
+const plainLicenceOf = (texts) => {
+    const detected = [];
+    texts.forEach((text) => {
+        detectLicences(text).forEach((id) => {
+            if (!detected.includes(id)) detected.push(id);
+        });
+    });
+    let id = detected.length === 1 ? detected[0] : null;
+    if (detected.length === 0) {
+        // no licence text at all: a short notice that names one licence
+        const named = texts.flatMap(referencedLicences).filter((name, index, all) => all.indexOf(name) === index);
+        id = named.length === 1 ? named[0] : null;
+    }
+    if (!id) return null;
+    const plain = texts.every((text) => {
+        const own = detectLicences(text);
+        if (own.length === 0) {
+            // a notice next to the licence text: it must name the same licence and be short
+            return text.length <= 3500 && referencedLicences(text).includes(id) && !OTHER_LICENCE.test(text);
+        }
+        if (text.length > (LONGEST[id] || 4500)) return false;
+        return OWN_WORDS.includes(id) || !OTHER_LICENCE.test(text);
+    });
+    return plain ? id : null;
+};
+
 /**
  * The licence id to show for a component.
  * The text wins over the declared name when the text is one known licence and the declared name is one other
  * known licence (a package that declares ISC and ships the Apache-2.0 text is shown as Apache-2.0).
+ * Without a declared name the id comes from the text, and only when the text is one plain licence text.
  * Returns { licence, mismatch } where mismatch is the declared name when the text won.
  */
 const chooseLicence = (declared, texts) => {
@@ -138,27 +178,28 @@ const chooseLicence = (declared, texts) => {
     });
     const clean = declared ? String(declared).trim().replace(/\s+/g, ' ') : null;
     if (!clean) {
-        // no name and no licence text: a licence that the text names
-        const named = detected.length > 0 ? detected : texts.flatMap(referencedLicences);
-        const unique = named.filter((id, index) => named.indexOf(id) === index);
-        return { licence: unique.length > 0 ? unique.join(' AND ') : null, mismatch: null };
+        return { licence: plainLicenceOf(texts), mismatch: null };
     }
 
     // a name with AND / OR in it is kept as it is, with each known part in its one form
-    if (/ (?:AND|OR) /.test(clean)) {
+    const known = canonicalLicenceName(clean);
+    const expression = known && / (?:AND|OR) /.test(known) ? known : clean;
+    if (/ (?:AND|OR) /.test(expression)) {
         const bsd = detected.filter((id) => id.startsWith('BSD-'));
-        const parts = clean
+        const cddl = detected.filter((id) => id.startsWith('CDDL-'));
+        const parts = expression
             .replace(/^\((.*)\)$/, '$1')
             .split(/ (AND|OR) /)
             .map((part) => {
                 if (part === 'AND' || part === 'OR') return part;
                 if (/^bsd(?: license)?$/i.test(part) && bsd.length === 1) return bsd[0];
+                // the text says which version of the CDDL it is
+                if (part === 'CDDL' && cddl.length === 1) return cddl[0];
                 return canonicalLicenceName(part) || part;
             });
         return { licence: parts.join(' '), mismatch: null };
     }
 
-    const known = canonicalLicenceName(clean);
     if (detected.length === 1 && detected[0] !== known) {
         // a known name that is not the licence of the text is a mismatch; a name that is not a licence id
         // ("BSD", "Google", a sentence) only gives way to the text
@@ -167,26 +208,32 @@ const chooseLicence = (declared, texts) => {
     return { licence: known || clean, mismatch: null };
 };
 
+// "Copyright" (with a capital: "copyright years updated…" is a sentence) with a holder or a year after it.
+// "(c)" and "©" count only with a year after them: "(c) You must
+// retain, in the Source form…" is item (c) of a list in the Apache-2.0 text, not a copyright line.
 const COPYRIGHT_LINE =
-    /^(?:(?:Portions|Parts|Some parts)\s+(?:of this software are\s+)?)?(?:Copyright|\(c\)|©)\s*(?:\(c\)|©|[0-9]{4}|[A-Z])/i;
+    /^(?:(?:Portions|Parts|Some parts)\s+(?:of this software are\s+)?)?(?:(?:Copyright|COPYRIGHT)\b\s*(?:\([cC]\)|©)?[\s,:]*[0-9A-Za-z]|(?:\([cC]\)|©)\s*[0-9]{4})/;
 const NOT_A_HOLDER =
-    /\[yyyy\]|\{yyyy\}|<year>|\[year\]|<owner>|\[name of copyright owner\]|\{name of copyright owner\}|<copyright holders?>|copyright (?:notice|holders?|owners?|license|licence|law|statement|and other proprietary|interest|treaty|rights?)\b|^copyright:?$|^copyright \(c\) <|copyright ownership|copyrighted|copyright and related rights/i;
+    /\[yyyy\]|\{yyyy\}|<year>|\[year\]|19yy|<owner>|<name of author>|\[name of copyright owner\]|\{name of copyright owner\}|<copyright holders?>|copyright (?:notice|notices|holders?|owners?|license|licence|law|laws|statement|and other proprietary|and permission notice|interest|treaty|rights?|disclaimer|protection|infringement)\b|^copyright:?$|^copyright \(c\)$|^copyright \(c\) <|copyright ownership|copyrighted|copyright and related rights|copyright (?:in|on|to|of|is|for|or|as|shall|may|must) /i;
+// The copyright line of a licence document itself (the GPL and LGPL texts start with the line of the Free Software
+// Foundation) is not a copyright line of the component.
+const OF_THE_LICENCE_TEXT = /Everyone is permitted to copy and distribute verbatim copies/;
 
 /** The copyright lines of a licence text, as written, without the comment marks in front of them. */
 const extractCopyright = (text) => {
     const lines = [];
-    String(text)
-        .split('\n')
-        .forEach((raw) => {
-            const line = raw
-                .replace(/^[\s>*#/;|-]+/, '')
-                .replace(/\s+/g, ' ')
-                .replace(/[\s*/]+$/, '')
-                .trim();
-            if (line.length < 12 || line.length > 300) return;
-            if (!COPYRIGHT_LINE.test(line) || NOT_A_HOLDER.test(line)) return;
-            if (!lines.includes(line)) lines.push(line);
-        });
+    const all = String(text).split('\n');
+    all.forEach((raw, index) => {
+        const line = raw
+            .replace(/^[\s>*#/;|-]+/, '')
+            .replace(/\s+/g, ' ')
+            .replace(/[\s*/]+$/, '')
+            .trim();
+        if (line.length < 12 || line.length > 300) return;
+        if (!COPYRIGHT_LINE.test(line) || NOT_A_HOLDER.test(line)) return;
+        if (OF_THE_LICENCE_TEXT.test(all.slice(index + 1, index + 4).join(' '))) return;
+        if (!lines.includes(line)) lines.push(line);
+    });
     return lines;
 };
 
@@ -198,5 +245,6 @@ module.exports = {
     referencedLicences,
     canonicalLicenceName,
     chooseLicence,
+    plainLicenceOf,
     extractCopyright,
 };

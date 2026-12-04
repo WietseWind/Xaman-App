@@ -37,7 +37,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
-const { hashText } = require('./oss-licenses/text');
+const { hashText, normalizeText } = require('./oss-licenses/text');
 const collect = require('./oss-licenses/collect');
 const { buildData, serialize, textOf } = require('./oss-licenses/build');
 
@@ -91,23 +91,112 @@ const walk = (dir, visit) => {
     });
 };
 
-const IMPORT = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*|^\s*import\s+)['"]([^'"./][^'"]*)['"]/gm;
+// An import or export statement with `from`, an import for its effect, require() and import().
+// `from` counts only inside a statement: the words 'global.from' in a string are not an import.
+const IMPORTS = [
+    /(?:^|[;{}\n])\s*(?:import|export)\s[^;'"`]*?\bfrom\s*['"]([^'"\n]+)['"]/g,
+    /(?:^|[;{}\n])\s*import\s*['"]([^'"\n]+)['"]/g,
+    /\b(?:require|import)\(\s*['"]([^'"\n]+)['"]\s*\)/g,
+];
 
-/** The names of the packages that the app code imports (the first part of every import that is not a path). */
+/** `lodash/get` → `lodash`, `@scope/name/file` → `@scope/name` */
+const packageNameOf = (specifier) => {
+    const parts = specifier.split('/');
+    return parts[0].startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+};
+
+/** The names that Babel gives another module for (rewrite-require of babel.config.js): `crypto` → a package. */
+const rewriteAliases = (root) => {
+    const file = path.join(root, 'babel.config.js');
+    if (!fs.existsSync(file)) {
+        return {};
+    }
+    try {
+        // eslint-disable-next-line global-require, import/no-dynamic-require
+        const config = require(file);
+        const plugin = (config.plugins || []).find((entry) => Array.isArray(entry) && entry[0] === 'rewrite-require');
+        return (plugin && plugin[1] && plugin[1].aliases) || {};
+    } catch (error) {
+        return {};
+    }
+};
+
+/**
+ * What the app code imports from packages: every import specifier whose package is in package-lock.json
+ * (`lodash/get`, `react-native`). Paths of the app itself (`./x`, `@services/x`) are not in it: a new file of the
+ * app does not change the bundle packages. The whole specifier counts, because another entry file of a package
+ * can bring other packages into the bundle.
+ */
 const importedPackages = (root) => {
-    const names = new Set();
+    const lock = readJson(root, 'package-lock.json').packages;
+    const aliases = rewriteAliases(root);
+    const specifiers = new Set();
     const read = (file) => {
         const source = fs.readFileSync(file, 'utf8');
-        [...source.matchAll(IMPORT)].forEach((hit) => {
-            const parts = hit[1].split('/');
-            names.add(parts[0].startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]);
+        IMPORTS.forEach((pattern) => {
+            [...source.matchAll(pattern)].forEach((hit) => {
+                const specifier = aliases[hit[1]] || hit[1];
+                if (!specifier.startsWith('.') && lock[`node_modules/${packageNameOf(specifier)}`]) {
+                    specifiers.add(specifier);
+                }
+            });
         });
     };
-    walk(path.join(root, 'src'), read);
+    if (fs.existsSync(path.join(root, 'src'))) {
+        walk(path.join(root, 'src'), read);
+    }
     ['index.js', 'global.ts', 'debug.ts'].forEach((file) => {
         if (fs.existsSync(path.join(root, file))) read(path.join(root, file));
     });
-    return [...names].sort();
+    return [...specifiers].sort();
+};
+
+/* what decides the Android classpath ------------------------------------------------ */
+
+// Lines of a Gradle file that never decide a dependency: the version of the app (every store build changes
+// the build number), comments and empty lines.
+const NOT_A_DEPENDENCY_LINE =
+    /^\s*(?:def\s+)?(?:canonicalVersion(?:Code|Name)|versionCode|versionName)\b|^\s*(?:\/\/|\*|\/\*)|^\s*$/;
+
+const gradleContent = (root, file) =>
+    fs
+        .readFileSync(path.join(root, file), 'utf8')
+        .split(/\r?\n/)
+        .filter((line) => !NOT_A_DEPENDENCY_LINE.test(line))
+        .map((line) => line.trim())
+        .join('\n');
+
+/** The Gradle files of android/ and android/app, and the Maven files that live in this repository. */
+const classpathInputs = (root) => {
+    const files = [];
+    ['android', 'android/app'].forEach((dir) => {
+        if (!fs.existsSync(path.join(root, dir))) return;
+        fs.readdirSync(path.join(root, dir))
+            .filter((name) => /^[^.].*\.gradle(?:\.kts)?$/.test(name) || name === 'gradle.properties')
+            .filter((name) => fs.statSync(path.join(root, dir, name)).isFile())
+            .forEach((name) => files.push(`${dir}/${name}`));
+    });
+    const marks = {};
+    files.sort().forEach((file) => {
+        marks[file] = sha(
+            file.endsWith('.properties') ? fs.readFileSync(path.join(root, file)) : gradleContent(root, file),
+        );
+    });
+    // a Maven repository inside the repository (vendor/): its POM and module files decide dependencies too
+    const visit = (dir) => {
+        fs.readdirSync(path.join(root, dir), { withFileTypes: true }).forEach((entry) => {
+            const relative = `${dir}/${entry.name}`;
+            if (entry.isDirectory()) {
+                visit(relative);
+            } else if (/\.(?:pom|module)$/.test(entry.name)) {
+                marks[relative] = shaFile(root, relative);
+            }
+        });
+    };
+    if (fs.existsSync(path.join(root, 'vendor'))) {
+        visit('vendor');
+    }
+    return marks;
 };
 
 /**
@@ -129,16 +218,7 @@ const inputMarks = (root) => {
         },
         ios: { podfileLock: shaFile(root, 'ios/Podfile.lock'), packages: closure },
         android: {
-            gradle: sha(
-                [
-                    'android/build.gradle',
-                    'android/app/build.gradle',
-                    'android/settings.gradle',
-                    'android/gradle.properties',
-                ]
-                    .map((file) => shaFile(root, file))
-                    .join(' '),
-            ),
+            gradle: sha(JSON.stringify(classpathInputs(root))),
             packages: closure,
             patches,
         },
@@ -149,10 +229,10 @@ const MARK_HINTS = {
     'js.packages': 'package-lock.json has other production packages',
     'js.patches': 'patches/ changed',
     'js.config': 'metro.config.js, babel.config.js or index.js changed',
-    'js.imports': 'the app code imports another set of packages',
+    'js.imports': 'the app code has other imports from packages',
     'ios.podfileLock': 'ios/Podfile.lock changed',
     'ios.packages': 'package-lock.json has other production packages (local pods take their licence from them)',
-    'android.gradle': 'a Gradle file in android/ changed',
+    'android.gradle': 'a Gradle file in android/ or a Maven file in vendor/ changed (not counted: the app version)',
     'android.packages': 'package-lock.json has other production packages (they bring Android libraries)',
     'android.patches': 'patches/ changed (a patch can change the Gradle file of a package)',
 };
@@ -160,62 +240,72 @@ const MARK_HINTS = {
 /* the tools that give the inputs ==================================================================== */
 
 const bundledPackages = (root, options) => {
-    let dir = options.maps;
-    let temporary = null;
-    if (!dir) {
-        temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'xaman-oss-maps-'));
-        dir = temporary;
+    const temporary = options.maps ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'xaman-oss-maps-'));
+    const dir = options.maps || temporary;
+    try {
+        if (temporary) {
+            ['ios', 'android'].forEach((platform) => {
+                process.stderr.write(`oss-licenses: making the ${platform} bundle to read its module list…\n`);
+                execFileSync(
+                    process.execPath,
+                    [
+                        path.join(root, 'node_modules/@expo/cli/build/bin/cli'),
+                        'export:embed',
+                        '--platform',
+                        platform,
+                        '--dev',
+                        'false',
+                        '--entry-file',
+                        'index.js',
+                        '--bundle-output',
+                        path.join(dir, `${platform}.jsbundle`),
+                        '--sourcemap-output',
+                        path.join(dir, `${platform}.map`),
+                        '--assets-dest',
+                        path.join(dir, `assets-${platform}`),
+                    ],
+                    {
+                        cwd: root,
+                        env: { ...process.env, NODE_ENV: 'production' },
+                        stdio: ['ignore', 'ignore', 'inherit'],
+                    },
+                );
+            });
+        }
+        const bundled = {};
         ['ios', 'android'].forEach((platform) => {
-            process.stderr.write(`oss-licenses: making the ${platform} bundle to read its module list…\n`);
-            execFileSync(
-                process.execPath,
-                [
-                    path.join(root, 'node_modules/@expo/cli/build/bin/cli'),
-                    'export:embed',
-                    '--platform',
-                    platform,
-                    '--dev',
-                    'false',
-                    '--entry-file',
-                    'index.js',
-                    '--bundle-output',
-                    path.join(dir, `${platform}.jsbundle`),
-                    '--sourcemap-output',
-                    path.join(dir, `${platform}.map`),
-                    '--assets-dest',
-                    path.join(dir, `assets-${platform}`),
-                ],
-                { cwd: root, env: { ...process.env, NODE_ENV: 'production' }, stdio: ['ignore', 'ignore', 'inherit'] },
-            );
+            const map = JSON.parse(fs.readFileSync(path.join(dir, `${platform}.map`), 'utf8'));
+            collect.packagesOfSourceMap(map).forEach((packagePath) => {
+                bundled[packagePath] = bundled[packagePath] && bundled[packagePath] !== platform ? 'both' : platform;
+            });
         });
+        return bundled;
+    } finally {
+        if (temporary) {
+            fs.rmSync(temporary, { recursive: true, force: true });
+        }
     }
-    const bundled = {};
-    ['ios', 'android'].forEach((platform) => {
-        const map = JSON.parse(fs.readFileSync(path.join(dir, `${platform}.map`), 'utf8'));
-        collect.packagesOfSourceMap(map).forEach((packagePath) => {
-            bundled[packagePath] = bundled[packagePath] && bundled[packagePath] !== platform ? 'both' : platform;
-        });
-    });
-    if (temporary) fs.rmSync(temporary, { recursive: true, force: true });
-    return bundled;
 };
 
 const androidClasspath = (root, options) => {
     if (options.classpath) return JSON.parse(fs.readFileSync(options.classpath, 'utf8'));
-    const output = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'xaman-oss-gradle-')), 'classpath.json');
-    process.stderr.write('oss-licenses: asking Gradle for the release runtime classpath…\n');
-    const args = [
-        '--init-script',
-        path.join(root, 'scripts/oss-licenses/classpath.init.gradle'),
-        ':app:xamanOssClasspath',
-        `-PxamanOssOutput=${output}`,
-        '--quiet',
-    ];
-    if (!options.online) args.unshift('--offline');
-    execFileSync('./gradlew', args, { cwd: path.join(root, 'android'), stdio: ['ignore', 'ignore', 'inherit'] });
-    const classpath = JSON.parse(fs.readFileSync(output, 'utf8'));
-    fs.rmSync(path.dirname(output), { recursive: true, force: true });
-    return classpath;
+    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'xaman-oss-gradle-'));
+    const output = path.join(temporary, 'classpath.json');
+    try {
+        process.stderr.write('oss-licenses: asking Gradle for the release runtime classpath…\n');
+        const args = [
+            '--init-script',
+            path.join(root, 'scripts/oss-licenses/classpath.init.gradle'),
+            ':app:xamanOssClasspath',
+            `-PxamanOssOutput=${output}`,
+            '--quiet',
+        ];
+        if (!options.online) args.unshift('--offline');
+        execFileSync('./gradlew', args, { cwd: path.join(root, 'android'), stdio: ['ignore', 'ignore', 'inherit'] });
+        return JSON.parse(fs.readFileSync(output, 'utf8'));
+    } finally {
+        fs.rmSync(temporary, { recursive: true, force: true });
+    }
 };
 
 /* state ==================================================================== */
@@ -268,14 +358,35 @@ const unslim = (record) => {
     };
 };
 
-/** Records of the state file get their texts back from the data file (by hash). */
-const fatten = (records, textByHash, problems) =>
+/** A text that comes from a file of this repository (not from node_modules, ios/Pods or inside an archive). */
+const isRepositoryFile = (root, from) =>
+    !from.includes('!') &&
+    !from.startsWith('node_modules/') &&
+    !from.startsWith('ios/Pods/') &&
+    !from.includes(' (') &&
+    fs.existsSync(path.join(root, from));
+
+/**
+ * Records of the state file get their texts back from the data file (by hash).
+ * A text from a file of this repository is read again: a changed text file is a problem, also for a pod or an
+ * Android library, which are not made again in the fast check.
+ */
+const fatten = (root, records, textByHash, problems, source) =>
     records.map(unslim).map((record) => {
         if (!record.texts) {
             return record;
         }
         const texts = [];
         record.texts.forEach((entry) => {
+            if (isRepositoryFile(root, entry.from)) {
+                const now = hashText(normalizeText(fs.readFileSync(path.join(root, entry.from), 'utf8')));
+                if (now !== entry.hash) {
+                    problems.push({
+                        id: record.id,
+                        message: `${entry.from} changed, and ${record.name} uses it. Run: node scripts/oss-licenses.js generate --only ${source}`,
+                    });
+                }
+            }
             if (!textByHash.has(entry.hash)) {
                 problems.push({
                     id: record.id,
@@ -290,14 +401,31 @@ const fatten = (records, textByHash, problems) =>
 
 const textsOfData = (data) => {
     const byHash = new Map();
-    data.texts.forEach((_, index) => {
-        const text = textOf(data, index);
-        byHash.set(hashText(text), text);
+    Object.keys((data && data.texts) || {}).forEach((key) => {
+        try {
+            const text = textOf(data, key);
+            byHash.set(hashText(text), text);
+        } catch (error) {
+            // a text of a damaged file: the check says that the file is not what the generator gives
+        }
     });
     return byHash;
 };
 
-/** One package and one record on a line: a change of one component is a change of one line. */
+/** A committed file that is not JSON (a bad merge) is the same as a file that is not there. */
+const readCommitted = (root, file, problems, read) => {
+    try {
+        return read();
+    } catch (error) {
+        problems.push({
+            id: file,
+            message: `${file} can not be read (${String(error.message).slice(0, 80)}). Run: node scripts/oss-licenses.js generate`,
+        });
+        return null;
+    }
+};
+
+/** One package and one record on a line. */
 const serializeState = (state) => {
     const lines = (items) => items.map((item) => `  ${JSON.stringify(item)}`).join(',\n');
     return [
@@ -325,10 +453,10 @@ const serializeState = (state) => {
 const readState = (root) => {
     const raw = readJson(root, FILES.state);
     return {
-        marks: raw.marks,
-        android: raw.android,
-        bundle: Object.fromEntries(raw.bundle),
-        records: { ios: raw.ios, android: raw.androidRecords },
+        marks: raw.marks || {},
+        android: raw.android || { files: [], noFile: [] },
+        bundle: Object.fromEntries(raw.bundle || []),
+        records: { ios: raw.ios || [], android: raw.androidRecords || [] },
     };
 };
 
@@ -492,11 +620,13 @@ const make = (options, fresh) => {
     const { root } = options;
     const problems = [];
     const manual = readJson(root, FILES.manual);
+    const empty = { marks: {}, bundle: {}, android: { files: [], noFile: [] }, records: { ios: [], android: [] } };
     const hasState = fs.existsSync(path.join(root, FILES.state));
-    const oldState = hasState
-        ? readState(root)
-        : { marks: {}, bundle: {}, android: { files: [] }, records: { ios: [], android: [] } };
-    const textByHash = fs.existsSync(path.join(root, FILES.data)) ? textsOfData(readJson(root, FILES.data)) : new Map();
+    const oldState = (hasState && readCommitted(root, FILES.state, problems, () => readState(root))) || empty;
+    const oldData = fs.existsSync(path.join(root, FILES.data))
+        ? readCommitted(root, FILES.data, problems, () => readJson(root, FILES.data))
+        : null;
+    const textByHash = textsOfData(oldData);
     const marks = inputMarks(root);
 
     const state = { marks: {}, bundle: oldState.bundle, android: oldState.android, records: {} };
@@ -524,7 +654,7 @@ const make = (options, fresh) => {
         ios = collect.collectPods(root, manual, problems);
         state.marks.ios = marks.ios;
     } else {
-        ios = fatten(oldState.records.ios, textByHash, problems);
+        ios = fatten(root, oldState.records.ios, textByHash, problems, 'ios');
         state.marks.ios = oldState.marks.ios;
     }
 
@@ -533,15 +663,23 @@ const make = (options, fresh) => {
     if (fresh.includes('android')) {
         classpath = androidClasspath(root, options);
         android = collect.collectAndroid(root, classpath, manual, problems);
-        state.android = { files: classpath.files.map((file) => path.basename(file)).sort() };
+        state.android = {
+            files: classpath.files.map((file) => path.basename(file)).sort(),
+            // modules that put no file in the app (a BOM, the metadata of a multi-platform library)
+            noFile: collect.modulesWithoutFile(classpath, problems),
+        };
         state.marks.android = marks.android;
     } else {
-        android = fatten(oldState.records.android, textByHash, problems);
+        android = fatten(root, oldState.records.android, textByHash, problems, 'android');
         state.marks.android = oldState.marks.android;
     }
 
     const hand = collect.collectManual(root, manual, problems);
-    state.records = { ios: ios.map(slim), android: android.map(slim) };
+    // the records of a source that was not made again stay as they are in the state file
+    state.records = {
+        ios: fresh.includes('ios') ? ios.map(slim) : oldState.records.ios,
+        android: fresh.includes('android') ? android.map(slim) : oldState.records.android,
+    };
 
     const records = [...npm, ...ios, ...android, ...hand];
     checkManual(root, manual, records, { files: state.android.files }, problems);
@@ -557,6 +695,7 @@ const make = (options, fresh) => {
         report: { ...built.report, npm: npm.length, ios: ios.length, android: android.length, hand: hand.length },
         problems,
         marks,
+        committedMarks: oldState.marks,
     };
 };
 
@@ -576,7 +715,7 @@ const generate = (options) => {
     fs.writeFileSync(path.join(options.root, FILES.data), made.dataText);
     fs.writeFileSync(path.join(options.root, FILES.state), made.stateText);
     process.stdout.write(
-        `oss-licenses: ${made.data.components.length} components, ${made.data.texts.length} texts, ${Buffer.byteLength(made.dataText)} bytes -> ${FILES.data}\n`,
+        `oss-licenses: ${made.data.components.length} components, ${Object.keys(made.data.texts).length} texts, ${Buffer.byteLength(made.dataText)} bytes -> ${FILES.data}\n`,
     );
     return 0;
 };
@@ -610,9 +749,24 @@ const check = (options) => {
     const made = make(options, options.strict ? SOURCES : []);
     problems.push(...made.problems);
 
+    // the licence files come from node_modules: it must be the install of package-lock.json
+    const lock = readJson(root, 'package-lock.json').packages;
+    const notInstalled = Object.keys(made.state.bundle).filter((packagePath) => {
+        const file = path.join(root, packagePath, 'package.json');
+        const wanted = lock[packagePath] && lock[packagePath].version;
+        return wanted && (!fs.existsSync(file) || JSON.parse(fs.readFileSync(file, 'utf8')).version !== wanted);
+    });
+    if (notInstalled.length > 0) {
+        const names = notInstalled.slice(0, 5).join(', ');
+        process.stderr.write(
+            `oss-licenses: check failed: node_modules is not the install of package-lock.json (${notInstalled.length} packages: ${names}${notInstalled.length > 5 ? ', …' : ''}).\n  - Run: npm ci\n`,
+        );
+        return 1;
+    }
+
     if (!options.strict) {
         // the inputs of the parts that were not made again must be the inputs of the committed files
-        const committed = readState(root).marks;
+        const committed = made.committedMarks;
         const stale = [];
         SOURCES.forEach((source) => {
             Object.keys(made.marks[source]).forEach((key) => {
@@ -634,30 +788,34 @@ const check = (options) => {
         }
 
         // every pod of the lock file has an entry (also when it is not shown: notListed)
-        const lock = collect.parsePodfileLock(fs.readFileSync(path.join(root, 'ios/Podfile.lock'), 'utf8'));
+        const podLock = collect.parsePodfileLock(fs.readFileSync(path.join(root, 'ios/Podfile.lock'), 'utf8'));
         const pods = new Map(made.state.records.ios.map((record) => [record.name, record.version]));
-        lock.names.forEach((name) => {
+        podLock.names.forEach((name) => {
             if (!pods.has(name)) {
                 problems.push({ message: `the pod ${name} of ios/Podfile.lock has no entry in the licence list` });
-            } else if (pods.get(name) !== (lock.pods[name] || '')) {
+            } else if (pods.get(name) !== (podLock.pods[name] || '')) {
                 problems.push({
-                    message: `the pod ${name} is ${lock.pods[name]} in ios/Podfile.lock and ${pods.get(name)} in the licence list`,
+                    message: `the pod ${name} is ${podLock.pods[name]} in ios/Podfile.lock and ${pods.get(name)} in the licence list`,
                 });
             }
         });
     }
 
-    const committedData = fs.readFileSync(path.join(root, FILES.data), 'utf8');
-    if (committedData !== made.dataText) {
-        problems.push({
-            message: `${FILES.data} is not what the generator gives, first at ${firstDifference(committedData, made.dataText)}\n    Run: node scripts/oss-licenses.js generate${options.strict ? '' : ' --only js'}`,
-        });
-    }
-    const committedState = fs.readFileSync(path.join(root, FILES.state), 'utf8');
-    if (committedState !== made.stateText) {
-        problems.push({
-            message: `${FILES.state} is not what the generator gives, first at ${firstDifference(committedState, made.stateText)}`,
-        });
+    let differs = false;
+    [
+        [FILES.data, made.dataText],
+        [FILES.state, made.stateText],
+    ].forEach(([file, text]) => {
+        const committedText = fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
+        if (committedText !== text) {
+            differs = true;
+            problems.push({
+                message: `the committed list is not what the generator gives: ${file}, first at ${firstDifference(committedText, text)}`,
+            });
+        }
+    });
+    if (differs && !problems.some((problem) => problem.message.startsWith('Run: '))) {
+        problems.push({ message: 'Run: node scripts/oss-licenses.js generate   (docs/open-source-licenses.md)' });
     }
 
     if (problems.length > 0) {
@@ -676,7 +834,7 @@ const report = (options) => {
     const lines = [];
     const { data } = made;
     lines.push(
-        `components in the list: ${data.components.length} (texts: ${data.texts.length}, paragraphs: ${data.chunks.length})`,
+        `components in the list: ${data.components.length} (texts: ${Object.keys(data.texts).length}, paragraphs: ${Object.keys(data.chunks).length})`,
     );
     lines.push(`data file: ${Buffer.byteLength(made.dataText)} bytes`);
     ['ios', 'android'].forEach((platform) => {

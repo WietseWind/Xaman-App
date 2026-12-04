@@ -2,15 +2,14 @@
 // Settings > Open Source Licenses (issue 645): the long list.
 const assert = require('assert');
 const { execFileSync } = require('child_process');
-const { Then } = require('@cucumber/cucumber');
+const { Then, Given } = require('@cucumber/cucumber');
 const { element, by, waitFor, device } = require('detox');
 
 const { androidSerial } = require('../helpers/androidSerial');
-const { androidHasTestId } = require('../helpers/tapById');
+const { androidHasTestId, androidReadTextByTestId, clickByTestId } = require('../helpers/tapById');
 
 const LIST = 'oss-licenses-list';
 const LAST = 'oss-license-row-last';
-const LAST_TEXT = 'oss-license-text-last';
 
 const isAndroid = () => device.getPlatform() === 'android';
 const sleep = (ms) =>
@@ -20,15 +19,50 @@ const sleep = (ms) =>
 
 const adb = (...args) => execFileSync('adb', ['-s', androidSerial(), ...args], { encoding: 'utf8', timeout: 15000 });
 
+// `wm size` gives "Physical size: 1080x2400" and, when the size was changed, a second line "Override size:":
+// the last line is the size that the screen has now.
+const androidScreen = () => {
+    const sizes = [...adb('shell', 'wm', 'size').matchAll(/(\d+)x(\d+)/g)];
+    assert.ok(sizes.length > 0, 'adb gave no screen size');
+    const last = sizes[sizes.length - 1];
+    return { width: Number(last[1]), height: Number(last[2]) };
+};
+
 // A fast swipe in the middle of the screen: the list goes on by itself for many rows.
 const androidFling = (direction = 'up') => {
-    const size = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)\s*$/m);
-    assert.ok(size, 'adb gave no screen size');
-    const x = Math.round(Number(size[1]) / 2);
-    const low = Math.round(Number(size[2]) * 0.72);
-    const high = Math.round(Number(size[2]) * 0.28);
+    const { width, height } = androidScreen();
+    const x = Math.round(width / 2);
+    const low = Math.round(height * 0.72);
+    const high = Math.round(height * 0.28);
     const [from, to] = direction === 'up' ? [low, high] : [high, low];
     adb('shell', 'input', 'swipe', String(x), String(from), String(x), String(to), '70');
+};
+
+// The text of an element with a test id, '' when it is not there.
+const textOf = async (testId) => {
+    if (isAndroid()) {
+        try {
+            return String((await androidReadTextByTestId(testId)) || '');
+        } catch (e) {
+            return '';
+        }
+    }
+    try {
+        const attributes = await element(by.id(testId)).getAttributes();
+        return String(attributes.text || attributes.label || '');
+    } catch (e) {
+        return '';
+    }
+};
+
+const waitForText = async (testId, timeoutMs) => {
+    const end = Date.now() + timeoutMs;
+    let text = await textOf(testId);
+    while (!text && Date.now() < end) {
+        await sleep(500);
+        text = await textOf(testId);
+    }
+    return text;
 };
 
 // The row of the licences is the last row of Settings: on a small phone it is below the screen.
@@ -49,6 +83,35 @@ Then('I scroll the settings back to the start', async () => {
         return;
     }
     await element(by.id('settings-scroll')).scrollTo('top');
+});
+
+// An open entry shows its licence text: the paragraph with this number has these words. The head of the entry
+// (its copyright lines) is not enough, a text that did not come from the data file would pass.
+Given(
+    'paragraph {int} of the first entry of the Open Source Licenses list should be {string}',
+    { timeout: 60 * 1000 },
+    async (position, words) => {
+        const text = await waitForText(`oss-license-paragraph-0-${position}`, 15000);
+        assert.equal(text.trim(), words);
+    },
+);
+
+// A second tap on the same row inside half a second is not taken by the app (the row keeps double taps out),
+// so the step waits, taps, and then waits until the text is gone.
+Then('I close the first entry of the Open Source Licenses list', { timeout: 60 * 1000 }, async () => {
+    await sleep(800);
+    if (isAndroid()) {
+        await clickByTestId('oss-license-row-0');
+        for (let i = 0; i < 20 && (await androidHasTestId('oss-license-text-0')); i += 1) {
+            await sleep(500);
+        }
+        assert.equal(await androidHasTestId('oss-license-text-0'), false, 'the first entry is still open');
+        return;
+    }
+    await element(by.id('oss-license-row-0')).tap();
+    await waitFor(element(by.id('oss-license-text-0')))
+        .not.toExist()
+        .withTimeout(10000);
 });
 
 // The list is virtual: its rows are made while it scrolls, so the end of the list moves away some times before
@@ -80,23 +143,38 @@ Then('I scroll the Open Source Licenses list to its last entry', { timeout: 15 *
 });
 
 // The licence text opens under the entry: when the entry is at the lower edge, the text is below the screen.
+// The first paragraph of the text must be there with words in it. The list goes up in small steps: a fast swipe
+// would take the first paragraph off the screen again.
 Then(
     'the last entry of the Open Source Licenses list should show its licence text',
     { timeout: 2 * 60 * 1000 },
     async () => {
-        if (isAndroid()) {
-            for (let i = 0; i < 6; i += 1) {
-                if (await androidHasTestId(LAST_TEXT)) {
-                    return;
+        const paragraph = 'oss-license-paragraph-last-0';
+        let text = await waitForText(paragraph, 3000);
+        for (let i = 0; i < 8 && text.trim().length < 8; i += 1) {
+            if (isAndroid()) {
+                const { width, height } = androidScreen();
+                const x = String(Math.round(width / 2));
+                adb(
+                    'shell',
+                    'input',
+                    'swipe',
+                    x,
+                    String(Math.round(height * 0.6)),
+                    x,
+                    String(Math.round(height * 0.45)),
+                    '600',
+                );
+            } else {
+                try {
+                    await element(by.id(LIST)).scroll(150, 'down');
+                } catch (e) {
+                    // the list is at its end
                 }
-                androidFling();
-                await sleep(500);
             }
-            throw new Error('the licence text of the last entry did not show');
+            await sleep(900);
+            text = await textOf(paragraph);
         }
-        await element(by.id(LIST)).scrollTo('bottom');
-        await waitFor(element(by.id(LAST_TEXT)))
-            .toExist()
-            .withTimeout(10000);
+        assert.ok(text.trim().length >= 8, `the licence text of the last entry did not show (got "${text}")`);
     },
 );

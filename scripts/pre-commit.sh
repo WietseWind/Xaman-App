@@ -56,12 +56,12 @@ if [[ -n "$translationsError" ]]; then
     exit 1
 fi
 
-# the Open Source Licenses list is what the generator gives: a dependency does not come in without its notice
-# (issue 645; a failure names what to run)
-if ! licensesError=$("${RUN[@]}" scripts/oss-licenses.js check 2>&1); then
-    echo "ERROR: Check the Open Source Licenses list (scripts/oss-licenses.js)."
-    echo "$licensesError"
-    exit 1
+# the Open Source Licenses list is what the generator gives (issue 645). This hook is also the hook of every
+# linked worktree: a branch from before that script has no step to run.
+if [ -f scripts/oss-licenses/hook.sh ]; then
+    bash scripts/oss-licenses/hook.sh || exit 1
+else
+    echo "Open Source Licenses check skipped: this branch has no scripts/oss-licenses/hook.sh"
 fi
 
 # guard production endpoint values
