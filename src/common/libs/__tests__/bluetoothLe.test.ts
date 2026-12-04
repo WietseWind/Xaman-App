@@ -1,0 +1,778 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
+import { DeviceEventEmitter, NativeModules } from 'react-native';
+
+import BluetoothLe, { BluetoothLeError, BluetoothLeErrors, BLUETOOTH_LE_MAX_VALUE_BYTES } from '../bluetoothLe';
+
+const NATIVE_EVENT = 'BluetoothLeEvent';
+
+const SERVICE = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E';
+const CHARACTERISTIC = '6E400002-B5A3-F393-E0A9-E50E24DCCA9E';
+const DEVICE = 'AA:BB:CC:DD:EE:FF';
+const REF = { deviceId: DEVICE, service: SERVICE, characteristic: CHARACTERISTIC };
+
+const rejection = (code: string, userInfo?: any, message = '') => Object.assign(new Error(message), { code, userInfo });
+
+const makeNative = () => ({
+    addListener: jest.fn(),
+    removeListeners: jest.fn(),
+    getState: jest.fn(
+        (): Promise<any> =>
+            Promise.resolve({
+                supported: true,
+                unsupportedReason: null,
+                permission: 'granted',
+                poweredOn: true,
+                adapterState: 'poweredOn',
+                canAdvertise: true,
+                scanning: false,
+                advertising: false,
+                connections: [],
+                services: [],
+            }),
+    ),
+    getPermissionStatus: jest.fn((): Promise<any> => Promise.resolve({ status: 'notDetermined' })),
+    requestPermission: jest.fn((): Promise<any> => Promise.resolve({ status: 'granted', blocked: false })),
+    stopAll: jest.fn((): Promise<any> => Promise.resolve({})),
+    startScan: jest.fn((options: any): Promise<any> => Promise.resolve({ scanId: 1 })),
+    stopScan: jest.fn((): Promise<any> => Promise.resolve({ stopped: true })),
+    connect: jest.fn((deviceId: string, options: any): Promise<any> => Promise.resolve({ deviceId, mtu: 185 })),
+    disconnect: jest.fn((deviceId: string): Promise<any> => Promise.resolve({ disconnected: true })),
+    discover: jest.fn(
+        (deviceId: string, options: any): Promise<any> =>
+            Promise.resolve({
+                services: [
+                    {
+                        uuid: SERVICE.toLowerCase(),
+                        characteristics: [{ uuid: CHARACTERISTIC, properties: ['read', 'write', 'somethingNew'] }],
+                    },
+                ],
+            }),
+    ),
+    read: jest.fn(
+        (deviceId: string, service: string, characteristic: string): Promise<any> => Promise.resolve({ value: '0a0b' }),
+    ),
+    write: jest.fn((...args: any[]): Promise<any> => Promise.resolve({})),
+    setNotify: jest.fn((...args: any[]): Promise<any> => Promise.resolve({})),
+    requestMtu: jest.fn((deviceId: string, mtu: number): Promise<any> => Promise.resolve({ mtu: 247 })),
+    readRssi: jest.fn((deviceId: string): Promise<any> => Promise.resolve({ rssi: -52 })),
+    addService: jest.fn((service: any): Promise<any> => Promise.resolve({})),
+    removeAllServices: jest.fn((): Promise<any> => Promise.resolve({})),
+    startAdvertising: jest.fn((options: any): Promise<any> => Promise.resolve({})),
+    stopAdvertising: jest.fn((): Promise<any> => Promise.resolve({ stopped: true })),
+    respond: jest.fn((requestId: number, status: number, value: string): Promise<any> => Promise.resolve({})),
+    notify: jest.fn((...args: any[]): Promise<any> => Promise.resolve({ sent: 1 })),
+});
+
+const nativeEvent = (event: any) => DeviceEventEmitter.emit(NATIVE_EVENT, event);
+
+// The jest set-up of this repository puts React Native's own mock in the place of NativeEventEmitter: it listens on
+// DeviceEventEmitter and does not call addListener / removeListeners of the native module. So "does the wrapper
+// listen to the native module" is the number of listeners here.
+const nativeListeners = () => DeviceEventEmitter.listenerCount(NATIVE_EVENT);
+
+const expectCode = async (promise: Promise<any>, code: BluetoothLeErrors) => {
+    const error = await promise.then(
+        () => undefined,
+        (e) => e,
+    );
+    expect(error).toBeInstanceOf(BluetoothLeError);
+    expect(error.code).toBe(code);
+    return error as BluetoothLeError;
+};
+
+describe('BluetoothLe', () => {
+    let native: ReturnType<typeof makeNative>;
+
+    beforeEach(() => {
+        native = makeNative();
+        NativeModules.BluetoothLeModule = native;
+    });
+
+    afterEach(async () => {
+        // takes the native listener of the wrapper away, when a test left one
+        await BluetoothLe.stopAll();
+        delete NativeModules.BluetoothLeModule;
+    });
+
+    describe('dormant', () => {
+        it('does not touch the native module at import', () => {
+            jest.isolateModules(() => {
+                const getter = jest.fn(() => native);
+                const { NativeModules: Modules } = require('react-native');
+                const before = Object.getOwnPropertyDescriptor(Modules, 'BluetoothLeModule');
+                Object.defineProperty(Modules, 'BluetoothLeModule', { configurable: true, get: getter });
+
+                const lib = require('../bluetoothLe').default;
+                expect(getter).not.toHaveBeenCalled();
+
+                // a listener alone does not touch it either
+                const off = lib.addListener('scanResult', () => {});
+                off();
+                expect(getter).not.toHaveBeenCalled();
+                expect(native.addListener).not.toHaveBeenCalled();
+                Object.keys(native).forEach((name) => expect((native as any)[name]).not.toHaveBeenCalled());
+
+                if (before) {
+                    Object.defineProperty(Modules, 'BluetoothLeModule', before);
+                } else {
+                    delete Modules.BluetoothLeModule;
+                }
+            });
+        });
+
+        it('is not imported by any file of the app', () => {
+            const fs = require('fs');
+            const path = require('path');
+            const root = path.resolve(__dirname, '../../..');
+            const users: string[] = [];
+
+            const walk = (dir: string) => {
+                fs.readdirSync(dir, { withFileTypes: true }).forEach((entry: any) => {
+                    const file = path.join(dir, entry.name);
+                    if (entry.isDirectory()) {
+                        if (entry.name !== '__tests__' && entry.name !== 'node_modules') walk(file);
+                    } else if (
+                        /\.(ts|tsx|js)$/.test(entry.name) &&
+                        file !== path.join(root, 'common/libs/bluetoothLe.ts')
+                    ) {
+                        const source = fs.readFileSync(file, 'utf8');
+                        if (/bluetoothLe|BluetoothLeModule/.test(source)) users.push(path.relative(root, file));
+                    }
+                });
+            };
+            walk(root);
+            expect(users).toEqual([]);
+
+            // the files next to src/ that the bundle starts from
+            const top = path.resolve(root, '..');
+            const starters = fs.readdirSync(top).filter((name: string) => /\.(js|ts|tsx)$/.test(name));
+            expect(starters).toEqual(expect.arrayContaining(['index.js', 'global.ts']));
+            starters.forEach((name: string) => {
+                const source = fs.readFileSync(path.join(top, name), 'utf8');
+                expect(`${name}: ${/bluetoothLe|BluetoothLeModule/i.test(source)}`).toBe(`${name}: false`);
+            });
+        });
+
+        it('listens to the native module only from a call that can start something', async () => {
+            expect(nativeListeners()).toBe(0);
+            await BluetoothLe.getState();
+            await BluetoothLe.getPermissionStatus();
+            await BluetoothLe.requestPermission();
+            await BluetoothLe.stopScan();
+            await BluetoothLe.disconnect(DEVICE);
+            expect(nativeListeners()).toBe(0);
+
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            expect(nativeListeners()).toBe(1);
+            await BluetoothLe.connect(DEVICE);
+            await BluetoothLe.addService({
+                uuid: SERVICE,
+                characteristics: [{ uuid: CHARACTERISTIC, properties: ['read'] }],
+            });
+            expect(nativeListeners()).toBe(1);
+
+            await BluetoothLe.stopAll();
+            expect(nativeListeners()).toBe(0);
+        });
+    });
+
+    describe('a binary without the module', () => {
+        beforeEach(() => {
+            delete NativeModules.BluetoothLeModule;
+        });
+
+        it('reports "not supported" and asks nothing', async () => {
+            expect(await BluetoothLe.getState()).toMatchObject({
+                supported: false,
+                unsupportedReason: 'noModule',
+                permission: 'notSupported',
+                poweredOn: null,
+            });
+            expect(await BluetoothLe.getPermissionStatus()).toBe('notSupported');
+            expect(await BluetoothLe.requestPermission()).toEqual({ status: 'notSupported', blocked: true });
+            await expect(BluetoothLe.stopAll()).resolves.toBeUndefined();
+        });
+
+        it('rejects every other call with NOT_SUPPORTED', async () => {
+            await expectCode(BluetoothLe.startScan({ serviceUuids: [SERVICE] }), BluetoothLeErrors.NOT_SUPPORTED);
+            await expectCode(BluetoothLe.connect(DEVICE), BluetoothLeErrors.NOT_SUPPORTED);
+            await expectCode(BluetoothLe.read(REF), BluetoothLeErrors.NOT_SUPPORTED);
+            await expectCode(BluetoothLe.startAdvertising({ serviceUuid: SERVICE }), BluetoothLeErrors.NOT_SUPPORTED);
+            await expectCode(BluetoothLe.respond(1), BluetoothLeErrors.NOT_SUPPORTED);
+        });
+    });
+
+    describe('state and permission', () => {
+        it('gives the state with safe values for what the native side leaves out', async () => {
+            native.getState.mockResolvedValueOnce({ supported: true, permission: 'somethingNew', adapterState: 'x' });
+            expect(await BluetoothLe.getState()).toEqual({
+                supported: true,
+                unsupportedReason: null,
+                permission: 'notDetermined',
+                poweredOn: null,
+                adapterState: 'unknown',
+                canAdvertise: null,
+                scanning: false,
+                advertising: false,
+                connections: [],
+                services: [],
+            });
+        });
+
+        it('gives the UUIDs of the services in the 128 bit form', async () => {
+            native.getState.mockResolvedValueOnce({ supported: true, services: ['180D', SERVICE.toLowerCase()] });
+            expect((await BluetoothLe.getState()).services).toEqual(['0000180D-0000-1000-8000-00805F9B34FB', SERVICE]);
+        });
+
+        it('asks the permission only in requestPermission', async () => {
+            await BluetoothLe.getState();
+            await BluetoothLe.getPermissionStatus();
+            expect(native.requestPermission).not.toHaveBeenCalled();
+            expect(await BluetoothLe.requestPermission()).toEqual({ status: 'granted', blocked: false });
+            expect(native.requestPermission).toHaveBeenCalledTimes(1);
+        });
+
+        it('passes a refusal on', async () => {
+            native.requestPermission.mockResolvedValueOnce({ status: 'denied', blocked: true });
+            expect(await BluetoothLe.requestPermission()).toEqual({ status: 'denied', blocked: true });
+            native.startScan.mockRejectedValueOnce(
+                rejection('PERMISSION_DENIED', { platform: 'android', stage: 'scan' }),
+            );
+            await expectCode(BluetoothLe.startScan({ serviceUuids: [SERVICE] }), BluetoothLeErrors.PERMISSION_DENIED);
+            native.startScan.mockRejectedValueOnce(
+                rejection('PERMISSION_REQUIRED', { platform: 'ios', stage: 'scan' }),
+            );
+            await expectCode(BluetoothLe.startScan({ serviceUuids: [SERVICE] }), BluetoothLeErrors.PERMISSION_REQUIRED);
+        });
+    });
+
+    describe('values', () => {
+        it('makes one form of a UUID', () => {
+            expect(BluetoothLe.normalizeUuid('180d')).toBe('0000180D-0000-1000-8000-00805F9B34FB');
+            expect(BluetoothLe.normalizeUuid('12345678')).toBe('12345678-0000-1000-8000-00805F9B34FB');
+            expect(BluetoothLe.normalizeUuid(SERVICE.toLowerCase())).toBe(SERVICE);
+            ['', '180', '180G', '6E400001B5A3F393E0A9E50E24DCCA9E', `${SERVICE}0`, ' 180D', null, 6157].forEach(
+                (value) => expect(BluetoothLe.normalizeUuid(value)).toBeUndefined(),
+            );
+        });
+
+        it('takes hex, a Uint8Array and a number array', () => {
+            expect(BluetoothLe.toHex('0a0B')).toBe('0A0B');
+            expect(BluetoothLe.toHex(new Uint8Array([1, 255]))).toBe('01FF');
+            expect(BluetoothLe.toHex([0, 16])).toBe('0010');
+            expect(BluetoothLe.toHex('')).toBe('');
+            ['0', '0g', '0A 0B', [256], [1.5], [-1], 12, null, {}].forEach((value) =>
+                expect(BluetoothLe.toHex(value)).toBeUndefined(),
+            );
+        });
+    });
+
+    describe('scan', () => {
+        it('needs one service UUID or more, and gives the native side checked options', async () => {
+            await expectCode(BluetoothLe.startScan({ serviceUuids: [] }), BluetoothLeErrors.INVALID_OPTIONS);
+            await expectCode(BluetoothLe.startScan({} as any), BluetoothLeErrors.INVALID_OPTIONS);
+            await expectCode(BluetoothLe.startScan(null as any), BluetoothLeErrors.INVALID_OPTIONS);
+            await expectCode(BluetoothLe.startScan({ serviceUuids: ['nope'] }), BluetoothLeErrors.INVALID_VALUE);
+            await expectCode(
+                BluetoothLe.startScan({ serviceUuids: new Array(9).fill(SERVICE) }),
+                BluetoothLeErrors.INVALID_OPTIONS,
+            );
+            await expectCode(
+                BluetoothLe.startScan({ serviceUuids: [SERVICE], timeoutMs: 999 }),
+                BluetoothLeErrors.INVALID_OPTIONS,
+            );
+            await expectCode(
+                BluetoothLe.startScan({ serviceUuids: [SERVICE], allowDuplicates: 'yes' as any }),
+                BluetoothLeErrors.INVALID_OPTIONS,
+            );
+            expect(native.startScan).not.toHaveBeenCalled();
+            expect(nativeListeners()).toBe(0);
+
+            expect(await BluetoothLe.startScan({ serviceUuids: ['180d', SERVICE.toLowerCase(), '180D'] })).toEqual({
+                scanId: 1,
+            });
+            expect(native.startScan).toHaveBeenCalledWith({
+                serviceUuids: ['0000180D-0000-1000-8000-00805F9B34FB', SERVICE],
+                allowDuplicates: false,
+                timeoutMs: 30000,
+            });
+        });
+
+        it('gives a scan result with the name of an iPhone and of an Android phone', async () => {
+            const results: any[] = [];
+            const off = BluetoothLe.addListener('scanResult', (result) => results.push(result));
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+
+            // an iPhone: the name is the local name of the advertisement
+            nativeEvent({
+                type: 'scanResult',
+                scanId: 1,
+                deviceId: DEVICE,
+                localName: 'Xaman-1',
+                serviceUuids: [SERVICE.toLowerCase()],
+                serviceData: {},
+                manufacturerData: null,
+                rssi: -48,
+                txPower: null,
+                connectable: true,
+            });
+            // an Android phone: no local name, the name is service data of the advertised service
+            nativeEvent({
+                type: 'scanResult',
+                scanId: 1,
+                deviceId: 'F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6',
+                localName: null,
+                serviceUuids: [SERVICE],
+                serviceData: { [SERVICE.toLowerCase()]: '58616d616e2d32' },
+                manufacturerData: '4c000102',
+                rssi: -60,
+                txPower: 7,
+            });
+            // service data that is not text is not a name
+            nativeEvent({
+                type: 'scanResult',
+                scanId: 1,
+                deviceId: 'X',
+                serviceUuids: [SERVICE],
+                serviceData: { [SERVICE]: 'FF00FE' },
+                rssi: -70,
+            });
+            off();
+
+            expect(results).toEqual([
+                {
+                    scanId: 1,
+                    deviceId: DEVICE,
+                    localName: 'Xaman-1',
+                    name: 'Xaman-1',
+                    serviceUuids: [SERVICE],
+                    serviceData: {},
+                    manufacturerData: null,
+                    rssi: -48,
+                    txPower: null,
+                    connectable: true,
+                },
+                {
+                    scanId: 1,
+                    deviceId: 'F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6',
+                    localName: null,
+                    name: 'Xaman-2',
+                    serviceUuids: [SERVICE],
+                    serviceData: { [SERVICE]: '58616D616E2D32' },
+                    manufacturerData: '4C000102',
+                    rssi: -60,
+                    txPower: 7,
+                    connectable: null,
+                },
+                expect.objectContaining({ deviceId: 'X', localName: null, name: null }),
+            ]);
+        });
+
+        it('tells why a scan stopped', async () => {
+            const stops: any[] = [];
+            const off = BluetoothLe.addListener('scanStopped', (event) => stops.push(event));
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            nativeEvent({ type: 'scanStopped', scanId: 1, reason: 'timeout' });
+            nativeEvent({
+                type: 'scanStopped',
+                scanId: 2,
+                reason: 'failed',
+                error: {
+                    code: 'NATIVE_ERROR',
+                    message: 'x',
+                    userInfo: { platform: 'android', stage: 'scan', scanFailure: 6 },
+                },
+            });
+            off();
+            expect(stops[0]).toEqual({ scanId: 1, reason: 'timeout', error: null });
+            expect(stops[1].reason).toBe('failed');
+            expect(stops[1].error).toBeInstanceOf(BluetoothLeError);
+            expect(stops[1].error.code).toBe(BluetoothLeErrors.BUSY);
+            expect(await BluetoothLe.stopScan()).toBe(true);
+        });
+    });
+
+    describe('central role', () => {
+        it('connects with a time limit and gives the MTU', async () => {
+            await expectCode(BluetoothLe.connect(''), BluetoothLeErrors.INVALID_VALUE);
+            await expectCode(BluetoothLe.connect(DEVICE, { timeoutMs: 100 }), BluetoothLeErrors.INVALID_OPTIONS);
+            expect(native.connect).not.toHaveBeenCalled();
+
+            expect(await BluetoothLe.connect(DEVICE)).toEqual({ deviceId: DEVICE, mtu: 185 });
+            expect(native.connect).toHaveBeenCalledWith(DEVICE, { timeoutMs: 15000 });
+            expect(await BluetoothLe.disconnect(DEVICE)).toBe(true);
+        });
+
+        it('gives the services with known properties only', async () => {
+            expect(await BluetoothLe.discover(DEVICE, { serviceUuids: ['180D'] })).toEqual([
+                { uuid: SERVICE, characteristics: [{ uuid: CHARACTERISTIC, properties: ['read', 'write'] }] },
+            ]);
+            expect(native.discover).toHaveBeenCalledWith(DEVICE, {
+                serviceUuids: ['0000180D-0000-1000-8000-00805F9B34FB'],
+            });
+            await expectCode(BluetoothLe.discover(DEVICE, { serviceUuids: ['x'] }), BluetoothLeErrors.INVALID_VALUE);
+        });
+
+        it('reads, writes and subscribes with checked values', async () => {
+            expect(await BluetoothLe.read(REF)).toBe('0A0B');
+            expect(native.read).toHaveBeenCalledWith(DEVICE, SERVICE, CHARACTERISTIC);
+
+            await BluetoothLe.write({ ...REF, service: SERVICE.toLowerCase() }, [1, 2, 255]);
+            expect(native.write).toHaveBeenLastCalledWith(DEVICE, SERVICE, CHARACTERISTIC, '0102FF', true);
+            await BluetoothLe.write(REF, 'aa', { withResponse: false });
+            expect(native.write).toHaveBeenLastCalledWith(DEVICE, SERVICE, CHARACTERISTIC, 'AA', false);
+
+            await expectCode(BluetoothLe.write(REF, 'zz'), BluetoothLeErrors.INVALID_VALUE);
+            await expectCode(
+                BluetoothLe.write(REF, new Uint8Array(BLUETOOTH_LE_MAX_VALUE_BYTES + 1)),
+                BluetoothLeErrors.VALUE_TOO_LONG,
+            );
+            await expectCode(BluetoothLe.write({ ...REF, characteristic: 'x' }, '00'), BluetoothLeErrors.INVALID_VALUE);
+            await expectCode(BluetoothLe.read({ ...REF, deviceId: '' }), BluetoothLeErrors.INVALID_VALUE);
+            expect(native.write).toHaveBeenCalledTimes(2);
+            await BluetoothLe.write(REF, new Uint8Array(BLUETOOTH_LE_MAX_VALUE_BYTES));
+            expect(native.write).toHaveBeenCalledTimes(3);
+
+            await BluetoothLe.subscribe(REF);
+            expect(native.setNotify).toHaveBeenLastCalledWith(DEVICE, SERVICE, CHARACTERISTIC, true);
+            await BluetoothLe.unsubscribe(REF);
+            expect(native.setNotify).toHaveBeenLastCalledWith(DEVICE, SERVICE, CHARACTERISTIC, false);
+
+            expect(await BluetoothLe.requestMtu(DEVICE)).toBe(247);
+            expect(native.requestMtu).toHaveBeenCalledWith(DEVICE, 517);
+            await expectCode(BluetoothLe.requestMtu(DEVICE, 22), BluetoothLeErrors.INVALID_OPTIONS);
+            expect(await BluetoothLe.readRssi(DEVICE)).toBe(-52);
+        });
+
+        it('gives connection and value events', async () => {
+            const events: any[] = [];
+            const offs = [
+                BluetoothLe.addListener('connectionState', (event) => events.push(['connectionState', event])),
+                BluetoothLe.addListener('valueChanged', (event) => events.push(['valueChanged', event])),
+                BluetoothLe.addListener('servicesChanged', (event) => events.push(['servicesChanged', event])),
+            ];
+            await BluetoothLe.connect(DEVICE);
+            nativeEvent({ type: 'connectionState', deviceId: DEVICE, state: 'connected', reason: null, error: null });
+            nativeEvent({
+                type: 'valueChanged',
+                deviceId: DEVICE,
+                service: SERVICE.toLowerCase(),
+                characteristic: CHARACTERISTIC,
+                value: 'beef',
+            });
+            nativeEvent({
+                type: 'connectionState',
+                deviceId: DEVICE,
+                state: 'disconnected',
+                reason: 'remote',
+                error: {
+                    code: 'NATIVE_ERROR',
+                    message: 'x',
+                    userInfo: { platform: 'android', stage: 'connection', gattStatus: 19 },
+                },
+            });
+            nativeEvent({ type: 'servicesChanged', deviceId: DEVICE });
+            offs.forEach((off) => off());
+
+            expect(events[0]).toEqual([
+                'connectionState',
+                { deviceId: DEVICE, state: 'connected', reason: null, error: null },
+            ]);
+            expect(events[1]).toEqual(['valueChanged', { ...REF, value: 'BEEF' }]);
+            expect(events[3]).toEqual(['servicesChanged', { deviceId: DEVICE }]);
+            expect(events[2][1].reason).toBe('remote');
+            expect(events[2][1].error.code).toBe(BluetoothLeErrors.DISCONNECTED);
+            expect(events[2][1].error.native).toEqual({ platform: 'android', stage: 'connection', gattStatus: 19 });
+        });
+    });
+
+    describe('peripheral role', () => {
+        it('checks a service before it goes to the native side', async () => {
+            const bad: any[] = [
+                null,
+                { uuid: SERVICE },
+                { uuid: SERVICE, characteristics: [] },
+                { uuid: SERVICE, characteristics: [{ uuid: CHARACTERISTIC, properties: [] }] },
+                { uuid: SERVICE, characteristics: [{ uuid: CHARACTERISTIC, properties: ['fly'] }] },
+                {
+                    uuid: SERVICE,
+                    characteristics: [
+                        { uuid: CHARACTERISTIC, properties: ['read'] },
+                        { uuid: CHARACTERISTIC.toLowerCase(), properties: ['write'] },
+                    ],
+                },
+                // a fixed value is for a characteristic that can be read
+                { uuid: SERVICE, characteristics: [{ uuid: CHARACTERISTIC, properties: ['write'], value: '00' }] },
+                { uuid: SERVICE, characteristics: new Array(17).fill({ uuid: CHARACTERISTIC, properties: ['read'] }) },
+            ];
+            for (const service of bad) {
+                // eslint-disable-next-line no-await-in-loop
+                await expectCode(BluetoothLe.addService(service), BluetoothLeErrors.INVALID_OPTIONS);
+            }
+            await expectCode(
+                BluetoothLe.addService({
+                    uuid: 'x',
+                    characteristics: [{ uuid: CHARACTERISTIC, properties: ['read'] }],
+                }),
+                BluetoothLeErrors.INVALID_VALUE,
+            );
+            expect(native.addService).not.toHaveBeenCalled();
+
+            await BluetoothLe.addService({
+                uuid: SERVICE.toLowerCase(),
+                characteristics: [
+                    { uuid: '2A00', properties: ['read', 'read'], value: [1, 2] },
+                    { uuid: CHARACTERISTIC, properties: ['write', 'notify'] },
+                ],
+            });
+            expect(native.addService).toHaveBeenCalledWith({
+                uuid: SERVICE,
+                characteristics: [
+                    { uuid: '00002A00-0000-1000-8000-00805F9B34FB', properties: ['read'], value: '0102' },
+                    { uuid: CHARACTERISTIC, properties: ['write', 'notify'] },
+                ],
+            });
+        });
+
+        it('advertises one service and a short name', async () => {
+            await expectCode(BluetoothLe.startAdvertising({} as any), BluetoothLeErrors.INVALID_VALUE);
+            await expectCode(
+                BluetoothLe.startAdvertising({ serviceUuid: SERVICE, localName: '' }),
+                BluetoothLeErrors.INVALID_OPTIONS,
+            );
+            await expectCode(
+                BluetoothLe.startAdvertising({ serviceUuid: SERVICE, localName: 'a'.repeat(14) }),
+                BluetoothLeErrors.INVALID_OPTIONS,
+            );
+            // 5 characters, 15 bytes
+            await expectCode(
+                BluetoothLe.startAdvertising({ serviceUuid: SERVICE, localName: '€€€€€' }),
+                BluetoothLeErrors.INVALID_OPTIONS,
+            );
+            expect(native.startAdvertising).not.toHaveBeenCalled();
+
+            await BluetoothLe.startAdvertising({ serviceUuid: SERVICE, localName: 'a'.repeat(13) });
+            await BluetoothLe.startAdvertising({ serviceUuid: SERVICE.toLowerCase(), localName: 'Xaman-2' });
+            expect(native.startAdvertising).toHaveBeenCalledWith({
+                serviceUuid: SERVICE,
+                localName: 'Xaman-2',
+                localNameHex: '58616D616E2D32',
+            });
+            await BluetoothLe.startAdvertising({ serviceUuid: SERVICE });
+            expect(native.startAdvertising).toHaveBeenLastCalledWith({ serviceUuid: SERVICE });
+            expect(await BluetoothLe.stopAdvertising()).toBe(true);
+        });
+
+        it('gives the requests of a central and takes the answers', async () => {
+            const events: any[] = [];
+            const offs = (
+                ['readRequest', 'writeRequest', 'requestTimedOut', 'subscriptionChanged', 'centralConnection'] as const
+            ).map((name) => BluetoothLe.addListener(name, (event: any) => events.push([name, event])));
+            await BluetoothLe.addService({
+                uuid: SERVICE,
+                characteristics: [{ uuid: CHARACTERISTIC, properties: ['read'] }],
+            });
+
+            const base = { centralId: 'C1', service: SERVICE.toLowerCase(), characteristic: CHARACTERISTIC };
+            nativeEvent({ type: 'centralConnection', centralId: 'C1', connected: true });
+            nativeEvent({ type: 'readRequest', requestId: 7, offset: 0, ...base });
+            nativeEvent({ type: 'writeRequest', requestId: 8, value: 'cafe', responseNeeded: true, ...base });
+            nativeEvent({ type: 'writeRequest', requestId: null, value: '01', responseNeeded: false, ...base });
+            nativeEvent({ type: 'requestTimedOut', requestId: 7 });
+            nativeEvent({ type: 'subscriptionChanged', subscribed: true, maxUpdateLength: 182, ...base });
+            offs.forEach((off) => off());
+
+            const ids = { centralId: 'C1', service: SERVICE, characteristic: CHARACTERISTIC };
+            expect(events).toEqual([
+                ['centralConnection', { centralId: 'C1', connected: true }],
+                ['readRequest', { requestId: 7, offset: 0, ...ids }],
+                ['writeRequest', { requestId: 8, value: 'CAFE', responseNeeded: true, ...ids }],
+                ['writeRequest', { requestId: null, value: '01', responseNeeded: false, ...ids }],
+                ['requestTimedOut', { requestId: 7 }],
+                ['subscriptionChanged', { subscribed: true, maxUpdateLength: 182, ...ids }],
+            ]);
+
+            await BluetoothLe.respond(7, { value: [1, 2, 3] });
+            expect(native.respond).toHaveBeenLastCalledWith(7, 0, '010203');
+            await BluetoothLe.respond(8);
+            expect(native.respond).toHaveBeenLastCalledWith(8, 0, '');
+            await BluetoothLe.respond(9, { status: 'writeNotPermitted' });
+            expect(native.respond).toHaveBeenLastCalledWith(9, 3, '');
+            await expectCode(BluetoothLe.respond(1.5), BluetoothLeErrors.INVALID_VALUE);
+            await expectCode(BluetoothLe.respond(1, { status: 'fine' as any }), BluetoothLeErrors.INVALID_OPTIONS);
+            await expectCode(
+                BluetoothLe.respond(1, { value: new Uint8Array(BLUETOOTH_LE_MAX_VALUE_BYTES + 1) }),
+                BluetoothLeErrors.VALUE_TOO_LONG,
+            );
+            native.respond.mockRejectedValueOnce(rejection('NOT_FOUND', { platform: 'ios', stage: 'respond' }));
+            await expectCode(BluetoothLe.respond(7), BluetoothLeErrors.NOT_FOUND);
+        });
+
+        it('sends a notification to all centrals or to one', async () => {
+            const target = { service: SERVICE, characteristic: CHARACTERISTIC };
+            expect(await BluetoothLe.notify(target, 'ab')).toEqual({ sent: 1 });
+            expect(native.notify).toHaveBeenLastCalledWith(SERVICE, CHARACTERISTIC, 'AB', null);
+            await BluetoothLe.notify(target, [1], { centralId: 'C1' });
+            expect(native.notify).toHaveBeenLastCalledWith(SERVICE, CHARACTERISTIC, '01', 'C1');
+
+            native.notify.mockRejectedValueOnce(
+                rejection('VALUE_TOO_LONG', { platform: 'ios', stage: 'notify', maxLength: 182 }),
+            );
+            const error = await expectCode(BluetoothLe.notify(target, '00'), BluetoothLeErrors.VALUE_TOO_LONG);
+            expect(error.native?.maxLength).toBe(182);
+            native.notify.mockRejectedValueOnce(rejection('NOT_SUBSCRIBED', { platform: 'android', stage: 'notify' }));
+            await expectCode(BluetoothLe.notify(target, '00'), BluetoothLeErrors.NOT_SUBSCRIBED);
+        });
+    });
+
+    describe('stop', () => {
+        it('tells the reason and stays ready for a new start', async () => {
+            const stops: any[] = [];
+            const off = BluetoothLe.addListener('stopped', (event) => stops.push(event));
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            nativeEvent({ type: 'stopped', reason: 'background' });
+            expect(stops).toEqual([{ reason: 'background' }]);
+
+            // the same listener takes the events of the next start
+            const results: any[] = [];
+            const offResults = BluetoothLe.addListener('scanResult', (event) => results.push(event));
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            nativeEvent({ type: 'scanResult', scanId: 2, deviceId: DEVICE, serviceUuids: [], rssi: -40 });
+            expect(results).toHaveLength(1);
+            expect(nativeListeners()).toBe(1);
+            off();
+            offResults();
+        });
+
+        it('rejects with what the native side gave when everything stopped during a call', async () => {
+            native.connect.mockRejectedValueOnce(
+                rejection('STOPPED', { platform: 'ios', stage: 'connect', reason: 'background' }),
+            );
+            const error = await expectCode(BluetoothLe.connect(DEVICE), BluetoothLeErrors.STOPPED);
+            expect(error.native?.reason).toBe('background');
+            native.read.mockRejectedValueOnce(rejection('POWERED_OFF', { platform: 'android', stage: 'read' }));
+            await expectCode(BluetoothLe.read(REF), BluetoothLeErrors.POWERED_OFF);
+        });
+
+        it('a listener that throws does not stop the others', async () => {
+            const seen: string[] = [];
+            const offs = [
+                BluetoothLe.addListener('stopped', () => {
+                    throw new Error('broken listener');
+                }),
+                BluetoothLe.addListener('stopped', () => seen.push('second')),
+            ];
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            expect(() => nativeEvent({ type: 'stopped', reason: 'stopAll' })).not.toThrow();
+            expect(seen).toEqual(['second']);
+            offs.forEach((off) => off());
+        });
+    });
+
+    describe('errors', () => {
+        const ios = (domain: string, code: number, stage = 'read') => ({ platform: 'ios', stage, domain, code });
+        const android = (key: string, value: number, stage = 'read') => ({ platform: 'android', stage, [key]: value });
+
+        const cases: Array<[string, any, BluetoothLeErrors]> = [
+            ['iOS not connected', ios('CBErrorDomain', 3), BluetoothLeErrors.NOT_CONNECTED],
+            [
+                'iOS connection time-out in a connect',
+                ios('CBErrorDomain', 6, 'connect'),
+                BluetoothLeErrors.CONNECT_FAILED,
+            ],
+            ['iOS peer gone during a read', ios('CBErrorDomain', 7), BluetoothLeErrors.DISCONNECTED],
+            ['iOS connection failed', ios('CBErrorDomain', 10, 'connect'), BluetoothLeErrors.CONNECT_FAILED],
+            ['iOS already advertising', ios('CBErrorDomain', 9, 'advertise'), BluetoothLeErrors.BUSY],
+            ['iOS another advertise error', ios('CBErrorDomain', 0, 'advertise'), BluetoothLeErrors.ADVERTISE_FAILED],
+            ['iOS unknown Core Bluetooth error', ios('CBErrorDomain', 0), BluetoothLeErrors.FAILED],
+            ['iOS read not permitted', ios('CBATTErrorDomain', 2), BluetoothLeErrors.NOT_PERMITTED],
+            ['iOS write not permitted', ios('CBATTErrorDomain', 3, 'write'), BluetoothLeErrors.NOT_PERMITTED],
+            ['iOS authentication needed', ios('CBATTErrorDomain', 5), BluetoothLeErrors.NOT_PERMITTED],
+            ['iOS value length', ios('CBATTErrorDomain', 13, 'write'), BluetoothLeErrors.VALUE_TOO_LONG],
+            ['iOS answer of the peer app', ios('CBATTErrorDomain', 14), BluetoothLeErrors.FAILED],
+            ['iOS another domain', ios('NSCocoaErrorDomain', 4), BluetoothLeErrors.FAILED],
+            [
+                'Android status 133 in a connect',
+                android('gattStatus', 133, 'connect'),
+                BluetoothLeErrors.CONNECT_FAILED,
+            ],
+            [
+                'Android peer ended the connection',
+                android('gattStatus', 19, 'connection'),
+                BluetoothLeErrors.DISCONNECTED,
+            ],
+            ['Android read not permitted', android('gattStatus', 2), BluetoothLeErrors.NOT_PERMITTED],
+            ['Android request not supported', android('gattStatus', 6, 'subscribe'), BluetoothLeErrors.NOT_PERMITTED],
+            ['Android value length', android('gattStatus', 13, 'write'), BluetoothLeErrors.VALUE_TOO_LONG],
+            ['Android status 133 in a read', android('gattStatus', 133), BluetoothLeErrors.FAILED],
+            ['Android status 257', android('gattStatus', 257, 'write'), BluetoothLeErrors.FAILED],
+            ['Android scan started already', android('scanFailure', 1, 'scan'), BluetoothLeErrors.BUSY],
+            ['Android scans too often', android('scanFailure', 6, 'scan'), BluetoothLeErrors.BUSY],
+            ['Android scan not supported', android('scanFailure', 4, 'scan'), BluetoothLeErrors.NOT_SUPPORTED],
+            ['Android scan internal error', android('scanFailure', 3, 'scan'), BluetoothLeErrors.FAILED],
+            [
+                'Android advertisement too large',
+                android('advertiseFailure', 1, 'advertise'),
+                BluetoothLeErrors.ADVERTISE_FAILED,
+            ],
+            ['Android advertising already', android('advertiseFailure', 3, 'advertise'), BluetoothLeErrors.BUSY],
+            [
+                'Android cannot advertise',
+                android('advertiseFailure', 5, 'advertise'),
+                BluetoothLeErrors.ADVERTISE_NOT_SUPPORTED,
+            ],
+            [
+                'Android permission gone',
+                { platform: 'android', stage: 'scan', exception: 'java.lang.SecurityException' },
+                BluetoothLeErrors.PERMISSION_DENIED,
+            ],
+            [
+                'Android another exception',
+                { platform: 'android', stage: 'scan', exception: 'java.lang.IllegalStateException' },
+                BluetoothLeErrors.FAILED,
+            ],
+        ];
+
+        it.each(cases)('%s', async (_name, facts, code) => {
+            native.read.mockRejectedValueOnce(rejection('NATIVE_ERROR', facts, 'text of the OS'));
+            const error = await expectCode(BluetoothLe.read(REF), code);
+            expect(error.nativeCode).toBe('NATIVE_ERROR');
+            expect(error.native).toEqual(facts);
+        });
+
+        it('takes the stable values of the native side as they are', async () => {
+            for (const code of Object.keys(BluetoothLeErrors)) {
+                native.read.mockRejectedValueOnce(rejection(code, { platform: 'ios', stage: 'read' }));
+                // eslint-disable-next-line no-await-in-loop
+                await expectCode(BluetoothLe.read(REF), code as BluetoothLeErrors);
+            }
+        });
+
+        it('never throws what is not a BluetoothLeError', async () => {
+            const raws = [new Error('raw'), rejection('SOMETHING_NEW'), 'text', null, undefined, { code: 5 }];
+            for (const raw of raws) {
+                native.read.mockRejectedValueOnce(raw);
+                // eslint-disable-next-line no-await-in-loop
+                await expectCode(BluetoothLe.read(REF), BluetoothLeErrors.FAILED);
+            }
+            native.getState.mockRejectedValueOnce(new Error('raw'));
+            await expectCode(BluetoothLe.getState(), BluetoothLeErrors.FAILED);
+            native.stopAll.mockRejectedValueOnce(new Error('raw'));
+            await expectCode(BluetoothLe.stopAll(), BluetoothLeErrors.FAILED);
+            // the listener is gone also when the native stopAll failed
+            expect(nativeListeners()).toBe(0);
+        });
+
+        it('has no text of the OS in the message when facts are there', async () => {
+            native.read.mockRejectedValueOnce(
+                rejection(
+                    'NATIVE_ERROR',
+                    { platform: 'ios', stage: 'read', domain: 'CBErrorDomain', code: 7 },
+                    'Peer "Phone of Anna" left',
+                ),
+            );
+            const error = await expectCode(BluetoothLe.read(REF), BluetoothLeErrors.DISCONNECTED);
+            expect(error.message).toBe('read: CBErrorDomain 7');
+        });
+    });
+});
