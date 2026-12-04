@@ -115,7 +115,7 @@ const buildData = (allRecords, options = {}) => {
             });
             return;
         }
-        if (!needsNotice(licence)) {
+        if (!needsNotice(licence, texts)) {
             report.noNotice.push({ id: record.id, name: record.name, version: record.version, licence });
             return;
         }

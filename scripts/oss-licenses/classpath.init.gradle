@@ -105,7 +105,8 @@ gradle.projectsEvaluated {
             }
             def targetsOf = { component ->
                 component.dependencies
-                    .findAll { it instanceof org.gradle.api.artifacts.result.ResolvedDependencyResult }
+                    // a constraint (of a BOM or a platform) only sets a version: it is not a dependency
+                    .findAll { it instanceof org.gradle.api.artifacts.result.ResolvedDependencyResult && !it.constraint }
                     .collect { keyOf(it.selected.id) }
                     .findAll { it != null }
                     .unique()

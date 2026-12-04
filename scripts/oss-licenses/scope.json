@@ -1,12 +1,13 @@
 {
-    "about": "Which shipped components the Open Source Licenses screen shows (issue 678). scripts/oss-licenses/scope.js reads it. The screen shows only what this app adds for its own functions: what we declare ourselves (package.json dependencies, the Podfile, android/app/build.gradle) and code that is in this repository. Not shown: the React Native platform base that every React Native app has ('base'), and what our dependencies bring with them ('transitive'). Build tools are never in the list: only what is in a JS bundle, on the release runtime classpath or in ios/Podfile.lock is collected. A component that the base brings is base, also when we declare it too (it ships without our line).",
+    "about": "Which shipped components the Open Source Licenses screen shows (issue 678). scripts/oss-licenses/scope.js reads it. The screen shows only what this app adds for its own functions: what we declare ourselves (package.json dependencies, the Podfile, android/app/build.gradle) and code that is in this repository. Not shown: the React Native platform base that every React Native app has ('base'), what our dependencies bring with them ('transitive'), and a line of ours that no code uses ('unused'). Build tools are never in the list: only what is in a JS bundle, on the release runtime classpath or in ios/Podfile.lock is collected. A component that the base brings is base, also when we declare it too (it ships without our line).",
     "base": {
         "npm": {
-            "about": "The npm packages of React Native. These and every package that they depend on (package-lock.json) are base.",
+            "about": "The npm packages of React Native. These and every package that they need at run time (dependencies and optionalDependencies in package-lock.json, not peerDependencies) are base. A package.json dependency that this base brings too must be in declaredToo with its reason (the check fails otherwise), so that nobody hides a dependency of ours by chance.",
             "roots": [
                 "react",
                 "react-native"
-            ]
+            ],
+            "declaredToo": {}
         },
         "pods": {
             "about": "A pod whose podspec is inside one of these npm packages is base (the pods of use_react_native!), and so is every pod that a base pod depends on (ios/Podfile.lock). React-Codegen is the code that the React Native codegen writes into ios/build/generated.",
@@ -18,7 +19,7 @@
             ]
         },
         "maven": {
-            "about": "React Native for Android comes as a local AAR (android/app/libs/ReactAndroid-release.aar, hermes-engine-release.aar), so Gradle does not know its dependencies. These are the dependencies that React Native itself declares for them (the files under 'from'), and the Kotlin standard library of its Kotlin code. These modules and every module that they depend on (the release runtime classpath) are base. When React Native changes, the mark changes: read the files again, correct 'roots', then write the new mark.",
+            "about": "React Native for Android comes as a local AAR (android/app/libs/ReactAndroid-release.aar, hermes-engine-release.aar), so Gradle does not know its dependencies. These are the dependencies that React Native itself declares for them (the files under 'from') that are on our release runtime classpath, and the Kotlin standard library of its Kotlin code (androidx.autofill:autofill, which React Native also names, is not on our classpath). These modules and every module that they depend on (the release runtime classpath) are base; so are the lines of android/app/build.gradle under 'React Native Core Dependencies' that name one of them. When React Native changes, the mark changes: read the files again, correct 'roots', then write the new mark. A root that is not on the classpath fails the check.",
             "from": [
                 "node_modules/react-native/ReactAndroid/build.gradle.kts",
                 "node_modules/react-native/ReactAndroid/hermes-engine/build.gradle.kts",
@@ -29,7 +30,6 @@
                 "androidx.annotation:annotation",
                 "androidx.appcompat:appcompat",
                 "androidx.appcompat:appcompat-resources",
-                "androidx.autofill:autofill",
                 "androidx.swiperefreshlayout:swiperefreshlayout",
                 "androidx.tracing:tracing",
                 "com.facebook.fbjni:fbjni",
@@ -46,46 +46,25 @@
                 "com.squareup.okio:okio",
                 "javax.inject:javax.inject",
                 "org.jetbrains.kotlin:kotlin-stdlib"
-            ],
-            "inPlaceOfTheAar": {
-                "about": "Lines of android/app/build.gradle under 'React Native Core Dependencies' and Hermes: they are there only because React Native comes as a local AAR without its POM (the AAR does not bring its dependencies). With the published react-android they would not be in our build file. These modules and what they depend on are base.",
-                "modules": [
-                    "androidx.annotation:annotation",
-                    "androidx.appcompat:appcompat",
-                    "androidx.core:core",
-                    "androidx.fragment:fragment",
-                    "androidx.sqlite:sqlite",
-                    "androidx.swiperefreshlayout:swiperefreshlayout",
-                    "androidx.webkit:webkit",
-                    "com.facebook.fbjni:fbjni",
-                    "com.facebook.fresco:animated-gif",
-                    "com.facebook.fresco:drawee",
-                    "com.facebook.fresco:fbcore",
-                    "com.facebook.fresco:fresco",
-                    "com.facebook.fresco:imagepipeline",
-                    "com.facebook.fresco:imagepipeline-okhttp3",
-                    "com.facebook.fresco:memory-type-ashmem",
-                    "com.facebook.fresco:memory-type-java",
-                    "com.facebook.fresco:memory-type-native",
-                    "com.facebook.infer.annotation:infer-annotation",
-                    "com.facebook.soloader:soloader",
-                    "com.facebook.yoga:proguard-annotations",
-                    "com.fasterxml.jackson.core:jackson-annotations",
-                    "com.fasterxml.jackson.core:jackson-core",
-                    "com.fasterxml.jackson.core:jackson-databind",
-                    "com.google.code.findbugs:jsr305",
-                    "com.squareup.okhttp3:logging-interceptor",
-                    "com.squareup.okhttp3:okhttp",
-                    "com.squareup.okhttp3:okhttp-tls",
-                    "com.squareup.okhttp3:okhttp-urlconnection",
-                    "com.squareup.okio:okio",
-                    "javax.inject:javax.inject"
-                ]
-            }
+            ]
+        }
+    },
+    "android": {
+        "about": "Lines of android/app/build.gradle (under 'React Native Core Dependencies') that React Native does not declare and that our own code does not use. Found on 2026-12-04 with a search for the package names of each module in: the classes of android/app/libs/ReactAndroid-release.aar and hermes-engine-release.aar, android/app/src/main, the Android code and Gradle files of every npm package, and every jar / aar in the Gradle cache of a full build. The lines stay in the build file (issue 678 does not change the build).",
+        "usedByOthers": {
+            "androidx.sqlite:sqlite": "used by expo-updates (its Room database: androidx.room:room-runtime refers to androidx.sqlite); expo-updates brings it, so it is a dependency of a dependency",
+            "androidx.webkit:webkit": "used by react-native-webview (its Android code and build.gradle); a dependency of a dependency"
+        },
+        "usedByNobody": {
+            "com.fasterxml.jackson.core:jackson-annotations": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson",
+            "com.fasterxml.jackson.core:jackson-core": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson",
+            "com.fasterxml.jackson.core:jackson-databind": "no class of React Native, of our native code, of an npm package or of another library refers to com.fasterxml.jackson",
+            "com.squareup.okhttp3:logging-interceptor": "no class of React Native, of our native code, of an npm package or of another library refers to okhttp3.logging",
+            "com.squareup.okhttp3:okhttp-tls": "no class of React Native, of our native code, of an npm package or of another library refers to okhttp3.tls"
         }
     },
     "declaredForBuildSettings": {
-        "about": "Lines that only give a build setting to a module that a dependency brings. Podfile: :modular_headers for the Firebase pods of @react-native-firebase. android/app/build.gradle: the kotlinx-coroutines version that the Tangem SDK needs. The line does not make them ours.",
+        "about": "Lines that only give a build setting to a module that a dependency brings. Podfile: :modular_headers for the Firebase pods of @react-native-firebase (an exact line of the DEPENDENCIES of ios/Podfile.lock: a new line 'Firebase/Auth' is not one of these and makes the pod ours). android/app/build.gradle: the kotlinx-coroutines version that the Tangem SDK needs. The line does not make them ours. An entry that is no longer declared fails the check.",
         "pods": [
             "Firebase",
             "FirebaseCore",
