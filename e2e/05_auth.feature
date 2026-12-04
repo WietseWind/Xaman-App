@@ -12,6 +12,20 @@ Feature: Lock
         Given I should have 'settings-tab-screen'
         Then I tap 'tab-Home'
 
+    # Issue 660: "0 seconds" locks after more than 5 s away, not at each pause.
+    Scenario: With lock timeout zero a short pause does not lock
+        Then I send the app to the background
+        Then I wait 0 sec and then bring the app to foreground
+        Then the app should stay unlocked for 6 sec
+        Given I should see 'home-tab-view'
+
+    Scenario: With lock timeout zero a pause of 8 seconds locks
+        Then I send the app to the background
+        Then I wait 8 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Then I enter my passcode
+        Given I should see 'home-tab-view'
+
     Scenario: Unlock the app after coming from background
         Then I send the app to the background
         Then I wait 20 sec and then bring the app to foreground

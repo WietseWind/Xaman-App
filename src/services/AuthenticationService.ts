@@ -2,12 +2,14 @@
  * Authentication Service
  */
 import EventEmitter from 'events';
+import { AppState, AppStateStatus as RawAppState, NativeEventEmitter, NativeModules } from 'react-native';
+
 import { AppScreens } from '@common/constants';
 
 import { Navigator } from '@common/helpers/navigator';
 import { GetElapsedRealtime } from '@common/helpers/device';
 import { ExitApp } from '@common/helpers/app';
-import { autoLockRequired } from '@common/utils/autoLock';
+import { autoLockRequired, ZERO_SECONDS_AWAY_LIMIT } from '@common/utils/autoLock';
 import CrashReporter from '@common/libs/crash';
 
 import { Biometric, BiometricErrors } from '@common/libs/biometric';
@@ -30,6 +32,23 @@ import Localize from '@locale';
 import { Props as LockOverlayProps } from '@screens/Overlay/Lock/types';
 
 const MAX_FAILED_PASSCODE_ATTEMPTS = 10;
+
+// The native timer of AppUtilsModule (the one AppService uses for its inactive state), with an id
+// of its own: with "0 seconds" the lock comes while the app is still away.
+const AUTO_LOCK_TIMER = 'auto_lock_check';
+// While the app is in front, the wall clock is kept every 2 s (longer than the 1.5 s of timers
+// that the e2e runner waits for).
+const HEARTBEAT_MS = 2000;
+// A heartbeat, or the handler of a leave, that comes later than this after the last heartbeat:
+// JavaScript did not run in between (the process was suspended).
+const HEARTBEAT_LATE_MS = HEARTBEAT_MS + 500;
+
+interface Leave {
+    // elapsed real time at the leave, seconds; NaN = the clock gave no answer, which locks
+    at: Promise<number>;
+    // the wall clock at the leave, ms: the second witness
+    wall: number;
+}
 
 /* Types  ==================================================================== */
 export enum LockStatus {
@@ -56,11 +75,24 @@ class AuthenticationService extends EventEmitter {
     private postSuccess: Array<() => void>;
     private logger: LoggerInstance;
     private lockScreenTask?: Promise<void>;
-    // The moment the app left the front (elapsed real time, seconds), while that leave is not
-    // closed by a lock check that passed or by an authentication. Only in memory: a new process
-    // has no leave on record and uses the stored time of the last unlock. `at` = NaN: the clock
-    // gave no answer, which locks. `wall` = the wall clock at the same moment (ms), a second witness.
-    private leftActive?: { at: Promise<number>; wall: number };
+    // The leave that is open: the app left the front and no lock check passed at a return since,
+    // and no authentication came. It is never replaced by a later leave: a return that was not
+    // seen keeps it open, and the next check measures from it. Only in memory: a new process has
+    // no leave on record and uses the stored time of the last unlock.
+    private leave?: Leave;
+    // The app is in front without a break since a lock check passed or the user authenticated.
+    // Only then a leave can start; in every other case the time since the last unlock decides.
+    private present = false;
+    // React Native says "active". Read from its raw events, not from AppService: AppService drops
+    // events (an in-app purchase, a state equal to its own) and has its own inactive state.
+    private rawActive = AppState.currentState === 'active';
+    private rawSubscription?: { remove: () => void };
+    private timerSubscription?: { remove: () => void };
+    // the main screens are the root: lock checks run
+    private listening = false;
+    // the last moment JavaScript ran with the app in front (wall clock, ms); 0 = not known
+    private lastSeenInFront = 0;
+    private heartbeat?: ReturnType<typeof setInterval>;
 
     constructor() {
         super();
@@ -85,7 +117,20 @@ class AuthenticationService extends EventEmitter {
         return new Promise<void>(async (resolve, reject) => {
             try {
                 // we just need to require the lock if user initialized the app the
+                NavigationService.off('setRoot', this.onRootChanged);
                 NavigationService.on('setRoot', this.onRootChanged);
+                // the leaves and returns of the app, from React Native itself
+                if (!this.rawSubscription) {
+                    this.rawActive = AppState.currentState === 'active';
+                    this.rawSubscription = AppState.addEventListener('change', this.onRawAppStateChange);
+                    if (this.rawActive) this.startHeartbeat();
+                }
+                if (!this.timerSubscription && NativeModules.AppUtilsModule) {
+                    this.timerSubscription = new NativeEventEmitter(NativeModules.AppUtilsModule).addListener(
+                        'Utils.timeout',
+                        this.onNativeTimer,
+                    );
+                }
                 // resolve
                 resolve();
             } catch (e) {
@@ -107,10 +152,19 @@ class AuthenticationService extends EventEmitter {
     };
 
     /**
-     * Add appState listener
+     * Add appState listener (once: setRoot comes at every start of the main screens)
      */
     private addAppStateListener = () => {
+        AppService.removeListener('appStateChange', this.onAppStateChange);
         AppService.addListener('appStateChange', this.onAppStateChange);
+        const started = !this.listening;
+        this.listening = true;
+        // The app came to the front while no check could run (React Native said "active" between
+        // the lock check at the start and the main screens): check now, so that "in front since a
+        // check that passed" is known and the next leave is measured.
+        if (started && this.rawActive && !this.present && this.getLockStatus() === LockStatus.UNLOCKED) {
+            this.checkFromEvent('main screens');
+        }
     };
 
     /**
@@ -118,6 +172,7 @@ class AuthenticationService extends EventEmitter {
      */
     private removeAppStateListener = () => {
         AppService.removeListener('appStateChange', this.onAppStateChange);
+        this.listening = false;
     };
 
     /**
@@ -125,12 +180,114 @@ class AuthenticationService extends EventEmitter {
      */
     public reinstate = () => {
         this.lockScreenTask = undefined;
-        this.leftActive = undefined;
+        this.leave = undefined;
+        this.present = false;
         // set locked to false
         this.setLockStatus(LockStatus.UNLOCKED);
 
         // remove appState listener
         this.removeAppStateListener();
+    };
+
+    /**
+     * The heartbeat: while the app is in front, keep the last moment that JavaScript ran. The
+     * handler of a leave can run late (the process was suspended before JavaScript got the
+     * event); then this moment is the witness for the start of the leave, not the handler's own
+     * clock. A heartbeat that comes late with no leave on record is checked as a leave too.
+     */
+    private startHeartbeat = () => {
+        this.lastSeenInFront = Date.now();
+        if (this.heartbeat) return;
+        this.heartbeat = setInterval(this.onHeartbeat, HEARTBEAT_MS);
+        // (jest: a timer that runs for ever must not keep the test process alive)
+        (this.heartbeat as any)?.unref?.();
+    };
+
+    private stopHeartbeat = () => {
+        if (this.heartbeat) clearInterval(this.heartbeat);
+        this.heartbeat = undefined;
+    };
+
+    onHeartbeat = () => {
+        if (!this.rawActive) return;
+        const now = Date.now();
+        const before = this.lastSeenInFront;
+        this.lastSeenInFront = now;
+        if (before === 0 || now - before <= HEARTBEAT_LATE_MS || now < before) return;
+        // JavaScript did not run for this time, and no leave was seen: count it as time away
+        if (!this.present || this.leave || !this.listening) return;
+        const awaySeconds = (now - before) / 1000;
+        this.present = false;
+        this.leave = {
+            at: GetElapsedRealtime()
+                .then((realTime) => realTime - awaySeconds)
+                .catch(() => NaN),
+            wall: before,
+        };
+        this.checkLockScreen().catch((error) => this.logger.error('onHeartbeat', error));
+    };
+
+    /**
+     * The app left the front or came back (React Native's own events).
+     */
+    onRawAppStateChange = (state: RawAppState) => {
+        if (state === 'background') {
+            const wasInFront = this.rawActive;
+            this.rawActive = false;
+            this.stopHeartbeat();
+            // A leave starts only from "in front since a check that passed". A leave that is still
+            // open stays: the return in between was not seen, or its check did not pass.
+            if (wasInFront && this.present && !this.leave) {
+                const now = Date.now();
+                // the handler runs late: the last heartbeat is the moment the app was still in front
+                const late = this.lastSeenInFront > 0 && now - this.lastSeenInFront > HEARTBEAT_LATE_MS;
+                this.leave = {
+                    // read at once (not after an await): a resume a moment later waits for this answer
+                    at: GetElapsedRealtime().catch((error) => {
+                        this.logger.error('no time for the leave', error);
+                        return NaN;
+                    }),
+                    wall: late ? this.lastSeenInFront : now,
+                };
+            }
+            this.present = false;
+            if (!this.listening) return;
+            this.scheduleCheckWhileAway();
+            this.checkFromEvent('background');
+        } else if (state === 'active') {
+            this.rawActive = true;
+            this.startHeartbeat();
+            if (!this.listening) return;
+            this.checkFromEvent('active');
+        }
+        // "inactive" (iOS: control centre, a system alert, the Face ID sheet) is not a leave
+    };
+
+    /**
+     * "0 seconds": the lock comes while the app is away (5 s after the leave), so the lock screen
+     * is there at the return. The check at the return stays as the fall-back: the timer can be late.
+     */
+    private scheduleCheckWhileAway = () => {
+        try {
+            if (CoreRepository.getSettings()?.minutesAutoLock !== 0) return;
+            NativeModules.AppUtilsModule?.timeoutEvent(AUTO_LOCK_TIMER, ZERO_SECONDS_AWAY_LIMIT * 1000 + 500);
+        } catch (error) {
+            this.logger.error('scheduleCheckWhileAway', error);
+        }
+    };
+
+    onNativeTimer = (id: string) => {
+        // AppService has its own id on the same native event; an older timer of ours can come at
+        // any later moment: the check then measures what is true at that moment
+        if (id !== AUTO_LOCK_TIMER || !this.listening) return;
+        this.checkFromEvent('timer');
+    };
+
+    private checkFromEvent = (event: string) => {
+        this.checkLockScreen().catch((error) => {
+            // An event listener cannot consume a rejected promise.
+            this.logger.error(`lock check (${event})`, error);
+        });
     };
 
     /**
@@ -231,8 +388,17 @@ class AuthenticationService extends EventEmitter {
             lastUnlockedTimestamp: ts,
         });
         this.lockScreenTask = undefined;
-        // the user is here now: a leave from before counts no more, the time of this unlock does
-        this.leftActive = undefined;
+        if (this.rawActive) {
+            // the user is here now: a leave from before counts no more
+            this.leave = undefined;
+            this.present = true;
+        } else {
+            // The app is not in front (the authentication ended a moment after a leave, or its
+            // prompt paused the app): the user was here at this moment, and the time away counts
+            // from it.
+            this.leave = { at: Promise.resolve(ts), wall: Date.now() };
+            this.present = false;
+        }
         this.setLockStatus(LockStatus.UNLOCKED);
 
         // run services/functions need to run after success auth
@@ -340,6 +506,7 @@ class AuthenticationService extends EventEmitter {
 
     private showLockScreen = (): Promise<void> => {
         if (this.lockScreenTask) return this.lockScreenTask;
+        this.present = false;
         this.setLockStatus(LockStatus.LOCKED);
         const task = Promise.resolve()
             .then(() =>
@@ -366,8 +533,12 @@ class AuthenticationService extends EventEmitter {
 
     /**
      * Check if the app must lock (the rule is in `@common/utils/autoLock`): the app locks when it
-     * was away for longer than the auto lock time of the Settings. A new process has no leave on
-     * record: the time since the last unlock decides, as before issue 660.
+     * was away for longer than the auto lock time of the Settings.
+     * - A leave is open: the time away counts from it.
+     * - No leave and not "in front since a check that passed" (a new process, a return that
+     *   started outside the main screens): the time since the last unlock decides, as before
+     *   issue 660.
+     * - In front since a check that passed: nothing was away.
      */
     checkLockScreen = async (): Promise<void> => {
         if (this.getLockStatus() === LockStatus.LOCKED) {
@@ -375,22 +546,25 @@ class AuthenticationService extends EventEmitter {
             return;
         }
 
-        // the leave that this check is for; a newer leave is not closed by this check
-        const left = this.leftActive;
+        // the leave that this check is for, and whether the check started at a return
+        const { leave } = this;
+        const inFront = this.rawActive;
+        const nothingWasAway = this.present && !leave && inFront;
 
         let requiresLock = true;
         try {
             const coreSettings = CoreRepository.getSettings();
             // first the time of the leave, then the time now: the time away is never negative
-            const leftAt = left ? await left.at : undefined;
+            const leftAt = leave ? await leave.at : undefined;
             const realTime = await GetElapsedRealtime();
             requiresLock = autoLockRequired({
                 now: realTime,
-                left: !!left,
+                left: !!leave,
                 leftAt,
-                awayByWallClock: left ? (Date.now() - left.wall) / 1000 : undefined,
+                awayByWallClock: leave ? (Date.now() - leave.wall) / 1000 : undefined,
                 lastUnlocked: coreSettings.lastUnlockedTimestamp,
                 minutesAutoLock: coreSettings.minutesAutoLock,
+                nothingWasAway,
             });
         } catch (error) {
             // An unavailable clock/settings record cannot establish that the time away was short.
@@ -400,9 +574,11 @@ class AuthenticationService extends EventEmitter {
         if (requiresLock || this.getLockStatus() === LockStatus.LOCKED) {
             await this.showLockScreen();
         } else {
-            // the app is in front again and the time away was short: this leave is over
-            if (left && this.leftActive === left && AppService.currentAppState === AppStateStatus.Active) {
-                this.leftActive = undefined;
+            // A check that started at a return, with the app still in front: this leave is over.
+            // A check that started while the app was away closes nothing.
+            if (inFront && this.rawActive && this.leave === leave) {
+                this.leave = undefined;
+                this.present = true;
             }
             this.runAfterSuccessAuth();
         }
@@ -466,29 +642,12 @@ class AuthenticationService extends EventEmitter {
     };
 
     /**
-     * Listen for app state change to check for lock the app
+     * AppService's own inactive state (15 s after the app left the front): a lock check while the
+     * app is away. The leaves and the returns come from React Native's raw events (see
+     * onRawAppStateChange), because AppService does not pass every one of them on.
      */
-    onAppStateChange = async (state?: AppStateStatus, previous?: AppStateStatus) => {
-        // The app leaves the front: keep the moment. The time away counts from here. The clock is
-        // read at once (not after an await), so that a resume a moment later waits for this answer.
-        // A second event of the same leave (background, then inactive after 15 s) keeps the first
-        // moment.
-        const leaves = state === AppStateStatus.Background || state === AppStateStatus.Inactive;
-        if (leaves && (previous === AppStateStatus.Active || !this.leftActive)) {
-            this.leftActive = {
-                at: GetElapsedRealtime().catch((error) => {
-                    this.logger.error('onAppStateChange: no time for the leave', error);
-                    return NaN;
-                }),
-                wall: Date.now(),
-            };
-        }
-
-        // No exception for a card prompt of the Tangem SDK any more (it can pause and resume the
-        // app, on Android): the rule measures the pause, and a scan pauses the app for a moment
-        // only. A pause of more than 5 s is the user leaving, with a prompt open too.
-
-        // let's check the lock screen in any app state change
+    onAppStateChange = async (state?: AppStateStatus) => {
+        if (state !== AppStateStatus.Inactive) return;
         try {
             await this.checkLockScreen();
         } catch (error) {

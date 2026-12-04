@@ -23,10 +23,19 @@ describe('auto lock rule (issue 660)', () => {
             );
         });
 
-        it('a last unlock that is zero or missing does not lock a short pause', () => {
+        // audit L2: any doubt locks, also about a value that this case does not measure with
+        it.each([0, undefined, null, NaN, Infinity, -1, '4000'])(
+            'a stored unlock time of %p locks, also at a short pause',
+            (lastUnlocked) => {
+                const base = { now: 5001, left: true, leftAt: 5000, minutesAutoLock: 1 };
+                expect(autoLockRequired({ ...base, lastUnlocked: lastUnlocked as any })).toBe(true);
+            },
+        );
+
+        it('a stored unlock time after now (another run of the phone) locks', () => {
             const base = { now: 5001, left: true, leftAt: 5000, minutesAutoLock: 1 };
-            expect(autoLockRequired({ ...base, lastUnlocked: 0 })).toBe(false);
-            expect(autoLockRequired({ ...base, lastUnlocked: undefined })).toBe(false);
+            expect(autoLockRequired({ ...base, lastUnlocked: 9000 })).toBe(true);
+            expect(autoLockRequired({ ...base, lastUnlocked: 5001 })).toBe(false);
         });
 
         it.each([undefined, null, NaN, Infinity, -Infinity, 0, -1, '5000', {}])(
@@ -148,6 +157,28 @@ describe('auto lock rule (issue 660)', () => {
         it('the time since the last unlock does not count', () => {
             expect(autoLockRequired({ ...base, lastUnlocked: 5000, now: 5000 })).toBe(false);
             expect(autoLockRequired({ ...base, lastUnlocked: 100, now: 5001 })).toBe(false);
+        });
+    });
+
+    describe('in front without a break since a check that passed: nothing was away', () => {
+        const base = { now: 9000, left: false, lastUnlocked: 700, minutesAutoLock: 1, nothingWasAway: true };
+
+        it('no lock, however long ago the last unlock was', () => {
+            expect(autoLockRequired(base)).toBe(false);
+            expect(autoLockRequired({ ...base, minutesAutoLock: 0 })).toBe(false);
+        });
+
+        it('a leave on record is still measured', () => {
+            expect(autoLockRequired({ ...base, left: true, leftAt: 8000 })).toBe(true);
+            expect(autoLockRequired({ ...base, left: true, leftAt: 8990 })).toBe(false);
+        });
+
+        it.each([0, undefined, null, NaN, -1, 9001])('a stored unlock time of %p still locks', (lastUnlocked) => {
+            expect(autoLockRequired({ ...base, lastUnlocked: lastUnlocked as any })).toBe(true);
+        });
+
+        it.each([undefined, NaN, -1, '1'])('an auto lock setting of %p still locks', (minutesAutoLock) => {
+            expect(autoLockRequired({ ...base, minutesAutoLock: minutesAutoLock as any })).toBe(true);
         });
     });
 

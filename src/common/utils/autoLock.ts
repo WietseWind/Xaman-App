@@ -9,12 +9,13 @@
  * Every time is the elapsed real time of the device in seconds (`GetElapsedRealtime`): it counts
  * from the start of the phone, also while the phone sleeps, and the user can not set it.
  *
- * Two cases:
+ * Three cases:
  * - A leave is on record (this process saw the app leave the front): the time away counts from
  *   that moment.
- * - No leave is on record (a new process, or an authentication after the leave): the time counts
- *   from the last unlock, which is stored. The app was unlocked and in front at that moment, so
- *   the time away is never longer than this time. This is the rule from before issue 660.
+ * - The app is in front without a break since a check that passed: nothing was away, no lock.
+ * - Every other case (a new process, a return that nobody saw start): the time counts from the
+ *   last unlock, which is stored. The app was unlocked and in front at that moment, so the time
+ *   away is never longer than this time. This is the rule from before issue 660.
  *
  * Any doubt locks: a time that is missing, zero or not valid, a clock that went back (the phone
  * started again), a setting that is not valid.
@@ -44,6 +45,9 @@ export interface AutoLockFacts {
     lastUnlocked?: number;
     // the auto lock time of the Settings, minutes; 0 = "0 seconds"
     minutesAutoLock: number;
+    // no leave is on record because the app is in front without a break since a check that passed
+    // or an authentication: there is no time away to judge (only the values must be valid)
+    nothingWasAway?: boolean;
 }
 
 /* Helpers ==================================================================== */
@@ -52,7 +56,7 @@ const validTime = (value: unknown): value is number =>
 
 /* Rule ==================================================================== */
 export const autoLockRequired = (facts: AutoLockFacts): boolean => {
-    const { now, left, leftAt, awayByWallClock, lastUnlocked, minutesAutoLock } = facts;
+    const { now, left, leftAt, awayByWallClock, lastUnlocked, minutesAutoLock, nothingWasAway } = facts;
 
     if (typeof minutesAutoLock !== 'number' || !Number.isFinite(minutesAutoLock) || minutesAutoLock < 0) {
         return true;
@@ -60,6 +64,12 @@ export const autoLockRequired = (facts: AutoLockFacts): boolean => {
     if (typeof now !== 'number' || !Number.isFinite(now) || now < 0) {
         return true;
     }
+
+    // The stored time of the last unlock must be valid in every case: the app is unlocked, so an
+    // unlock was stored, in this run of the phone (not after now).
+    if (!validTime(lastUnlocked) || now < lastUnlocked) return true;
+
+    if (nothingWasAway && !left) return false;
 
     const from = left ? leftAt : lastUnlocked;
     if (!validTime(from)) return true;
