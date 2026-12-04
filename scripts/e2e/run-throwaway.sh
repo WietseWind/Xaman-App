@@ -605,7 +605,8 @@ fi
     if [ "$FAILED" -gt 0 ]; then
         echo
         echo "failed every attempt in the first run:"
-        sed 's/^/  /' "$ART/rerun.txt"
+        # awk, not sed: cucumber's rerun file has no line end after its last line
+        awk '{ print "  " $0 }' "$ART/rerun.txt"
         one_story_note "$FAILED"
         echo
     fi
@@ -618,7 +619,7 @@ fi
         fi
         if [ -s "$ART/rerun/rerun.txt" ]; then
             echo "failed every attempt in the rerun:"
-            sed 's/^/  /' "$ART/rerun/rerun.txt"
+            awk '{ print "  " $0 }' "$ART/rerun/rerun.txt"
             one_story_note "$(failed_count "$ART/rerun")"
             echo
         fi
