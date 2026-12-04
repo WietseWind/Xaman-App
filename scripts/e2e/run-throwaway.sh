@@ -168,7 +168,9 @@ else
             IPROXY="$(usb_tool iproxy)"
             [ -n "$IPROXY" ] || die "the iPhone has iOS $USB_IPHONE_OS: iproxy (libimobiledevice) is needed to reach WebDriverAgent on it"
         else
-            xcrun devicectl list devices 2>/dev/null | grep -q "$IOS_DEVICE" ||
+            # not grep -q: it ends at the first match, devicectl then dies on its next line (SIGPIPE), and with
+            # pipefail the phone that is there counts as not there (seen with a UTF-8 locale)
+            xcrun devicectl list devices 2>/dev/null | grep "$IOS_DEVICE" >/dev/null ||
                 die "no iPhone $IOS_DEVICE in 'xcrun devicectl list devices' (on USB, unlocked, trusted, Developer Mode on? An iPhone with iOS 16 needs ios-deploy and iproxy)"
         fi
         [ -n "$IOS_APP" ] && [ -e "$IOS_APP" ] || die "--device needs --app FILE: the signed .ipa or .app to install on the phone"
