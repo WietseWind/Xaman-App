@@ -56,5 +56,13 @@ if [[ -n "$translationsError" ]]; then
     exit 1
 fi
 
+# the Open Source Licenses list is what the generator gives: a dependency does not come in without its notice
+# (issue 645; a failure names what to run)
+if ! licensesError=$("${RUN[@]}" scripts/oss-licenses.js check 2>&1); then
+    echo "ERROR: Check the Open Source Licenses list (scripts/oss-licenses.js)."
+    echo "$licensesError"
+    exit 1
+fi
+
 # guard production endpoint values
 scripts/check-endpoints.sh || exit 1
