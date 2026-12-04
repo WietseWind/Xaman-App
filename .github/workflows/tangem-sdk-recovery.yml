@@ -27,9 +27,41 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  verify-xaman-studio-a:
     # the runner of this repository
-    runs-on: [ self-hosted, macOS, ARM64 ]
+    runs-on: [ self-hosted, macOS, ARM64, xaman-studio-a ]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # No npm install and no vendor CDN: a clean Git checkout contains the SDK.
+      - run: node scripts/check-tangem-sdk.js
+      - run: node --test scripts/tests/tangem-recovery.test.cjs
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/check-tangem-sdk.js --require-installed
+
+  verify-xaman-studio-b:
+    # the runner of this repository
+    runs-on: [ self-hosted, macOS, ARM64, xaman-studio-b ]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # No npm install and no vendor CDN: a clean Git checkout contains the SDK.
+      - run: node scripts/check-tangem-sdk.js
+      - run: node --test scripts/tests/tangem-recovery.test.cjs
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/check-tangem-sdk.js --require-installed
+
+  verify-xaman-ci-2:
+    # the runner of this repository
+    runs-on: [ self-hosted, macOS, ARM64, xaman-ci-2 ]
     steps:
       - uses: actions/checkout@v4
         with:

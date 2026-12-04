@@ -15,10 +15,58 @@ on:
     branches: [ main, 'update/**', 'release/**' ]
 
 jobs:
-  lint:
+  lint-xaman-studio-a:
     if: github.event.pull_request.draft == false
     # the runner of this repository
-    runs-on: [ self-hosted, macOS, ARM64 ]
+    runs-on: [ self-hosted, macOS, ARM64, xaman-studio-a ]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # every job of every workflow file names our own runners (bash only: before the Node set-up)
+      - name: Own runners only
+        run: ./scripts/check-workflow-runners.sh
+
+      - name: Prepare Environment
+        uses: ./.github/actions/prepare-env
+
+      - name: Test the own runners check
+        run: node --test scripts/tests/workflow-runners.test.cjs
+
+      - run: npm run validate
+        if: ${{ always() }}
+
+  lint-xaman-studio-b:
+    if: github.event.pull_request.draft == false
+    # the runner of this repository
+    runs-on: [ self-hosted, macOS, ARM64, xaman-studio-b ]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # every job of every workflow file names our own runners (bash only: before the Node set-up)
+      - name: Own runners only
+        run: ./scripts/check-workflow-runners.sh
+
+      - name: Prepare Environment
+        uses: ./.github/actions/prepare-env
+
+      - name: Test the own runners check
+        run: node --test scripts/tests/workflow-runners.test.cjs
+
+      - run: npm run validate
+        if: ${{ always() }}
+
+  lint-xaman-ci-2:
+    if: github.event.pull_request.draft == false
+    # the runner of this repository
+    runs-on: [ self-hosted, macOS, ARM64, xaman-ci-2 ]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
