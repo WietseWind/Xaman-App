@@ -9,6 +9,7 @@ import EventEmitter from 'events';
 import { Alert, Linking, NativeModules, Platform } from 'react-native';
 import { OptionsModalPresentationStyle, OptionsModalTransitionStyle } from 'react-native-navigation';
 import { utils as AccountLibUtils } from 'xrpl-accountlib';
+import { utils as firebaseUtils } from '@react-native-firebase/app';
 import messaging, { FirebaseMessagingTypes } from '@react-native-firebase/messaging';
 
 import { AccountRepository, CoreRepository, NetworkRepository } from '@store/repositories';
@@ -125,6 +126,28 @@ class PushNotificationsService extends EventEmitter {
         if (!this.initialized) {
             this.createNotificationListeners();
             this.initialized = true;
+        }
+    };
+
+    /**
+     * Push notifications on Android come through Google Play services. A phone without them can
+     * never get a push token, and no permission or connection changes that: the screens then say so
+     * and do not send the user to the notification settings.
+     *
+     * The state comes from @react-native-firebase/app (GoogleApiAvailability, read at the start of
+     * the app). Only "not on this phone" counts (ConnectionResult SERVICE_MISSING = 1 and
+     * SERVICE_INVALID = 9); a state that the user can repair (update needed, disabled) and a state
+     * that can not be read keep the texts from before.
+     * @returns {boolean} - false only when push notifications can never work on this phone
+     */
+    isAvailableOnDevice = (): boolean => {
+        if (Platform.OS !== 'android') return true;
+        try {
+            const state = firebaseUtils().playServicesAvailability;
+            return !(state?.isAvailable === false && (state.status === 1 || state.status === 9));
+        } catch (error) {
+            this.logger.warn('isAvailableOnDevice', error);
+            return true;
         }
     };
 
