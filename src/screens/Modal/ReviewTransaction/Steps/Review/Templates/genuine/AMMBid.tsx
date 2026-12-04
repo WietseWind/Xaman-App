@@ -90,7 +90,7 @@ class AMMBidTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
-                            <AmountIssuer row="bidmin" issuer={transaction.BidMin.issuer} />
+                            <AmountIssuer row="bidmin" issuer={transaction.BidMin.issuer} amount={transaction.BidMin} />
                         </View>
                     </>
                 )}
@@ -105,7 +105,7 @@ class AMMBidTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
-                            <AmountIssuer row="bidmax" issuer={transaction.BidMax.issuer} />
+                            <AmountIssuer row="bidmax" issuer={transaction.BidMax.issuer} amount={transaction.BidMax} />
                         </View>
                     </>
                 )}

@@ -76,7 +76,7 @@ class AMMWithdrawTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
-                            <AmountIssuer row="amount" issuer={transaction.Amount.issuer} />
+                            <AmountIssuer row="amount" issuer={transaction.Amount.issuer} amount={transaction.Amount} />
                         </View>
                     </>
                 )}
@@ -91,7 +91,11 @@ class AMMWithdrawTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
-                            <AmountIssuer row="amount2" issuer={transaction.Amount2.issuer} />
+                            <AmountIssuer
+                                row="amount2"
+                                issuer={transaction.Amount2.issuer}
+                                amount={transaction.Amount2}
+                            />
                         </View>
                     </>
                 )}
@@ -106,7 +110,7 @@ class AMMWithdrawTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
-                            <AmountIssuer row="eprice" issuer={transaction.EPrice.issuer} />
+                            <AmountIssuer row="eprice" issuer={transaction.EPrice.issuer} amount={transaction.EPrice} />
                         </View>
                     </>
                 )}
@@ -121,7 +125,11 @@ class AMMWithdrawTemplate extends Component<Props, State> {
                                 style={styles.amount}
                                 immutable
                             />
-                            <AmountIssuer row="lptoken" issuer={transaction.LPTokenIn.issuer} />
+                            <AmountIssuer
+                                row="lptoken"
+                                issuer={transaction.LPTokenIn.issuer}
+                                amount={transaction.LPTokenIn}
+                            />
                         </View>
                     </>
                 )}

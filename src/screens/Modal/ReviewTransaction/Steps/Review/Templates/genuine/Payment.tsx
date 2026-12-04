@@ -647,6 +647,7 @@ class PaymentTemplate extends Component<Props, State> {
                         <AmountIssuer
                             row="amount"
                             issuer={amountIssuer}
+                            amount={this.isMPTAmount() ? undefined : transaction.Amount}
                             currency={transaction.Amount?.currency}
                             anyIssuerOf={anyOfAmount}
                         />
@@ -741,6 +742,7 @@ class PaymentTemplate extends Component<Props, State> {
                             <AmountIssuer
                                 row="sendmax"
                                 issuer={transaction.SendMax.issuer}
+                                amount={transaction.SendMax}
                                 currency={transaction.SendMax.currency}
                                 anyIssuerOf={anyOfSendMax}
                             />
@@ -771,6 +773,7 @@ class PaymentTemplate extends Component<Props, State> {
                             <AmountIssuer
                                 row="delivermin"
                                 issuer={transaction.DeliverMin.issuer}
+                                amount={transaction.DeliverMin}
                                 currency={transaction.DeliverMin.currency}
                                 anyIssuerOf={anyOfDeliverMin}
                             />
@@ -791,6 +794,7 @@ class PaymentTemplate extends Component<Props, State> {
                             <AmountIssuer
                                 row="limit"
                                 issuer={amountIssuer}
+                                amount={this.isMPTAmount() ? undefined : transaction.Amount}
                                 currency={transaction.Amount?.currency}
                                 anyIssuerOf={anyOfAmount}
                             />
