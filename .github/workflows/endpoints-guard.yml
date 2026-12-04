@@ -17,12 +17,14 @@ on:
 jobs:
   check-production-endpoints:
     name: check-production-endpoints
-    runs-on: ubuntu-latest
+    # the runner of this repository
+    runs-on: [ self-hosted, macOS, ARM64 ]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Verify production endpoint values
         run: ./scripts/check-endpoints.sh
