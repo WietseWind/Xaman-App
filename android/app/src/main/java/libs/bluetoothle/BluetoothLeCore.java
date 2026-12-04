@@ -856,7 +856,6 @@ public final class BluetoothLeCore {
         advertising = false;
         advertiseId = 0;
         holdNewLinks(0);
-        dropEarlyHolds();
         if (serverOpen) {
             for (String centralId : centrals) {
                 try {
@@ -2142,7 +2141,8 @@ public final class BluetoothLeCore {
     /**
      * holdMs (the option holdNewConnectionsMs), 0 = off: while this advertisement is on, the module takes hold of
      * every new link at once, for holdMs at most. A link that made a request in that time is a central and
-     * keeps its hold; a link that made none loses it. See holdNewLink.
+     * keeps its hold; a link that made none loses it, at the end of the time or with the advertisement. See
+     * holdNewLink.
      */
     public void startAdvertising(final String serviceUuid, @Nullable final String nameHex, final int holdMs, final Reply reply) {
         run(new Runnable() {
@@ -2235,7 +2235,7 @@ public final class BluetoothLeCore {
                     fail(id, BluetoothLeFailure.of("STOPPED", "stopAdvertising() during the start", "advertise").with("reason", "stopAdvertising"));
                 }
                 advertising = false;
-                // no hold for a link that comes from now on; a hold that is going ends at its time
+                // no hold for a link that comes from now on, and the holds of links without a request go
                 holdNewLinks(0);
                 if (going || starting) {
                     try {
@@ -2284,7 +2284,10 @@ public final class BluetoothLeCore {
 
     /* Peripheral role: the hold of a new link (holdNewConnectionsMs) ==================================== */
 
-    /** The option of the advertisement that starts (ms > 0), or its end (0). */
+    /**
+     * The option of the advertisement that starts (ms > 0), or its end (0): the advertisement stopped, did not
+     * start, or the module stops. At the end every hold of a link that made no request is let go.
+     */
     private void holdNewLinks(int ms) {
         boolean was = holdNewMs > 0;
         holdNewMs = ms;
@@ -2294,6 +2297,9 @@ public final class BluetoothLeCore {
             } catch (Throwable e) {
                 // the Bluetooth service is gone
             }
+        }
+        if (ms <= 0) {
+            dropEarlyHolds();
         }
     }
 

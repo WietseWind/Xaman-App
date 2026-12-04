@@ -2519,21 +2519,25 @@ public class BluetoothLeCoreTest {
     public void theOptionEndsWithTheAdvertisement() {
         advertiseWithHold(5000);
         core.onCentralConnection("X", true);
+        core.onCentralConnection("C1", true);
+        core.onReadRequest("C1", 1, 0, SERVICE, RX);
         host.advance(1000);
 
         Call stop = call();
         core.stopAdvertising(stop);
         host.run();
         assertEquals(1, host.count("watchNewLinks false"));
-        assertEquals("a hold that is going ends at its time, not before", 0, host.count("releaseCentral X"));
+        assertEquals("the hold of a link without a request goes with the advertisement", 1, host.count("releaseCentral X"));
+        assertEquals("a central keeps its hold", 0, host.count("releaseCentral C1"));
 
         // a late word of the host about a new link: nothing
         core.onCentralConnection("LATE", true);
         host.run();
         assertEquals(0, host.count("holdCentral LATE"));
 
-        host.advance(4000);
-        assertEquals(1, host.count("releaseCentral X"));
+        host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
+        assertEquals("no timer of the option is left", 1, host.count("releaseCentral X"));
+        assertEquals(0, host.count("releaseCentral C1"));
 
         // an advertisement without the option after it: the host stays silent
         host.log.clear();
@@ -2550,11 +2554,16 @@ public class BluetoothLeCoreTest {
         Call refused = call();
         core.startAdvertising(SERVICE, null, 5000, refused);
         host.run();
+        // a link that came before the stack answered
+        core.onCentralConnection("X", true);
+        host.run();
+        assertEquals(1, host.count("holdCentral X"));
         core.onAdvertiseStarted(1);
         host.run();
         assertEquals(1, refused.fact("advertiseFailure"));
         assertEquals(1, host.count("watchNewLinks true"));
         assertEquals(1, host.count("watchNewLinks false"));
+        assertEquals(1, host.count("releaseCentral X"));
 
         // no answer of the stack at all
         Call silent = call();

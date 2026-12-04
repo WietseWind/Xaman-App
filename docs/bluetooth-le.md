@@ -290,8 +290,10 @@ On such a device:
   Android 14 ends a link 1.0 second after it was made when the central made no request yet (see "Differences
   between the platforms"). With this option the module takes hold of every new link at once, for this time at
   most, while the advertisement is on. A link that makes a request in that time is a central as always and
-  keeps its hold; a link that makes none loses the hold at the end of the time. JS gets no event for a link
-  before its first request, with or without the option. **The cost:** before the first request the module
+  keeps its hold; a link that makes none loses the hold at the end of the time, or before it with
+  `stopAdvertising()`, `removeAllServices()`, `stopAll()` and every other end (the app to the background,
+  Bluetooth off). A hold is one GATT client object of the app on that link; nothing is sent on it. JS gets no
+  event for a link before its first request, with or without the option. **The cost:** before the first request the module
   cannot tell a central of the app from another Bluetooth LE link of the phone (the watch of the user that
   connects in that moment, a stranger near), so each of them is held for that time (8 at the same time at
   most). Without the option such a link gets nothing. Use it only for an advertisement that the user started
@@ -591,9 +593,9 @@ The same call with the same input gives the same result on both platforms, with 
   - with `holdNewConnectionsMs` (and only then) the server callback tells the core each new link while the
     advertisement is on, and the core takes the same hold on it at once: for the time of the option, for 8
     links at most, not for a device of the central role. The hold becomes the hold of the central at its first
-    request; it is let go at the end of the time, at the end of the link, when the server closes and at every
-    stop. The option ends with the advertisement (also one that did not start); a hold that is going then
-    ends at its own time. The device is still not a central: no event, no state for JS;
+    request; it is let go at the end of the time, at the end of the link, when the advertisement ends
+    (`stopAdvertising()`, also an advertisement that did not start), when the server closes and at every
+    stop. The device is still not a central: no event, no state for JS;
   - at the end the module lets go of each hold and the server ends the link to each central
     (`cancelConnection`) before `close()`;
   - the server is closed when the module has no service any more (`removeAllServices()`, an `addService`
