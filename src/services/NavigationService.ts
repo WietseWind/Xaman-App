@@ -125,6 +125,11 @@ class NavigationService extends EventEmitter {
     };
 
     bottomTabLongPressedListener = ({ selectedTabIndex }: BottomTabLongPressedEvent) => {
+        // nothing opens over the lock screen
+        if (this.overlays.includes(AppScreens.Overlay.Lock)) {
+            return;
+        }
+
         switch (selectedTabIndex) {
             case 0:
                 if (this.getCurrentOverlay() === AppScreens.Overlay.SwitchAccount) {
