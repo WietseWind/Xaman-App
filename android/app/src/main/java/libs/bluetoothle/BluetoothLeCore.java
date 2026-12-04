@@ -262,15 +262,22 @@ public final class BluetoothLeCore {
          */
         void holdCentral(String centralId) throws Exception;
 
-        /** Lets go of that hold: the central left, or the module ends. Also: the host forgets a new link. */
+        /** Lets go of that hold: the central left, the time of a new link is over, or the module ends. */
         void releaseCentral(String centralId) throws Exception;
 
         /**
-         * on: the host tells every new Bluetooth LE link to onCentralConnection(id, true) and keeps what it needs
-         * for holdCentral(id). Only while an advertisement with holdNewConnectionsMs is on. off (the normal
-         * state): the host says nothing about a new link and keeps nothing of it.
+         * on: the host tells every new Bluetooth LE link to onNewLink(id, link). Only while an advertisement
+         * with holdNewConnectionsMs is on. off (the normal state): the host says nothing about a new link.
+         * The host keeps nothing of a new link in both states.
          */
         void watchNewLinks(boolean on) throws Exception;
+
+        /**
+         * The same hold as holdCentral, for a link that made no request yet. link: what the host gave to
+         * onNewLink (its device object); the core does not keep it. false: no hold was made (the core then
+         * counts none). true: this device has a hold now.
+         */
+        boolean holdNewLink(String deviceId, Object link) throws Exception;
 
         boolean sendResponse(String centralId, int requestToken, int status, int offset, @Nullable byte[] value) throws Exception;
 
@@ -2311,18 +2318,20 @@ public final class BluetoothLeCore {
      * option: the callback comes for every Bluetooth LE link of the phone, so this hold is also taken on a
      * link of another app (a watch) and on the link of a stranger, for that time.
      */
-    private void holdNewLink(final String deviceId) {
+    private void holdNewLink(final String deviceId, final Object link) {
         if (centrals.contains(deviceId) || earlyHolds.containsKey(deviceId)) {
             return;
         }
         // not: a device that this module connects to as a central (that connection holds the link), more
         // than the limit at the same time
         if (!serverOpen || connections.containsKey(deviceId) || earlyHolds.size() >= MAX_EARLY_HOLDS) {
-            forgetNewLink(deviceId);
             return;
         }
         try {
-            host.holdCentral(deviceId);
+            // only a hold that the host made is counted and gets a time
+            if (!host.holdNewLink(deviceId, link)) {
+                return;
+            }
         } catch (Throwable e) {
             forgetNewLink(deviceId);
             return;
@@ -2401,18 +2410,14 @@ public final class BluetoothLeCore {
 
     /**
      * BluetoothGattServerCallback.onConnectionStateChange. It comes for every Bluetooth LE link of the phone. A
-     * new link is nothing yet (see knowCentral), and the host does not tell it; with holdNewConnectionsMs it
-     * gets a hold for a short time (see holdNewLink). The end of a link matters only for a central of this
-     * module and for such a hold.
+     * new link is nothing yet (see knowCentral); with holdNewConnectionsMs the host tells it to onNewLink. The
+     * end of a link matters only for a central of this module and for a hold of onNewLink.
      */
     public void onCentralConnection(final String centralId, final boolean connected) {
         run(new Runnable() {
             @Override
             public void run() {
                 if (connected) {
-                    if (holdNewMs > 0) {
-                        holdNewLink(centralId);
-                    }
                     return;
                 }
                 Cancel early = earlyHolds.remove(centralId);
@@ -2422,6 +2427,22 @@ public final class BluetoothLeCore {
                 }
                 centralMtu.remove(centralId);
                 forgetCentral(centralId);
+            }
+        });
+    }
+
+    /**
+     * A new Bluetooth LE link of the phone, told by the host only while an advertisement with
+     * holdNewConnectionsMs is on (Host.watchNewLinks). After the option went off a late word is nothing: the
+     * core keeps nothing of it, and the host kept nothing.
+     */
+    public void onNewLink(final String deviceId, final Object link) {
+        run(new Runnable() {
+            @Override
+            public void run() {
+                if (holdNewMs > 0) {
+                    holdNewLink(deviceId, link);
+                }
             }
         });
     }

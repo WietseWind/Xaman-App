@@ -776,7 +776,11 @@ describe('BluetoothLe', () => {
             const javaLimit = /int MAX_HOLD_NEW_CONNECTIONS_MS = (\d+);/.exec(java)?.[1];
             expect(jsLimit).toBe('10000');
             expect(javaLimit).toBe(jsLimit);
-            expect(javaModule).toMatch(/number\(options, "holdNewConnectionsMs", 0\)/);
+            // the native side refuses what the wrapper refuses (a direct call cannot pass 1.9 or "5000")
+            expect(javaModule).toMatch(
+                /options\.getType\("holdNewConnectionsMs"\) == ReadableType\.Number\s+\? BluetoothLeCodec\.wholeNumber\(options\.getDouble\("holdNewConnectionsMs"\), BluetoothLeCore\.MAX_HOLD_NEW_CONNECTIONS_MS\)\s+: -1;/,
+            );
+            expect(java).toMatch(/if \(holdMs < 0 \|\| holdMs > MAX_HOLD_NEW_CONNECTIONS_MS\) \{\s+fail\(id, "INVALID_OPTIONS"/);
             // iOS keeps a link that has no request: no code for the option there
             expect(swift).not.toMatch(/holdNewConnections/);
             expect(read('ios/Xaman/Libs/Common/BluetoothLE/BluetoothLeDriver.swift')).not.toMatch(/holdNewConnections/);
@@ -889,18 +893,38 @@ describe('BluetoothLe', () => {
                 const callbacks = overrides(javaModule, 'private final class ServerCallback', '    /* Methods for JS');
                 const connection = callbacks.find((callback) => /onConnectionStateChange/.test(callback)) || '';
                 expect(connection).not.toMatch(/remember\(/);
+                expect(connection).not.toMatch(/onCentralConnection\(.*, true\)/);
                 // A new link is told to the core in ONE case: an advertisement with holdNewConnectionsMs is on.
-                // The core then holds it for a short time; it is a central only from its first request.
-                const told = connection.match(/onCentralConnection\(.*, true\)/g) || [];
-                expect(told.length).toBe(1);
+                // The core then holds it for a short time; it is a central only from its first request. The
+                // device object goes with the call: the module keeps nothing of a new link.
+                expect(connection.match(/core\.onNewLink\(/g)).toEqual(['core.onNewLink(']);
                 expect(connection).toMatch(
-                    /else if \(newState == BluetoothProfile\.STATE_CONNECTED && watchNewLinks && newLinks\.size\(\) < MAX_NEW_LINKS\) \{[^}]*onCentralConnection\(device\.getAddress\(\), true\);\s+\}/,
+                    /else if \(newState == BluetoothProfile\.STATE_CONNECTED && watchNewLinks\) \{[^}]*core\.onNewLink\(device\.getAddress\(\), device\);\s+\}/,
                 );
+                expect(javaModule).not.toMatch(/newLinks/);
                 // the switch is off when the module starts, and only the core moves it
                 expect(javaModule).toMatch(/private volatile boolean watchNewLinks;/);
                 expect(javaModule.match(/watchNewLinks = /g)).toEqual(['watchNewLinks = ']);
-                expect(java).toMatch(/if \(connected\) \{\s+if \(holdNewMs > 0\) \{\s+holdNewLink\(centralId\);\s+\}\s+return;/);
+                // the core takes the word only while the option is on, and counts only a hold that was made
+                expect(java).toMatch(/public void onNewLink\([\s\S]{0,200}if \(holdNewMs > 0\) \{\s+holdNewLink\(deviceId, link\);/);
+                expect(java).toMatch(/if \(!host\.holdNewLink\(deviceId, link\)\) \{\s+return;/);
                 expect(callbacks.find((callback) => /onMtuChanged/.test(callback))).not.toMatch(/remember\(/);
+            });
+
+            it('Android: a hold is not ended before the stack knows its client', () => {
+                // BluetoothGatt.disconnect() and close() do nothing before the client is registered, and the
+                // client then connects with nothing left that ends it (BluetoothLeHold has the rule and the
+                // JVM tests). The module ends a hold only through it.
+                const code = javaModule.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+                const release = code.slice(code.indexOf('public void releaseCentral('), code.indexOf('public void watchNewLinks('));
+                expect(release).toMatch(/holds\.remove\(centralId\);[\s\S]*hold\.state\.release\(\);/);
+                expect(release).not.toMatch(/\.disconnect\(\)|\.close\(\)/);
+                const hold = code.slice(code.indexOf('private final class Hold extends BluetoothGattCallback'), code.indexOf('public boolean sendResponse('));
+                expect(hold).toMatch(/state\.onState\(client\(gatt\), newState == BluetoothProfile\.STATE_DISCONNECTED\)/);
+                expect(hold).not.toMatch(/gatt\.(disconnect|close)\(\)/);
+                // one place makes a hold, and it is in the list before the stack can answer
+                expect(code.match(/\.connectGatt\(/g)?.length).toBe(2);
+                expect(code).toMatch(/holds\.put\(centralId, hold\);\s+BluetoothGatt gatt = device\.connectGatt\(/);
             });
 
             it('Android: the permission question does not use the one listener of the activity', () => {

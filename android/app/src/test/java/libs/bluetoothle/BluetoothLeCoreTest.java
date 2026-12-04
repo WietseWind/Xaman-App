@@ -382,6 +382,16 @@ public class BluetoothLeCoreTest {
         }
 
         @Override
+        public boolean holdNewLink(String deviceId, Object link) {
+            call("holdNewLink " + deviceId);
+            // the device object of the host comes back as it was given
+            if (!("link of " + deviceId).equals(link)) {
+                violations.add("holdNewLink " + deviceId + " with " + link);
+            }
+            return !refused.contains("holdNewLink");
+        }
+
+        @Override
         public boolean sendResponse(String centralId, int requestToken, int status, int offset, byte[] value) {
             call("sendResponse");
             responses.add(new Object[]{centralId, requestToken, status, offset, value});
@@ -2364,6 +2374,11 @@ public class BluetoothLeCoreTest {
 
     /* The hold of a new link (holdNewConnectionsMs) ==================================================== */
 
+    /** What the host does for a new link while the option is on: the id and its device object. */
+    private void newLink(String deviceId) {
+        core.onNewLink(deviceId, "link of " + deviceId);
+    }
+
     private void advertiseWithHold(int holdMs) {
         addTestService();
         Call advertise = call();
@@ -2384,7 +2399,9 @@ public class BluetoothLeCoreTest {
         core.startAdvertising(SERVICE, null, 0, advertise);
         host.run();
         core.onAdvertiseStarted(0);
+        // the stack tells a link; and a word of the host about a new link that should not come without the option
         core.onCentralConnection("X", true);
+        newLink("X");
         host.run();
         host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
         core.onCentralConnection("X", false);
@@ -2425,17 +2442,17 @@ public class BluetoothLeCoreTest {
         host.run();
         host.log.clear();
 
-        core.onCentralConnection("X", true);
+        newLink("X");
         // the stack tells a link one time; a second word changes nothing
-        core.onCentralConnection("X", true);
+        newLink("X");
         host.run();
-        assertEquals(Arrays.asList("holdCentral X"), host.log);
+        assertEquals(Arrays.asList("holdNewLink X"), host.log);
         assertNull("not a central: JS hears nothing", last("centralConnection"));
 
         host.advance(4999);
-        assertEquals(Arrays.asList("holdCentral X"), host.log);
+        assertEquals(Arrays.asList("holdNewLink X"), host.log);
         host.advance(1);
-        assertEquals("no request in the time: the hold is let go", Arrays.asList("holdCentral X", "releaseCentral X"), host.log);
+        assertEquals("no request in the time: the hold is let go", Arrays.asList("holdNewLink X", "releaseCentral X"), host.log);
         assertNull(last("centralConnection"));
 
         // the link ends later: nothing is left of it
@@ -2448,7 +2465,7 @@ public class BluetoothLeCoreTest {
     @Test
     public void aRequestInTheTimeMakesItACentralThatKeepsItsHold() {
         advertiseWithHold(5000);
-        core.onCentralConnection("C1", true);
+        newLink("C1");
         host.advance(3000);
         core.onReadRequest("C1", 1, 0, SERVICE, RX);
         host.run();
@@ -2467,18 +2484,18 @@ public class BluetoothLeCoreTest {
     @Test
     public void aLinkThatEndsInTheTimeLeavesNothing() {
         advertiseWithHold(5000);
-        core.onCentralConnection("X", true);
+        newLink("X");
         host.advance(1000);
         core.onCentralConnection("X", false);
         host.run();
-        assertEquals(Arrays.asList("holdCentral X", "releaseCentral X"), host.log);
+        assertEquals(Arrays.asList("holdNewLink X", "releaseCentral X"), host.log);
         host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
         assertEquals("its timer is gone", 1, host.count("releaseCentral X"));
 
         // it comes again: a new hold with a new time
-        core.onCentralConnection("X", true);
+        newLink("X");
         host.advance(4999);
-        assertEquals(2, host.count("holdCentral X"));
+        assertEquals(2, host.count("holdNewLink X"));
         assertEquals(1, host.count("releaseCentral X"));
         host.advance(1);
         assertEquals(2, host.count("releaseCentral X"));
@@ -2489,37 +2506,37 @@ public class BluetoothLeCoreTest {
     public void notMoreNewLinksAtTheSameTimeThanTheLimit() {
         advertiseWithHold(5000);
         for (int i = 0; i < BluetoothLeCore.MAX_EARLY_HOLDS; i++) {
-            core.onCentralConnection("X" + i, true);
+            newLink("X" + i);
         }
         host.run();
         host.log.clear();
-        core.onCentralConnection("MORE", true);
+        newLink("MORE");
         host.run();
-        assertEquals("no hold, and the host forgets it", Arrays.asList("releaseCentral MORE"), host.log);
+        assertEquals("no hold, and the host is not asked", Collections.emptyList(), host.log);
 
         // one becomes a central: its place is free
         core.onReadRequest("X0", 1, 0, SERVICE, RX);
-        core.onCentralConnection("NEXT", true);
+        newLink("NEXT");
         host.run();
-        assertEquals(1, host.count("holdCentral NEXT"));
+        assertEquals(1, host.count("holdNewLink NEXT"));
     }
 
     @Test
     public void noHoldOfTheOptionForADeviceOfTheCentralRole() {
         connectAndDiscover();
         advertiseWithHold(5000);
-        core.onCentralConnection("D1", true);
+        newLink("D1");
         host.run();
-        assertEquals("the connection of the central role holds the link", Arrays.asList("releaseCentral D1"), host.log);
+        assertEquals("the connection of the central role holds the link", Collections.emptyList(), host.log);
         host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
-        assertEquals(0, host.count("holdCentral D1"));
+        assertEquals(0, host.count("holdNewLink D1"));
     }
 
     @Test
     public void theOptionEndsWithTheAdvertisement() {
         advertiseWithHold(5000);
-        core.onCentralConnection("X", true);
-        core.onCentralConnection("C1", true);
+        newLink("X");
+        newLink("C1");
         core.onReadRequest("C1", 1, 0, SERVICE, RX);
         host.advance(1000);
 
@@ -2530,10 +2547,15 @@ public class BluetoothLeCoreTest {
         assertEquals("the hold of a link without a request goes with the advertisement", 1, host.count("releaseCentral X"));
         assertEquals("a central keeps its hold", 0, host.count("releaseCentral C1"));
 
-        // a late word of the host about a new link: nothing
-        core.onCentralConnection("LATE", true);
+        // A late word of the host about a new link (its callback read the switch a moment before): nothing. The
+        // core does not ask the host for anything: the host kept nothing of the link.
+        int before = host.log.size();
+        newLink("LATE");
         host.run();
-        assertEquals(0, host.count("holdCentral LATE"));
+        assertEquals(before, host.log.size());
+        core.onCentralConnection("LATE", false);
+        host.run();
+        assertEquals(before, host.log.size());
 
         host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
         assertEquals("no timer of the option is left", 1, host.count("releaseCentral X"));
@@ -2555,9 +2577,9 @@ public class BluetoothLeCoreTest {
         core.startAdvertising(SERVICE, null, 5000, refused);
         host.run();
         // a link that came before the stack answered
-        core.onCentralConnection("X", true);
+        newLink("X");
         host.run();
-        assertEquals(1, host.count("holdCentral X"));
+        assertEquals(1, host.count("holdNewLink X"));
         core.onAdvertiseStarted(1);
         host.run();
         assertEquals(1, refused.fact("advertiseFailure"));
@@ -2577,8 +2599,8 @@ public class BluetoothLeCoreTest {
     @Test
     public void aStopLetsGoOfEveryHoldOfTheOption() {
         advertiseWithHold(5000);
-        core.onCentralConnection("X", true);
-        core.onCentralConnection("C1", true);
+        newLink("X");
+        newLink("C1");
         core.onReadRequest("C1", 1, 0, SERVICE, RX);
         host.run();
         host.log.clear();
@@ -2597,7 +2619,7 @@ public class BluetoothLeCoreTest {
     @Test
     public void theHoldsOfTheOptionGoWhenTheServerCloses() {
         advertiseWithHold(5000);
-        core.onCentralConnection("X", true);
+        newLink("X");
         host.run();
         host.log.clear();
 
@@ -2606,11 +2628,66 @@ public class BluetoothLeCoreTest {
         host.run();
         assertEquals(Arrays.asList("clearServices", "releaseCentral X", "closeServer"), host.log);
         // the advertisement is still on: a link that comes now has no server to use
-        core.onCentralConnection("Y", true);
+        newLink("Y");
         host.run();
-        assertEquals("no hold without a server", 0, host.count("holdCentral Y"));
-        assertEquals(1, host.count("releaseCentral Y"));
+        assertEquals("no hold without a server", 0, host.count("holdNewLink Y"));
+        assertEquals(0, host.count("releaseCentral Y"));
         assertTrue(host.events.isEmpty());
+    }
+
+    @Test
+    public void onlyAHoldThatTheHostMadeIsCounted() {
+        advertiseWithHold(5000);
+        // the host has no device for it any more, or the stack gave no client
+        host.refused.add("holdNewLink");
+        for (int i = 0; i < BluetoothLeCore.MAX_EARLY_HOLDS; i++) {
+            newLink("GONE" + i);
+        }
+        host.run();
+        host.refused.remove("holdNewLink");
+        host.log.clear();
+
+        // no place is used: the limit is free for links that have a hold
+        for (int i = 0; i < BluetoothLeCore.MAX_EARLY_HOLDS; i++) {
+            newLink("X" + i);
+        }
+        host.run();
+        assertEquals(BluetoothLeCore.MAX_EARLY_HOLDS, host.log.size());
+        assertEquals(1, host.count("holdNewLink X7"));
+        // and no timer and no release for a hold that was not made
+        host.advance(BluetoothLeCore.MAX_HOLD_NEW_CONNECTIONS_MS);
+        assertEquals(0, host.count("releaseCentral GONE0"));
+        assertEquals(1, host.count("releaseCentral X0"));
+    }
+
+    @Test
+    public void aLinkThatComesGoesAndComesAgainAtOnce() {
+        advertiseWithHold(5000);
+        // The callbacks of the stack come on another thread, three in a row, before the core ran the first
+        newLink("X");
+        core.onCentralConnection("X", false);
+        newLink("X");
+        host.run();
+        assertEquals("each link gets its own hold, with its own device object",
+                Arrays.asList("holdNewLink X", "releaseCentral X", "holdNewLink X"), host.log);
+        host.advance(4999);
+        assertEquals(1, host.count("releaseCentral X"));
+        host.advance(1);
+        assertEquals("the second hold has its time", 2, host.count("releaseCentral X"));
+
+        // the same with a host that could not make the second hold: nothing is counted for it
+        host.log.clear();
+        newLink("Y");
+        core.onCentralConnection("Y", false);
+        host.run();
+        host.refused.add("holdNewLink");
+        newLink("Y");
+        host.run();
+        host.refused.remove("holdNewLink");
+        newLink("Y");
+        host.run();
+        assertEquals("the link is not taken as held: a later word makes its hold",
+                Arrays.asList("holdNewLink Y", "releaseCentral Y", "holdNewLink Y", "holdNewLink Y"), host.log);
     }
 
     @Test
