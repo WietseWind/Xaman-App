@@ -903,6 +903,19 @@ let go in the same call that made it (the worst case), one with the end of a hol
 | With `BluetoothLeHold` | Pixel 5, Samsung M21 | 4 of 4 holds ended 4 to 5 ms after the client connected; the stack ended the link after that; a central that then made a request got its hold as a central |
 | The end as it was before | Samsung M21 (Android 12), Pixel 5 | 4 of 4 holds ended by the phone itself (`unregisterClient` 20 to 50 ms after `registerClient` in its Bluetooth log): this phone does not have the fault |
 
+### Done: 2026-12-04, the end of a client (holds and connections of the central role)
+
+Commit `118ede6f9`: no client of the module has a handler, and a client is ended at the moment the module lets
+go of it and again when the stack still tells about it. Pixel 5 (Android 14, patch level 2023-11) and Samsung
+M21 (Android 12). The Pixel writes the calls of `BluetoothGatt` to its log, which shows each step.
+
+| Check | Phones | Result |
+| --- | --- | --- |
+| The normal pair run, both directions, each also at MTU 23 | Pixel 5, Samsung M21 | 4 of 4 passed (the notifications in 17 parts came in order) |
+| `connect()` whose client is let go in the same call (a test app) | Pixel 5 central, Samsung M21 peripheral | 3 of 3: `close()` did nothing (`unregisterApp() - mClientIf=0`), the client was registered 1 ms later and CONNECTED 0.25 to 0.5 seconds later; at that word the module ended it (`cancelOpen()`, `close()`, `unregisterApp() - mClientIf=7`). Nothing stayed connected |
+| A hold that is let go in the same call (a test app) | Pixel 5 peripheral, Samsung M21 central | 6 of 6 holds ended. In 5 of them the first end did nothing and the end at the first word worked (5 to 40 ms later); in 1 the first end worked. The hold of the central after its first request stayed, as it must |
+| `connect()` that JS stops while the connection is on its way | Pixel 5 central | The connection is cancelled at once (`cancelOpen()` after `onClientRegistered()`), no connection is made. (With the rule of before, "end only after the first word", the phone made the connection 0.7 seconds later and ended it then: that rule was replaced) |
+
 Not done for the option: an iPhone as central or peripheral (iOS has no code for it); a link of another app at
 the moment of the advertisement (a watch); 8 links at the same time.
 
