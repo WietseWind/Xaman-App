@@ -59,16 +59,23 @@ const settle = async () => {
     }
 };
 
-// Time goes on, on both clocks. Up to 30 s every timer runs (the heartbeat every 2 s while the
-// app is in front). A longer time is one jump; in front the heartbeat ran all that time.
+// Time goes on, on both clocks. Up to 30 s every timer runs, second by second (the heartbeat
+// every 2 s while the app is in front). A longer time is one jump; in front the heartbeat ran all
+// that time.
 const pass = (seconds: number) => {
-    clock += seconds;
     if (seconds <= 30) {
-        jest.advanceTimersByTime(seconds * 1000);
+        for (let left = seconds; left > 0; left -= 1) {
+            clock += Math.min(1, left);
+            jest.advanceTimersByTime(Math.min(1, left) * 1000);
+        }
         return;
     }
+    clock += seconds;
     jest.setSystemTime(Date.now() + seconds * 1000);
-    if (service.rawActive) service.lastSeenInFront = Date.now();
+    if (service.rawActive) {
+        service.lastSeenInFront = Date.now();
+        if ('lastSeenInFrontAt' in service) service.lastSeenInFrontAt = clock;
+    }
 };
 // only the wall clock moves (parts of a second, or a clock that the user sets)
 const wallOnly = (ms: number) => jest.setSystemTime(Date.now() + ms);
@@ -80,6 +87,8 @@ const suspended = (seconds: number) => {
 
 // what the operating system sends: AppService and the lock service both listen to AppState
 const os = async (state: 'active' | 'background' | 'inactive') => {
+    // (the clock answers of the heartbeats so far have arrived)
+    await settle();
     AppService.handleAppStateChange(state);
     // (the code from before the audit of this change has no such listener)
     service.onRawAppStateChange?.(state);
@@ -643,6 +652,48 @@ describe('the handler of a leave runs late (audit M3)', () => {
         expect(status()).toBe(LockStatus.LOCKED);
     });
 
+    // second audit: the wall clock alone must not be the witness
+    it('the same, and the wall clock was set back by an hour while the app was away: lock', async () => {
+        pass(600);
+        pass(4);
+        suspended(300);
+        wallOnly(-3600 * 1000);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
+    it('no event at all, and the wall clock was set back: the heartbeat sees the gap', async () => {
+        pass(600);
+        pass(4);
+        await settle();
+        suspended(300);
+        wallOnly(-3600 * 1000);
+        jest.advanceTimersByTime(2000);
+        await settle();
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
+    it('a clock answer of a heartbeat that comes after a leave and a return does not count', async () => {
+        pass(600);
+        // the clock of this heartbeat answers late
+        let answer!: (value: string) => void;
+        clockRead.mockImplementationOnce(
+            () =>
+                new Promise<string>((resolve) => {
+                    answer = resolve;
+                }),
+        );
+        jest.advanceTimersByTime(2000);
+        const old = clock;
+        await leaveAndReturn(30);
+        answer(`${old}`);
+        await settle();
+        pass(20);
+        await leaveAndReturn(2);
+        expect(status()).toBe(LockStatus.UNLOCKED);
+    });
+
     it('the same with 40 s: no lock', async () => {
         pass(600);
         suspended(40);
@@ -692,17 +743,129 @@ describe('the handler of a leave runs late (audit M3)', () => {
         expect(service.lastSeenInFront).toBe(Date.now());
     });
 
-    it('a wall clock that was set back while the app is in front starts no leave', async () => {
+    it('a wall clock that was set back while the app is in front: checked as a leave, no lock', async () => {
         pass(600);
-        wallOnly(-3600 * 1000);
-        jest.advanceTimersByTime(4000);
+        pass(4);
         await settle();
+        const check = jest.spyOn(AuthenticationService, 'checkLockScreen');
+        wallOnly(-3600 * 1000);
+        pass(2);
+        await settle();
+        expect(check).toHaveBeenCalled();
         expect(status()).toBe(LockStatus.UNLOCKED);
         expect(leaveOnRecord()).toBe(false);
+        expect(inFrontSinceCheck()).toBe(true);
+        // and the next pauses are measured as usual
+        pass(100);
+        await leaveAndReturn(2);
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        await leaveAndReturn(61);
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
+    it('the heartbeat comes first, then the two events of the leave: one lock', async () => {
+        pass(600);
+        pass(4);
+        await settle();
+        suspended(300);
+        wallOnly(-3600 * 1000);
+        jest.advanceTimersByTime(2000);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+    });
+
+    it('"0 seconds": a leave that is handled 8 s late locks, 3 s late does not', async () => {
+        settings.minutesAutoLock = 0;
+        pass(100);
+        pass(4);
+        await settle();
+        suspended(3);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        pass(4);
+        await settle();
+        suspended(8);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+});
+
+describe('the states of the service stay in step', () => {
+    it('"in front" and "a leave is open" are never true together', async () => {
+        const inStep = () => expect(inFrontSinceCheck() && leaveOnRecord()).toBe(false);
+        inStep();
+        await os('background');
+        inStep();
+        pass(2);
+        await os('active');
+        inStep();
+        await os('background');
+        await AuthenticationService.onSuccessAuthentication();
+        inStep();
+        pass(61);
+        await os('active');
+        inStep();
+        await unlock();
+        inStep();
+        suspended(20);
+        jest.advanceTimersByTime(2000);
+        await settle();
+        inStep();
+    });
+
+    it('a leave that is open is not replaced, even if "in front" were set by a fault', async () => {
+        await os('background');
+        const first = service.leave;
+        suspended(3600);
+        // no return was seen; force the state that must not happen
+        service.rawActive = true;
+        service.present = true;
+        await os('background');
+        expect(service.leave).toBe(first);
+        pass(1);
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
+    it('reinstate (a soft start of the app) with a leave open: the last unlock decides', async () => {
+        await os('background');
+        expect(leaveOnRecord()).toBe(true);
+        AuthenticationService.reinstate();
+        expect(leaveOnRecord()).toBe(false);
+        expect(inFrontSinceCheck()).toBe(false);
+        // app.tsx then runs the check at the start: 61 s since the unlock at 1000
+        pass(61);
+        await AuthenticationService.checkLockScreen();
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
+    it('reinstate with a leave open, inside the auto lock time since the last unlock: no lock', async () => {
+        await os('background');
+        AuthenticationService.reinstate();
+        pass(30);
+        await AuthenticationService.checkLockScreen();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+    });
+
+    it('reinstate while locked: the check at the start decides again, by the last unlock', async () => {
+        await leaveAndReturn(61);
+        expect(status()).toBe(LockStatus.LOCKED);
+        AuthenticationService.reinstate();
+        expect(inFrontSinceCheck()).toBe(false);
+        await AuthenticationService.checkLockScreen();
+        // 61 s since the unlock at 1000: locked again, with a new lock screen
+        expect(status()).toBe(LockStatus.LOCKED);
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(2);
     });
 });
 
 describe('checks that run next to each other', () => {
+    // the clock read of a return's heartbeat comes before the one of its check
+    const heartbeatRead = () => clockRead.mockImplementationOnce(async () => `${clock}`);
     const pendingClock = () => {
         let answer!: (value: string) => void;
         clockRead.mockImplementationOnce(
@@ -719,6 +882,8 @@ describe('checks that run next to each other', () => {
         const first = service.leave;
         pass(2);
         // the check of this return waits for the clock
+        await settle();
+        heartbeatRead();
         const answer = pendingClock();
         await os('active');
         const seenAtReturn = clock;
@@ -738,10 +903,14 @@ describe('checks that run next to each other', () => {
     it('two checks of one return that both wait: one lock screen', async () => {
         await os('background');
         pass(61);
+        await settle();
+        heartbeatRead();
         const first = pendingClock();
-        const second = pendingClock();
         // React Native reports the return two times
         service.onRawAppStateChange('active');
+        await settle();
+        heartbeatRead();
+        const second = pendingClock();
         service.onRawAppStateChange('active');
         await settle();
         expect(status()).toBe(LockStatus.UNLOCKED);

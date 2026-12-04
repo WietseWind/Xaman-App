@@ -40,8 +40,10 @@ const AUTO_LOCK_TIMER = 'auto_lock_check';
 // that the e2e runner waits for).
 const HEARTBEAT_MS = 2000;
 // A heartbeat, or the handler of a leave, that comes later than this after the last heartbeat:
-// JavaScript did not run in between (the process was suspended).
+// JavaScript did not run in between (the process was suspended). By the wall clock (ms), and by
+// the elapsed real time (whole seconds, read with a native call: one second more).
 const HEARTBEAT_LATE_MS = HEARTBEAT_MS + 500;
+const HEARTBEAT_LATE_SECONDS = 4;
 
 interface Leave {
     // elapsed real time at the leave, seconds; NaN = the clock gave no answer, which locks
@@ -92,6 +94,11 @@ class AuthenticationService extends EventEmitter {
     private listening = false;
     // the last moment JavaScript ran with the app in front (wall clock, ms); 0 = not known
     private lastSeenInFront = 0;
+    // the same moment by the elapsed real time (seconds), the clock that the user can not set;
+    // undefined = not known (no heartbeat read it since the last leave or return)
+    private lastSeenInFrontAt?: number;
+    // goes up at each leave and each return: an answer of the clock from before does not count
+    private frontPeriod = 0;
     private heartbeat?: ReturnType<typeof setInterval>;
 
     constructor() {
@@ -197,6 +204,7 @@ class AuthenticationService extends EventEmitter {
      */
     private startHeartbeat = () => {
         this.lastSeenInFront = Date.now();
+        this.readSeenInFront();
         if (this.heartbeat) return;
         this.heartbeat = setInterval(this.onHeartbeat, HEARTBEAT_MS);
         // (jest: a timer that runs for ever must not keep the test process alive)
@@ -208,23 +216,63 @@ class AuthenticationService extends EventEmitter {
         this.heartbeat = undefined;
     };
 
+    /**
+     * Keep the elapsed real time of this heartbeat. The answer counts only when the app did not
+     * leave or return in between.
+     * @returns the time that was kept and the one of the heartbeat before it, or undefined
+     */
+    private readSeenInFront = async (): Promise<{ realTime: number; previous?: number } | undefined> => {
+        const period = this.frontPeriod;
+        try {
+            const realTime = await GetElapsedRealtime();
+            if (period !== this.frontPeriod || !this.rawActive) return undefined;
+            // the answers come in the order of the heartbeats: compare with the one before
+            const previous = this.lastSeenInFrontAt;
+            this.lastSeenInFrontAt = realTime;
+            return { realTime, previous };
+        } catch (error) {
+            return undefined;
+        }
+    };
+
     onHeartbeat = () => {
         if (!this.rawActive) return;
         const now = Date.now();
         const before = this.lastSeenInFront;
+        const beforeAt = this.lastSeenInFrontAt;
         this.lastSeenInFront = now;
-        if (before === 0 || now - before <= HEARTBEAT_LATE_MS || now < before) return;
-        // JavaScript did not run for this time, and no leave was seen: count it as time away
+        // by the elapsed real time: a wall clock that was set back does not hide the gap
+        this.readSeenInFront().then((seen) => {
+            if (!seen || seen.previous === undefined) return;
+            if (seen.realTime - seen.previous > HEARTBEAT_LATE_SECONDS) {
+                this.awayWithNoEvent({ at: Promise.resolve(seen.previous), wall: before || now });
+            }
+        });
+        // by the wall clock: it has the parts of a second
+        if (before === 0 || (now >= before && now - before <= HEARTBEAT_LATE_MS)) return;
+        // A wall clock that went back since the last heartbeat says nothing about the time in
+        // between: any doubt is a leave from the last heartbeat, measured by the elapsed real time.
+        const awaySeconds = Math.max(0, (now - before) / 1000);
+        this.awayWithNoEvent({
+            at:
+                beforeAt !== undefined
+                    ? Promise.resolve(beforeAt)
+                    : GetElapsedRealtime()
+                          .then((realTime) => realTime - awaySeconds)
+                          .catch(() => NaN),
+            wall: Math.min(before, now),
+        });
+    };
+
+    /**
+     * JavaScript did not run for some time while the app counted as in front, and no leave was
+     * seen: that time is checked as time away.
+     */
+    private awayWithNoEvent = (leave: Leave) => {
         if (!this.present || this.leave || !this.listening) return;
-        const awaySeconds = (now - before) / 1000;
         this.present = false;
-        this.leave = {
-            at: GetElapsedRealtime()
-                .then((realTime) => realTime - awaySeconds)
-                .catch(() => NaN),
-            wall: before,
-        };
-        this.checkLockScreen().catch((error) => this.logger.error('onHeartbeat', error));
+        this.leave = leave;
+        this.checkFromEvent('heartbeat');
     };
 
     /**
@@ -233,7 +281,10 @@ class AuthenticationService extends EventEmitter {
     onRawAppStateChange = (state: RawAppState) => {
         if (state === 'background') {
             const wasInFront = this.rawActive;
+            const seenAt = this.lastSeenInFrontAt;
             this.rawActive = false;
+            this.frontPeriod += 1;
+            this.lastSeenInFrontAt = undefined;
             this.stopHeartbeat();
             // A leave starts only from "in front since a check that passed". A leave that is still
             // open stays: the return in between was not seen, or its check did not pass.
@@ -242,11 +293,17 @@ class AuthenticationService extends EventEmitter {
                 // the handler runs late: the last heartbeat is the moment the app was still in front
                 const late = this.lastSeenInFront > 0 && now - this.lastSeenInFront > HEARTBEAT_LATE_MS;
                 this.leave = {
-                    // read at once (not after an await): a resume a moment later waits for this answer
-                    at: GetElapsedRealtime().catch((error) => {
-                        this.logger.error('no time for the leave', error);
-                        return NaN;
-                    }),
+                    // Read at once (not after an await): a resume a moment later waits for this
+                    // answer. When the answer is far after the last heartbeat, the handler runs
+                    // late: the heartbeat is the moment the app was still in front.
+                    at: GetElapsedRealtime()
+                        .then((realTime) =>
+                            seenAt !== undefined && realTime - seenAt > HEARTBEAT_LATE_SECONDS ? seenAt : realTime,
+                        )
+                        .catch((error) => {
+                            this.logger.error('no time for the leave', error);
+                            return NaN;
+                        }),
                     wall: late ? this.lastSeenInFront : now,
                 };
             }
@@ -256,6 +313,8 @@ class AuthenticationService extends EventEmitter {
             this.checkFromEvent('background');
         } else if (state === 'active') {
             this.rawActive = true;
+            this.frontPeriod += 1;
+            this.lastSeenInFrontAt = undefined;
             this.startHeartbeat();
             if (!this.listening) return;
             this.checkFromEvent('active');
