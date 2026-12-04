@@ -10,8 +10,8 @@
  * Many components have the same licence text, and many texts differ only in the copyright line: with chunks the
  * same paragraph is in the file once.
  *
- * An id is the start of the hash of the content, and the chunks and the texts are sorted by id. So a new component
- * adds lines and changes no other line: two branches that each add a dependency do not change the same lines.
+ * An id is the start of the hash of the content, and `serialize` writes the chunks and the texts sorted by the
+ * characters of the id. So a new component adds lines and changes no other line of this file.
  */
 const crypto = require('node:crypto');
 
@@ -238,10 +238,13 @@ const buildData = (allRecords) => {
     return { data, report, problems };
 };
 
-/** One chunk, one text and one component on a line. */
+/** One chunk, one text and one component on a line; the chunks and the texts sorted by id. */
 const serialize = (data) => {
+    // sorted here, by the characters of the id: an object gives its keys that are whole numbers first, in number
+    // order, and an id of only digits is such a key
     const entries = (object) =>
         Object.keys(object)
+            .sort(compare)
             .map((key) => `${JSON.stringify(key)}: ${JSON.stringify(object[key])}`)
             .join(',\n');
     return [

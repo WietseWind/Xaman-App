@@ -5,11 +5,15 @@
 # to run. It takes less than a second and needs only node_modules.
 #
 #   - No node_modules in this checkout (a linked worktree uses the hook of the main checkout): nothing to check
-#     with. The step says so and passes. The unit test scripts/__tests__/ossLicenses.test.js and the strict check
-#     of the store build are the gates that always run.
+#     with. The step says so and passes. Other gates: the unit test scripts/__tests__/ossLicenses.test.js runs
+#     the same check when somebody runs the unit tests (the CI workflow runs them for main and update/**, not
+#     for a pull request against release/**), and `check --strict` is for the store build (its scripts are
+#     not in this repository).
 #   - The check reads the files of the folder, and a commit takes the staged files. So the two files that the
 #     generator makes must be staged as they are in the folder: else the check passes and the commit goes in
 #     without them.
+#   - The generator runs under Node. The step uses node when it is there (also on a machine that has bun), so
+#     the committed files and the check come from the same program.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
 FILES="src/screens/Settings/OpenSourceLicenses/licenses.json scripts/oss-licenses/state.json"
@@ -28,10 +32,10 @@ if [ -n "$notStaged" ]; then
     exit 1
 fi
 
-if command -v bun >/dev/null 2>&1; then
-    RUN=(bun)
-else
+if command -v node >/dev/null 2>&1; then
     RUN=(node)
+else
+    RUN=(bun)
 fi
 
 if ! licensesError=$("${RUN[@]}" scripts/oss-licenses.js check 2>&1); then

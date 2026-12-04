@@ -54,7 +54,24 @@ The message says what to run:
 
 The hook step does not check in two cases, and says so: a checkout with no `node_modules` (a linked git worktree
 uses the hook of the main checkout), and a branch from before this script. It stops a commit when `licenses.json`
-or `state.json` was made again and is not staged.
+or `state.json` was made again and is not staged. It runs the check with `node` (also on a machine that has
+`bun`): the generator runs under Node, and the committed files and the check come from the same program. Node
+and Bun give the same result all the same: every folder listing is sorted and the marks have a fixed key order.
+
+Where the check runs: in the hook, and in the unit test when somebody runs the unit tests. The CI workflow runs
+the unit tests for `main` and `update/**`, not for a pull request against `release/**`. `check --strict` is not
+called from this repository: it is a step of the store build.
+
+Known limits of the fast check:
+
+- It reads the files of the folder, and a commit takes the staged files. A source file with a new import that is
+  not staged stops a commit of other files, and `git add -p` of a part of an input can pass.
+- A Gradle edit that does not change a dependency (the signing set-up, `gradle.properties`) asks for
+  `generate --only android`. Comments, empty lines and the version of the app do not.
+- A new import of another file of a package that is imported already (`lodash/get` next to `lodash`) asks for
+  `generate --only js`: that file can bring other packages into the bundle. The message names the import that
+  is new or gone.
+- An import line inside a block comment counts as an import.
 
 `check --strict` is the gate that makes the Metro, pod and Gradle parts again. Who runs it:
 
@@ -72,8 +89,11 @@ note (`texts/notes/`). An npm package gets a text by its name, never by a patter
 at.
 
 A merge conflict in `licenses.json` or `state.json`: take either side, then run `generate` and commit the result.
-The ids in `licenses.json` come from the content, and the lines are sorted by id, so two branches that each add
-a dependency change other lines and merge without a conflict most of the time.
+The ids in `licenses.json` come from the content, and its chunk and text lines are sorted by the characters of
+the id, so two branches that each add a dependency add other lines there. They do conflict in `state.json`: both
+change the marks of the production packages (one mark on a line; a branch that only adds an import changes
+another line). After any merge of two dependency changes run `generate`: the merged files are not what the
+generator gives for the merged lock file, and the check says so.
 
 ## The screen
 

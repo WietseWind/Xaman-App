@@ -54,6 +54,21 @@ const shaFile = (root, file) =>
     fs.existsSync(path.join(root, file)) ? sha(fs.readFileSync(path.join(root, file))) : 'none';
 const readJson = (root, file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
 
+/**
+ * The entries of a folder, sorted by name. The order that the system (and Node or Bun) gives them in is not the
+ * same on every machine, and a mark or a list must never follow it.
+ */
+const listDir = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => collect.compareText(a.name, b.name));
+
+/** JSON of an object with its keys in a fixed order: the text for a mark. */
+const stableJson = (object) =>
+    JSON.stringify(
+        Object.keys(object)
+            .sort(collect.compareText)
+            .map((key) => [key, object[key]]),
+    );
+
 /* input marks ==================================================================== */
 
 /** Every package of package-lock.json that is not only for development: `path@version`. */
@@ -62,16 +77,16 @@ const productionClosure = (root) => {
     return Object.keys(lock.packages)
         .filter((name) => name !== '' && !lock.packages[name].dev && !lock.packages[name].link)
         .map((name) => `${name}@${lock.packages[name].version}`)
-        .sort();
+        .sort(collect.compareText);
 };
 
 const patchMarks = (root) => {
     const dir = path.join(root, 'patches');
     const marks = {};
     if (fs.existsSync(dir)) {
-        fs.readdirSync(dir)
+        listDir(dir)
+            .map((entry) => entry.name)
             .filter((file) => file.endsWith('.patch'))
-            .sort()
             .forEach((file) => {
                 marks[file] = shaFile(root, `patches/${file}`);
             });
@@ -80,7 +95,7 @@ const patchMarks = (root) => {
 };
 
 const walk = (dir, visit) => {
-    fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
+    listDir(dir).forEach((entry) => {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
             if (entry.name === '__tests__' || entry.name === '__mocks__' || entry.name === 'node_modules') return;
@@ -148,22 +163,72 @@ const importedPackages = (root) => {
     ['index.js', 'global.ts', 'debug.ts'].forEach((file) => {
         if (fs.existsSync(path.join(root, file))) read(path.join(root, file));
     });
-    return [...specifiers].sort();
+    return [...specifiers].sort(collect.compareText);
 };
 
 /* what decides the Android classpath ------------------------------------------------ */
 
-// Lines of a Gradle file that never decide a dependency: the version of the app (every store build changes
-// the build number), comments and empty lines.
-const NOT_A_DEPENDENCY_LINE =
-    /^\s*(?:def\s+)?(?:canonicalVersion(?:Code|Name)|versionCode|versionName)\b|^\s*(?:\/\/|\*|\/\*)|^\s*$/;
+/**
+ * A Gradle file without its comments. Strings stay as they are: a file pattern with a slash and a star in it, or
+ * an address with two slashes, is not a comment.
+ */
+const SINGLE_QUOTE = String.fromCharCode(39);
 
+const withoutGradleComments = (text) => {
+    let out = '';
+    let state = 'code';
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const next = text[i + 1];
+        if (state === 'line') {
+            if (char === '\n') {
+                state = 'code';
+                out += char;
+            }
+        } else if (state === 'block') {
+            if (char === '*' && next === '/') {
+                state = 'code';
+                i += 1;
+            } else if (char === '\n') {
+                out += char;
+            }
+        } else if (state === 'single' || state === 'double') {
+            out += char;
+            if (char === '\\') {
+                out += next === undefined ? '' : next;
+                i += 1;
+            } else if (
+                (state === 'single' && char === SINGLE_QUOTE) ||
+                (state === 'double' && char === '"') ||
+                char === '\n'
+            ) {
+                state = 'code';
+            }
+        } else if (char === '/' && next === '/') {
+            state = 'line';
+            i += 1;
+        } else if (char === '/' && next === '*') {
+            state = 'block';
+            i += 1;
+        } else {
+            if (char === SINGLE_QUOTE) state = 'single';
+            if (char === '"') state = 'double';
+            out += char;
+        }
+    }
+    return out;
+};
+
+// A statement that is only the version of the app: every store build changes the build number, and it never
+// decides a dependency. A line with more on it (`versionCode 5; implementation '…'`) is not such a statement.
+const VERSION_STATEMENT = /^(?:def\s+)?(?:canonicalVersion(?:Code|Name)|versionCode|versionName)\b[^;]*;?$/;
+
+/** What is left of a Gradle file for the mark: no comments, no empty lines, no version of the app. */
 const gradleContent = (root, file) =>
-    fs
-        .readFileSync(path.join(root, file), 'utf8')
+    withoutGradleComments(fs.readFileSync(path.join(root, file), 'utf8'))
         .split(/\r?\n/)
-        .filter((line) => !NOT_A_DEPENDENCY_LINE.test(line))
         .map((line) => line.trim())
+        .filter((line) => line !== '' && !VERSION_STATEMENT.test(line))
         .join('\n');
 
 /** The Gradle files of android/ and android/app, and the Maven files that live in this repository. */
@@ -171,20 +236,21 @@ const classpathInputs = (root) => {
     const files = [];
     ['android', 'android/app'].forEach((dir) => {
         if (!fs.existsSync(path.join(root, dir))) return;
-        fs.readdirSync(path.join(root, dir))
+        listDir(path.join(root, dir))
+            .filter((entry) => entry.isFile())
+            .map((entry) => entry.name)
             .filter((name) => /^[^.].*\.gradle(?:\.kts)?$/.test(name) || name === 'gradle.properties')
-            .filter((name) => fs.statSync(path.join(root, dir, name)).isFile())
             .forEach((name) => files.push(`${dir}/${name}`));
     });
     const marks = {};
-    files.sort().forEach((file) => {
+    files.sort(collect.compareText).forEach((file) => {
         marks[file] = sha(
             file.endsWith('.properties') ? fs.readFileSync(path.join(root, file)) : gradleContent(root, file),
         );
     });
     // a Maven repository inside the repository (vendor/): its POM and module files decide dependencies too
     const visit = (dir) => {
-        fs.readdirSync(path.join(root, dir), { withFileTypes: true }).forEach((entry) => {
+        listDir(path.join(root, dir)).forEach((entry) => {
             const relative = `${dir}/${entry.name}`;
             if (entry.isDirectory()) {
                 visit(relative);
@@ -206,7 +272,7 @@ const classpathInputs = (root) => {
  */
 const inputMarks = (root) => {
     const closure = sha(JSON.stringify(productionClosure(root)));
-    const patches = sha(JSON.stringify(patchMarks(root)));
+    const patches = sha(stableJson(patchMarks(root)));
     return {
         js: {
             packages: closure,
@@ -218,7 +284,7 @@ const inputMarks = (root) => {
         },
         ios: { podfileLock: shaFile(root, 'ios/Podfile.lock'), packages: closure },
         android: {
-            gradle: sha(JSON.stringify(classpathInputs(root))),
+            gradle: sha(stableJson(classpathInputs(root))),
             packages: closure,
             patches,
         },
@@ -402,24 +468,20 @@ const fatten = (root, records, textByHash, problems, source) =>
 const textsOfData = (data) => {
     const byHash = new Map();
     Object.keys((data && data.texts) || {}).forEach((key) => {
-        try {
-            const text = textOf(data, key);
-            byHash.set(hashText(text), text);
-        } catch (error) {
-            // a text of a damaged file: the check says that the file is not what the generator gives
-        }
+        const text = textOf(data, key);
+        byHash.set(hashText(text), text);
     });
     return byHash;
 };
 
-/** A committed file that is not JSON (a bad merge) is the same as a file that is not there. */
+/** A committed file that is not JSON, or JSON of another shape, is the same as a file that is not there. */
 const readCommitted = (root, file, problems, read) => {
     try {
         return read();
     } catch (error) {
         problems.push({
             id: file,
-            message: `${file} can not be read (${String(error.message).slice(0, 80)}). Run: node scripts/oss-licenses.js generate`,
+            message: `${file} can not be read (${String(error.message).slice(0, 100)}): it is not a file of the generator. Run: node scripts/oss-licenses.js generate`,
         });
         return null;
     }
@@ -428,14 +490,26 @@ const readCommitted = (root, file, problems, read) => {
 /** One package and one record on a line. */
 const serializeState = (state) => {
     const lines = (items) => items.map((item) => `  ${JSON.stringify(item)}`).join(',\n');
+    // one mark on a line: a branch that changes a dependency and a branch that adds an import change other lines
+    const marks = SOURCES.filter((source) => state.marks[source]).map((source) =>
+        Object.keys(state.marks[source])
+            .sort(collect.compareText)
+            .map((key) => `  ${JSON.stringify(`${source}.${key}`)}: ${JSON.stringify(state.marks[source][key])}`)
+            .join(',\n'),
+    );
     return [
         '{',
-        `"marks": ${JSON.stringify(state.marks)},`,
+        '"marks": {',
+        marks.join(',\n'),
+        '},',
         `"android": ${JSON.stringify(state.android)},`,
+        '"imports": [',
+        lines(state.imports),
+        '],',
         '"bundle": [',
         lines(
             Object.keys(state.bundle)
-                .sort()
+                .sort(collect.compareText)
                 .map((packagePath) => [packagePath, state.bundle[packagePath]]),
         ),
         '],',
@@ -450,14 +524,61 @@ const serializeState = (state) => {
     ].join('\n');
 };
 
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const need = (ok, what) => {
+    if (!ok) throw new Error(`${what} is not as the generator writes it`);
+};
+
+/** The state file, checked: a file that is JSON and has another shape (a hand edit, a bad merge) is refused here. */
 const readState = (root) => {
     const raw = readJson(root, FILES.state);
+    need(isObject(raw) && isObject(raw.marks), '"marks"');
+    need(isObject(raw.android) && Array.isArray(raw.android.files), '"android"');
+    need(Array.isArray(raw.imports) && raw.imports.every((item) => typeof item === 'string'), '"imports"');
+    need(
+        Array.isArray(raw.bundle) &&
+            raw.bundle.every((item) => Array.isArray(item) && item.length === 2 && typeof item[0] === 'string'),
+        '"bundle"',
+    );
+    ['ios', 'androidRecords'].forEach((key) => {
+        need(
+            Array.isArray(raw[key]) &&
+                raw[key].every(
+                    (record) => isObject(record) && (Array.isArray(record.b) || typeof record.id === 'string'),
+                ),
+            `"${key}"`,
+        );
+    });
+    const marks = {};
+    Object.keys(raw.marks).forEach((name) => {
+        const [source, key] = name.split('.');
+        marks[source] = marks[source] || {};
+        marks[source][key] = raw.marks[name];
+    });
     return {
-        marks: raw.marks || {},
-        android: raw.android || { files: [], noFile: [] },
-        bundle: Object.fromEntries(raw.bundle || []),
-        records: { ios: raw.ios || [], android: raw.androidRecords || [] },
+        marks,
+        android: { files: raw.android.files, noFile: raw.android.noFile || [] },
+        imports: raw.imports,
+        bundle: Object.fromEntries(raw.bundle),
+        records: { ios: raw.ios, android: raw.androidRecords },
     };
+};
+
+/** The data file, checked in the same way. */
+const readData = (root) => {
+    const raw = readJson(root, FILES.data);
+    need(isObject(raw) && isObject(raw.chunks) && isObject(raw.texts) && Array.isArray(raw.components), 'the file');
+    need(
+        Object.values(raw.chunks).every((chunk) => typeof chunk === 'string'),
+        '"chunks"',
+    );
+    need(
+        Object.values(raw.texts).every(
+            (parts) => Array.isArray(parts) && parts.every((id) => typeof raw.chunks[id] === 'string'),
+        ),
+        '"texts"',
+    );
+    return raw;
 };
 
 /* the checks on the hand-kept file ==================================================================== */
@@ -469,7 +590,7 @@ const FONT_FILE = /\.(?:otf|ttf|ttc|woff2?)$/i;
 const fontFiles = (root) => {
     const found = [];
     const visit = (dir) => {
-        fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
+        listDir(dir).forEach((entry) => {
             const full = path.join(dir, entry.name);
             if (entry.isDirectory()) {
                 visit(full);
@@ -483,7 +604,7 @@ const fontFiles = (root) => {
             visit(path.join(root, folder));
         }
     });
-    return found.sort();
+    return found.sort(collect.compareText);
 };
 
 /**
@@ -620,20 +741,35 @@ const make = (options, fresh) => {
     const { root } = options;
     const problems = [];
     const manual = readJson(root, FILES.manual);
-    const empty = { marks: {}, bundle: {}, android: { files: [], noFile: [] }, records: { ios: [], android: [] } };
+    const empty = {
+        marks: {},
+        imports: [],
+        bundle: {},
+        android: { files: [], noFile: [] },
+        records: { ios: [], android: [] },
+    };
     const hasState = fs.existsSync(path.join(root, FILES.state));
-    const oldState = (hasState && readCommitted(root, FILES.state, problems, () => readState(root))) || empty;
+    // a full generate makes every part again: what the old files hold does not count then
+    const readProblems = fresh.length === SOURCES.length ? [] : problems;
+    const oldState = (hasState && readCommitted(root, FILES.state, readProblems, () => readState(root))) || empty;
     const oldData = fs.existsSync(path.join(root, FILES.data))
-        ? readCommitted(root, FILES.data, problems, () => readJson(root, FILES.data))
+        ? readCommitted(root, FILES.data, readProblems, () => readData(root))
         : null;
     const textByHash = textsOfData(oldData);
     const marks = inputMarks(root);
 
-    const state = { marks: {}, bundle: oldState.bundle, android: oldState.android, records: {} };
+    const state = {
+        marks: {},
+        imports: oldState.imports,
+        bundle: oldState.bundle,
+        android: oldState.android,
+        records: {},
+    };
 
     // npm packages of the JS bundles: the list comes from Metro, the texts always from node_modules
     if (fresh.includes('js')) {
         state.bundle = bundledPackages(root, options);
+        state.imports = importedPackages(root);
         state.marks.js = marks.js;
     } else {
         state.marks.js = oldState.marks.js;
@@ -746,7 +882,17 @@ const check = (options) => {
         return 1;
     }
 
-    const made = make(options, options.strict ? SOURCES : []);
+    let made;
+    try {
+        made = make(options, options.strict ? SOURCES : []);
+    } catch (error) {
+        if (options.strict) throw error;
+        // a committed file with content that the generator never writes
+        process.stderr.write(
+            `oss-licenses: check failed (2):\n  - the committed list is not what the generator gives (${String(error.message).slice(0, 120)})\n  - Run: node scripts/oss-licenses.js generate   (docs/open-source-licenses.md)\n`,
+        );
+        return 1;
+    }
     problems.push(...made.problems);
 
     // the licence files come from node_modules: it must be the install of package-lock.json
@@ -774,8 +920,16 @@ const check = (options) => {
                     if (!stale.includes(source)) {
                         stale.push(source);
                     }
+                    let detail = '';
+                    if (source === 'js' && key === 'imports') {
+                        const now = importedPackages(root);
+                        const before = made.state.imports;
+                        const added = now.filter((specifier) => !before.includes(specifier));
+                        const gone = before.filter((specifier) => !now.includes(specifier));
+                        detail = ` (${[added.length > 0 ? `new: ${added.join(', ')}` : '', gone.length > 0 ? `gone: ${gone.join(', ')}` : ''].filter(Boolean).join('; ')})`;
+                    }
                     problems.push({
-                        message: `${MARK_HINTS[`${source}.${key}`]}: the ${source} part of the licence list must be made again`,
+                        message: `${MARK_HINTS[`${source}.${key}`]}${detail}: the ${source} part of the licence list must be made again`,
                     });
                 }
             });

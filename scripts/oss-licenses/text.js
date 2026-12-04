@@ -208,13 +208,15 @@ const chooseLicence = (declared, texts) => {
     return { licence: known || clean, mismatch: null };
 };
 
-// "Copyright" (with a capital: "copyright years updated…" is a sentence) with a holder or a year after it.
+// "Copyright" (with a capital: "copyright years updated…" is a sentence) with a holder or a year after it; the
+// holder can be in marks ("Copyright © `<2023>` `A Name`"). "COPYRIGHT" in capitals needs a year or a (c) after
+// it: "COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT" is a line of a disclaimer.
 // "(c)" and "©" count only with a year after them: "(c) You must
 // retain, in the Source form…" is item (c) of a list in the Apache-2.0 text, not a copyright line.
 const COPYRIGHT_LINE =
-    /^(?:(?:Portions|Parts|Some parts)\s+(?:of this software are\s+)?)?(?:(?:Copyright|COPYRIGHT)\b\s*(?:\([cC]\)|©)?[\s,:]*[0-9A-Za-z]|(?:\([cC]\)|©)\s*[0-9]{4})/;
+    /^(?:(?:Portions|Parts|Some parts)\s+(?:of this software are\s+)?)?(?:Copyright\b\s*(?:\([cC]\)|©)?[\s:`<"'([]*[0-9A-Za-z]|COPYRIGHT\s*(?:\([cC]\)|©|[0-9]{4})|(?:\([cC]\)|©)\s*[0-9]{4})/;
 const NOT_A_HOLDER =
-    /\[yyyy\]|\{yyyy\}|<year>|\[year\]|19yy|<owner>|<name of author>|\[name of copyright owner\]|\{name of copyright owner\}|<copyright holders?>|copyright (?:notice|notices|holders?|owners?|license|licence|law|laws|statement|and other proprietary|and permission notice|interest|treaty|rights?|disclaimer|protection|infringement)\b|^copyright:?$|^copyright \(c\)$|^copyright \(c\) <|copyright ownership|copyrighted|copyright and related rights|copyright (?:in|on|to|of|is|for|or|as|shall|may|must) /i;
+    /\[yyyy\]|\{yyyy\}|<year>|\[year\]|19yy|<owner>|<name of author>|\[name of copyright owner\]|\{name of copyright owner\}|<copyright holders?>|copyright (?:notice|notices|holders?|owners?|license|licence|law|laws|statement|and other proprietary|and permission notice|interest|treaty|rights?|disclaimer|protection|infringement)\b|^copyright:?$|^copyright,|^copyright \(c\)$|^copyright \(c\) <|copyright ownership|copyrighted|copyright and related rights|copyright (?:in|on|to|of|is|for|or|as|shall|may|must) /i;
 // The copyright line of a licence document itself (the GPL and LGPL texts start with the line of the Free Software
 // Foundation) is not a copyright line of the component.
 const OF_THE_LICENCE_TEXT = /Everyone is permitted to copy and distribute verbatim copies/;

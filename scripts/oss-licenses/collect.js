@@ -32,6 +32,9 @@ const compareText = (a, b) => {
 /** Without regard to capitals first, then with: `boost`, `Closed`, `Firebase`. */
 const compareNames = (a, b) => compareText(a.toLowerCase(), b.toLowerCase()) || compareText(a, b);
 
+/** The names in a folder, sorted: the order that the system gives is not the same on every machine. */
+const listNames = (dir) => fs.readdirSync(dir).sort(compareText);
+
 /* hand-kept overrides ==================================================================== */
 
 /** A pattern of manual.json: an exact id, or an id that ends with `*`. */
@@ -88,8 +91,7 @@ const declaredOfPackageJson = (pkg) => {
 };
 
 const licenceFilesIn = (dir) =>
-    fs
-        .readdirSync(dir)
+    listNames(dir)
         .filter((name) => isLicenceFileName(name) && fs.statSync(path.join(dir, name)).isFile())
         .sort(compareNames);
 
@@ -98,7 +100,7 @@ const licenceFilesIn = (dir) =>
  * The part from that heading to the next heading is taken when it holds a known licence text.
  */
 const licenceSectionOfReadme = (dir) => {
-    const file = fs.readdirSync(dir).find((name) => /^readme(?:\.md|\.markdown|\.txt)?$/i.test(name));
+    const file = listNames(dir).find((name) => /^readme(?:\.md|\.markdown|\.txt)?$/i.test(name));
     if (!file) return null;
     const lines = readText(path.join(dir, file)).split('\n');
     const isHeading = (index) =>
@@ -437,10 +439,10 @@ const findCachedPom = (cacheRoot, { group, name, version }) => {
     const dir = path.join(cacheRoot, group, name, version);
     if (!fs.existsSync(dir)) return null;
     let found = null;
-    fs.readdirSync(dir).forEach((hash) => {
+    listNames(dir).forEach((hash) => {
         const inner = path.join(dir, hash);
         if (!fs.statSync(inner).isDirectory()) return;
-        fs.readdirSync(inner).forEach((file) => {
+        listNames(inner).forEach((file) => {
             if (file.endsWith('.pom')) found = path.join(inner, file);
         });
     });
@@ -453,10 +455,10 @@ const pomNextTo = (artifactFile) => {
     const versionDir = path.dirname(path.dirname(artifactFile));
     if (!fs.existsSync(versionDir)) return null;
     let found = null;
-    fs.readdirSync(versionDir).forEach((hash) => {
+    listNames(versionDir).forEach((hash) => {
         const inner = path.join(versionDir, hash);
         if (!fs.statSync(inner).isDirectory()) return;
-        fs.readdirSync(inner).forEach((file) => {
+        listNames(inner).forEach((file) => {
             if (file.endsWith('.pom')) found = path.join(inner, file);
         });
     });
@@ -549,10 +551,10 @@ const modulesWithoutFile = (classpath, problems) => {
                 const xml = fs.readFileSync(pom, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
                 if (xmlTag(xml.replace(/<parent>[\s\S]*?<\/parent>/, ''), 'packaging') === 'pom') reason = 'bom';
                 const versionDir = path.dirname(path.dirname(pom));
-                fs.readdirSync(versionDir).forEach((hash) => {
+                listNames(versionDir).forEach((hash) => {
                     const inner = path.join(versionDir, hash);
                     if (reason || !fs.statSync(inner).isDirectory()) return;
-                    fs.readdirSync(inner)
+                    listNames(inner)
                         .filter((file) => file.endsWith('.module'))
                         .forEach((file) => {
                             const variants = JSON.parse(fs.readFileSync(path.join(inner, file), 'utf8')).variants || [];

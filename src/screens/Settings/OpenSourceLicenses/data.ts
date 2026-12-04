@@ -106,6 +106,11 @@ export const rowsOfParagraph = (text: string): string[] => {
             }
             if (cut < 1) {
                 cut = ROW_CHARACTERS;
+                // not between the two halves of one character (an emoji, a rare letter)
+                const before = rest.charCodeAt(cut - 1);
+                if (before >= 0xd800 && before <= 0xdbff) {
+                    cut -= 1;
+                }
             }
             pieces.push(rest.slice(0, cut).trimEnd());
             rest = rest.slice(cut).trimStart();

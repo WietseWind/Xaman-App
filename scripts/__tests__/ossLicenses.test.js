@@ -226,6 +226,19 @@ describe('licence texts', () => {
                 ].join('\n'),
             ),
         ).toEqual([]);
+        // a holder in marks is a holder; a line of a disclaimer in capitals is not
+        expect(text.extractCopyright('Copyright © `<2023>` `Michael Mclaughlin`')).toEqual([
+            'Copyright © `<2023>` `Michael Mclaughlin`',
+        ]);
+        expect(
+            text.extractCopyright(
+                'COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE\nCopyright, patents and marks of others',
+            ),
+        ).toEqual([]);
+        ['UFL-1.0', 'MPL-2.0', 'CC0-1.0', 'Unlicense'].forEach((name) => {
+            const fixed = fs.readFileSync(path.join(root, 'scripts', 'oss-licenses', 'texts', `${name}.txt`), 'utf8');
+            expect([name, text.extractCopyright(fixed)]).toEqual([name, []]);
+        });
         // real holders stay, with and without a year
         expect(
             text.extractCopyright(
@@ -891,6 +904,24 @@ describe('the data file', () => {
         expect(after.split('\n').length - before.length).toBe(3);
     });
 
+    it('writes the chunks and the texts sorted by id, also ids of only digits', () => {
+        const data = {
+            format: 2,
+            chunks: { b0000000: 'b', 99999999: 'nine', 10000000: 'one', '0abc0000': 'zero-a' },
+            texts: { ffff: ['b0000000'], 1234: ['10000000'] },
+            components: [],
+        };
+        const lines = serialize(data).split('\n');
+        const chunkLines = lines.slice(lines.indexOf('"chunks": {') + 1, lines.indexOf('},'));
+        expect(chunkLines.map((line) => line.slice(1, 9))).toEqual(['0abc0000', '10000000', '99999999', 'b0000000']);
+        // somebody who sorts the lines by hand after a merge gets the same file
+        expect([...chunkLines].map((line) => line.replace(/,$/, '')).sort()).toEqual(
+            chunkLines.map((line) => line.replace(/,$/, '')),
+        );
+        const textLines = lines.slice(lines.indexOf('"texts": {') + 1, lines.lastIndexOf('},'));
+        expect(textLines.map((line) => line.slice(1, 5))).toEqual(['1234', 'ffff']);
+    });
+
     it('rows with the same name do not open other texts: one entry with all texts', () => {
         const notice = (inside, holder) =>
             record({
@@ -1037,7 +1068,7 @@ describe('the check, on a small project', () => {
         expect(result.stderr).toContain(
             'package-lock.json has other production packages: the js part of the licence list must be made again',
         );
-        expect(result.stderr).toContain('the app code has other imports from packages');
+        expect(result.stderr).toContain('the app code has other imports from packages (new: newcomer)');
 
         // to make the list again is not enough: the new package has no licence text
         maps(dir, ['alpha', 'ios-only', 'newcomer']);
@@ -1391,13 +1422,154 @@ describe('the check, on a small project', () => {
         expect(result.stderr).toContain('vendor/sdk/LICENSE changed, and Vendored uses it');
         expect(result.stderr).toContain('generate --only ios');
     });
+    it('takes the comments out of a Gradle file and keeps every statement next to one', () => {
+        const dir = project();
+        const gradle = (lines) => write(dir, { 'android/app/build.gradle': `${lines.join('\n')}\n` });
+        const mark = () => generator.inputMarks(dir).android.gradle;
+        const base = [
+            '/**/apply from: "native_modules.gradle"; applyNativeModules(settings)',
+            'def canonicalVersionCode = 595',
+            'android {',
+            '    packagingOptions { pickFirst "**/*.so" } // a pattern with a slash and a star',
+            '    defaultConfig { versionCode 5; minSdkVersion 26 }',
+            '}',
+            'dependencies {',
+            '    /* why */ implementation "g:a:1.0"',
+            '    implementation "g:b:1.0" // https://example.org/why',
+            '}',
+        ];
+        gradle(base);
+        const before = mark();
+
+        // not a change of the classpath: the version statement, a comment, an empty line
+        const same = [...base];
+        same[1] = 'def canonicalVersionCode = 642';
+        same[7] = '    /* another reason */ implementation "g:a:1.0"';
+        same[8] = '    implementation "g:b:1.0" // moved to another page';
+        same.splice(6, 0, '', '// a note', '/*', ' * a block', ' */');
+        gradle(same);
+        expect(mark()).toBe(before);
+
+        // a change: the statement after a comment, the line with the version and more on it, a line after a
+        // string that looks like the start of a comment
+        const changes = [
+            [0, '/**/apply from: "other_modules.gradle"; applyNativeModules(settings)'],
+            [4, '    defaultConfig { versionCode 5; minSdkVersion 28 }'],
+            [7, '    /* why */ implementation "g:a:2.0"'],
+            [8, '    implementation "g:c:1.0" // https://example.org/why'],
+        ];
+        changes.forEach(([line, statement]) => {
+            const changed = [...base];
+            changed[line] = statement;
+            gradle(changed);
+            expect([statement, mark() === before]).toEqual([statement, false]);
+        });
+    });
+
+    it('gives the same marks and the same lists in whatever order the system lists a folder', () => {
+        const dir = project();
+        write(dir, {
+            'package-lock.json': lock([
+                ['alpha', '1.0.0'],
+                ['ios-only', '1.1.0'],
+                ['zeta', '1.0.0'],
+            ]),
+            'android/build.gradle': 'apply from: "extra.gradle"\n',
+            'android/extra.gradle': 'repositories { google() }\n',
+            'android/app/build.gradle': 'dependencies { implementation "g:a:1.0" }\n',
+            'patches/alpha+1.0.0.patch': 'a',
+            'patches/zeta+1.0.0.patch': 'z',
+            'vendor/sdk/maven/g/core/1.0/core-1.0.pom': '<project/>',
+            'vendor/sdk/maven/g/core/1.0/core-1.0.module': '{}',
+            'vendor/sdk/maven/g/android/1.0/android-1.0.pom': '<project/>',
+            'vendor/sdk/maven/g/android/1.0/android-1.0.module': '{}',
+            'src/b.ts': 'import zeta from "zeta";\n',
+            'src/a/c.ts': 'import alpha from "alpha/extra";\n',
+            'node_modules/two-readmes/package.json': { name: 'two-readmes', version: '1.0.0', license: 'MIT' },
+            'node_modules/two-readmes/README.md': `# x\n\n## License\n\n${MIT('From The Markdown File')}`,
+            'node_modules/two-readmes/readme.txt': `License\n-------\n\n${MIT('From The Text File')}`,
+            'ios/Xaman/Fonts/B-Font.ttf': 'b',
+            'ios/Xaman/Fonts/A-Font.ttf': 'a',
+        });
+        const read = () => ({
+            marks: generator.inputMarks(dir),
+            imports: generator.importedPackages(dir),
+            readme: collect.describeNpmPackage(dir, 'node_modules/two-readmes', {}, []).texts[0].from,
+        });
+        const normal = read();
+        expect(normal.readme).toBe('node_modules/two-readmes/README.md (licence part)');
+
+        const original = fs.readdirSync;
+        const spy = jest.spyOn(fs, 'readdirSync').mockImplementation((...args) => original(...args).reverse());
+        try {
+            expect(read()).toEqual(normal);
+        } finally {
+            spy.mockRestore();
+        }
+        // and the spy did turn the order: the system order is not the sorted order here
+        expect(original(path.join(dir, 'vendor/sdk/maven/g')).reverse()).not.toEqual(['android', 'core']);
+    });
+
+    it('a committed file that is JSON with another shape gives the normal message, not an error of the program', () => {
+        const dir = project();
+        const stateFile = path.join(dir, 'scripts/oss-licenses/state.json');
+        const dataFile = path.join(dir, 'src/screens/Settings/OpenSourceLicenses/licenses.json');
+        const goodState = fs.readFileSync(stateFile, 'utf8');
+        const goodData = fs.readFileSync(dataFile, 'utf8');
+        const cases = [
+            [stateFile, JSON.stringify({ ...JSON.parse(goodState), ios: {} })],
+            [stateFile, JSON.stringify({ ...JSON.parse(goodState), androidRecords: [null] })],
+            [stateFile, JSON.stringify({ ...JSON.parse(goodState), bundle: { 'node_modules/alpha': 'both' } })],
+            [stateFile, '[]'],
+            [dataFile, JSON.stringify({ ...JSON.parse(goodData), texts: { abc: null } })],
+            [dataFile, JSON.stringify({ ...JSON.parse(goodData), chunks: ['a'] })],
+            [dataFile, JSON.stringify({ ...JSON.parse(goodData), components: null })],
+            [dataFile, 'null'],
+        ];
+        cases.forEach(([file, content]) => {
+            fs.writeFileSync(stateFile, goodState);
+            fs.writeFileSync(dataFile, goodData);
+            fs.writeFileSync(file, content);
+            const result = check(dir);
+            const label = `${path.basename(file)}: ${content.slice(0, 40)}`;
+            expect([label, result.status]).toEqual([label, 1]);
+            expect([label, /TypeError|Cannot read|is not a function|is not iterable/.test(result.stderr)]).toEqual([
+                label,
+                false,
+            ]);
+            expect(result.stderr).toContain('Run: node scripts/oss-licenses.js generate');
+        });
+        // a full generate makes good files again from files like these
+        fs.writeFileSync(stateFile, '[]');
+        fs.writeFileSync(dataFile, 'null');
+        expect(generate(dir).status).toBe(0);
+        expect(check(dir).status).toBe(0);
+    });
+
+    it('writes one mark on a line in the state file, and the imports that it read', () => {
+        const dir = project();
+        const state = fs.readFileSync(path.join(dir, 'scripts/oss-licenses/state.json'), 'utf8');
+        [
+            'js.config',
+            'js.imports',
+            'js.packages',
+            'js.patches',
+            'ios.packages',
+            'ios.podfileLock',
+            'android.gradle',
+        ].forEach((mark) => expect(state).toMatch(new RegExp(`^  "${mark}": "[0-9a-f]{16}",?$`, 'm')));
+        expect(JSON.parse(state).imports).toEqual(['alpha']);
+    });
 });
 
 /* 2b. the step of the pre-commit hook ==================================================================== */
 
 describe('the step of the pre-commit hook (scripts/oss-licenses/hook.sh)', () => {
     const FILES = ['src/screens/Settings/OpenSourceLicenses/licenses.json', 'scripts/oss-licenses/state.json'];
-    const git = (dir, ...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    // The unit tests can run inside a git hook, and git gives a hook GIT_DIR, GIT_INDEX_FILE and more. With those
+    // a `git add` of a test would go to the real repository: the tests give their git a clean environment.
+    const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+    const git = (dir, ...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: cleanEnv });
 
     // a checkout with the hook step, the two generated files (staged), and a stand-in for the check that says
     // that it ran
@@ -1413,7 +1585,8 @@ describe('the step of the pre-commit hook (scripts/oss-licenses/hook.sh)', () =>
         expect(git(dir, 'add', '-A').status).toBe(0);
         return dir;
     };
-    const hook = (dir) => spawnSync('bash', ['scripts/oss-licenses/hook.sh'], { cwd: dir, encoding: 'utf8' });
+    const hook = (dir, env = cleanEnv) =>
+        spawnSync('bash', ['scripts/oss-licenses/hook.sh'], { cwd: dir, encoding: 'utf8', env });
     const ran = (dir) => fs.existsSync(path.join(dir, 'check-ran.txt'));
 
     it('says that it is skipped, and passes, in a checkout with no node_modules (a linked worktree)', () => {
@@ -1448,6 +1621,37 @@ describe('the step of the pre-commit hook (scripts/oss-licenses/hook.sh)', () =>
         expect(git(dir, 'add', FILES[0]).status).toBe(0);
         expect(hook(dir).status).toBe(0);
         expect(ran(dir)).toBe(true);
+    });
+
+    it('the tests of the hook do not see the git environment of a hook that runs them', () => {
+        expect(Object.keys(cleanEnv).filter((name) => name.startsWith('GIT_'))).toEqual([]);
+        // with GIT_DIR and GIT_INDEX_FILE of another repository set, the test repository is still its own
+        const other = makeDir();
+        const before = { ...process.env };
+        process.env.GIT_DIR = path.join(other, '.git');
+        process.env.GIT_INDEX_FILE = path.join(other, '.git', 'index');
+        try {
+            const dir = checkout();
+            expect(git(dir, 'rev-parse', '--show-toplevel').stdout.trim()).toBe(fs.realpathSync(dir));
+            expect(fs.existsSync(path.join(other, '.git'))).toBe(false);
+        } finally {
+            process.env.GIT_DIR = before.GIT_DIR;
+            process.env.GIT_INDEX_FILE = before.GIT_INDEX_FILE;
+            if (before.GIT_DIR === undefined) delete process.env.GIT_DIR;
+            if (before.GIT_INDEX_FILE === undefined) delete process.env.GIT_INDEX_FILE;
+        }
+    });
+
+    it('runs the check with node, also on a machine that has bun (the generator runs under node)', () => {
+        const dir = checkout();
+        fs.mkdirSync(path.join(dir, 'node_modules'));
+        const bin = makeDir();
+        write(bin, { bun: '#!/bin/sh\necho bun > bun-ran.txt\n' });
+        fs.chmodSync(path.join(bin, 'bun'), 0o755);
+        const result = hook(dir, { ...cleanEnv, PATH: `${bin}:${cleanEnv.PATH}` });
+        expect(result.status).toBe(0);
+        expect(ran(dir)).toBe(true);
+        expect(fs.existsSync(path.join(dir, 'bun-ran.txt'))).toBe(false);
     });
 
     it('gives the message of a failed check and stops the commit', () => {

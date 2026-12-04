@@ -315,6 +315,12 @@ describe('the paragraphs of a licence text on the screen', () => {
         const noSpaces = 'x'.repeat(ROW_CHARACTERS * 2 + 10);
         expect(rowsOfParagraph(noSpaces).join('')).toBe(noSpaces);
 
+        // a cut is never between the two halves of one character
+        const faces = '\u{1F600}'.repeat(ROW_CHARACTERS);
+        const faceRows = rowsOfParagraph(`x${faces}`);
+        expect(faceRows.join('')).toBe(`x${faces}`);
+        expect(faceRows.every((row) => !/[\uD800-\uDBFF]$/.test(row) && !/^[\uDC00-\uDFFF]/.test(row))).toBe(true);
+
         // a paragraph of a common size is one row, as it is
         const common = 'Permission is hereby granted, free of charge, to any person.\nAnd a second line.';
         expect(rowsOfParagraph(common)).toEqual([common]);
