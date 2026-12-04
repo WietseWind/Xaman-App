@@ -98,10 +98,12 @@ const lockClosure = (lock, roots) => {
 };
 
 /**
- * The npm side. `declared` is the list of package names that we name ourselves.
- * Returns { scopeOf: (packagePath) → scope, declaredInBase: [names] }.
+ * The npm side. `declared` is the list of package names that we name ourselves (package.json and imports);
+ * `inPackageJson` the names of package.json "dependencies" (default: `declared`).
+ * Returns { scopeOf: (packagePath) → scope, declaredInBase: [package.json names that the base brings] }.
+ * An imported package that package.json does not name and that the base brings is base, with no entry needed.
  */
-const npmScopes = ({ lock, scope, declared }) => {
+const npmScopes = ({ lock, scope, declared, inPackageJson = declared }) => {
     const base = lockClosure(
         lock,
         scope.base.npm.roots.map((name) => `node_modules/${name}`),
@@ -115,7 +117,7 @@ const npmScopes = ({ lock, scope, declared }) => {
         }
         return 'transitive';
     };
-    const declaredInBase = declared.filter(
+    const declaredInBase = inPackageJson.filter(
         (name) => !scope.base.npm.roots.includes(name) && base.has(`node_modules/${name}`),
     );
     return { scopeOf, declaredInBase };
@@ -429,6 +431,7 @@ const classify = (records, inputs) => {
         lock: inputs.lock,
         scope,
         declared: declaredNpmNames(inputs),
+        inPackageJson: declaredNpmNames({ packageJson: inputs.packageJson }),
     });
     npm.declaredInBase
         .filter((name) => !(scope.base.npm.declaredToo || {})[name])

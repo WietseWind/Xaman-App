@@ -39,7 +39,8 @@ The generator collects everything that ships (above), and then gives each compon
 The tie rule: what the base brings is base, also when we declare it too. `node scripts/oss-licenses.js report` lists
 the first-level Android modules of `:app` that are base through this rule. A `package.json`
 dependency that the React Native base brings too must be in `scope.json` "base.npm.declaredToo" with its reason:
-the check fails otherwise, so that nobody hides a dependency of ours by chance. An entry of `scope.json` that names
+the check fails otherwise, so that nobody hides a dependency of ours by chance. A package that the app code imports,
+that `package.json` does not name and that the base brings is base: not listed, no entry needed. An entry of `scope.json` that names
 something that is no longer there (not in the lock file, not on the classpath, not declared) fails the check too.
 
 Then the licence: a direct component is not listed when its licence asks for no notice when the app is given out as

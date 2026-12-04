@@ -2372,6 +2372,15 @@ describe('the scope: only what the app adds (issue 678)', () => {
             expect(run(['check', '--root', dir]).status).toBe(0);
         });
 
+        it('a new import of a package that React Native brings: generate, then the check passes and it is not listed', () => {
+            const dir = project();
+            write(dir, { 'src/app.ts': 'import ours from "ours";\nimport base from "base-dep";\n' });
+            expect(generateIn(dir).status).toBe(0);
+            expect(namesOf(dir)).toEqual(['ours']);
+            const result = run(['check', '--root', dir]);
+            expect([result.status, result.stderr]).toEqual([0, '']);
+        });
+
         it('a new vendored library in manual.json fails the check until the list is made again', () => {
             const dir = project();
             write(dir, {
@@ -2512,6 +2521,42 @@ describe('the scope: the rules of the audit of PR 681 (issue 678)', () => {
         ]);
         scope.base.npm.declaredToo.debug = 'React Native ships it without our line';
         expect(scopeOf.classify([record], inputs).problems).toEqual([]);
+    });
+
+    it('an import of a package that React Native brings, not named in package.json, is base with no problem', () => {
+        const scope = {
+            base: {
+                npm: { roots: ['react-native'], declaredToo: {} },
+                pods: { npmPackages: ['react-native'], names: [] },
+                maven: { roots: [] },
+            },
+            android: { usedByOthers: {} },
+            declaredForBuildSettings: { pods: [] },
+        };
+        const inputs = {
+            root: makeDir(),
+            scope,
+            lock: {
+                'node_modules/react-native': { dependencies: { invariant: '2', debug: '4' } },
+                'node_modules/invariant': {},
+                'node_modules/debug': {},
+            },
+            packageJson: { dependencies: { 'react-native': '0.74.2', debug: '4' } },
+            imports: ['invariant', 'debug'],
+            podLock: 'PODS:\n\nDEPENDENCIES:\n',
+            androidGraph: { direct: [], edges: {} },
+        };
+        const records = [
+            { id: 'npm:invariant', name: 'invariant', kind: 'npm', path: 'node_modules/invariant' },
+            { id: 'npm:debug', name: 'debug', kind: 'npm', path: 'node_modules/debug' },
+        ];
+        const result = scopeOf.classify(records, inputs);
+        expect(result.records.map((record) => [record.name, record.scope])).toEqual([
+            ['invariant', 'base'],
+            ['debug', 'base'],
+        ]);
+        // only the package.json name asks for declaredToo
+        expect(result.problems.map((problem) => problem.id)).toEqual(['npm:debug']);
     });
 
     it('reads a licence expression with nested parentheses: AND needs every part, OR one (L1)', () => {
