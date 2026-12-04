@@ -3,7 +3,8 @@ import BackendService from '../BackendService';
 import LinkingService from '../LinkingService';
 import NavigationService, { RootType } from '../NavigationService';
 import PushNotificationsService from '../PushNotificationsService';
-import AuthenticationService from '../AuthenticationService';
+import AuthenticationService, { LockStatus } from '../AuthenticationService';
+import { Navigator } from '@common/helpers/navigator';
 
 describe('AuthenticationService', () => {
     const authenticationService = AuthenticationService;
@@ -77,6 +78,48 @@ describe('AuthenticationService', () => {
             emit(AppStateStatus.Inactive, AppStateStatus.Background);
             expect(check).not.toHaveBeenCalled();
         });
+    });
+
+    it('tells the navigation that the app is locked before the lock overlay is sent, and when unlocked', async () => {
+        const order: string[] = [];
+        const locked = jest.spyOn(NavigationService, 'setAppLocked').mockImplementation((value: boolean) => {
+            order.push(`locked ${value}`);
+        });
+        const overlay = jest.spyOn(Navigator, 'showOverlay').mockImplementation((async () => {
+            order.push('lock overlay');
+        }) as any);
+
+        try {
+            // The lock check of a test before this one can have locked the service (the check runs when
+            // the listening starts): let it end, then start unlocked and with no lock screen on its way.
+            await new Promise((resolve) => {
+                setImmediate(resolve);
+            });
+            await new Promise((resolve) => {
+                setImmediate(resolve);
+            });
+            // @ts-ignore
+            authenticationService.lockScreenTask = undefined;
+            // @ts-ignore
+            authenticationService.lockStatus = LockStatus.UNLOCKED;
+            order.length = 0;
+
+            // @ts-ignore
+            await authenticationService.showLockScreen();
+            expect(order).toEqual(['locked true', 'lock overlay']);
+            expect(authenticationService.isLocked).toBe(true);
+
+            // @ts-ignore
+            authenticationService.setLockStatus(LockStatus.UNLOCKED);
+            expect(locked).toHaveBeenLastCalledWith(false);
+        } finally {
+            // @ts-ignore
+            authenticationService.lockScreenTask = undefined;
+            // @ts-ignore
+            authenticationService.lockStatus = LockStatus.UNLOCKED;
+            locked.mockRestore();
+            overlay.mockRestore();
+        }
     });
 
     it('should run the required functions after success auth', async () => {
