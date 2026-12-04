@@ -9,9 +9,9 @@
  *               when we declare it too (scope.json "android.usedByOthers"). Not shown.
  *
  * "We declare it ourselves" is read from the files where we declare it:
- *   npm      package.json "dependencies". Only the copy at the top of node_modules: another copy deeper in the tree
- *            is there for a dependency. A package that the app code imports and package.json does not name (the
- *            polyfills of node-libs-browser, xrpl-client of xrpl-accountlib) is the dependency of a dependency.
+ *   npm      package.json "dependencies", and the packages that the app code imports (an import is explicit use, also
+ *            of a package that package.json does not name: the polyfills of node-libs-browser, xrpl-client). Only
+ *            the copy at the top of node_modules: another copy deeper in the tree is there for a dependency.
  *   pods     the DEPENDENCIES of ios/Podfile.lock (the Podfile and the autolinked native modules), not the lines of
  *            scope.json "declaredForBuildSettings" (an exact line: `Firebase/Auth` is not the line `Firebase`). A pod
  *            inside an npm package has the scope of that package.
@@ -121,8 +121,9 @@ const npmScopes = ({ lock, scope, declared }) => {
     return { scopeOf, declaredInBase };
 };
 
-/** The names that we name ourselves on the npm side: package.json "dependencies". */
-const declaredNpmNames = ({ packageJson }) => Object.keys(packageJson.dependencies || {}).sort(compareText);
+/** The names that we name ourselves on the npm side: package.json "dependencies" and what the app code imports. */
+const declaredNpmNames = ({ packageJson, imports = [] }) =>
+    [...new Set([...Object.keys(packageJson.dependencies || {}), ...imports.map(packageNameOf)])].sort(compareText);
 
 /* pods ==================================================================== */
 

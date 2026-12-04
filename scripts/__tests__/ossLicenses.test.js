@@ -1816,6 +1816,14 @@ describe('the list of this repository', () => {
     it('shows what the app adds, and not React Native, the dependencies of dependencies or the build tools (issue 678)', () => {
         const names = data.components.map((component) => component.n);
         const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+        // the packages that the app code imports and package.json does not name (the owner: an import is explicit use)
+        ['buffer', 'events', 'expo-asset', 'process', 'xrpl-client', 'xrpl-secret-numbers'].forEach((name) => {
+            expect([name, Object.keys(packageJson.dependencies).includes(name), names.includes(name)]).toEqual([
+                name,
+                false,
+                true,
+            ]);
+        });
         // every dependency of package.json that ships is in it, except React Native itself
         ['realm', 'tangem-sdk-react-native', 'expo-updates', 'xrpl-accountlib', '@react-native-firebase/app'].forEach(
             (name) => {
@@ -1959,8 +1967,18 @@ describe('the scope: only what the app adds (issue 678)', () => {
             expect(scopeOfPath('node_modules/nested')).toBe('transitive');
         });
 
-        it('a package that the code imports and package.json does not name is not ours', () => {
+        it('a package that the app code imports is ours, also when package.json does not name it', () => {
             expect(scopeOf.declaredNpmNames({ packageJson: { dependencies: { ours: '2' } } })).toEqual(['ours']);
+            expect(
+                scopeOf.declaredNpmNames({
+                    packageJson: { dependencies: { ours: '2' } },
+                    imports: ['dep-of-ours', 'lodash/get', '@scope/name/file', 'ours'],
+                }),
+            ).toEqual(['@scope/name', 'dep-of-ours', 'lodash', 'ours']);
+            const withImport = scopeOf.npmScopes({ lock: LOCK, scope: SCOPE, declared: ['ours', 'dep-of-ours'] });
+            expect(withImport.scopeOf('node_modules/dep-of-ours')).toBe('direct');
+            // the copy deeper in the tree is still there for the dependency
+            expect(withImport.scopeOf('node_modules/ours/node_modules/nested')).toBe('transitive');
         });
 
         it('finds a package the way Node does: the nearest node_modules first', () => {
