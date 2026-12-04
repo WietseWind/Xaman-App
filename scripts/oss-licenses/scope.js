@@ -5,10 +5,8 @@
  *   direct      something this app adds for its own functions: what we declare ourselves, or code in this
  *               repository. The screen shows these.
  *   base        the React Native platform base that every React Native app has (scope.json "base"). Not shown.
- *   transitive  what a dependency brings with it (a dependency of a dependency, a notice inside a library), or a
- *               line of ours that only a dependency uses. Not shown.
- *   unused      a line of ours that no code uses (scope.json "android.usedByNobody", each with the evidence).
- *               Not shown.
+ *   transitive  what a dependency brings with it (a dependency of a dependency, a notice inside a library), also
+ *               when we declare it too (scope.json "android.usedByOthers"). Not shown.
  *
  * "We declare it ourselves" is read from the files where we declare it:
  *   npm      package.json "dependencies". Only the copy at the top of node_modules: another copy deeper in the tree
@@ -18,25 +16,25 @@
  *            scope.json "declaredForBuildSettings" (an exact line: `Firebase/Auth` is not the line `Firebase`). A pod
  *            inside an npm package has the scope of that package.
  *   Android  the first-level dependencies of :app on the release runtime classpath (android/app/build.gradle), and
- *            the Maven modules whose POM is in this repository (vendor/). Not: a version pin of a module that a
- *            dependency brings ("declaredForBuildSettings"), the lines of "android.usedByOthers" and
- *            "android.usedByNobody". A Gradle project has the scope of its npm package.
+ *            the Maven modules whose POM is in this repository (vendor/). Not: the lines of "android.usedByOthers"
+ *            (another module of the classpath declares them too). A Gradle project has the scope of its npm package.
  *   manual   a component of manual.json is direct, unless it says "scope" (code inside a binary of another party).
  *
  * The tie rule: what the base brings is base, also when we declare it too: it ships without our line. On the npm
  * side such a package.json dependency must be named in scope.json "base.npm.declaredToo" with its reason, so that a
  * person sees it (the check fails otherwise).
  *
- * Then the licence (noticeNeededFor): a direct component is not shown when its licence expression asks for no notice
- * in a compiled app (scope.json "noticeNotNeeded") AND every licence text found for it is one of those licences or a
- * licence that the expression names as a choice. A text that names no known licence keeps the component (fail safe).
+ * Then the licence (noticeNeededByFindings): a direct component is not shown when its licence expression asks for no
+ * notice in a compiled app (scope.json "noticeNotNeeded") AND every licence text of it is recognised (it holds known
+ * licences and not much more: textFindings) and holds only those licences or a licence that the expression names as
+ * a choice. A text that is not recognised keeps the component (fail safe).
  */
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { detectLicences } = require('./text');
+const { detectLicences, LICENCE_TEXT_LENGTH } = require('./text');
 
-const SCOPES = ['direct', 'base', 'transitive', 'unused'];
+const SCOPES = ['direct', 'base', 'transitive'];
 
 const compareText = (a, b) => {
     if (a < b) return -1;
@@ -228,16 +226,24 @@ const repositoryMavenModules = (root) => {
  */
 const mavenScopes = ({ graph, scope, repositoryModules }) => {
     const base = closure(graph.edges, scope.base.maven.roots);
-    const onlySettings = new Set(scope.declaredForBuildSettings.maven);
     const byOthers = new Set(Object.keys(scope.android.usedByOthers));
-    const byNobody = new Set(Object.keys(scope.android.usedByNobody));
     const declared = new Set([...graph.direct, ...repositoryModules]);
     return (coordinate) => {
         if (base.has(coordinate)) return 'base';
-        if (byNobody.has(coordinate)) return 'unused';
-        if (onlySettings.has(coordinate) || byOthers.has(coordinate)) return 'transitive';
+        if (byOthers.has(coordinate)) return 'transitive';
         return declared.has(coordinate) ? 'direct' : 'transitive';
     };
+};
+
+/**
+ * The first-level modules of :app that are base only because a React Native root brings them (the tie rule), not
+ * because they are a root: `report` lists them, so that a person sees what the tie rule hides.
+ */
+const baseThroughTheTieRule = ({ graph, scope }) => {
+    const base = closure(graph.edges, scope.base.maven.roots);
+    return graph.direct
+        .filter((coordinate) => base.has(coordinate) && !scope.base.maven.roots.includes(coordinate))
+        .sort(compareText);
 };
 
 /* the scope file itself ==================================================================== */
@@ -291,25 +297,18 @@ const staleEntries = ({ scope, lock, packageJson, podLock, androidGraph }) => {
                 say(`base.maven.roots names ${name}, and it is not on the release runtime classpath`);
             }
         });
-        scope.declaredForBuildSettings.maven.forEach((name) => {
+        Object.keys(scope.android.usedByOthers).forEach((name) => {
             if (!androidGraph.direct.includes(name)) {
-                say(`declaredForBuildSettings.maven names ${name}, and android/app/build.gradle does not declare it`);
+                say(`android.usedByOthers names ${name}, and android/app/build.gradle does not declare it`);
+            } else if (!Object.entries(androidGraph.edges).some(([from, to]) => from !== name && to.includes(name))) {
+                say(`android.usedByOthers names ${name}, and no other module or project of the classpath declares it`);
             }
-        });
-        ['usedByOthers', 'usedByNobody'].forEach((list) => {
-            Object.keys(scope.android[list]).forEach((name) => {
-                if (!androidGraph.direct.includes(name)) {
-                    say(`android.${list} names ${name}, and android/app/build.gradle does not declare it`);
-                }
-            });
         });
     }
-    ['usedByOthers', 'usedByNobody'].forEach((list) => {
-        Object.entries(scope.android[list]).forEach(([name, reason]) => {
-            if (typeof reason !== 'string' || reason.trim().length < 10) {
-                say(`android.${list}.${name} needs its reason (who uses it, how that was found)`);
-            }
-        });
+    Object.entries(scope.android.usedByOthers).forEach(([name, reason]) => {
+        if (typeof reason !== 'string' || reason.trim().length < 10) {
+            say(`android.usedByOthers.${name} needs its reason (what declares it)`);
+        }
     });
     return problems;
 };
@@ -321,10 +320,20 @@ const staleEntries = ({ scope, lock, packageJson, podLock, androidGraph }) => {
  * for an expression that can not be read (unbalanced parentheses, an operator without a part).
  */
 const parseExpression = (licence) => {
-    const tokens = String(licence || '')
-        .split(/(\(|\)| AND | OR )/)
-        .map((token) => token.trim())
-        .filter(Boolean);
+    // words and parentheses; the words between two operators are one id ("BSD License", "X WITH Y")
+    const OPERATORS = ['AND', 'OR', '(', ')'];
+    const tokens = [];
+    String(licence || '')
+        .split(/(\(|\))|\s+/)
+        .filter(Boolean)
+        .forEach((word) => {
+            const last = tokens[tokens.length - 1];
+            if (OPERATORS.includes(word) || last === undefined || OPERATORS.includes(last)) {
+                tokens.push(word);
+            } else {
+                tokens[tokens.length - 1] = `${last} ${word}`;
+            }
+        });
     let at = 0;
     const parse = (op, next) => () => {
         const parts = [next()];
@@ -371,20 +380,39 @@ const noticeNeeded = (licence, table) => {
     return !tree || !freeOf(tree, new Set(Object.keys((table && table.licences) || {})));
 };
 
+// room for the copyright lines and a short heading next to the licence texts in one file
+const TEXT_SLACK = 800;
+
+/**
+ * What a text holds: { found: [licence ids], recognised }. Recognised = it holds known licences and not much more:
+ * its length is at most the length of those licence texts and the slack. A file with a known licence and a text that
+ * the generator does not know (an LGPL or OFL text next to a CC0 one) is longer: not recognised.
+ */
+const textFindings = (text) => {
+    const found = detectLicences(text);
+    const room = found.reduce((sum, id) => sum + (LICENCE_TEXT_LENGTH[id] || 0), TEXT_SLACK);
+    return {
+        found,
+        recognised: found.length > 0 && found.every((id) => LICENCE_TEXT_LENGTH[id]) && String(text).length <= room,
+    };
+};
+
 /**
  * The rule for a component (fail safe): no notice only when its licence expression asks for none, and every text of
- * it holds only licences that ask for none or that the expression names (the text of the other choice of an OR).
- * A text that holds no known licence keeps the component shown.
+ * it is recognised and holds only licences that ask for none or that the expression names (the text of the other
+ * choice of an OR). `findings` are the textFindings of its texts.
  */
-const noticeNeededFor = (licence, texts, table) => {
+const noticeNeededByFindings = (licence, findings, table) => {
     if (noticeNeeded(licence, table)) return true;
     const named = new Set(idsOf(parseExpression(licence)));
     const free = new Set(Object.keys(table.licences));
-    return texts.some((text) => {
-        const found = detectLicences(text);
-        return found.length === 0 || found.some((id) => !free.has(id) && !named.has(id));
-    });
+    return (
+        findings.length === 0 ||
+        findings.some((entry) => !entry.recognised || entry.found.some((id) => !free.has(id) && !named.has(id)))
+    );
 };
+
+const noticeNeededFor = (licence, texts, table) => noticeNeededByFindings(licence, texts.map(textFindings), table);
 
 /* all records ==================================================================== */
 
@@ -457,10 +485,13 @@ module.exports = {
     podScopes,
     repositoryMavenModules,
     mavenScopes,
+    baseThroughTheTieRule,
     upstreamMark,
     staleEntries,
     parseExpression,
     noticeNeeded,
+    textFindings,
+    noticeNeededByFindings,
     noticeNeededFor,
     classify,
 };

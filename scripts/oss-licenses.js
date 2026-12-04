@@ -283,6 +283,8 @@ const inputMarks = (root) => {
                 ['metro.config.js', 'babel.config.js', 'index.js'].map((file) => shaFile(root, file)).join(' '),
             ),
             imports: sha(JSON.stringify(importedPackages(root))),
+            // which components the screen shows (issue 678): a change of a rule is a change of the list
+            scope: sha([FILES.scope, FILES.manual].map((file) => shaFile(root, file)).join(' ')),
         },
         ios: { podfileLock: shaFile(root, 'ios/Podfile.lock'), packages: closure },
         android: {
@@ -298,6 +300,7 @@ const MARK_HINTS = {
     'js.patches': 'patches/ changed',
     'js.config': 'metro.config.js, babel.config.js or index.js changed',
     'js.imports': 'the app code has other imports from packages',
+    'js.scope': 'scripts/oss-licenses/scope.json or manual.json changed',
     'ios.podfileLock': 'ios/Podfile.lock changed',
     'ios.packages': 'package-lock.json has other production packages (local pods take their licence from them)',
     'android.gradle': 'a Gradle file in android/ or a Maven file in vendor/ changed (not counted: the app version)',
@@ -514,7 +517,9 @@ const serializeState = (state) => {
         ),
         '],',
         // direct components that the licence rule leaves out: their texts are not in the data file (scope.js)
-        `"noNotice": ${JSON.stringify(state.noNotice)},`,
+        '"noNotice": [',
+        lines(state.noNotice),
+        '],',
         '"imports": [',
         lines(state.imports),
         '],',
@@ -547,7 +552,18 @@ const readState = (root) => {
     need(isObject(raw) && isObject(raw.marks), '"marks"');
     need(isObject(raw.android) && Array.isArray(raw.android.files), '"android"');
     need(Array.isArray(raw.imports) && raw.imports.every((item) => typeof item === 'string'), '"imports"');
-    need(Array.isArray(raw.noNotice) && raw.noNotice.every((item) => typeof item === 'string'), '"noNotice"');
+    need(
+        Array.isArray(raw.noNotice) &&
+            raw.noNotice.every(
+                (item) =>
+                    isObject(item) &&
+                    typeof item.id === 'string' &&
+                    typeof item.licence === 'string' &&
+                    Array.isArray(item.texts) &&
+                    item.texts.every((entry) => Array.isArray(entry) && typeof entry[0] === 'string'),
+            ),
+        '"noNotice"',
+    );
     need(
         Array.isArray(raw.androidDirect) && raw.androidDirect.every((item) => typeof item === 'string'),
         '"androidDirect"',
@@ -791,6 +807,25 @@ const podPackages = (root, problems) => {
  * Every record with its scope (direct, base, transitive). A local pod of an npm package that we declare is that
  * npm package: it becomes the npm record (on iOS), so the package is one row with the platforms it is on.
  */
+/**
+ * A direct component that the licence rule leaves out, with what that was decided from: its licence and, for each
+ * text, [hash, 1 when recognised, the licences found]. The fast check decides again from this (scope.js).
+ */
+const noNoticeEntry = (record, licence) => ({
+    id: record.id,
+    licence,
+    texts: record.texts.map((entry) => {
+        const findings = scopeOf.textFindings(entry.text);
+        return [hashText(entry.text), findings.recognised ? 1 : 0, ...findings.found];
+    }),
+});
+
+/**
+ * Every record with its scope (direct, base, transitive). A local pod of an npm package that we declare is that
+ * npm package: it becomes the npm record (on iOS, with the id of the pod), so the package is one row with the
+ * platforms it is on. A pod or an Android library of the state file whose text is not in the data file is right only
+ * when the licence rule left it out before, from the same texts, and still leaves it out.
+ */
 const scopeRecords = (root, records, state, manual, problems, noNoticeBefore) => {
     const scope = readJson(root, FILES.scope);
     const upstream = scopeOf.upstreamMark(root, scope.base.maven.from, sha);
@@ -811,35 +846,46 @@ const scopeRecords = (root, records, state, manual, problems, noNoticeBefore) =>
         androidGraph: { direct: state.android.direct || [], edges: state.android.edges || {} },
     });
     problems.push(...classified.problems);
-    // a pod or an Android library of the state file whose text is not in the data file: right when the licence
-    // rule left it out the last time (its record did not change: the marks say so); else the data file lacks it
+    const shown = (record) => record.scope === 'direct' && !record.notListed;
     const textMissing = (record) => (record.texts || []).some((entry) => entry.text === null);
-    classified.records
-        .filter((record) => record.scope === 'direct' && !record.notListed && textMissing(record))
-        .filter((record) => !noNoticeBefore.includes(record.id))
-        .forEach((record) => {
-            record.texts
-                .filter((entry) => entry.text === null)
-                .forEach((entry) => {
-                    problems.push({
-                        id: record.id,
-                        message: `${record.name}: its licence text (${entry.from}) is not in ${FILES.data}`,
+    return classified.records
+        .map((record) => {
+            if (record.kind === 'pod' && shown(record) && pods[record.name]) {
+                return {
+                    ...collect.describeNpmPackage(root, pods[record.name], manual, problems),
+                    id: record.id,
+                    platform: 'ios',
+                    scope: 'direct',
+                };
+            }
+            return record;
+        })
+        .map((record) => {
+            if (!shown(record) || !textMissing(record)) return record;
+            const hashes = record.texts.map((entry) => entry.hash || hashText(entry.text));
+            const before = noNoticeBefore.find((entry) => entry.id === record.id);
+            const same = before && JSON.stringify(before.texts.map((entry) => entry[0])) === JSON.stringify(hashes);
+            if (!same) {
+                record.texts
+                    .filter((entry) => entry.text === null)
+                    .forEach((entry) => {
+                        problems.push({
+                            id: record.id,
+                            message: `${record.name}: its licence text (${entry.from}) is not in ${FILES.data}`,
+                        });
                     });
+                return record;
+            }
+            const findings = before.texts.map(([, recognised, ...found]) => ({ recognised: recognised === 1, found }));
+            if (scopeOf.noticeNeededByFindings(before.licence, findings, scope.noticeNotNeeded)) {
+                problems.push({
+                    id: record.id,
+                    message: `${record.name}: the licence rule shows it now, and its text is not in ${FILES.data}. Run: node scripts/oss-licenses.js generate`,
                 });
+                return record;
+            }
+            return { ...record, noNoticeBefore: before };
         });
-    return classified.records.map((record) => {
-        if (record.scope === 'direct' && !record.notListed && textMissing(record)) {
-            return { ...record, noNoticeBefore: noNoticeBefore.includes(record.id) };
-        }
-        if (record.kind === 'pod' && record.scope === 'direct' && !record.notListed && pods[record.name]) {
-            return {
-                ...collect.describeNpmPackage(root, pods[record.name], manual, problems),
-                platform: 'ios',
-                scope: 'direct',
-            };
-        }
-        return record;
-    });
 };
 
 /**
@@ -936,22 +982,27 @@ const make = (options, fresh) => {
     // issue 678: the screen shows only what this app adds (scope.js, scope.json)
     const scoped = scopeRecords(root, records, state, manual, problems, oldState.noNotice);
     const { noticeNotNeeded } = readJson(root, FILES.scope);
-    const built = buildData(
-        scoped.filter(
-            (record) =>
-                record.notListed ||
-                (record.scope === 'direct' && !(record.texts || []).some((entry) => entry.text === null)),
-        ),
-        { needsNotice: (licence, texts) => scopeOf.noticeNeededFor(licence, texts, noticeNotNeeded) },
+    const toBuild = scoped.filter(
+        (record) =>
+            record.notListed ||
+            (record.scope === 'direct' && !(record.texts || []).some((entry) => entry.text === null)),
     );
+    const built = buildData(toBuild, {
+        needsNotice: (licence, texts) => scopeOf.noticeNeededFor(licence, texts, noticeNotNeeded),
+    });
     problems.push(...built.problems);
     // left out by the licence rule: what it left out now, and what it left out before and is not made again
-    state.noNotice = [
-        ...new Set([
-            ...built.report.noNotice.map((entry) => entry.id),
-            ...scoped.filter((record) => record.noNoticeBefore).map((record) => record.id),
-        ]),
-    ].sort(collect.compareText);
+    const entries = new Map();
+    built.report.noNotice.forEach((entry) => {
+        const record = toBuild.find((candidate) => candidate.id === entry.id);
+        if (!entries.has(entry.id)) entries.set(entry.id, noNoticeEntry(record, entry.licence));
+    });
+    scoped
+        .filter((record) => record.noNoticeBefore)
+        .forEach((record) => {
+            if (!entries.has(record.id)) entries.set(record.id, record.noNoticeBefore);
+        });
+    state.noNotice = [...entries.values()].sort((a, b) => collect.compareText(a.id, b.id));
     const byScope = {};
     scoped
         .filter((record) => !record.notListed)
@@ -1144,6 +1195,12 @@ const report = (options) => {
     Object.keys(made.report.byScope)
         .sort()
         .forEach((key) => lines.push(`  ${key}: ${made.report.byScope[key]}`));
+    const tie = scopeOf.baseThroughTheTieRule({
+        graph: { direct: made.state.android.direct || [], edges: made.state.android.edges || {} },
+        scope: readJson(options.root, FILES.scope),
+    });
+    lines.push('', `first-level Android modules of :app that are base through the tie rule (${tie.length}):`);
+    tie.forEach((name) => lines.push(`  ${name}`));
     lines.push('', `direct, and the licence asks for no notice in a compiled app (${made.report.noNotice.length}):`);
     made.report.noNotice.forEach((entry) => lines.push(`  ${entry.name} ${entry.version}: ${entry.licence}`));
     lines.push('', 'by kind and platform:');
