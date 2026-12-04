@@ -9,6 +9,7 @@
 //  The same rules are tested for Android in android/app/src/test/java/libs/bluetoothle.
 //
 
+import CoreBluetooth
 import ObjectiveC
 import XCTest
 @testable import Xaman
@@ -538,6 +539,177 @@ final class BluetoothLeTest: XCTestCase {
     XCTAssertEqual(scan.code, "NOT_SUPPORTED")
     XCTAssertEqual(advertise.code, "NOT_SUPPORTED")
     XCTAssertEqual(environment.centralsMade + environment.peripheralsMade, 0)
+  }
+
+  // MARK: The gate of every call
+
+  /// Every call other than getState(), getPermissionStatus() and requestPermission(), with valid input.
+  private func everyOtherCall() -> [(name: String, answer: Answer)] {
+    var made = [(name: String, answer: Answer)]()
+    func next(_ name: String) -> XamanBluetoothLe.Completion {
+      let one = answer()
+      made.append((name, one))
+      return one.completion
+    }
+    core.startScan(["serviceUuids": [service]], completion: next("startScan"))
+    core.stopScan(next("stopScan"))
+    core.connect("D1", options: [:], completion: next("connect"))
+    core.disconnect("D1", completion: next("disconnect"))
+    core.discover("D1", options: [:], completion: next("discover"))
+    core.read("D1", service: service, characteristic: rx, completion: next("read"))
+    core.write("D1", service: service, characteristic: rx, value: "00", withResponse: true, completion: next("write"))
+    core.setNotify("D1", service: service, characteristic: tx, enabled: true, completion: next("setNotify"))
+    core.requestMtu("D1", mtu: 517, completion: next("requestMtu"))
+    core.readRssi("D1", completion: next("readRssi"))
+    core.addService(["uuid": service, "characteristics": [["uuid": rx, "properties": ["read"]]]], completion: next("addService"))
+    core.removeAllServices(next("removeAllServices"))
+    core.startAdvertising(["serviceUuid": service], completion: next("startAdvertising"))
+    core.stopAdvertising(next("stopAdvertising"))
+    core.respond(1, status: 0, value: "", completion: next("respond"))
+    core.notify(service, characteristic: tx, value: "00", centralId: nil, completion: next("notify"))
+    core.stopAll(next("stopAll"))
+    flush()
+    return made
+  }
+
+  /// The methods that Objective-C (the React Native module) can call are the calls of JS: the list above must
+  /// have them all.
+  func testTheListOfEveryOtherCallIsComplete() {
+    var count: UInt32 = 0
+    var found = Set<String>()
+    if let methods = class_copyMethodList(XamanBluetoothLe.self, &count) {
+      for index in 0..<Int(count) {
+        let selector = NSStringFromSelector(method_getName(methods[index]))
+        found.insert(String(selector.split(separator: ":").first ?? ""))
+      }
+      free(methods)
+    }
+    found.subtract(["init", ".cxx_destruct", "setEventSink", "invalidate"])
+    var expected = Set(everyOtherCall().map { $0.name })
+    expected.formUnion(["getState", "getPermissionStatus", "requestPermission"])
+    XCTAssertEqual(found, expected)
+  }
+
+  private func assertNothingStarted(_ note: String) {
+    XCTAssertEqual(environment.centralsMade + environment.peripheralsMade, 0, "no manager = no question of iOS (\(note))")
+    XCTAssertEqual(environment.watches, 0, "no look at the app state (\(note))")
+    XCTAssertTrue(environment.timers.isEmpty, "no timer (\(note))")
+    XCTAssertTrue(events.isEmpty, "no event (\(note))")
+  }
+
+  func testOnADeviceWithoutSupportEveryCallSaysSoWithTheReasonAndStartsNothing() {
+    for reason in ["simulator", "noHardware"] {
+      environment.unsupportedReason = reason
+      // the permission does not matter then
+      for status in ["granted", "notDetermined", "denied"] {
+        environment.status = status
+        for (name, answer) in everyOtherCall() {
+          XCTAssertEqual(answer.count, 1, "\(reason) \(status) \(name)")
+          XCTAssertEqual(answer.code, "NOT_SUPPORTED", "\(reason) \(status) \(name)")
+          XCTAssertEqual(answer.facts?["reason"] as? String, reason, "\(reason) \(status) \(name)")
+          XCTAssertEqual(answer.facts?["platform"] as? String, "ios", name)
+        }
+      }
+      let state = answer()
+      let status = answer()
+      let request = answer()
+      core.getState(state.completion)
+      core.getPermissionStatus(status.completion)
+      core.requestPermission(request.completion)
+      flush()
+      XCTAssertEqual(state.result?["supported"] as? Bool, false)
+      XCTAssertEqual(state.result?["unsupportedReason"] as? String, reason)
+      XCTAssertEqual(state.result?["adapterState"] as? String, "unsupported")
+      XCTAssertEqual(status.result?["status"] as? String, "notSupported")
+      XCTAssertEqual(request.result?["status"] as? String, "notSupported")
+      XCTAssertEqual(request.result?["blocked"] as? Bool, true)
+      assertNothingStarted(reason)
+    }
+  }
+
+  func testADeviceWhoseManagerReportsNoRadioIsNotSupportedFromThenOn() {
+    // iOS tells it only through a manager, and a manager is made only with the permission
+    environment.initialState = "unsupported"
+    let scan = answer()
+    core.startScan(["serviceUuids": [service]], completion: scan.completion)
+    flush()
+    XCTAssertEqual(scan.code, "NOT_SUPPORTED")
+    XCTAssertEqual(scan.facts?["reason"] as? String, "noHardware")
+    XCTAssertEqual(environment.centralsMade, 1)
+
+    for (name, answer) in everyOtherCall() {
+      XCTAssertEqual(answer.code, "NOT_SUPPORTED", name)
+      XCTAssertEqual(answer.facts?["reason"] as? String, "noHardware", name)
+    }
+    let state = answer()
+    let status = answer()
+    core.getState(state.completion)
+    core.getPermissionStatus(status.completion)
+    flush()
+    XCTAssertEqual(state.result?["supported"] as? Bool, false)
+    XCTAssertEqual(state.result?["unsupportedReason"] as? String, "noHardware")
+    XCTAssertEqual(status.result?["status"] as? String, "notSupported")
+    XCTAssertEqual(environment.centralsMade + environment.peripheralsMade, 1, "no more managers after the first one said it")
+  }
+
+  func testTheStateEventOfAManagerWithoutRadioMakesTheDeviceNotSupported() {
+    environment.initialState = "unknown"
+    let scan = answer()
+    core.startScan(["serviceUuids": [service]], completion: scan.completion)
+    flush()
+    onQueue {
+      self.central.state = "unsupported"
+      self.central.events?.centralStateChanged("unsupported")
+    }
+    XCTAssertEqual(scan.count, 1)
+    let state = answer()
+    let read = answer()
+    core.getState(state.completion)
+    core.read("D1", service: service, characteristic: rx, completion: read.completion)
+    flush()
+    XCTAssertEqual(state.result?["unsupportedReason"] as? String, "noHardware")
+    XCTAssertEqual(read.code, "NOT_SUPPORTED")
+    XCTAssertEqual(read.facts?["reason"] as? String, "noHardware")
+  }
+
+  func testWithoutThePermissionEveryCallIsRefusedAndMakesNoManager() {
+    let expected = ["notDetermined": "PERMISSION_REQUIRED", "denied": "PERMISSION_DENIED", "restricted": "PERMISSION_DENIED"]
+    for (status, code) in expected {
+      environment.status = status
+      for (name, answer) in everyOtherCall() {
+        XCTAssertEqual(answer.count, 1, "\(status) \(name)")
+        XCTAssertEqual(answer.code, code, "\(status) \(name)")
+      }
+      // a manager is what makes iOS show its question: there is none
+      assertNothingStarted(status)
+    }
+  }
+
+  func testWithThePermissionTheGateLetsEveryCallThrough() {
+    let made = everyOtherCall()
+    for (name, answer) in made {
+      XCTAssertEqual(answer.count, 1, name)
+      XCTAssertFalse(["NOT_SUPPORTED", "PERMISSION_REQUIRED", "PERMISSION_DENIED"].contains(answer.code ?? ""), "\(name): \(answer.code ?? "")")
+    }
+    let codes = Dictionary(uniqueKeysWithValues: made.map { ($0.name, $0.answer.code) })
+    // the calls for a connection that is not there say so
+    for name in ["discover", "read", "write", "setNotify", "requestMtu", "readRssi"] {
+      XCTAssertEqual(codes[name] ?? nil, "NOT_CONNECTED", name)
+    }
+    XCTAssertEqual(codes["respond"] ?? nil, "NOT_FOUND")
+    XCTAssertNil(codes["stopAll"] ?? nil)
+  }
+
+  func testAServiceOfThisModuleNeverAsksForAnEncryptedLink() {
+    // "encryption required" is what makes iOS show its pairing question to the other device
+    let all = BluetoothLeNames.permissions(["read", "write", "writeWithoutResponse", "notify", "indicate"])
+    XCTAssertEqual(all, [.readable, .writeable])
+    XCTAssertFalse(all.contains(.readEncryptionRequired))
+    XCTAssertFalse(all.contains(.writeEncryptionRequired))
+    let properties = BluetoothLeNames.properties(["read", "write", "writeWithoutResponse", "notify", "indicate"])
+    XCTAssertFalse(properties.contains(.notifyEncryptionRequired))
+    XCTAssertFalse(properties.contains(.indicateEncryptionRequired))
+    XCTAssertFalse(properties.contains(.authenticatedSignedWrites))
   }
 
   // MARK: State

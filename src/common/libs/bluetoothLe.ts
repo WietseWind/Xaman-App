@@ -13,6 +13,25 @@
  *
  * Nothing here runs at start-up. The native module is looked up at the first call, not at import.
  * The OS permission question comes from requestPermission() only.
+ *
+ * NOT SUPPORTED. On a device without Bluetooth LE for the app (Android 11 and lower, no radio, a simulator, an
+ * app binary without the module) isSupported() resolves false, getState() gives `supported: false` with
+ * `unsupportedReason`, and every other call rejects with NOT_SUPPORTED (`error.native.reason` has the same
+ * reason) and starts nothing. A feature asks isSupported() first and does not show itself when it is false.
+ *
+ * SECURITY. Read this before you send a byte.
+ * - The link of this module is NOT authenticated and NOT encrypted by the module. There is no pairing and no
+ *   bonding API, and the services of this module never ask for an encrypted link.
+ * - Every device near can connect to a service that this module advertises, and can read and write what JS
+ *   answers. A scan result is not proof of who the other device is: any device can advertise the same UUID
+ *   and name.
+ * - So: never send a secret (a seed, a private key, a passcode, a token) over this link. JS must authenticate
+ *   the other side and protect what it exchanges at its own level (for example signed data that the user can
+ *   compare on both screens).
+ * - The advertised name and data are public to every device near. Do not put an account address, a user
+ *   name or a device name of the user in them by default.
+ * - The module never gives a list of all devices near: a scan needs 1 to 8 service UUIDs and gives only
+ *   devices that advertise one of them.
  */
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import { Buffer } from 'buffer';
@@ -95,6 +114,12 @@ export enum BluetoothLeErrors {
 
 export type HexString = string;
 export type BluetoothLeBytes = HexString | Uint8Array | number[];
+// why a device has no Bluetooth LE for the app:
+//   noModule    this app binary has no native module (an older binary with newer JS)
+//   simulator   an iOS simulator (no radio)
+//   osVersion   Android 11 and lower (a scan needs a location permission there; the app does not ask for one)
+//   noHardware  the device has no Bluetooth LE radio
+export type BluetoothLeUnsupportedReason = 'noModule' | 'simulator' | 'osVersion' | 'noHardware';
 export type BluetoothLePermission = 'granted' | 'denied' | 'notDetermined' | 'restricted' | 'notSupported';
 export type BluetoothLeAdapterState =
     | 'poweredOn'
@@ -119,6 +144,8 @@ export interface BluetoothLeNativeFacts {
     platform?: 'ios' | 'android';
     // where it went wrong: scan, connect, discover, read, write, subscribe, mtu, rssi, advertise, addService, ...
     stage?: string;
+    // NOT_SUPPORTED: a BluetoothLeUnsupportedReason. STOPPED: what stopped the call (reload, background, ...)
+    reason?: string;
     // iOS
     domain?: string;
     code?: number;
@@ -147,7 +174,7 @@ export class BluetoothLeError extends Error {
 
 export interface BluetoothLeState {
     supported: boolean;
-    // why not: noModule, simulator, osVersion (Android 11 and lower), noHardware
+    // why not (a BluetoothLeUnsupportedReason); null when supported
     unsupportedReason: string | null;
     permission: BluetoothLePermission;
     // null: not known. iOS tells the app nothing about the radio before the user gave the permission.
@@ -230,6 +257,7 @@ export interface BluetoothLeAdvertiseOptions {
     serviceUuid: string;
     // iOS: the local name of the advertisement. Android has no API for a name of the app's choice: the name
     // goes out as service data of serviceUuid (scan response). `name` of a scan result reads both.
+    // PUBLIC: every device near can read it. No account address and no name of the user by default.
     localName?: string;
 }
 
@@ -299,7 +327,9 @@ const getNativeModule = (): any => {
 const requireNativeModule = (): any => {
     const module = getNativeModule();
     if (!module) {
-        throw new BluetoothLeError(BluetoothLeErrors.NOT_SUPPORTED, 'This app binary has no Bluetooth LE module');
+        throw new BluetoothLeError(BluetoothLeErrors.NOT_SUPPORTED, 'This app binary has no Bluetooth LE module', {
+            reason: 'noModule',
+        });
     }
     return module;
 };
@@ -833,6 +863,24 @@ const NOT_SUPPORTED_STATE = (reason: string): BluetoothLeState => ({
 /* Lib ==================================================================== */
 const BluetoothLe = {
     /**
+     * Is there Bluetooth LE for the app on this device? False: do not show the feature; getState() has the
+     * reason (`unsupportedReason`) and every other call rejects with NOT_SUPPORTED.
+     * It never rejects, never shows the permission question and starts nothing (no radio use).
+     * True does not say that Bluetooth is on or that the user gave the permission: getState() tells that.
+     */
+    isSupported: async (): Promise<boolean> => {
+        const module = getNativeModule();
+        if (!module) {
+            return false;
+        }
+        try {
+            return toPermission((await module.getPermissionStatus()).status) !== 'notSupported';
+        } catch {
+            return false;
+        }
+    },
+
+    /**
      * What the phone can do and what this module has going. It never shows the permission question.
      * iOS: `poweredOn` is null until the user gave the permission (the OS tells the app nothing before that).
      */
@@ -1130,12 +1178,10 @@ const BluetoothLe = {
     /**
      * Ends everything of this module: the scan, the advertisement, the services and every connection. Every
      * call that waits for an answer rejects with STOPPED. The `stopped` event comes before the answer.
+     * Like every call it rejects on a device without support or without the permission (nothing is going then).
      */
     stopAll: async (): Promise<void> => {
-        const module = getNativeModule();
-        if (!module) {
-            return;
-        }
+        const module = requireNativeModule();
         try {
             await call(() => module.stopAll());
         } finally {

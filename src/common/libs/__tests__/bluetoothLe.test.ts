@@ -80,6 +80,31 @@ const expectCode = async (promise: Promise<any>, code: BluetoothLeErrors) => {
     return error as BluetoothLeError;
 };
 
+// Every call other than isSupported(), getState(), getPermissionStatus() and requestPermission(), with valid input.
+const OTHER_CALLS: { [name: string]: () => Promise<any> } = {
+    startScan: () => BluetoothLe.startScan({ serviceUuids: [SERVICE] }),
+    stopScan: () => BluetoothLe.stopScan(),
+    connect: () => BluetoothLe.connect(DEVICE),
+    disconnect: () => BluetoothLe.disconnect(DEVICE),
+    discover: () => BluetoothLe.discover(DEVICE),
+    read: () => BluetoothLe.read(REF),
+    write: () => BluetoothLe.write(REF, '00'),
+    subscribe: () => BluetoothLe.subscribe(REF),
+    unsubscribe: () => BluetoothLe.unsubscribe(REF),
+    requestMtu: () => BluetoothLe.requestMtu(DEVICE),
+    readRssi: () => BluetoothLe.readRssi(DEVICE),
+    addService: () =>
+        BluetoothLe.addService({ uuid: SERVICE, characteristics: [{ uuid: CHARACTERISTIC, properties: ['read'] }] }),
+    removeAllServices: () => BluetoothLe.removeAllServices(),
+    startAdvertising: () => BluetoothLe.startAdvertising({ serviceUuid: SERVICE }),
+    stopAdvertising: () => BluetoothLe.stopAdvertising(),
+    respond: () => BluetoothLe.respond(1),
+    notify: () => BluetoothLe.notify({ service: SERVICE, characteristic: CHARACTERISTIC }, '00'),
+    stopAll: () => BluetoothLe.stopAll(),
+};
+// the native method of a call, where the name is not the same
+const NATIVE_NAME: { [name: string]: string } = { subscribe: 'setNotify', unsubscribe: 'setNotify' };
+
 describe('BluetoothLe', () => {
     let native: ReturnType<typeof makeNative>;
 
@@ -90,7 +115,7 @@ describe('BluetoothLe', () => {
 
     afterEach(async () => {
         // takes the native listener of the wrapper away, when a test left one
-        await BluetoothLe.stopAll();
+        await BluetoothLe.stopAll().catch((): void => undefined);
         delete NativeModules.BluetoothLeModule;
     });
 
@@ -190,15 +215,126 @@ describe('BluetoothLe', () => {
             });
             expect(await BluetoothLe.getPermissionStatus()).toBe('notSupported');
             expect(await BluetoothLe.requestPermission()).toEqual({ status: 'notSupported', blocked: true });
-            await expect(BluetoothLe.stopAll()).resolves.toBeUndefined();
+            expect(await BluetoothLe.isSupported()).toBe(false);
         });
 
-        it('rejects every other call with NOT_SUPPORTED', async () => {
-            await expectCode(BluetoothLe.startScan({ serviceUuids: [SERVICE] }), BluetoothLeErrors.NOT_SUPPORTED);
-            await expectCode(BluetoothLe.connect(DEVICE), BluetoothLeErrors.NOT_SUPPORTED);
-            await expectCode(BluetoothLe.read(REF), BluetoothLeErrors.NOT_SUPPORTED);
-            await expectCode(BluetoothLe.startAdvertising({ serviceUuid: SERVICE }), BluetoothLeErrors.NOT_SUPPORTED);
-            await expectCode(BluetoothLe.respond(1), BluetoothLeErrors.NOT_SUPPORTED);
+        it.each(Object.keys(OTHER_CALLS))('%s rejects with NOT_SUPPORTED and the reason noModule', async (name) => {
+            const error = await expectCode(OTHER_CALLS[name](), BluetoothLeErrors.NOT_SUPPORTED);
+            expect(error.native).toEqual({ reason: 'noModule' });
+            expect(nativeListeners()).toBe(0);
+        });
+    });
+
+    describe('a device without Bluetooth LE for the app', () => {
+        // what the native module answers there (the native unit tests prove that it does)
+        const REASONS = ['osVersion', 'noHardware', 'simulator'];
+
+        const unsupported = (reason: string) => {
+            native.getState.mockResolvedValue({
+                supported: false,
+                unsupportedReason: reason,
+                permission: 'notSupported',
+                poweredOn: null,
+                adapterState: 'unsupported',
+                canAdvertise: null,
+                scanning: false,
+                advertising: false,
+                connections: [],
+                services: [],
+            });
+            native.getPermissionStatus.mockResolvedValue({ status: 'notSupported' });
+            native.requestPermission.mockResolvedValue({ status: 'notSupported', blocked: true });
+            Object.keys(OTHER_CALLS).forEach((name) => {
+                (native as any)[NATIVE_NAME[name] || name].mockImplementation(() =>
+                    Promise.reject(
+                        rejection('NOT_SUPPORTED', { platform: 'android', stage: name, reason }, 'No Bluetooth LE'),
+                    ),
+                );
+            });
+        };
+
+        it.each(REASONS)('%s: isSupported() is false and the state has the reason', async (reason) => {
+            unsupported(reason);
+            expect(await BluetoothLe.isSupported()).toBe(false);
+            expect(await BluetoothLe.getState()).toMatchObject({
+                supported: false,
+                unsupportedReason: reason,
+                permission: 'notSupported',
+                adapterState: 'unsupported',
+            });
+            expect(await BluetoothLe.getPermissionStatus()).toBe('notSupported');
+            expect(await BluetoothLe.requestPermission()).toEqual({ status: 'notSupported', blocked: true });
+        });
+
+        it.each(REASONS)('%s: every other call rejects with NOT_SUPPORTED and the same reason', async (reason) => {
+            unsupported(reason);
+            for (const name of Object.keys(OTHER_CALLS)) {
+                // eslint-disable-next-line no-await-in-loop
+                const error = await expectCode(OTHER_CALLS[name](), BluetoothLeErrors.NOT_SUPPORTED);
+                expect(error.native?.reason).toBe(reason);
+            }
+        });
+    });
+
+    describe('security: no pairing, no bonding, no encrypted link asked', () => {
+        // The link of the module is open by design (docs/bluetooth-le.md, "Security"): JS protects what it sends.
+        // A pairing question of the OS must never come from this module, and a later change must not add one
+        // without a decision. This reads the native sources of the module.
+        const fs = require('fs');
+        const path = require('path');
+        const root = path.join(__dirname, '../../../..');
+        const sources = ['ios/Xaman/Libs/Common/BluetoothLE', 'android/app/src/main/java/libs/bluetoothle']
+            .map((folder) => path.join(root, folder))
+            .flatMap((folder) => fs.readdirSync(folder).map((name: string) => path.join(folder, name)));
+
+        it('finds the native sources', () => {
+            expect(sources.filter((file) => /\.(swift|m|h|java)$/.test(file)).length).toBeGreaterThanOrEqual(8);
+        });
+
+        it.each([
+            ['Android bonding', /createBond|removeBond|setPairingConfirmation|setPin\b|ACTION_PAIRING_REQUEST|BOND_/],
+            ['Android encrypted attributes', /PERMISSION_(READ|WRITE)_(ENCRYPTED|SIGNED)/],
+            ['iOS encrypted attributes', /EncryptionRequired|authenticatedSignedWrites/],
+            ['a device list without a filter', /getBondedDevices|retrieveConnectedPeripherals|startDiscovery\b/],
+        ])('has no %s', (_name, pattern) => {
+            sources.forEach((file) => {
+                const code = fs.readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '');
+                expect(`${path.basename(file)}: ${(pattern as RegExp).exec(code)?.[0]}`).toBe(
+                    `${path.basename(file)}: undefined`,
+                );
+            });
+        });
+    });
+
+    it('the list of "every other call" in this test is complete', () => {
+        const all = Object.keys(BluetoothLe).filter((name) => typeof (BluetoothLe as any)[name] === 'function');
+        const notACall = ['isSupported', 'getState', 'getPermissionStatus', 'requestPermission', 'addListener'];
+        const helpers = ['normalizeUuid', 'toHex'];
+        expect(all.filter((name) => !notACall.includes(name) && !helpers.includes(name)).sort()).toEqual(
+            Object.keys(OTHER_CALLS).sort(),
+        );
+    });
+
+    describe('isSupported', () => {
+        it('is true with a native module that has Bluetooth LE, for every permission status', async () => {
+            for (const status of ['notDetermined', 'granted', 'denied', 'restricted']) {
+                native.getPermissionStatus.mockResolvedValueOnce({ status });
+                // eslint-disable-next-line no-await-in-loop
+                expect(await BluetoothLe.isSupported()).toBe(true);
+            }
+        });
+
+        it('starts nothing: no state call, no permission question, no listener', async () => {
+            await BluetoothLe.isSupported();
+            expect(native.getPermissionStatus).toHaveBeenCalledTimes(1);
+            expect(native.getState).not.toHaveBeenCalled();
+            expect(native.requestPermission).not.toHaveBeenCalled();
+            expect(nativeListeners()).toBe(0);
+        });
+
+        it('never rejects: a native failure is "not supported"', async () => {
+            native.getPermissionStatus.mockRejectedValueOnce(new Error('raw'));
+            expect(await BluetoothLe.isSupported()).toBe(false);
         });
     });
 

@@ -5,8 +5,11 @@ read, write, notifications, MTU) and the peripheral role (advertise, a GATT serv
 writes, notifications), on iOS and Android, with one JS API. Issue 587.
 
 The module is **dormant**: no screen and no service of the app uses it. It is in the build so that a feature
-(a payment between two phones that are near each other, a handshake between devices, a hardware wallet) can be
-written in JS later and can change with an OTA update.
+can be written in JS later and can change with an OTA update. The purpose that the owner gave for it, and the
+only one that the permission texts name: the exchange of information, such as a wallet (contact) address,
+with a device near the user, when the user starts it.
+
+**Read "Security" before you use it.** The link is open: not authenticated and not encrypted by the module.
 
 | Part | File |
 | --- | --- |
@@ -14,6 +17,50 @@ written in JS later and can change with an OTA update.
 | iOS | `ios/Xaman/Libs/Common/BluetoothLE/` (`BluetoothLeModule.m` = the React Native module, `BluetoothLe.swift` = the rules, `BluetoothLeDriver.swift` = Core Bluetooth, `BluetoothLeCodec.swift`) |
 | Android | `android/app/src/main/java/libs/bluetoothle/` (`BluetoothLeModule` = the Android side, `BluetoothLeCore` = the rules, plain Java) |
 | Tests | `src/common/libs/__tests__/bluetoothLe.test.ts`, `ios/XamanTests/BluetoothLeTest.swift`, `android/app/src/test/java/libs/bluetoothle/` |
+
+## Security
+
+The module gives JS a radio link and no more. What that link is NOT:
+
+- **Not authenticated.** A scan result is not proof of who the other device is. Any device near can advertise
+  the same service UUID and the same name.
+- **Not encrypted by the module.** There is no pairing and no bonding: the module has no call for it, and the
+  services of the module never ask for an encrypted link (iOS: the attribute permissions are "readable" and
+  "writeable" only; Android: `PERMISSION_READ` / `PERMISSION_WRITE` only). So the module itself never makes the
+  OS show a pairing question.
+- **Open to every device near.** While a service is advertised, any device near can connect to it, read what JS
+  answers and write to it. JS gets each request (`readRequest`, `writeRequest`) and decides the answer.
+- **Public in the air.** The advertised service UUID, the name and the service data go out without protection:
+  every device near can read them. Radio traffic of an open link can be read by a listener near.
+
+The rules for JS that uses the module:
+
+1. Never send a secret over this link: no seed, no private key, no passcode, no access token.
+2. Authenticate the other side and protect what you exchange at the level of your own protocol (for example:
+   signed data, and a short value that the user compares on both screens). Treat every byte that comes in as
+   input of a stranger: check its length and its form.
+3. Do not put an account address, a user name or the device name of the user in the advertised name or data by
+   default. The name is for something short that says nothing about the person (for example a random code of
+   this session that the other screen shows).
+4. Send an address or other personal data only after the user started the exchange, and only to the peer of
+   that exchange.
+
+What the module does for privacy by itself:
+
+- **No list of all devices near.** A scan needs 1 to 8 service UUIDs (the JS wrapper and both native sides
+  refuse a scan without one), and JS gets only devices that advertise one of them. The module has no call for
+  the devices that the phone knows or is connected to.
+- Foreground only, and everything ends when the app goes to the background (see "One rule for the end").
+- Errors hold no device name, no value and no device id (see "Errors").
+- Android: the scan has the flag `neverForLocation`, and the app has no location permission.
+
+One limit to know: when JS, as a central, reads or writes a characteristic of a device that is NOT this module
+and that device asks for an encrypted link, the OS can start its own pairing by itself (iOS shows its
+question; Android can do the same). The module cannot stop that and does not ask for it; the call then ends
+with `NOT_PERMITTED` or its result. Between two phones with this module it does not occur.
+
+A jest test reads the native sources of the module and fails when a pairing or bonding call, an "encryption
+required" attribute or a call for a device list comes in (`bluetoothLe.test.ts`, "security").
 
 ## What "dormant" means here
 
@@ -53,14 +100,13 @@ It is not the same on another phone, and it changes. Do not store it.
 
 | Call | Result |
 | --- | --- |
+| `isSupported()` | `true` or `false`: is there Bluetooth LE for the app on this device. Never rejects, never shows a question, starts nothing. |
 | `getState()` | `{ supported, unsupportedReason, permission, poweredOn, adapterState, canAdvertise, scanning, advertising, connections, services }`. Never shows a question. |
 | `getPermissionStatus()` | `granted`, `denied`, `notDetermined`, `restricted` (iOS), `notSupported`. Never shows a question. |
 | `requestPermission()` | `{ status, blocked }`. **The only call that can show the permission question of the OS.** |
 | `stopAll()` | Ends everything of the module (see "One rule for the end"). |
 
-- `supported` is false on a simulator and an emulator, on Android 11 and lower (`unsupportedReason:
-  'osVersion'`, see "Android 11 and lower"), on a device without Bluetooth LE and in a binary without the
-  module.
+- Not supported: see "A device without support" below.
 - iOS: `poweredOn` is `null` until the user gave the permission. iOS tells an app nothing about the radio before
   that, and the object that could tell it is the object that shows the question.
 - Android does not tell "never asked" from "refused for good". `permission` is `denied` when the user said no
@@ -69,8 +115,38 @@ It is not the same on another phone, and it changes. Do not store it.
 - `requestPermission()` gives `blocked: true` when the OS does not ask again: iOS after any "no"; Android after
   the second "no", or when the answer came without a question. Then only the settings of the phone can give
   the permission.
-- Every call that needs the radio rejects with `PERMISSION_REQUIRED` (not asked yet) or `PERMISSION_DENIED`
-  when the permission is not there. It starts nothing and shows nothing.
+- Without the permission EVERY call other than the four of this table rejects with `PERMISSION_REQUIRED` (not
+  asked yet) or `PERMISSION_DENIED`. It starts nothing and shows nothing: no manager object on iOS (the object
+  that makes iOS ask), no call to the Bluetooth stack on Android. That is one gate at the start of each call,
+  and it is also there for the calls that only stop something (`stopScan()`, `stopAll()`, ...): without the
+  permission nothing can be going.
+
+#### A device without support
+
+| `unsupportedReason` | When |
+| --- | --- |
+| `osVersion` | Android 11 and lower (Android 8 to 11, API 26 to 30). See "Android 11 and lower". |
+| `noHardware` | The device has no Bluetooth LE radio (Android: no `android.hardware.bluetooth_le` feature or no adapter; iOS: the manager of the OS reports "unsupported"). |
+| `simulator` | An iOS simulator. (An Android emulator reports what its system image has; that was not checked.) |
+| `noModule` | The app binary has no native module: an older binary that got newer JS with an OTA update. |
+
+On such a device:
+
+- `isSupported()` resolves `false`. `getState()` gives `supported: false` with `unsupportedReason`,
+  `permission: 'notSupported'` and `adapterState: 'unsupported'`. `getPermissionStatus()` gives `notSupported`,
+  and `requestPermission()` gives `{ status: 'notSupported', blocked: true }` without a question.
+- **Every other call rejects with `NOT_SUPPORTED`, and `error.native.reason` has the same reason.** It starts
+  nothing: no call to the Bluetooth stack, no listener, no question.
+- How a feature must use it: call `isSupported()` before it shows its entry point (a button, a menu row). When
+  it is false, do not show the entry point. Do not show an error for it: for the user the feature is not
+  there. `isSupported()` does not change while the app runs, so one call at the start of the feature is
+  enough.
+- `isSupported() === true` does not say that Bluetooth is on or that the user gave the permission: `getState()`
+  tells that.
+- iOS learns `noHardware` only from a manager of the OS, and a manager is made only with the permission. So on
+  an iOS device without a radio `isSupported()` is true until the first call that needs the radio; that call
+  rejects with `NOT_SUPPORTED` / `noHardware` and from then on everything says "not supported". Every iPhone
+  and iPad that can run this app has the radio: this is for completeness.
 
 ### Central role
 
@@ -171,9 +247,9 @@ passed: it can name a device.
 
 | Value | When |
 | --- | --- |
-| `NOT_SUPPORTED` | No Bluetooth LE for the app (device, OS version, binary, simulator). |
+| `NOT_SUPPORTED` | No Bluetooth LE for the app. `native.reason`: `osVersion`, `noHardware`, `simulator` or `noModule` (see "A device without support"). Every call other than the state and permission calls gives it there. |
 | `POWERED_OFF` | Bluetooth is off. Also every call that was open when the user switched it off. |
-| `PERMISSION_REQUIRED` | The user was not asked yet: call `requestPermission()`. |
+| `PERMISSION_REQUIRED` | The user was not asked yet: call `requestPermission()`. Every call other than the state and permission calls gives it. |
 | `PERMISSION_DENIED` | The user or a device policy said no. Android: also when the permission went away during a call (`SecurityException`). |
 | `INVALID_OPTIONS`, `INVALID_VALUE` | The input is not valid (options; hex, a UUID, a device id). Nothing was started or sent. |
 | `VALUE_TOO_LONG` | Longer than 512 bytes, or longer than one packet for a write without response or a notification (`native.maxLength`). Also the answer of a peer "invalid attribute value length". |
@@ -315,8 +391,10 @@ The same call with the same input gives the same result on both platforms, with 
 
 ## Android 11 and lower
 
-Not supported: `getState()` gives `supported: false`, `unsupportedReason: 'osVersion'`, and every call rejects
-with `NOT_SUPPORTED`.
+Not supported, on purpose: `isSupported()` is false, `getState()` gives `supported: false`,
+`unsupportedReason: 'osVersion'`, and every other call rejects with `NOT_SUPPORTED` (`native.reason:
+'osVersion'`). The module touches nothing of Bluetooth there, and the app asks for no permission. A feature
+that uses this module does not exist for the users of Android 8 to 11 (the app itself runs there as before).
 
 The reason: on Android 6 to 11 a Bluetooth LE scan gives no results unless the app has a location permission
 (`ACCESS_FINE_LOCATION`; the system drops the results without an error). The app does not ask for a location
@@ -331,9 +409,10 @@ nothing.
 
 iOS, `Info.plist`:
 
-- `NSBluetoothAlwaysUsageDescription`: "Enabling Bluetooth access allows you to find and connect to devices
-  near you, such as another phone or a hardware wallet." iOS shows this text in the question, and ends an app
-  that makes a Core Bluetooth manager without it.
+- `NSBluetoothAlwaysUsageDescription`: "Xaman uses Bluetooth to exchange information, such as a wallet
+  address, with a device near you. Only when you start this." (the text the owner approved; a jest test holds
+  it word for word). iOS shows this text in the question, and ends an app that makes a Core Bluetooth manager
+  without it.
 - No Bluetooth background mode (`bluetooth-central`, `bluetooth-peripheral`): foreground only.
 - App Store: the product page shows nothing for this key. App Review reads the text. The privacy labels do not
   change: the module sends no data to anybody.
@@ -351,6 +430,20 @@ Android, `AndroidManifest.xml` (26 → 29 permissions in a Release APK):
   entries of the "Nearby devices" group. An update does not ask the user anything: runtime permissions are
   asked in the app, and the app does not ask yet.
 
+The reason, for every place where a store or a form asks for one (the same on both platforms): **the exchange
+of information, such as a wallet (contact) address, with a device near the user, only when the user starts
+it.** Do not promise more than that, and do not name a feature that is not in the app.
+
+| Store form | Answer for this module |
+| --- | --- |
+| App Store, App Privacy ("nutrition labels") | No change. The module sends nothing to a server; an address that the user gives to a device near is not data that the developer collects. |
+| App Store, App Review notes | If asked why the key is there: the reason above; no feature uses it yet. |
+| Google Play, Data safety | No change: no data type is collected or shared by the module. |
+| Google Play, permission declaration | The Bluetooth permissions need no declaration form today. If Play asks for a reason: the reason above, and "`BLUETOOTH_SCAN` has `neverForLocation`; the app has no location permission". |
+
+These answers must be looked at again when the first feature that uses the module ships (it decides what data
+goes over the link). The line for it is on tracking issue 632.
+
 ## For the JS author of a feature
 
 - Call `requestPermission()` when the user started something that needs Bluetooth, after your own screen told
@@ -366,8 +459,12 @@ Android, `AndroidManifest.xml` (26 → 29 permissions in a Release APK):
   changed its services. The radio link can stay up for a long time: call `disconnect()`.
 - A message above 512 bytes (or above one packet for notifications): make your own parts. Put a counter in
   each part; a notification has no confirmation.
-- Do not trust a peer because it has your service UUID: any device can advertise it. Put the proof in your
-  protocol (a signature over a challenge). The connection is not encrypted by this module (no pairing).
+- First: `isSupported()`. False → the feature does not show (see "A device without support").
+- Read "Security". Do not trust a peer because it has your service UUID: any device can advertise it. Put the
+  proof in your protocol (a signature over a challenge). The connection is not encrypted by this module (no
+  pairing). Never a secret over the link; no account address and no user name in the advertised name.
+- `stopAll()` (and each stop call) rejects like every call on a device without support or without the
+  permission. In clean-up code: `BluetoothLe.stopAll().catch(() => {})`.
 - A device id is not an identity (it changes).
 - Answer a `readRequest` / `writeRequest` at once. For an answer that needs the user, answer "not ready" in
   your protocol and let the central ask again.
@@ -376,10 +473,10 @@ Android, `AndroidManifest.xml` (26 → 29 permissions in a Release APK):
 
 | Test | What it covers | How to run |
 | --- | --- | --- |
-| jest `bluetoothLe.test.ts` | The wrapper: dormant, options and values, the error mapping (iOS and Android facts), events, the native listener, never a raw native error | `npx jest src/common/libs/__tests__/bluetoothLe` |
-| jest `nativePermissions.test.js` | The permission lists of both platforms: the three new Android permissions, no location and no old Bluetooth permission, `neverForLocation`, `required="false"`, the iOS purpose string, no background mode | `npx jest src/common/constants/__tests__/nativePermissions` |
-| XCTest `BluetoothLeTest` | iOS: the rules (`BluetoothLe.swift`) with a fake of Core Bluetooth, of the app state and of the clock: nothing made before a call needs it, the permission rules, scan, connection, the operation queue and its time limits, the peripheral role (requests, long read, long write, the answer time limit, notifications), the end rule (every open call answered one time, the order of the events, nothing left), reload, two module objects. Also hex, UUIDs, error facts. Not covered: `BluetoothLeCoreCentral` / `BluetoothLeCorePeripheral`, the adapter to Core Bluetooth; it needs two phones. | `xcodebuild test … -only-testing:XamanTests/BluetoothLeTest` |
-| JVM `libs.bluetoothle.*` | Android: the rules (`BluetoothLeCore`) with a fake host: the same list as iOS, and the Android cases: status 133, `close()` after each end, one operation / notification / `addService` at a time, the MTU limit of a write without response, a stack that refuses or throws, a long write in parts, the subscription descriptor, a central that leaves, a scan that fails after its start, calls from many threads at the same time. The fake writes down every use of the stack on another thread than the module's. Not covered: `BluetoothLeModule`, the adapter to `android.bluetooth`; it needs two phones. | `cd android && ./gradlew :app:testDebugUnitTest --tests 'libs.bluetoothle.*'` |
+| jest `bluetoothLe.test.ts` | The wrapper: dormant, `isSupported()`, each "not supported" reason for every call (also a binary without the module), options and values, the error mapping (iOS and Android facts), events, the native listener, never a raw native error; the native sources have no pairing, bonding, "encryption required" or device-list call | `npx jest src/common/libs/__tests__/bluetoothLe` |
+| jest `nativePermissions.test.js` | The permission lists of both platforms: the three new Android permissions, no location and no old Bluetooth permission, `neverForLocation`, `required="false"`, the iOS purpose string word for word, no background mode | `npx jest src/common/constants/__tests__/nativePermissions` |
+| XCTest `BluetoothLeTest` | iOS: the rules (`BluetoothLe.swift`) with a fake of Core Bluetooth, of the app state and of the clock: nothing made before a call needs it, the gate (every call, for each "not supported" reason and each permission status: the right error, no manager, no observer, no timer, no event; the list of calls is read from the class so that a new call cannot miss the gate), the permission rules, scan, connection, the operation queue and its time limits, the peripheral role (requests, long read, long write, the answer time limit, notifications), the end rule (every open call answered one time, the order of the events, nothing left), reload, two module objects. Also hex, UUIDs, error facts. Not covered: `BluetoothLeCoreCentral` / `BluetoothLeCorePeripheral`, the adapter to Core Bluetooth; it needs two phones. | `xcodebuild test … -only-testing:XamanTests/BluetoothLeTest` |
+| JVM `libs.bluetoothle.*` | Android: the rules (`BluetoothLeCore`) with a fake host: the same list as iOS (the gate for every call: `osVersion`, `noHardware`, a phone that gives no answer, no permission: no call to the stack), which Android versions are supported (API 26 to 30 = `osVersion`, `BluetoothLeCodec.unsupportedReason`), and the Android cases: status 133, `close()` after each end, one operation / notification / `addService` at a time, the MTU limit of a write without response, a stack that refuses or throws, a long write in parts, the subscription descriptor, a central that leaves, a scan that fails after its start, calls from many threads at the same time. The fake writes down every use of the stack on another thread than the module's. Not covered: `BluetoothLeModule`, the adapter to `android.bluetooth`; it needs two phones. | `cd android && ./gradlew :app:testDebugUnitTest --tests 'libs.bluetoothle.*'` |
 
 ## Check on two phones
 
@@ -458,11 +555,31 @@ Seen and not explained, in about 60 runs: one scan of the Samsung found nothing 
 the Pixel advertised, and one connect of the Samsung to the iPhone failed with `gattStatus` 133 after 0.4 s.
 The next run worked each time. JS must expect both and try again.
 
+### Done after that: the gate of every call, one phone
+
+After the three-phone runs the module got one gate at the start of every call (see "A device without
+support"), and the Android question "is there Bluetooth LE for the app" moved to plain Java. That was checked
+on the Pixel 5 (Android 14) with the final Android code and JS wrapper, in a throwaway app with its own
+application id:
+
+| State of the phone | Result |
+| --- | --- |
+| Permission never asked, Bluetooth off | `isSupported()` true, `getState()` `supported: true`, `permission: 'notDetermined'`. Each of the 18 other calls: `PERMISSION_REQUIRED` in 1 to 4 ms. No question came on the screen, and the three permissions stayed "not granted". |
+| Permission given, Bluetooth on | The stop calls answer "nothing was going"; the calls for a connection: `NOT_CONNECTED`; `respond` / `notify`: `NOT_FOUND`; a connect to an address that is not there: `TIMEOUT` at its limit of 3 s; `addService`, `startAdvertising`, `startScan`: started; `stopAll()` ended them with `scanStopped`, `advertisingStopped`, `stopped` in that order. |
+
 ### Not done
 
 - iOS to iOS, and older OS versions (iOS 15 to 26; Android 13, 15, 16) and phones of other makes.
 - Bluetooth off on an iPhone while the app is in front (not possible without leaving the app, see above).
-- Android 11 and lower on a real phone ("not supported" is in the JVM tests only).
+- Android 11 and lower on a real phone ("not supported" is in the JVM tests only), and the other "not
+  supported" reasons on a real device.
+- The gate on an iPhone, and a two-phone run after the gate came in. The gate is in the unit tests of both
+  platforms and was seen on the Pixel 5 (above); the iOS code of the radio (`BluetoothLeDriver.swift`) did not
+  change after the three-phone runs.
+- The iOS permission question with its final text (the phones showed the question with an earlier text; the
+  text is a string in `Info.plist`).
+- A pairing question of the OS: none came in any run (the runs had nobody at the phones, and all passed). The
+  list of bonded devices of the phones was not compared before and after.
 - A phone that cannot advertise; more than one central on one peripheral at the same time; more than one
   connection of one central.
 - Distance: all runs were at 0.5 to 2 m.

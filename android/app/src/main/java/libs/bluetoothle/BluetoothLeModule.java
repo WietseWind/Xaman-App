@@ -232,15 +232,15 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     @Nullable
     @Override
     public String unsupportedReason() {
-        // Android 11 and lower: a scan needs a location permission there, which the app does not have
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return "osVersion";
+        // Android 11 and lower: a scan needs a location permission there, which the app does not have. Nothing
+        // of Bluetooth is touched there.
+        if (Build.VERSION.SDK_INT < BluetoothLeCodec.MIN_SDK) {
+            return BluetoothLeCodec.unsupportedReason(Build.VERSION.SDK_INT, false, false);
         }
-        if (!getReactApplicationContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
-                || adapter() == null) {
-            return "noHardware";
-        }
-        return null;
+        return BluetoothLeCodec.unsupportedReason(
+                Build.VERSION.SDK_INT,
+                getReactApplicationContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE),
+                adapter() != null);
     }
 
     private boolean granted() {

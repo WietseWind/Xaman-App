@@ -31,6 +31,22 @@ public final class BluetoothLeCodec {
     }
 
     /** What JS may give to respond(). */
+    /** The first Android version with Bluetooth LE for the app: Android 12 (API 31). */
+    public static final int MIN_SDK = 31;
+
+    /**
+     * Why a phone has no Bluetooth LE for the app; null when it has.
+     * osVersion: Android 11 and lower. A scan gives no result there without a location permission, and the app
+     * does not ask for one. noHardware: no Bluetooth LE radio.
+     */
+    @Nullable
+    public static String unsupportedReason(int sdk, boolean hasLowEnergy, boolean hasAdapter) {
+        if (sdk < MIN_SDK) {
+            return "osVersion";
+        }
+        return hasLowEnergy && hasAdapter ? null : "noHardware";
+    }
+
     public static boolean isResponseStatus(int status) {
         return status == 0x00 || status == 0x02 || status == 0x03 || status == 0x06 || status == 0x07
                 || status == 0x0D || status == 0x0E;

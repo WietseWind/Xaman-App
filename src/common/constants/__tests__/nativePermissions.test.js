@@ -49,8 +49,10 @@ const ANDROID_DECLARED = [
     'android.permission.ACCESS_NETWORK_STATE',
     'android.permission.ACCESS_WIFI_STATE',
     'android.permission.NFC',
-    // Issue 587, the Bluetooth LE module (Android 12 and later). One question of the OS ("Nearby devices"), and
-    // only when a feature calls requestPermission(). See the Bluetooth tests below.
+    // Issue 587, the Bluetooth LE module (Android 12 and later). The reason: the exchange of information, such as
+    // a wallet (contact) address, with a device near the user, and only when the user starts it. One question of
+    // the OS ("Nearby devices"), and only when a feature calls requestPermission(). No location: see the Bluetooth
+    // tests below. The same reason is the answer for the store forms (docs/bluetooth-le.md).
     'android.permission.BLUETOOTH_SCAN',
     'android.permission.BLUETOOTH_CONNECT',
     'android.permission.BLUETOOTH_ADVERTISE',
@@ -182,7 +184,12 @@ describe('native permissions (issue 591)', () => {
         it('has a Bluetooth purpose string and no Bluetooth background mode (issue 587)', () => {
             const text = /<key>NSBluetoothAlwaysUsageDescription<\/key>\s*<string>([^<]*)<\/string>/.exec(plist);
             expect(text).not.toBeNull();
-            expect(text[1].length).toBeGreaterThan(20);
+            // The text the owner approved (2026-12-04), word for word: the user reads it in the question of iOS and
+            // App Review reads it. It says one purpose and no more. Do not change it without his word.
+            expect(text[1]).toBe(
+                'Xaman uses Bluetooth to exchange information, such as a wallet address, with a device near you. ' +
+                    'Only when you start this.',
+            );
             // foreground only
             expect(plist).not.toMatch(/bluetooth-central|bluetooth-peripheral/);
         });

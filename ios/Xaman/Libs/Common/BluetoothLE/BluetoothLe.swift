@@ -35,6 +35,8 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   /// invalidate() was called: the React Native module object is gone.
   private var ended = false
+  /// A manager of the OS reported "unsupported": the device has no Bluetooth LE radio. It does not change.
+  private var noHardware = false
   /// The app state is watched and the app was in front at the last look.
   private var active = false
   private var activating = false
@@ -205,6 +207,12 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     pending.reply(nil, BluetoothLeFailure(code, message, stage: pending.stage, facts: facts))
   }
 
+  private func fail(_ id: Int, _ failure: BluetoothLeFailure) {
+    guard let pending = pendings.removeValue(forKey: id) else { return }
+    pending.timer?.cancel()
+    pending.reply(nil, failure)
+  }
+
   private func fail(_ id: Int, error: Error?, otherwise code: String, _ message: String) {
     guard let pending = pendings.removeValue(forKey: id) else { return }
     pending.timer?.cancel()
@@ -233,21 +241,41 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   // MARK: - The start of a call
 
+  /// nil when the device has Bluetooth LE for the app; else why not (the same text that getState() gives).
+  private var unsupportedReason: String? {
+    return environment.unsupportedReason ?? (noHardware ? "noHardware" : nil)
+  }
+
+  /// The gate of EVERY call other than getState(), getPermissionStatus() and requestPermission(): nil when the
+  /// call can go on. It reads two values and makes nothing: no manager (so no question of iOS), no observer.
+  private func refusal(stage: String, needsPermission: Bool = true) -> BluetoothLeFailure? {
+    if ended {
+      return BluetoothLeFailure("STOPPED", "The module is not in use any more", stage: stage, facts: ["reason": "reload"])
+    }
+    if let reason = unsupportedReason {
+      return BluetoothLeFailure("NOT_SUPPORTED", "No Bluetooth LE for the app", stage: stage, facts: ["reason": reason])
+    }
+    guard needsPermission else { return nil }
+    switch environment.authorization() {
+    case "granted": return nil
+    case "notDetermined": return BluetoothLeFailure("PERMISSION_REQUIRED", "Call requestPermission() first", stage: stage)
+    default: return BluetoothLeFailure("PERMISSION_DENIED", "The app has no Bluetooth permission", stage: stage)
+    }
+  }
+
+  /// For a call that starts nothing by itself (stop, disconnect, read, respond, ...): true when the gate refused
+  /// it. The answer went out then.
+  private func refused(_ stage: String, _ completion: @escaping Completion) -> Bool {
+    guard let failure = refusal(stage: stage) else { return false }
+    XamanBluetoothLe.reply(completion)(nil, failure)
+    return true
+  }
+
   /// What every call that uses the radio needs first: the module lives, the device has Bluetooth LE, the user
   /// gave the permission (`needsPermission`), and the app is in front.
   private func activate(_ id: Int, needsPermission: Bool = true, _ then: @escaping () -> Void) {
-    if ended {
-      return fail(id, "STOPPED", "The module is not in use any more", facts: ["reason": "reload"])
-    }
-    if let reason = environment.unsupportedReason {
-      return fail(id, "NOT_SUPPORTED", "No Bluetooth LE for the app", facts: ["reason": reason])
-    }
-    if needsPermission {
-      switch environment.authorization() {
-      case "granted": break
-      case "notDetermined": return fail(id, "PERMISSION_REQUIRED", "Call requestPermission() first")
-      default: return fail(id, "PERMISSION_DENIED", "The app has no Bluetooth permission")
-      }
+    if let failure = refusal(stage: pendings[id]?.stage ?? "", needsPermission: needsPermission) {
+      return fail(id, failure)
     }
     if active {
       return then()
@@ -296,6 +324,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     case "unauthorized":
       fail(id, "PERMISSION_DENIED", "The app has no Bluetooth permission")
     case "unsupported":
+      noHardware = true
       fail(id, "NOT_SUPPORTED", "No Bluetooth LE for the app", facts: ["reason": "noHardware"])
     default:
       // the manager is new: the OS reports the state of the radio in a moment
@@ -442,6 +471,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func stopAll(_ completion: @escaping Completion) {
     queue.async {
+      if self.refused("stopAll", completion) { return }
       self.stop("stopAll")
       completion([:], nil, nil, nil)
     }
@@ -450,7 +480,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
   // MARK: - State and permission
 
   private func stateDictionary(permission: String, adapterState: String?) -> [String: Any] {
-    let supported = environment.unsupportedReason == nil
+    let supported = unsupportedReason == nil
     var poweredOn: Any = NSNull()
     if let adapterState = adapterState, adapterState != "unknown" {
       poweredOn = adapterState == "poweredOn"
@@ -463,7 +493,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     }
     return [
       "supported": supported,
-      "unsupportedReason": environment.unsupportedReason ?? NSNull(),
+      "unsupportedReason": unsupportedReason ?? NSNull(),
       "permission": supported ? permission : "notSupported",
       "poweredOn": poweredOn,
       "adapterState": state,
@@ -481,7 +511,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
   @objc func getState(_ completion: @escaping Completion) {
     queue.async {
       let permission = self.environment.authorization()
-      guard !self.ended, self.environment.unsupportedReason == nil, permission == "granted" else {
+      guard !self.ended, self.unsupportedReason == nil, permission == "granted" else {
         return completion(self.stateDictionary(permission: permission, adapterState: nil), nil, nil, nil)
       }
 
@@ -512,7 +542,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func getPermissionStatus(_ completion: @escaping Completion) {
     queue.async {
-      let supported = self.environment.unsupportedReason == nil
+      let supported = self.unsupportedReason == nil
       completion(["status": supported ? self.environment.authorization() : "notSupported"], nil, nil, nil)
     }
   }
@@ -533,7 +563,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
   @objc func requestPermission(_ completion: @escaping Completion) {
     queue.async {
       let id = self.open("permission", XamanBluetoothLe.reply(completion))
-      guard self.environment.unsupportedReason == nil else {
+      guard self.unsupportedReason == nil else {
         return self.settle(id, ["status": "notSupported", "blocked": true])
       }
       guard self.environment.authorization() == "notDetermined" else {
@@ -567,6 +597,8 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     case "unauthorized":
       stop("unauthorized")
     case "unsupported":
+      // the device has no Bluetooth LE radio: from here every call says so (the gate), getState() too
+      noHardware = true
       stop("unsupported")
     default:
       break
@@ -635,6 +667,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func stopScan(_ completion: @escaping Completion) {
     queue.async {
+      if self.refused("stopScan", completion) { return }
       let going = self.scan != nil
       self.endScan("stopped")
       completion(["stopped": going], nil, nil, nil)
@@ -767,6 +800,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func disconnect(_ deviceId: String, completion: @escaping Completion) {
     queue.async {
+      if self.refused("disconnect", completion) { return }
       let id = self.open("disconnect", XamanBluetoothLe.reply(completion))
       guard let connection = self.connections[deviceId] else {
         return self.settle(id, ["disconnected": false])
@@ -1019,6 +1053,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func discover(_ deviceId: String, options: [String: Any], completion: @escaping Completion) {
     queue.async {
+      if self.refused("discover", completion) { return }
       let id = self.open("discover", XamanBluetoothLe.reply(completion))
       let asked = (options["serviceUuids"] as? [Any]) ?? []
       let uuids = asked.compactMap { ($0 as? String).flatMap(BluetoothLeUuid.normalize) }
@@ -1030,6 +1065,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
   }
 
   private func characteristicOperation(_ stage: String, _ deviceId: String, _ service: String, _ characteristic: String, _ kind: OperationKind, _ completion: @escaping Completion) {
+    if refused(stage, completion) { return }
     let id = open(stage, XamanBluetoothLe.reply(completion))
     guard let serviceUuid = BluetoothLeUuid.normalize(service), let characteristicUuid = BluetoothLeUuid.normalize(characteristic) else {
       return fail(id, "INVALID_VALUE", "Not a UUID")
@@ -1045,6 +1081,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func write(_ deviceId: String, service: String, characteristic: String, value: String, withResponse: Bool, completion: @escaping Completion) {
     queue.async {
+      if self.refused("write", completion) { return }
       guard let data = BluetoothLeHex.data(value) else {
         return XamanBluetoothLe.reply(completion)(nil, BluetoothLeFailure("INVALID_VALUE", "The value is not hex", stage: "write"))
       }
@@ -1064,6 +1101,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func readRssi(_ deviceId: String, completion: @escaping Completion) {
     queue.async {
+      if self.refused("rssi", completion) { return }
       let id = self.open("rssi", XamanBluetoothLe.reply(completion))
       self.enqueue(deviceId, Operation(id: id, kind: .rssi))
     }
@@ -1072,6 +1110,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
   /// iOS agrees on the MTU itself when the connection is made: this gives the value it has.
   @objc func requestMtu(_ deviceId: String, mtu: Int, completion: @escaping Completion) {
     queue.async {
+      if self.refused("mtu", completion) { return }
       let id = self.open("mtu", XamanBluetoothLe.reply(completion))
       guard let connection = self.connections[deviceId], connection.state == .connected, let driver = self.central else {
         return self.fail(id, "NOT_CONNECTED", "No connection to this device")
@@ -1137,6 +1176,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func removeAllServices(_ completion: @escaping Completion) {
     queue.async {
+      if self.refused("removeAllServices", completion) { return }
       for request in self.requests.values {
         request.timer?.cancel()
         self.peripheral?.respond(token: request.token, attCode: BluetoothLeAtt.unlikelyError, value: nil)
@@ -1195,6 +1235,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func stopAdvertising(_ completion: @escaping Completion) {
     queue.async {
+      if self.refused("stopAdvertising", completion) { return }
       let going = self.advertising
       if let id = self.advertiseId {
         self.advertiseId = nil
@@ -1296,6 +1337,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func respond(_ requestId: Int, status: Int, value: String, completion: @escaping Completion) {
     queue.async {
+      if self.refused("respond", completion) { return }
       let id = self.open("respond", XamanBluetoothLe.reply(completion))
       guard BluetoothLeAtt.allowed.contains(status) else {
         return self.fail(id, "INVALID_OPTIONS", "status is not valid")
@@ -1344,6 +1386,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func notify(_ service: String, characteristic: String, value: String, centralId: String?, completion: @escaping Completion) {
     queue.async {
+      if self.refused("notify", completion) { return }
       let id = self.open("notify", XamanBluetoothLe.reply(completion))
       guard let serviceUuid = BluetoothLeUuid.normalize(service), let characteristicUuid = BluetoothLeUuid.normalize(characteristic),
             let data = BluetoothLeHex.data(value)

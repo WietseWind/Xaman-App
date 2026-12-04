@@ -71,6 +71,7 @@ public class BluetoothLeCoreTest {
         long now;
 
         String unsupported;
+        RuntimeException unsupportedThrows;
         volatile String permission = "granted";
         volatile String adapter = "poweredOn";
         Boolean advertise = true;
@@ -202,6 +203,9 @@ public class BluetoothLeCoreTest {
 
         @Override
         public String unsupportedReason() {
+            if (unsupportedThrows != null) {
+                throw unsupportedThrows;
+            }
             return unsupported;
         }
 
@@ -659,6 +663,153 @@ public class BluetoothLeCoreTest {
         assertEquals("osVersion", scan.fact("reason"));
         assertEquals("NOT_SUPPORTED", advertise.code());
         assertTrue(host.log.isEmpty());
+    }
+
+    /** Every call other than getState(), getPermissionStatus() and requestPermission(), with valid input. */
+    private Map<String, Call> everyOtherCall() {
+        Map<String, Call> made = new LinkedHashMap<>();
+        String[] names = {"startScan", "stopScan", "connect", "disconnect", "discover", "read", "write", "setNotify",
+                "requestMtu", "readRssi", "addService", "removeAllServices", "startAdvertising", "stopAdvertising",
+                "respond", "notify", "stopAll"};
+        for (String name : names) {
+            made.put(name, call());
+        }
+        core.startScan(uuids(SERVICE), false, 30000, made.get("startScan"));
+        core.stopScan(made.get("stopScan"));
+        core.connect("D1", 15000, made.get("connect"));
+        core.disconnect("D1", made.get("disconnect"));
+        core.discover("D1", Collections.<String>emptyList(), made.get("discover"));
+        core.read("D1", SERVICE, RX, made.get("read"));
+        core.write("D1", SERVICE, RX, "00", true, made.get("write"));
+        core.setNotify("D1", SERVICE, TX, true, made.get("setNotify"));
+        core.requestMtu("D1", 517, made.get("requestMtu"));
+        core.readRssi("D1", made.get("readRssi"));
+        core.addService(new BluetoothLeCore.Service(SERVICE, Collections.singletonList(characteristic(RX, null, "read"))), made.get("addService"));
+        core.removeAllServices(made.get("removeAllServices"));
+        core.startAdvertising(SERVICE, null, made.get("startAdvertising"));
+        core.stopAdvertising(made.get("stopAdvertising"));
+        core.respond(1, 0, "", made.get("respond"));
+        core.notify(SERVICE, TX, "00", null, made.get("notify"));
+        core.stopAll(made.get("stopAll"));
+        host.run();
+        return made;
+    }
+
+    /** The public methods of the class that take a Reply are the calls of JS: the list above must have them all. */
+    @Test
+    public void theListOfEveryOtherCallIsComplete() {
+        Set<String> expected = new HashSet<>(Arrays.asList("getState", "getPermissionStatus", "requestPermission"));
+        expected.addAll(everyOtherCall().keySet());
+        Set<String> found = new HashSet<>();
+        for (java.lang.reflect.Method method : BluetoothLeCore.class.getDeclaredMethods()) {
+            if (java.lang.reflect.Modifier.isPublic(method.getModifiers())
+                    && Arrays.asList(method.getParameterTypes()).contains(BluetoothLeCore.Reply.class)) {
+                found.add(method.getName());
+            }
+        }
+        assertEquals(expected, found);
+    }
+
+    private void assertNothingStarted() {
+        assertEquals("no call to the Bluetooth stack", Collections.emptyList(), host.log);
+        assertEquals("no permission question", 0, host.questions);
+        assertEquals("no look at the app state", 0, host.watches);
+        assertTrue("no event", host.events.isEmpty());
+        assertTrue("no timer", host.timers.isEmpty());
+    }
+
+    @Test
+    public void onAPhoneWithoutSupportEveryCallSaysSoWithTheReasonAndStartsNothing() {
+        // osVersion: Android 8 to 11. noHardware: no Bluetooth LE radio.
+        for (String reason : new String[]{"osVersion", "noHardware"}) {
+            setUp();
+            host.unsupported = reason;
+            // the permission and the radio do not matter then
+            for (String permission : new String[]{"granted", "notDetermined", "denied"}) {
+                host.permission = permission;
+                for (Map.Entry<String, Call> made : everyOtherCall().entrySet()) {
+                    String name = reason + " / " + permission + " / " + made.getKey();
+                    assertEquals(name, 1, made.getValue().count);
+                    assertEquals(name, "NOT_SUPPORTED", made.getValue().code());
+                    assertEquals(name, reason, made.getValue().fact("reason"));
+                    assertEquals(name, "android", made.getValue().fact("platform"));
+                }
+            }
+            Call state = call();
+            Call status = call();
+            Call request = call();
+            core.getState(state);
+            core.getPermissionStatus(status);
+            core.requestPermission(request);
+            host.run();
+            assertEquals(false, state.result.get("supported"));
+            assertEquals(reason, state.result.get("unsupportedReason"));
+            assertEquals("unsupported", state.result.get("adapterState"));
+            assertEquals("notSupported", status.result.get("status"));
+            assertEquals("notSupported", request.result.get("status"));
+            assertEquals(true, request.result.get("blocked"));
+            assertNothingStarted();
+        }
+    }
+
+    @Test
+    public void aPhoneThatGivesNoAnswerAboutItsBluetoothIsNotSupported() {
+        host.unsupportedThrows = new IllegalStateException("no service");
+        for (Map.Entry<String, Call> made : everyOtherCall().entrySet()) {
+            assertEquals(made.getKey(), "NOT_SUPPORTED", made.getValue().code());
+            assertEquals(made.getKey(), "noHardware", made.getValue().fact("reason"));
+        }
+        Call state = call();
+        core.getState(state);
+        host.run();
+        assertEquals(false, state.result.get("supported"));
+        assertEquals("noHardware", state.result.get("unsupportedReason"));
+        assertNothingStarted();
+    }
+
+    @Test
+    public void withoutThePermissionEveryCallIsRefusedAndStartsNothing() {
+        // never asked (or asked in an earlier life of the app): PERMISSION_REQUIRED
+        host.permission = "notDetermined";
+        for (Map.Entry<String, Call> made : everyOtherCall().entrySet()) {
+            assertEquals(made.getKey(), 1, made.getValue().count);
+            assertEquals(made.getKey(), "PERMISSION_REQUIRED", made.getValue().code());
+        }
+        assertNothingStarted();
+
+        // the user said no to the question of this module: PERMISSION_DENIED
+        Call request = call();
+        core.requestPermission(request);
+        host.run();
+        assertEquals(1, host.questions);
+        host.permissionAnswer.answer(false, false);
+        host.run();
+        assertEquals("denied", request.result.get("status"));
+        for (Map.Entry<String, Call> made : everyOtherCall().entrySet()) {
+            assertEquals(made.getKey(), 1, made.getValue().count);
+            assertEquals(made.getKey(), "PERMISSION_DENIED", made.getValue().code());
+        }
+        assertEquals("the question of requestPermission() and no call to the Bluetooth stack",
+                Collections.singletonList("requestPermission"), host.log);
+        assertEquals("one question only", 1, host.questions);
+        assertEquals(0, host.watches);
+        assertTrue(host.events.isEmpty());
+    }
+
+    @Test
+    public void withThePermissionTheGateLetsEveryCallThrough() {
+        Map<String, Call> made = everyOtherCall();
+        List<String> gate = Arrays.asList("NOT_SUPPORTED", "PERMISSION_REQUIRED", "PERMISSION_DENIED");
+        for (Map.Entry<String, Call> call : made.entrySet()) {
+            assertEquals(call.getKey(), 1, call.getValue().count);
+            assertFalse(call.getKey() + ": " + call.getValue().code(), gate.contains(call.getValue().code()));
+        }
+        // the calls for a connection that is not there say so
+        for (String name : new String[]{"discover", "read", "write", "setNotify", "requestMtu", "readRssi"}) {
+            assertEquals(name, "NOT_CONNECTED", made.get(name).code());
+        }
+        assertEquals("NOT_FOUND", made.get("respond").code());
+        assertNotNull(made.get("stopAll").result);
     }
 
     /* State ==================================================================== */

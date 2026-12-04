@@ -24,6 +24,22 @@ public class BluetoothLeCodecTest {
     }
 
     @Test
+    public void whichPhonesHaveBluetoothLeForTheApp() {
+        // Android 8 to 11 (API 26 to 30): not supported, with or without a radio
+        for (int sdk = 26; sdk <= 30; sdk++) {
+            assertEquals("API " + sdk, "osVersion", BluetoothLeCodec.unsupportedReason(sdk, true, true));
+            assertEquals("API " + sdk, "osVersion", BluetoothLeCodec.unsupportedReason(sdk, false, false));
+        }
+        // Android 12 and later
+        for (int sdk = 31; sdk <= 37; sdk++) {
+            assertNull("API " + sdk, BluetoothLeCodec.unsupportedReason(sdk, true, true));
+            assertEquals("API " + sdk, "noHardware", BluetoothLeCodec.unsupportedReason(sdk, false, true));
+            assertEquals("API " + sdk, "noHardware", BluetoothLeCodec.unsupportedReason(sdk, true, false));
+            assertEquals("API " + sdk, "noHardware", BluetoothLeCodec.unsupportedReason(sdk, false, false));
+        }
+    }
+
+    @Test
     public void hex() {
         assertArrayEquals(new byte[]{0x0A, 0x0B}, BluetoothLeCodec.fromHex("0a0B"));
         assertArrayEquals(new byte[0], BluetoothLeCodec.fromHex(""));

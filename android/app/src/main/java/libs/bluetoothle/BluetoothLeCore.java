@@ -542,26 +542,60 @@ public final class BluetoothLeCore {
     /* The start of a call ==================================================================== */
 
     /**
+     * The gate of EVERY call other than getState(), getPermissionStatus() and requestPermission(): null when the
+     * call can go on. It asks the host for two facts and starts nothing: no adapter call, no receiver, no question.
+     */
+    @Nullable
+    private BluetoothLeFailure refusal(String stage) {
+        if (ended) {
+            return BluetoothLeFailure.of("STOPPED", "The module is not in use any more", stage).with("reason", "reload");
+        }
+        String reason;
+        String permission;
+        try {
+            reason = host.unsupportedReason();
+            permission = reason == null ? permission() : null;
+        } catch (Throwable e) {
+            // no answer of the OS: the same as getState()
+            reason = "noHardware";
+            permission = null;
+        }
+        if (reason != null) {
+            return BluetoothLeFailure.of("NOT_SUPPORTED", "No Bluetooth LE for the app", stage).with("reason", reason);
+        }
+        if ("granted".equals(permission)) {
+            return null;
+        }
+        return "denied".equals(permission)
+                ? BluetoothLeFailure.of("PERMISSION_DENIED", "The app has no Bluetooth permission", stage)
+                : BluetoothLeFailure.of("PERMISSION_REQUIRED", "Call requestPermission() first", stage);
+    }
+
+    /**
+     * For a call that starts nothing by itself (stop, disconnect, read, respond, ...): true when the gate refused
+     * it. The answer went out then.
+     */
+    private boolean refused(String stage, Reply reply) {
+        BluetoothLeFailure refusal = refusal(stage);
+        if (refusal == null) {
+            return false;
+        }
+        try {
+            reply.reject(refusal);
+        } catch (Throwable e) {
+            // the React instance went away
+        }
+        return true;
+    }
+
+    /**
      * What every call that uses the radio needs first: the module lives, the phone has Bluetooth LE, the user
      * gave the permission, Bluetooth is on, and the app is in front.
      */
     private void activate(final int id, final Runnable then) {
-        if (ended) {
-            fail(id, BluetoothLeFailure.of("STOPPED", "The module is not in use any more", stageOf(id)).with("reason", "reload"));
-            return;
-        }
-        String reason = host.unsupportedReason();
-        if (reason != null) {
-            fail(id, BluetoothLeFailure.of("NOT_SUPPORTED", "No Bluetooth LE for the app", stageOf(id)).with("reason", reason));
-            return;
-        }
-        String permission = permission();
-        if (!"granted".equals(permission)) {
-            if ("denied".equals(permission)) {
-                fail(id, "PERMISSION_DENIED", "The app has no Bluetooth permission");
-            } else {
-                fail(id, "PERMISSION_REQUIRED", "Call requestPermission() first");
-            }
+        BluetoothLeFailure refusal = refusal(stageOf(id));
+        if (refusal != null) {
+            fail(id, refusal);
             return;
         }
         if (!"poweredOn".equals(host.adapterState())) {
@@ -764,6 +798,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("stopAll", reply)) {
+                    return;
+                }
                 stop("stopAll");
                 reply.resolve(map());
             }
@@ -1017,6 +1054,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("stopScan", reply)) {
+                    return;
+                }
                 boolean going = scan != null;
                 endScan("stopped", null);
                 reply.resolve(map("stopped", going));
@@ -1196,6 +1236,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("disconnect", reply)) {
+                    return;
+                }
                 final int id = open("disconnect", reply);
                 final Connection connection = connections.get(deviceId);
                 if (connection == null) {
@@ -1517,6 +1560,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("discover", reply)) {
+                    return;
+                }
                 int id = open("discover", reply);
                 Operation operation = new Operation(id, OP_DISCOVER);
                 List<String> uuids = new ArrayList<>();
@@ -1552,6 +1598,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("read", reply)) {
+                    return;
+                }
                 Operation operation = characteristicOperation(open("read", reply), OP_READ, service, characteristic);
                 if (operation != null) {
                     enqueue(deviceId, operation);
@@ -1564,6 +1613,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("write", reply)) {
+                    return;
+                }
                 int id = open("write", reply);
                 byte[] value = BluetoothLeCodec.fromHex(valueHex);
                 if (value == null) {
@@ -1589,6 +1641,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("subscribe", reply)) {
+                    return;
+                }
                 Operation operation = characteristicOperation(open("subscribe", reply), OP_NOTIFY, service, characteristic);
                 if (operation != null) {
                     operation.flag = enabled;
@@ -1602,6 +1657,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("mtu", reply)) {
+                    return;
+                }
                 Operation operation = new Operation(open("mtu", reply), OP_MTU);
                 operation.mtu = Math.max(23, Math.min(517, mtu));
                 enqueue(deviceId, operation);
@@ -1613,6 +1671,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("rssi", reply)) {
+                    return;
+                }
                 enqueue(deviceId, new Operation(open("rssi", reply), OP_RSSI));
             }
         });
@@ -1748,6 +1809,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("removeAllServices", reply)) {
+                    return;
+                }
                 for (OpenRequest request : requests.values()) {
                     cancel(request.timer);
                     respond(request.centralId, request.token, BluetoothLeCodec.ATT_UNLIKELY_ERROR, 0, null);
@@ -1851,6 +1915,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("stopAdvertising", reply)) {
+                    return;
+                }
                 boolean going = advertising;
                 boolean starting = advertiseId != 0;
                 if (starting) {
@@ -2195,6 +2262,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("respond", reply)) {
+                    return;
+                }
                 int id = open("respond", reply);
                 if (!BluetoothLeCodec.isResponseStatus(status)) {
                     fail(id, "INVALID_OPTIONS", "status is not valid");
@@ -2236,6 +2306,9 @@ public final class BluetoothLeCore {
         run(new Runnable() {
             @Override
             public void run() {
+                if (refused("notify", reply)) {
+                    return;
+                }
                 final int id = open("notify", reply);
                 String serviceUuid = BluetoothLeCodec.normalizeUuid(service);
                 String characteristicUuid = BluetoothLeCodec.normalizeUuid(characteristic);
