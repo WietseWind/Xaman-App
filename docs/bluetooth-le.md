@@ -603,16 +603,19 @@ The same call with the same input gives the same result on both platforms, with 
     it, and the link is held for as long as the app lives. In the source of Android 12, 13 and the first
     Android 14; a later Android 14 and Android 15 end such a client themselves ("Client registration completed
     after closed"). Seen on a Pixel 5 (Android 14, patch level 2023-11); not on a Samsung M21 (Android 12),
-    which ended the client itself. A hold is ended only after the first `onConnectionStateChange` of its
-    client; a release before that is done at that word (`BluetoothLeHold`, with JVM tests). This is also the
-    end of the hold of a central (a central that makes a request and leaves in the same moment). The client
-    of a hold gets no handler: that word comes on a thread of the system, so it also comes when the thread of
-    the module ended at a reload (a word that is posted to a thread that ended is dropped);
-  - the same rule for a connection of the central role: `close()` of the module does not call `close()` of a
-    client that the stack does not know yet. Without the rule, `connect()` and a moment later `stopAll()`
-    (or the app to the background, or a reload) left a client that then CONNECTED to the peripheral: a
-    connection that the module did not know, for as long as the app lived. With it, that client is ended at
-    its first word (connected: `disconnect()` + `close()`; not connected: `close()`);
+    which ended the client itself. The rule (`BluetoothLeHold`, with JVM tests): the client is ended at the
+    moment the module lets go of it, and when a word of the stack about that client comes after that
+    (`onConnectionStateChange`), the end did nothing (a `close()` that worked takes the callback away) and
+    the client is ended again; then the calls work. This is also the end of the hold of a central (a central
+    that makes a request and leaves in the same moment). No client of the module gets a handler: that word
+    comes on a thread of the system, so it also comes when the thread of the module ended at a reload (a word
+    that is posted to a thread that ended is dropped);
+  - the same rule for a connection of the central role. Without it, `connect()` and in the same moment
+    `stopAll()` (or the app to the background, or a reload) could leave a client that then CONNECTED to the
+    peripheral: a connection that the module did not know, for as long as the app lived. With it, that client
+    is ended again at its first word (connected: `disconnect()` + `close()`; not connected: `close()`). A
+    connection that is on its way when the module lets go of it is cancelled at once, as before: the end
+    does not wait for a word;
   - with `holdNewConnectionsMs` (and only then) the server callback tells the core each new link while the
     advertisement is on, with its device object (the module keeps nothing of a new link), and the core takes
     the same hold on it at once (only a hold that was made is counted): for the time of the option, for 8

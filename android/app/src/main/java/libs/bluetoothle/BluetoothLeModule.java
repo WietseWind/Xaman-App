@@ -778,10 +778,11 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         gatts.remove(deviceId);
         BluetoothLeHold end = gattEnds.remove(deviceId);
         if (end != null) {
-            // Not close() here. Before the Bluetooth service answered the registration of the client, close()
+            // Not just close(). Before the Bluetooth service answered the registration of the client, close()
             // does nothing, and the client then CONNECTS, with no object left that ends it: a connection that
-            // the module does not know (connect() and, a moment later, stopAll(), the app to the background, a
-            // reload). See BluetoothLeHold.
+            // the module does not know (connect() and, in the same moment, stopAll(), the app to the
+            // background, a reload). BluetoothLeHold ends the client now and, when the stack still tells about
+            // it after that, again.
             end.release();
         }
     }
@@ -907,8 +908,8 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
 
         @Override
         public void onConnectionStateChange(final BluetoothGatt gatt, final int status, final int newState) {
-            // HERE, not on the thread of the core: the end of a client that the module let go before the stack
-            // knew it (BluetoothLeHold). Only thread-safe state is used.
+            // HERE, not on the thread of the core: a client that the module let go and that the stack still tells
+            // about is ended again (BluetoothLeHold: its first end did nothing). Only thread-safe state is used.
             try {
                 end.onWord(client(gatt), newState == BluetoothProfile.STATE_DISCONNECTED);
             } catch (Throwable e) {
@@ -1228,9 +1229,10 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
         // in the list before the stack can answer: its answer takes the hold out of the list
         holds.put(centralId, hold);
         // No handler: the word of the stack comes on a thread of the system, NOT on the thread of the module.
-        // A release can wait for that word (BluetoothLeHold), and the thread of the module ends at a reload
-        // (invalidate): a word that is posted to a thread that ended is dropped, and the client would stay for
-        // as long as the app lives. Hold touches only state that is safe on every thread.
+        // A client that was let go can need that word for its end (BluetoothLeHold), and the thread of the
+        // module ends at a reload (invalidate): a word that is posted to a thread that ended is dropped, and
+        // the client would stay for as long as the app lives. Hold touches only state that is safe on every
+        // thread.
         BluetoothGatt gatt = device.connectGatt(
                 getReactApplicationContext(), false, hold, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, null);
         if (gatt == null) {
@@ -1245,7 +1247,7 @@ public class BluetoothLeModule extends ReactContextBaseJavaModule implements Blu
     public void releaseCentral(String centralId) {
         Hold hold = holds.remove(centralId);
         if (hold != null) {
-            // not disconnect() + close() here: see BluetoothLeHold
+            // not just disconnect() + close(): see BluetoothLeHold
             hold.state.release();
         }
     }
