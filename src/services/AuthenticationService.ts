@@ -453,6 +453,7 @@ class AuthenticationService extends EventEmitter {
             // the user is here now: a leave from before counts no more
             this.leave = undefined;
             this.present = true;
+            this.lastSeenInFrontAt = Math.max(this.lastSeenInFrontAt ?? 0, ts);
         } else {
             // The app is not in front (the authentication ended a moment after a leave, or its
             // prompt paused the app): the user was here at this moment, and the time away counts
@@ -660,6 +661,8 @@ class AuthenticationService extends EventEmitter {
         const nothingWasAway = this.present && !leave && inFront;
 
         let requiresLock = true;
+        let checkedAt: number | undefined;
+        const period = this.frontPeriod;
         try {
             const coreSettings = CoreRepository.getSettings();
             // first the time of the leave, then the time now: the time away is never negative
@@ -668,6 +671,7 @@ class AuthenticationService extends EventEmitter {
             const stored =
                 leave || nothingWasAway ? undefined : await this.readUnlockRun(coreSettings.lastUnlockedTimestamp);
             const realTime = await GetElapsedRealtime();
+            checkedAt = realTime;
             requiresLock = autoLockRequired({
                 now: realTime,
                 left: !!leave,
@@ -692,6 +696,11 @@ class AuthenticationService extends EventEmitter {
             if (inFront && this.rawActive && this.leave === leave) {
                 this.leave = undefined;
                 this.present = true;
+                // The clock value of this check is the first witness of this time in front: a
+                // leave before the first heartbeat answer has one too.
+                if (checkedAt !== undefined && period === this.frontPeriod) {
+                    this.lastSeenInFrontAt = Math.max(this.lastSeenInFrontAt ?? 0, checkedAt);
+                }
             }
             this.runAfterSuccessAuth();
         }

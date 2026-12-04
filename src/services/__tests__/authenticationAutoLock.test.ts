@@ -714,6 +714,36 @@ describe('the handler of a leave runs late (audit M3)', () => {
         expect(status()).toBe(LockStatus.UNLOCKED);
     });
 
+    it('a leave right after a return, before the first heartbeat answered: the check is its witness', async () => {
+        pass(600);
+        // a return: its check passes; the clock read of its heartbeat does not answer
+        await os('background');
+        pass(2);
+        await settle();
+        clockRead.mockImplementationOnce(() => new Promise<string>(() => {}));
+        await os('active');
+        expect(inFrontSinceCheck()).toBe(true);
+        expect(service.lastSeenInFrontAt).toBe(clock);
+        // the process is suspended at once; the leave is handled 300 s late, the wall clock went back
+        suspended(300);
+        wallOnly(-3600 * 1000);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
+    it('an unlock in front is a witness too: a leave that is handled late right after it', async () => {
+        await leaveAndReturn(61);
+        clockRead.mockImplementation(async () => `${clock}`);
+        await unlock();
+        expect(service.lastSeenInFrontAt).toBe(clock);
+        suspended(300);
+        wallOnly(-3600 * 1000);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
     it('the same with 40 s: no lock', async () => {
         pass(600);
         suspended(40);
