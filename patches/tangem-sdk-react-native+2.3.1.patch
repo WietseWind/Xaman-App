@@ -1,5 +1,5 @@
 diff --git a/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/RNTangemSdkModule.kt b/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/RNTangemSdkModule.kt
-index c3c1a8d..55c4b8b 100644
+index c3c1a8d..124df44 100644
 --- a/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/RNTangemSdkModule.kt
 +++ b/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/RNTangemSdkModule.kt
 @@ -8,6 +8,8 @@ import android.content.IntentFilter
@@ -28,7 +28,7 @@ index c3c1a8d..55c4b8b 100644
  import com.tangem.tangem_sdk_new.DefaultSessionViewDelegate
  import com.tangem.tangem_sdk_new.extensions.localizedDescription
  import com.tangem.tangem_sdk_new.nfc.NfcManager
-@@ -37,9 +44,109 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -37,9 +44,103 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      ReactContextBaseJavaModule(reactContext), LifecycleEventListener {
      private lateinit var nfcManager: NfcManager
      private lateinit var sdk: TangemSdk
@@ -70,15 +70,13 @@ index c3c1a8d..55c4b8b 100644
 +    // prompt that had no contact for TangemPromptWatch.LIMIT_MS. Used on the main thread only.
 +    private val promptWatch = TangemPromptWatch()
 +    private var guardedReader: TangemGuardedReader? = null
-+    private val cardOperations = ArrayList<Promise>()
-+    private var promptTimedOut = false
-+    private val promptTick = object : Runnable {
++    private val cardOperations = TangemCardOperations<Promise>()
++    private val promptTick: Runnable = object : Runnable {
 +        override fun run() {
 +            if (cardOperations.isEmpty()) {
 +                return
 +            }
-+            if (!promptTimedOut && promptWatch.expired(SystemClock.elapsedRealtime())) {
-+                promptTimedOut = true
++            if (promptWatch.expired(SystemClock.elapsedRealtime()) && cardOperations.timeLimitReached()) {
 +                Log.w(TAG, "card prompt: no card contact for " + TangemPromptWatch.LIMIT_MS + " ms, it ends")
 +                try {
 +                    // as a close of the sheet by the user: the SDK ends the session and answers the operation
@@ -93,12 +91,12 @@ index c3c1a8d..55c4b8b 100644
 +    }
 +
 +    // The SDK did not answer the operation after the stop: answer it here, so that no promise waits for ever.
-+    private val promptLastResort = Runnable {
-+        if (promptTimedOut && cardOperations.isNotEmpty()) {
++    // An answer of the SDK that comes later is dropped (handleResult asks `cardOperations.end`).
++    private val promptLastResort: Runnable = Runnable {
++        val waiting = cardOperations.takeUnanswered()
++        if (waiting.isNotEmpty()) {
 +            Log.w(TAG, "card prompt: no answer of the SDK after the stop, the module answers")
-+            val waiting = ArrayList(cardOperations)
-+            cardOperations.clear()
-+            promptTimedOut = false
++            handler.removeCallbacks(promptTick)
 +            try {
 +                viewDelegate?.dismiss()
 +            } catch (ex: Exception) {
@@ -111,25 +109,21 @@ index c3c1a8d..55c4b8b 100644
 +    }
 +
 +    private fun beginCardOperation(promise: Promise) {
-+        if (cardOperations.isEmpty()) {
-+            promptTimedOut = false
++        if (cardOperations.begin(promise)) {
 +            handler.removeCallbacks(promptTick)
 +            handler.removeCallbacks(promptLastResort)
 +            handler.postDelayed(promptTick, PROMPT_TICK_MS)
 +        }
-+        cardOperations.add(promise)
 +    }
 +
-+    /** @return true when the watch ended the prompt of this operation */
-+    private fun endCardOperation(promise: Promise): Boolean {
-+        val timedOut = promptTimedOut
-+        cardOperations.remove(promise)
-+        if (cardOperations.isEmpty()) {
-+            promptTimedOut = false
++    /** The operation has its answer. `wasOpen` false: it was answered before, do not answer it again. */
++    private fun endCardOperation(promise: Promise): TangemCardOperations.End {
++        val end = cardOperations.end(promise)
++        if (end.noneLeft) {
 +            handler.removeCallbacks(promptTick)
 +            handler.removeCallbacks(promptLastResort)
 +        }
-+        return timedOut
++        return end
 +    }
 +
 +    // A copy of session.sessionStarted, written under the lock of `session`. The NFC transport module
@@ -138,7 +132,7 @@ index c3c1a8d..55c4b8b 100644
      private var sessionStarted = false
  
      override fun getName(): String {
-@@ -54,7 +161,9 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -54,7 +155,9 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      }
  
  
@@ -149,7 +143,7 @@ index c3c1a8d..55c4b8b 100644
          val activity = currentActivity
          wActivity = WeakReference(currentActivity)
  
-@@ -62,51 +171,76 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -62,51 +165,76 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
              return
          }
  
@@ -205,7 +199,7 @@ index c3c1a8d..55c4b8b 100644
 +            synchronized(session) {
 +                if (!::nfcManager.isInitialized) {
 +                    return
-+                }
+                 }
 +                // The activity of the manager is gone, or it is not the activity that is in front now (a
 +                // new one can come before the old one is destroyed): make a manager for the activity of
 +                // now. A manager that is started on another activity loses its receiver when Android
@@ -217,7 +211,7 @@ index c3c1a8d..55c4b8b 100644
 +                    } catch (ex: Exception) {
 +                        Log.w(TAG, "initSdk at resume failed: " + ex)
 +                    }
-                 }
++                }
 +                // a started session gets its reader back
 +                session.hostResume()
              }
@@ -248,7 +242,7 @@ index c3c1a8d..55c4b8b 100644
          }
      }
  
-@@ -114,7 +248,23 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -114,7 +242,23 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun startSession(options: ReadableMap, promise: Promise) {
          try {
@@ -273,7 +267,7 @@ index c3c1a8d..55c4b8b 100644
                  // session already started
                  promise.reject("ALREADY_STARTED", "session is already started", null)
                  return
-@@ -152,10 +302,10 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -152,10 +296,10 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
              }
              // set the new config to the SDK
              sdk.config = config
@@ -288,7 +282,7 @@ index c3c1a8d..55c4b8b 100644
  
              promise.resolve(null)
          } catch (ex: Exception) {
-@@ -166,23 +316,37 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -166,23 +310,37 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun stopSession(promise: Promise) {
          try {
@@ -341,7 +335,7 @@ index c3c1a8d..55c4b8b 100644
              }
          } catch (ex: Exception) {
              promise.reject(ex)
-@@ -193,6 +357,7 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -193,6 +351,7 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun scanCard(options: ReadableMap, promise: Promise) {
          UiThreadUtil.runOnUiThread {
@@ -349,7 +343,7 @@ index c3c1a8d..55c4b8b 100644
              try {
                  val optionsParser = OptionsParser(options)
                  sdk.scanCard(
-@@ -207,12 +372,14 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -207,12 +366,14 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun createWallet(options: ReadableMap, promise: Promise) {
          UiThreadUtil.runOnUiThread {
@@ -368,7 +362,7 @@ index c3c1a8d..55c4b8b 100644
                  ) { handleResult(it, promise) }
              } catch (ex: Exception) {
                  handleException(ex, promise)
-@@ -223,6 +390,7 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -223,6 +384,7 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun purgeWallet(options: ReadableMap, promise: Promise) {
          UiThreadUtil.runOnUiThread {
@@ -376,7 +370,7 @@ index c3c1a8d..55c4b8b 100644
              try {
                  val optionsParser = OptionsParser(options)
                  sdk.purgeWallet(
-@@ -239,12 +407,14 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -239,12 +401,14 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun sign(options: ReadableMap, promise: Promise) {
          UiThreadUtil.runOnUiThread {
@@ -392,7 +386,7 @@ index c3c1a8d..55c4b8b 100644
                      derivationPath = optionsParser.getDerivationPath(),
                      initialMessage = optionsParser.getInitialMessage()
                  ) { handleResult(it, promise) }
-@@ -258,12 +428,17 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -258,12 +422,17 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun setAccessCode(options: ReadableMap, promise: Promise) {
          UiThreadUtil.runOnUiThread {
@@ -414,7 +408,7 @@ index c3c1a8d..55c4b8b 100644
                  ) { handleResult(it, promise) }
              } catch (ex: Exception) {
                  handleException(ex, promise)
-@@ -274,12 +449,17 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -274,12 +443,17 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun setPasscode(options: ReadableMap, promise: Promise) {
          UiThreadUtil.runOnUiThread {
@@ -436,7 +430,7 @@ index c3c1a8d..55c4b8b 100644
                  ) { handleResult(it, promise) }
              } catch (ex: Exception) {
                  handleException(ex, promise)
-@@ -290,11 +470,14 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -290,11 +464,14 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      @ReactMethod
      fun resetUserCodes(options: ReadableMap, promise: Promise) {
          UiThreadUtil.runOnUiThread {
@@ -454,19 +448,20 @@ index c3c1a8d..55c4b8b 100644
                  ) { handleResult(it, promise) }
              } catch (ex: Exception) {
                  handleException(ex, promise)
-@@ -416,7 +599,10 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -416,7 +593,11 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
      private fun handleResult(completionResult: CompletionResult<*>, promise: Promise) {
          when (completionResult) {
              is CompletionResult.Success<*> -> {
 -                handler.post { promise.resolve(normalizeResponse(completionResult.data)) }
 +                handler.post {
-+                    endCardOperation(promise)
-+                    promise.resolve(normalizeResponse(completionResult.data))
++                    if (endCardOperation(promise).wasOpen) {
++                        promise.resolve(normalizeResponse(completionResult.data))
++                    }
 +                }
              }
              is CompletionResult.Failure<*> -> {
                  val error = completionResult.error
-@@ -428,8 +614,26 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -428,8 +609,31 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
                  } else {
                      error.customMessage
                  }
@@ -476,8 +471,13 @@ index c3c1a8d..55c4b8b 100644
 +                    error is TangemSdkError.WrongCardNumber || error is TangemSdkError.WalletNotFound
                  handler.post {
 -                    promise.reject("${error.code}", errorMessage, null)
++                    val end = endCardOperation(promise)
++                    if (!end.wasOpen) {
++                        // the module answered this operation already (last resort after the time limit)
++                        return@post
++                    }
 +                    // the watch ended the prompt: the SDK reports that as a close by the user
-+                    val timedOut = endCardOperation(promise) && error is TangemSdkError.UserCancelled
++                    val timedOut = end.timedOut && error is TangemSdkError.UserCancelled
 +                    // The app shows its own text for these ends, so the sheet of the SDK must not stay over it.
 +                    if (otherCard || timedOut || error is TangemCardNoAnswer) {
 +                        try {
@@ -494,15 +494,17 @@ index c3c1a8d..55c4b8b 100644
                  }
              }
          }
-@@ -437,6 +641,7 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -437,6 +641,9 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
  
      private fun handleException(ex: Exception, promise: Promise) {
          handler.post {
-+            endCardOperation(promise)
++            if (!endCardOperation(promise).wasOpen) {
++                return@post
++            }
              val code = 9999
              val localizedDescription: String = ex.toString()
              promise.reject("$code", localizedDescription, null)
-@@ -451,14 +656,79 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
+@@ -451,14 +658,79 @@ class RNTangemSdkModule(private val reactContext: ReactApplicationContext) :
  
  
      companion object {
@@ -582,7 +584,7 @@ index c3c1a8d..55c4b8b 100644
  class OptionsParser(options: ReadableMap) {
      val options: ReadableMap = options
  
-@@ -494,6 +764,11 @@ class OptionsParser(options: ReadableMap) {
+@@ -494,6 +766,11 @@ class OptionsParser(options: ReadableMap) {
          return cardId
      }
  
@@ -596,10 +598,10 @@ index c3c1a8d..55c4b8b 100644
          if (accessCode.isNullOrEmpty()) {
 diff --git a/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/TangemCardPrompt.kt b/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/TangemCardPrompt.kt
 new file mode 100644
-index 0000000..90587bf
+index 0000000..3259a67
 --- /dev/null
 +++ b/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/TangemCardPrompt.kt
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,199 @@
 +package com.tangem.RNTangemSdk
 +
 +/*
@@ -728,6 +730,75 @@ index 0000000..90587bf
 +            watch.commandEnds(now(), false)
 +            callback(noAnswer())
 +        }
++    }
++}
++
++/**
++ * The card operations that wait for their answer (one promise of JavaScript each). An operation is answered
++ * one time only: by the SDK, or by the module when the SDK gave no answer after the watch ended the prompt.
++ * An answer that comes after that is dropped (`end` says that the operation was not open any more).
++ */
++class TangemCardOperations<T> {
++    private val open = ArrayList<T>()
++    private var timedOut = false
++
++    /** The answer of `end`. */
++    class End(
++        /** false: this operation was answered before (or never began): do not answer it again */
++        @JvmField val wasOpen: Boolean,
++        /** true: the watch ended the prompt of this operation */
++        @JvmField val timedOut: Boolean,
++        /** true: no operation waits any more */
++        @JvmField val noneLeft: Boolean
++    )
++
++    /** @return true when this is the first operation that waits (the module starts to ask the watch) */
++    @Synchronized
++    fun begin(operation: T): Boolean {
++        val first = open.isEmpty()
++        if (first) {
++            timedOut = false
++        }
++        open.add(operation)
++        return first
++    }
++
++    @Synchronized
++    fun end(operation: T): End {
++        val wasOpen = open.remove(operation)
++        val end = End(wasOpen, wasOpen && timedOut, open.isEmpty())
++        if (open.isEmpty()) {
++            timedOut = false
++        }
++        return end
++    }
++
++    @Synchronized
++    fun isEmpty(): Boolean = open.isEmpty()
++
++    /** The watch says that the prompt is open too long. @return true the first time for the open operations */
++    @Synchronized
++    fun timeLimitReached(): Boolean {
++        if (timedOut || open.isEmpty()) {
++            return false
++        }
++        timedOut = true
++        return true
++    }
++
++    /**
++     * The last resort after the time limit: the operations that the SDK still did not answer. They count as
++     * answered from now on.
++     */
++    @Synchronized
++    fun takeUnanswered(): List<T> {
++        if (!timedOut) {
++            return emptyList()
++        }
++        val waiting = ArrayList(open)
++        open.clear()
++        timedOut = false
++        return waiting
 +    }
 +}
 diff --git a/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/TangemGuardedReader.kt b/node_modules/tangem-sdk-react-native/android/src/main/java/com/tangem/RNTangemSdk/TangemGuardedReader.kt

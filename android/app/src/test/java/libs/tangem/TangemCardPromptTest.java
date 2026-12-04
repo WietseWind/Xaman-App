@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.tangem.RNTangemSdk.TangemCardOperations;
 import com.tangem.RNTangemSdk.TangemCommandGuard;
 import com.tangem.RNTangemSdk.TangemPromptWatch;
 
@@ -238,5 +239,78 @@ public class TangemCardPromptTest {
         short5.sessionStarted(clock);
         assertFalse(short5.expired(clock + 4_999));
         assertTrue(short5.expired(clock + 5_000));
+    }
+
+    /* A card operation is answered one time ======================================= */
+
+    @Test
+    public void anOperationThatTheSdkAnswersIsOpenOnce() {
+        TangemCardOperations<String> operations = new TangemCardOperations<>();
+        assertTrue(operations.isEmpty());
+        assertTrue("the first one starts the watch", operations.begin("scan"));
+        assertFalse(operations.isEmpty());
+
+        TangemCardOperations.End first = operations.end("scan");
+        assertTrue(first.wasOpen);
+        assertFalse(first.timedOut);
+        assertTrue(first.noneLeft);
+
+        // a second answer for the same operation (the SDK calls back twice): dropped
+        TangemCardOperations.End second = operations.end("scan");
+        assertFalse(second.wasOpen);
+        assertFalse(second.timedOut);
+        // and an answer for an operation that never began
+        assertFalse(operations.end("other").wasOpen);
+    }
+
+    @Test
+    public void theTimeLimitMarksTheOpenOperationOnce() {
+        TangemCardOperations<String> operations = new TangemCardOperations<>();
+        assertFalse("nothing waits", operations.timeLimitReached());
+        operations.begin("sign");
+        assertTrue(operations.timeLimitReached());
+        assertFalse("the module stops the prompt one time", operations.timeLimitReached());
+
+        // the SDK answers (it reports a close by the user): the module knows that it was the time limit
+        TangemCardOperations.End end = operations.end("sign");
+        assertTrue(end.wasOpen);
+        assertTrue(end.timedOut);
+        assertTrue(end.noneLeft);
+        assertEquals(Collections.emptyList(), operations.takeUnanswered());
+
+        // the next operation starts clean
+        assertTrue(operations.begin("sign again"));
+        assertFalse(operations.end("sign again").timedOut);
+    }
+
+    @Test
+    public void theLastResortAnswersAndALateAnswerOfTheSdkIsDropped() {
+        TangemCardOperations<String> operations = new TangemCardOperations<>();
+        operations.begin("sign");
+        assertEquals("no last resort before the time limit", Collections.emptyList(), operations.takeUnanswered());
+        assertTrue(operations.timeLimitReached());
+
+        // the SDK gave no answer in time: the module answers the promise itself
+        assertEquals(Collections.singletonList("sign"), operations.takeUnanswered());
+        assertTrue(operations.isEmpty());
+        assertEquals(Collections.emptyList(), operations.takeUnanswered());
+
+        // the answer of the SDK comes after all: the promise must not be answered a second time
+        TangemCardOperations.End late = operations.end("sign");
+        assertFalse(late.wasOpen);
+        assertFalse(late.timedOut);
+    }
+
+    @Test
+    public void twoOperationsAreKeptApart() {
+        TangemCardOperations<String> operations = new TangemCardOperations<>();
+        assertTrue(operations.begin("one"));
+        assertFalse("the watch runs already", operations.begin("two"));
+        TangemCardOperations.End one = operations.end("one");
+        assertTrue(one.wasOpen);
+        assertFalse(one.noneLeft);
+        TangemCardOperations.End two = operations.end("two");
+        assertTrue(two.wasOpen);
+        assertTrue(two.noneLeft);
     }
 }
