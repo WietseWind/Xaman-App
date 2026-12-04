@@ -3,7 +3,8 @@ package libs.bluetoothle;
 import androidx.annotation.Nullable;
 
 /**
- * The end of one hold of the module on a link (BluetoothLeModule.holdCentral): a GATT client object of the app.
+ * The end of one GATT client object of the app: a hold of the module on a link (BluetoothLeModule.holdCentral),
+ * and a connection of the central role (BluetoothLeModule.connect).
  *
  * Why this is not just disconnect() + close(): BluetoothGatt registers its client with the Bluetooth service
  * after connectGatt() returned, and connects when the service answered. Before that answer disconnect() and
@@ -48,6 +49,19 @@ public final class BluetoothLeHold {
      * it): the client is not connected, or a release waited for this word.
      */
     public boolean onState(Client from, boolean disconnected) {
+        return word(from, disconnected, true);
+    }
+
+    /**
+     * The same for a client that its owner closes itself when it is not connected any more (a connection of the
+     * central role: the core closes it): only a release that waited is done here. true: that release was done
+     * now, or the client was ended before.
+     */
+    public boolean onWord(Client from, boolean disconnected) {
+        return word(from, disconnected, false);
+    }
+
+    private boolean word(Client from, boolean disconnected, boolean endsWhenDisconnected) {
         final Client target;
         final boolean disconnect;
         synchronized (this) {
@@ -58,7 +72,7 @@ public final class BluetoothLeHold {
             if (closed) {
                 return true;
             }
-            if (!disconnected && !released) {
+            if (!released && !(disconnected && endsWhenDisconnected)) {
                 return false;
             }
             closed = true;

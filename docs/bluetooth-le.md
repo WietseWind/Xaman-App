@@ -563,8 +563,10 @@ The same call with the same input gives the same result on both platforms, with 
   queue (one hop, when the module starts to be in use).
 - Android: all state lives on one thread of the module (`XamanBluetoothLe`, a `HandlerThread` made at the first
   call). Every call of JS (React native modules thread) and every callback of the Bluetooth stack (binder
-  threads, the main thread) is posted to it; the callbacks of a connection are delivered on it directly. No
-  call into the Bluetooth service is made on the UI thread.
+  threads, the main thread) is posted to it, in the order in which the stack gave it. No GATT client of the
+  module has a handler: its callbacks come on a thread of the system, and the callback object passes the work
+  on. Only one thing is done on that thread of the system: the end of a client that the module let go before
+  the stack knew it (see the traps). No call into the Bluetooth service is made on the UI thread.
 - Android, the known traps and what the module does:
   - one GATT operation at a time for each connection: a queue, the next one starts at the callback of the one
     before. An operation with no callback in its time (10 or 30 seconds) ends the connection (`disconnect()` + `close()`): the
@@ -606,6 +608,11 @@ The same call with the same input gives the same result on both platforms, with 
     end of the hold of a central (a central that makes a request and leaves in the same moment). The client
     of a hold gets no handler: that word comes on a thread of the system, so it also comes when the thread of
     the module ended at a reload (a word that is posted to a thread that ended is dropped);
+  - the same rule for a connection of the central role: `close()` of the module does not call `close()` of a
+    client that the stack does not know yet. Without the rule, `connect()` and a moment later `stopAll()`
+    (or the app to the background, or a reload) left a client that then CONNECTED to the peripheral: a
+    connection that the module did not know, for as long as the app lived. With it, that client is ended at
+    its first word (connected: `disconnect()` + `close()`; not connected: `close()`);
   - with `holdNewConnectionsMs` (and only then) the server callback tells the core each new link while the
     advertisement is on, with its device object (the module keeps nothing of a new link), and the core takes
     the same hold on it at once (only a hold that was made is counted): for the time of the option, for 8

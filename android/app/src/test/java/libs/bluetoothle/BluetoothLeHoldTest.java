@@ -117,6 +117,43 @@ public class BluetoothLeHoldTest {
         assertEquals(Arrays.asList("client disconnect", "client close"), all);
     }
 
+    /* A connection of the central role: the core closes its client, a word of the stack does not ============ */
+
+    @Test
+    public void aConnectionOfTheCentralRoleIsNotClosedByAWordOfTheStack() {
+        BluetoothLeHold end = new BluetoothLeHold();
+        end.made(client);
+        assertFalse(end.onWord(client, false));
+        // the peer left: the core hears it and closes the client itself
+        assertFalse(end.onWord(client, true));
+        assertEquals(Collections.emptyList(), client.calls);
+        end.release();
+        assertEquals(Arrays.asList("disconnect", "close"), client.calls);
+        end.release();
+        assertTrue(end.onWord(client, true));
+        assertEquals(Arrays.asList("disconnect", "close"), client.calls);
+    }
+
+    @Test
+    public void aConnectionThatTheModuleLetGoBeforeTheStackKnewIt() {
+        // connect() and, a moment later, stopAll() / the app to the background / a reload
+        BluetoothLeHold end = new BluetoothLeHold();
+        end.made(client);
+        end.release();
+        assertEquals("close() would do nothing now, and the client would connect after it", Collections.emptyList(), client.calls);
+        // the client connected to the peripheral: it is ended now, so no connection stays that nobody knows
+        assertTrue(end.onWord(client, false));
+        assertEquals(Arrays.asList("disconnect", "close"), client.calls);
+
+        // the same when the connection could not be made
+        FakeClient second = new FakeClient("second", all);
+        BluetoothLeHold failed = new BluetoothLeHold();
+        failed.made(second);
+        failed.release();
+        assertTrue(failed.onWord(second, true));
+        assertEquals(Arrays.asList("close"), second.calls);
+    }
+
     /**
      * The release comes on the thread of the module and the first word of the stack on a thread of the system,
      * in any order and at the same moment: the client is ended one time, and never before the stack knows it.
