@@ -20,3 +20,5 @@ const Spacer: React.FC<Props> = ({ size = 10 }) => <View style={[styles.containe
 
 /* Export Component ==================================================================== */
 export default Spacer;
+
+export const lintProbe = "a deliberate lint error: double quotes";
