@@ -3,6 +3,7 @@
 
 #include <sys/types.h>
 #include <sys/sysctl.h>
+#include <time.h>
 #import <sys/utsname.h>
 
 #import <Foundation/Foundation.h>
@@ -354,21 +355,41 @@ RCT_REMAP_METHOD(isJailBroken, jailbreak_resolver:(RCTPromiseResolveBlock)resolv
 #endif
 }
 
++ (NSNumber *)elapsedRealtimeSeconds
+{
+  // CLOCK_MONOTONIC_RAW: the continuous time of the kernel. It goes on while the device sleeps and
+  // has nothing to do with the date and time setting (the value from before was the wall clock
+  // minus the boot time, which is wall-clock arithmetic).
+  uint64_t nanoseconds = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+  if (nanoseconds == 0) {
+    return nil;
+  }
+  return @(nanoseconds / NSEC_PER_SEC);
+}
+
++ (NSString *)bootSessionId
+{
+  char value[64] = {0};
+  size_t size = sizeof(value) - 1;
+  if (sysctlbyname("kern.bootsessionuuid", value, &size, NULL, 0) != 0 || value[0] == '\0') {
+    return nil;
+  }
+  NSString *identity = [NSString stringWithUTF8String:value];
+  return identity.length > 0 ? identity : nil;
+}
+
 RCT_EXPORT_METHOD(getElapsedRealtime: (RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
-  struct timeval boottime;
-  int mib[2] = {CTL_KERN, KERN_BOOTTIME};
-  size_t size = sizeof(boottime);
-  time_t now;
-  time_t uptime = -1;
-  
-  (void) time(&now);
-  
-  if (sysctl(mib, 2, &boottime, &size, NULL, 0) != -1 && boottime.tv_sec != 0) {
-    uptime = now - (boottime.tv_sec);
-  }
-  
-  resolve([NSString stringWithFormat:@"%ld", uptime]);
+  NSNumber *seconds = [DeviceUtilsModule elapsedRealtimeSeconds];
+  // "-1": no value (JS takes a negative value as "no answer of the clock")
+  resolve(seconds != nil ? [NSString stringWithFormat:@"%llu", seconds.unsignedLongLongValue] : @"-1");
+}
+
+// The identity of this run of the device (see the header). Resolves null when the system gives none.
+RCT_EXPORT_METHOD(getBootId: (RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  NSString *identity = [DeviceUtilsModule bootSessionId];
+  resolve(identity != nil ? identity : [NSNull null]);
 }
 
 
