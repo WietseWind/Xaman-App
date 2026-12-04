@@ -316,7 +316,11 @@ describe('issue 617: the list shows that there are more accounts', () => {
         for (const edge of ['top', 'bottom']) {
             const fade = byTestId(root, `preflight-accounts-fade-${edge}`);
             const { height } = StyleSheet.flatten(fade.props.style);
-            const lines = fade.children as ReactTestInstance[];
+            // the host views of the lines (each has an opacity of its own)
+            const lines = fade.findAll(
+                (node) =>
+                    typeof node.type === 'string' && StyleSheet.flatten(node.props.style)?.opacity !== undefined,
+            );
             const styles = lines.map((line) => StyleSheet.flatten(line.props.style));
 
             // the lines fill the fade, each one pixel row high
