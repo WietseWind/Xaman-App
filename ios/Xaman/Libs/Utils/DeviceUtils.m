@@ -2,11 +2,17 @@
 #import "ScreenFacts/ScreenFactsLayoutRules.h"
 
 #include <sys/types.h>
-#include <sys/sysctl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdatomic.h>
 #include <time.h>
+#include <unistd.h>
 #import <sys/utsname.h>
 
 #import <Foundation/Foundation.h>
+#import <Security/Security.h>
 
 @import UIKit;
 
@@ -367,15 +373,74 @@ RCT_REMAP_METHOD(isJailBroken, jailbreak_resolver:(RCTPromiseResolveBlock)resolv
   return @(nanoseconds / NSEC_PER_SEC);
 }
 
+// The shared memory object of the app group that holds the identity of this run of the device.
+// "group.app.xaman" is the app group of the entitlements; a name has 31 characters at most. The app
+// is the only target with that group, and nothing else writes the object. It is never unlinked.
+static NSString *const kRunMarkerName = @"group.app.xaman/run.identity";
+enum { kRunMarkerBytes = sizeof(uint64_t) };
+
+static BOOL RunMarkerHasItsSize(int fd)
+{
+  struct stat info;
+  return fstat(fd, &info) == 0 && info.st_size >= (off_t)kRunMarkerBytes;
+}
+
 + (NSString *)bootSessionId
 {
-  char value[64] = {0};
-  size_t size = sizeof(value) - 1;
-  if (sysctlbyname("kern.bootsessionuuid", value, &size, NULL, 0) != 0 || value[0] == '\0') {
+  return [DeviceUtilsModule runMarkerNamed:kRunMarkerName];
+}
+
++ (NSString *)runMarkerNamed:(NSString *)name
+{
+  const char *path = name.UTF8String;
+  if (path == NULL || path[0] == '\0') {
     return nil;
   }
-  NSString *identity = [NSString stringWithUTF8String:value];
-  return identity.length > 0 ? identity : nil;
+  @synchronized ([DeviceUtilsModule class]) {
+    // The kernel keeps a POSIX shared memory object until it is unlinked or the device starts again:
+    // an object that is there was made in this run of the device.
+    int fd = shm_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) {
+      if (errno != EEXIST) {
+        return nil;
+      }
+      fd = shm_open(path, O_RDWR, 0600);
+      if (fd < 0) {
+        return nil;
+      }
+    }
+    // The size is set one time (the kernel refuses a second time), by the first caller that gets
+    // here: the maker, or a later caller when the maker stopped before this line. After a refusal
+    // the size that is there counts.
+    if (!RunMarkerHasItsSize(fd) && ftruncate(fd, (off_t)kRunMarkerBytes) != 0 && !RunMarkerHasItsSize(fd)) {
+      close(fd);
+      return nil;
+    }
+    void *memory = mmap(NULL, kRunMarkerBytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (memory == MAP_FAILED) {
+      return nil;
+    }
+    // New memory is all zero, and zero is "no value yet". The value goes in with one atomic step:
+    // a reader never sees a part of it, and of two writers at the same time the first one sets it
+    // and the other one takes that value.
+    _Atomic(uint64_t) *slot = (_Atomic(uint64_t) *)memory;
+    uint64_t value = atomic_load(slot);
+    if (value == 0) {
+      uint64_t fresh = 0;
+      if (SecRandomCopyBytes(kSecRandomDefault, sizeof(fresh), (uint8_t *)&fresh) != errSecSuccess) {
+        munmap(memory, kRunMarkerBytes);
+        return nil;
+      }
+      if (fresh == 0) {
+        fresh = 1;
+      }
+      uint64_t expected = 0;
+      value = atomic_compare_exchange_strong(slot, &expected, fresh) ? fresh : expected;
+    }
+    munmap(memory, kRunMarkerBytes);
+    return value != 0 ? [NSString stringWithFormat:@"%016llx", (unsigned long long)value] : nil;
+  }
 }
 
 RCT_EXPORT_METHOD(getElapsedRealtime: (RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
