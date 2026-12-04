@@ -63,7 +63,8 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     let scanId: Int
     let allowDuplicates: Bool
     var timer: BluetoothLeCancellable?
-    var seen = [String: (advertisement: BluetoothLeAdvertisement, atMs: Int)]()
+    /// at most BluetoothLeLimits.maxScanDevices keys
+    var seen = [String: (advertisement: BluetoothLeAdvertisement, atMs: Int, events: Int)]()
   }
 
   private var scan: Scan?
@@ -125,6 +126,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
   private var advertiseId: Int?
 
   private struct OpenRequest {
+    let centralId: String
     let token: Int
     let isRead: Bool
     let cacheKey: String
@@ -134,8 +136,11 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   private var requests = [Int: OpenRequest]()
   private var requestCounter = 0
-  /// The value JS gave for a read, for the next parts of the same long read.
-  private var readCache = [String: Data]()
+  /// The value JS gave for a read, for the next parts of the same long read, for a short time
+  /// (BluetoothLeLimits.readCacheMs).
+  private var readCache = [String: (value: Data, atMs: Int)]()
+  /// central to (start of its second, writes without response in it)
+  private var writeCommands = [String: (startMs: Int, count: Int)]()
   private var subscriptions = [String: Set<String>]()
 
   private struct NotifyJob {
@@ -263,8 +268,15 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     }
   }
 
-  /// For a call that starts nothing by itself (stop, disconnect, read, respond, ...): true when the gate refused
-  /// it. The answer went out then.
+  /// For the calls that only stop something (stopScan, stopAdvertising, removeAllServices, disconnect, stopAll):
+  /// true when the gate is closed. Nothing of the module can be going then, so such a call answers "nothing was
+  /// going" and touches nothing. A clean-up never needs a catch for "there was nothing to stop".
+  private func nothingCanRun() -> Bool {
+    return refusal(stage: "") != nil
+  }
+
+  /// For a call that uses something that must be there (read, write, respond, notify, ...): true when the gate
+  /// refused it. The answer went out then.
   private func refused(_ stage: String, _ completion: @escaping Completion) -> Bool {
     guard let failure = refusal(stage: stage) else { return false }
     XamanBluetoothLe.reply(completion)(nil, failure)
@@ -400,7 +412,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       scan.timer?.cancel()
       self.scan = nil
       central?.stopScan()
-      emit("scanStopped", ["scanId": scan.scanId, "reason": reason])
+      emit("scanStopped", ["scanId": scan.scanId, "reason": reason, "error": NSNull()])
     }
 
     for (deviceId, connection) in connections {
@@ -429,6 +441,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     serviceAdds = [:]
     subscriptions = [:]
     readCache = [:]
+    writeCommands = [:]
     notifyJobs = []
 
     let code: String
@@ -471,7 +484,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func stopAll(_ completion: @escaping Completion) {
     queue.async {
-      if self.refused("stopAll", completion) { return }
+      if self.nothingCanRun() { return completion([:], nil, nil, nil) }
       self.stop("stopAll")
       completion([:], nil, nil, nil)
     }
@@ -499,6 +512,8 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       "adapterState": state,
       // iOS tells it when an advertisement starts
       "canAdvertise": peripheral?.state == "poweredOn" ? true : NSNull(),
+      // Android counts the exceptions it caught inside the module; this code has no place where one can be lost
+      "internalErrors": 0,
       "scanning": scan != nil,
       "advertising": advertising,
       "connections": connections.filter { $0.value.state == .connected }.keys.sorted(),
@@ -662,12 +677,12 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     scan.timer?.cancel()
     self.scan = nil
     central?.stopScan()
-    emit("scanStopped", ["scanId": scan.scanId, "reason": reason])
+    emit("scanStopped", ["scanId": scan.scanId, "reason": reason, "error": NSNull()])
   }
 
   @objc func stopScan(_ completion: @escaping Completion) {
     queue.async {
-      if self.refused("stopScan", completion) { return }
+      if self.nothingCanRun() { return completion(["stopped": false], nil, nil, nil) }
       let going = self.scan != nil
       self.endScan("stopped")
       completion(["stopped": going], nil, nil, nil)
@@ -677,15 +692,25 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
   func centralDiscovered(deviceId: String, advertisement: BluetoothLeAdvertisement, rssi: Int) {
     guard var scan = scan else { return }
     let now = environment.nowMs()
+    var events = 1
     if let before = scan.seen[deviceId] {
       // The OS gives a device a second time when its scan response comes (more data). Without
       // allowDuplicates that is the only repeat that goes to JS.
-      let changed = before.advertisement != advertisement
-      if !changed && (!scan.allowDuplicates || now - before.atMs < BluetoothLeLimits.duplicateIntervalMs) {
+      if before.advertisement == advertisement && !scan.allowDuplicates {
         return
       }
+      // One event of a device in duplicateIntervalMs, also when its data changes with each packet. The first
+      // events of a device are free: the scan response comes right after the advertisement. A report that is
+      // dropped is not written down: the next one after the interval goes out with the data of then.
+      if before.events >= BluetoothLeLimits.scanFirstEvents && now - before.atMs < BluetoothLeLimits.duplicateIntervalMs {
+        return
+      }
+      events = min(before.events + 1, BluetoothLeLimits.scanFirstEvents)
+    } else if scan.seen.count >= BluetoothLeLimits.maxScanDevices {
+      // a sender can use a new address for each packet: the number of devices of a scan has a limit
+      return
     }
-    scan.seen[deviceId] = (advertisement, now)
+    scan.seen[deviceId] = (advertisement, now, events)
     self.scan = scan
 
     var serviceData = [String: Any]()
@@ -800,7 +825,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func disconnect(_ deviceId: String, completion: @escaping Completion) {
     queue.async {
-      if self.refused("disconnect", completion) { return }
+      if self.nothingCanRun() { return completion(["disconnected": false], nil, nil, nil) }
       let id = self.open("disconnect", XamanBluetoothLe.reply(completion))
       guard let connection = self.connections[deviceId] else {
         return self.settle(id, ["disconnected": false])
@@ -850,10 +875,26 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       guard isOpen(operation.id) else { continue }
       connection.current = operation
       limit(operation.id, ms: BluetoothLeLimits.operationTimeoutMs) { [weak self] in
-        self?.finish(deviceId, operation)
+        self?.endAfterTimeout(deviceId, connection)
       }
       start(operation, deviceId: deviceId, connection: connection, driver: driver)
     }
+  }
+
+  /// The OS gave no answer for an operation. Its answer can still come, and it does not say for which call it
+  /// is: with the next operation started, a late answer would be taken as the answer of that one, and every
+  /// answer after it would be one behind. So the connection ends here, and JS is told.
+  private func endAfterTimeout(_ deviceId: String, _ connection: Connection) {
+    guard connections[deviceId] === connection else { return }
+    connections[deviceId] = nil
+    connection.disconnectTimer?.cancel()
+    central?.cancelConnection(deviceId: deviceId)
+    connection.current = nil
+    let waiting = connection.waiting
+    connection.waiting = []
+    waiting.forEach { fail($0.id, "DISCONNECTED", "The connection ended", facts: ["reason": "timeout"]) }
+    emit("connectionState", ["deviceId": deviceId, "state": "disconnected", "reason": "timeout", "error": NSNull()])
+    connection.disconnectIds.forEach { settle($0, ["disconnected": true]) }
   }
 
   /// The operation has its answer: the next one can go.
@@ -911,8 +952,8 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     }
   }
 
-  /// The operation of this moment when it is of this kind for this characteristic. A late answer for an
-  /// operation that ran out of time finds another operation here, or none, and is not used.
+  /// The operation of this moment when it is of this kind for this characteristic. An operation that ran out of
+  /// time ended its connection (endAfterTimeout): its late answer finds no connection here.
   private func current(_ deviceId: String, service: String? = nil, characteristic: String? = nil, _ matches: (OperationKind) -> Bool) -> Operation? {
     guard let operation = connections[deviceId]?.current, isOpen(operation.id), matches(operation.kind) else { return nil }
     if let service = service, let characteristic = characteristic,
@@ -1176,7 +1217,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func removeAllServices(_ completion: @escaping Completion) {
     queue.async {
-      if self.refused("removeAllServices", completion) { return }
+      if self.nothingCanRun() { return completion([:], nil, nil, nil) }
       for request in self.requests.values {
         request.timer?.cancel()
         self.peripheral?.respond(token: request.token, attCode: BluetoothLeAtt.unlikelyError, value: nil)
@@ -1193,6 +1234,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       self.services = [:]
       self.subscriptions = [:]
       self.readCache = [:]
+      self.writeCommands = [:]
       self.peripheral?.removeAllServices()
       completion([:], nil, nil, nil)
     }
@@ -1235,7 +1277,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
 
   @objc func stopAdvertising(_ completion: @escaping Completion) {
     queue.async {
-      if self.refused("stopAdvertising", completion) { return }
+      if self.nothingCanRun() { return completion(["stopped": false], nil, nil, nil) }
       let going = self.advertising
       if let id = self.advertiseId {
         self.advertiseId = nil
@@ -1266,8 +1308,11 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
   }
 
   /// A request that waits for JS. nil: too many wait already (the central gets an error).
-  private func openRequest(token: Int, isRead: Bool, cacheKey: String, offset: Int) -> Int? {
-    guard requests.count < BluetoothLeLimits.maxOpenRequests else {
+  private func openRequest(centralId: String, token: Int, isRead: Bool, cacheKey: String, offset: Int) -> Int? {
+    // Core Bluetooth does not tell a write without response from a write: a central can send them without
+    // waiting for an answer. One central cannot take all the places.
+    let ofCentral = requests.values.reduce(0) { $0 + ($1.centralId == centralId ? 1 : 0) }
+    guard requests.count < BluetoothLeLimits.maxOpenRequests, ofCentral < BluetoothLeLimits.maxOpenRequestsPerCentral else {
       peripheral?.respond(token: token, attCode: BluetoothLeAtt.unlikelyError, value: nil)
       return nil
     }
@@ -1279,7 +1324,7 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       self.peripheral?.respond(token: request.token, attCode: BluetoothLeAtt.unlikelyError, value: nil)
       self.emit("requestTimedOut", ["requestId": requestId])
     }
-    requests[requestId] = OpenRequest(token: token, isRead: isRead, cacheKey: cacheKey, offset: offset, timer: timer)
+    requests[requestId] = OpenRequest(centralId: centralId, token: token, isRead: isRead, cacheKey: cacheKey, offset: offset, timer: timer)
     return requestId
   }
 
@@ -1292,11 +1337,16 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       return answerRead(token: token, value: fixed, offset: offset)
     }
     let cacheKey = centralId + "|" + service + "|" + characteristic
-    // the next part of a long read: the value JS gave for the first part
-    if offset > 0, let cached = readCache[cacheKey] {
-      return answerRead(token: token, value: cached, offset: offset)
+    // The next part of a long read: the value JS gave for the first part, for a short time only. After that JS
+    // is asked again (it can have another answer by then).
+    if let cached = readCache[cacheKey] {
+      if environment.nowMs() - cached.atMs >= BluetoothLeLimits.readCacheMs {
+        readCache[cacheKey] = nil
+      } else if offset > 0 {
+        return answerRead(token: token, value: cached.value, offset: offset)
+      }
     }
-    guard let requestId = openRequest(token: token, isRead: true, cacheKey: cacheKey, offset: offset) else { return }
+    guard let requestId = openRequest(centralId: centralId, token: token, isRead: true, cacheKey: cacheKey, offset: offset) else { return }
     emit("readRequest", ["requestId": requestId, "centralId": centralId, "service": service, "characteristic": characteristic, "offset": offset])
   }
 
@@ -1325,11 +1375,27 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
     // without response" gets none from JS.
     if !spec.properties.contains("write") {
       peripheral?.respond(token: token, attCode: BluetoothLeAtt.success, value: nil)
+      // A write without response has no answer and no end: a central can send them as fast as the radio goes.
+      // Above the limit they are dropped, which the protocol allows for this kind of write.
+      let now = environment.nowMs()
+      var window = writeCommands[centralId] ?? (now, 0)
+      if now - window.startMs >= 1000 {
+        window = (now, 0)
+      }
+      guard window.count < BluetoothLeLimits.maxWriteCommandsPerSecond else {
+        writeCommands[centralId] = window
+        return
+      }
+      window.count += 1
+      writeCommands[centralId] = window
+      if writeCommands.count > BluetoothLeLimits.maxReadCache {
+        writeCommands = writeCommands.filter { now - $0.value.startMs < 1000 }
+      }
       body["requestId"] = NSNull()
       body["responseNeeded"] = false
       return emit("writeRequest", body)
     }
-    guard let requestId = openRequest(token: token, isRead: false, cacheKey: "", offset: 0) else { return }
+    guard let requestId = openRequest(centralId: centralId, token: token, isRead: false, cacheKey: "", offset: 0) else { return }
     body["requestId"] = requestId
     body["responseNeeded"] = true
     emit("writeRequest", body)
@@ -1353,10 +1419,10 @@ final class XamanBluetoothLe: NSObject, BluetoothLeCentralEvents, BluetoothLePer
       }
       request.timer?.cancel()
       if request.isRead, status == BluetoothLeAtt.success {
-        if self.readCache.count >= 64 {
+        if self.readCache.count >= BluetoothLeLimits.maxReadCache {
           self.readCache = [:]
         }
-        self.readCache[request.cacheKey] = data
+        self.readCache[request.cacheKey] = (data, self.environment.nowMs())
         self.answerRead(token: request.token, value: data, offset: request.offset)
       } else {
         self.peripheral?.respond(token: request.token, attCode: status, value: nil)

@@ -102,6 +102,17 @@ enum BluetoothLeLimits {
   static let duplicateIntervalMs = 250
   /// Read and write requests that wait for JS at one time.
   static let maxOpenRequests = 32
+  /// And of one central: one central cannot take all the places.
+  static let maxOpenRequestsPerCentral = 8
+  /// The first events of one device in a scan that have no rate limit (the advertisement, then its scan response).
+  static let scanFirstEvents = 2
+  /// Devices of one scan. A device above this number gives no event (its address can be one of many of one sender).
+  static let maxScanDevices = 256
+  /// The value JS gave for a read is used for the next parts of that read (offset above 0) for this long.
+  static let readCacheMs = 5_000
+  static let maxReadCache = 64
+  /// Writes without response of one central that go to JS in one second; more are dropped (they have no answer).
+  static let maxWriteCommandsPerSecond = 200
 }
 
 /// ATT error codes the module sends to a central.

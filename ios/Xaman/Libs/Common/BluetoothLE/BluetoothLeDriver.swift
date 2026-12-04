@@ -334,6 +334,10 @@ final class BluetoothLeCoreCentral: NSObject, BluetoothLeCentralDriver, CBCentra
 
   func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
     let deviceId = peripheral.identifier.uuidString
+    // a sender can use a new address for each packet: the list has a limit (the scan, and the connections)
+    if peripherals[deviceId] == nil && peripherals.count >= BluetoothLeLimits.maxScanDevices + BluetoothLeLimits.maxConnections {
+      return
+    }
     peripherals[deviceId] = peripheral
     events?.centralDiscovered(deviceId: deviceId, advertisement: BluetoothLeNames.advertisement(advertisementData), rssi: RSSI.intValue)
   }
@@ -413,7 +417,16 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
   private var characteristics = [String: CBMutableCharacteristic]()
   private var requests = [Int: [CBATTRequest]]()
   private var tokenCounter = 0
+  /// The centrals that made a request or that listen: Core Bluetooth needs the object for a notification to
+  /// one central. Core Bluetooth does not tell when a central leaves, so the list has a limit: when it is
+  /// full, the centrals that do not listen go out of it.
   private var centrals = [String: CBCentral]()
+  private var listening = [String: Int]()
+  private static let maxCentrals = 32
+  /// removeAllServices() / stopAdvertising() came while Bluetooth was off: Core Bluetooth takes no call then.
+  /// The work is done when Bluetooth is on again, before anything else.
+  private var servicesAreStale = false
+  private var advertisementIsStale = false
 
   init(queue: DispatchQueue) {
     manager = CBPeripheralManager(delegate: nil, queue: queue, options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
@@ -448,7 +461,11 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
   func removeAllServices() {
     characteristics.removeAll()
     requests.removeAll()
-    guard poweredOn else { return }
+    listening.removeAll()
+    guard poweredOn else {
+      servicesAreStale = true
+      return
+    }
     manager.removeAllServices()
   }
 
@@ -461,7 +478,10 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
   }
 
   func stopAdvertising() {
-    guard poweredOn else { return }
+    guard poweredOn else {
+      advertisementIsStale = true
+      return
+    }
     manager.stopAdvertising()
   }
 
@@ -489,9 +509,18 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
   }
 
   func reset() {
+    // the module ended everything while this object stays (Bluetooth went off): nothing of before may come back
+    if poweredOn {
+      if manager.isAdvertising { manager.stopAdvertising() }
+      manager.removeAllServices()
+    } else {
+      servicesAreStale = true
+      advertisementIsStale = true
+    }
     characteristics.removeAll()
     requests.removeAll()
     centrals.removeAll()
+    listening.removeAll()
   }
 
   func shutdown() {
@@ -504,11 +533,19 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
     characteristics.removeAll()
     requests.removeAll()
     centrals.removeAll()
+    listening.removeAll()
   }
 
   // MARK: CBPeripheralManagerDelegate
 
   func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+    if peripheral.state == .poweredOn {
+      // what the module ended while Bluetooth was off must not be there when it is on again
+      if advertisementIsStale, peripheral.isAdvertising { peripheral.stopAdvertising() }
+      if servicesAreStale { peripheral.removeAllServices() }
+      advertisementIsStale = false
+      servicesAreStale = false
+    }
     events?.peripheralStateChanged(BluetoothLeNames.state(peripheral.state))
   }
 
@@ -522,6 +559,9 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
 
   private func remember(_ central: CBCentral) -> String {
     let centralId = central.identifier.uuidString
+    if centrals[centralId] == nil && centrals.count >= BluetoothLeCorePeripheral.maxCentrals {
+      centrals = centrals.filter { (listening[$0.key] ?? 0) > 0 }
+    }
     centrals[centralId] = central
     return centralId
   }
@@ -552,12 +592,17 @@ final class BluetoothLeCorePeripheral: NSObject, BluetoothLePeripheralDriver, CB
   }
 
   func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+    listening[central.identifier.uuidString, default: 0] += 1
     events?.peripheralSubscribed(
       centralId: remember(central), service: serviceUuid(characteristic),
       characteristic: BluetoothLeNames.uuid(characteristic.uuid), maxUpdateLength: central.maximumUpdateValueLength)
   }
 
   func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
+    let centralId = central.identifier.uuidString
+    if let count = listening[centralId] {
+      listening[centralId] = count > 1 ? count - 1 : nil
+    }
     events?.peripheralUnsubscribed(
       centralId: central.identifier.uuidString, service: serviceUuid(characteristic),
       characteristic: BluetoothLeNames.uuid(characteristic.uuid))

@@ -102,6 +102,8 @@ const OTHER_CALLS: { [name: string]: () => Promise<any> } = {
     notify: () => BluetoothLe.notify({ service: SERVICE, characteristic: CHARACTERISTIC }, '00'),
     stopAll: () => BluetoothLe.stopAll(),
 };
+// the calls that only stop something: they resolve when nothing is going, in every state of the device
+const STOP_CALLS = ['stopScan', 'stopAdvertising', 'removeAllServices', 'disconnect', 'stopAll'];
 // the native method of a call, where the name is not the same
 const NATIVE_NAME: { [name: string]: string } = { subscribe: 'setNotify', unsubscribe: 'setNotify' };
 
@@ -218,10 +220,21 @@ describe('BluetoothLe', () => {
             expect(await BluetoothLe.isSupported()).toBe(false);
         });
 
-        it.each(Object.keys(OTHER_CALLS))('%s rejects with NOT_SUPPORTED and the reason noModule', async (name) => {
-            const error = await expectCode(OTHER_CALLS[name](), BluetoothLeErrors.NOT_SUPPORTED);
-            expect(error.native).toEqual({ reason: 'noModule' });
-            expect(nativeListeners()).toBe(0);
+        it.each(Object.keys(OTHER_CALLS).filter((name) => !STOP_CALLS.includes(name)))(
+            '%s rejects with NOT_SUPPORTED and the reason noModule',
+            async (name) => {
+                const error = await expectCode(OTHER_CALLS[name](), BluetoothLeErrors.NOT_SUPPORTED);
+                expect(error.native).toEqual({ reason: 'noModule' });
+                expect(nativeListeners()).toBe(0);
+            },
+        );
+
+        it('the stop calls resolve with "nothing was going": a clean-up needs no catch', async () => {
+            expect(await BluetoothLe.stopScan()).toBe(false);
+            expect(await BluetoothLe.stopAdvertising()).toBe(false);
+            expect(await BluetoothLe.disconnect(DEVICE)).toBe(false);
+            expect(await BluetoothLe.removeAllServices()).toBeUndefined();
+            expect(await BluetoothLe.stopAll()).toBeUndefined();
         });
     });
 
@@ -244,13 +257,19 @@ describe('BluetoothLe', () => {
             });
             native.getPermissionStatus.mockResolvedValue({ status: 'notSupported' });
             native.requestPermission.mockResolvedValue({ status: 'notSupported', blocked: true });
-            Object.keys(OTHER_CALLS).forEach((name) => {
-                (native as any)[NATIVE_NAME[name] || name].mockImplementation(() =>
-                    Promise.reject(
-                        rejection('NOT_SUPPORTED', { platform: 'android', stage: name, reason }, 'No Bluetooth LE'),
-                    ),
-                );
-            });
+            // (the native stop calls resolve there: see the native unit tests)
+            Object.keys(OTHER_CALLS)
+                .filter((name) => !STOP_CALLS.includes(name))
+                .forEach((name) => {
+                    (native as any)[NATIVE_NAME[name] || name].mockImplementation(() =>
+                        Promise.reject(
+                            rejection('NOT_SUPPORTED', { platform: 'android', stage: name, reason }, 'No Bluetooth LE'),
+                        ),
+                    );
+                });
+            native.stopScan.mockResolvedValue({ stopped: false });
+            native.stopAdvertising.mockResolvedValue({ stopped: false });
+            native.disconnect.mockResolvedValue({ disconnected: false });
         };
 
         it.each(REASONS)('%s: isSupported() is false and the state has the reason', async (reason) => {
@@ -268,11 +287,255 @@ describe('BluetoothLe', () => {
 
         it.each(REASONS)('%s: every other call rejects with NOT_SUPPORTED and the same reason', async (reason) => {
             unsupported(reason);
-            for (const name of Object.keys(OTHER_CALLS)) {
+            for (const name of Object.keys(OTHER_CALLS).filter((call) => !STOP_CALLS.includes(call))) {
                 // eslint-disable-next-line no-await-in-loop
                 const error = await expectCode(OTHER_CALLS[name](), BluetoothLeErrors.NOT_SUPPORTED);
                 expect(error.native?.reason).toBe(reason);
             }
+            // a clean-up there needs no catch
+            expect(await BluetoothLe.stopScan()).toBe(false);
+            expect(await BluetoothLe.stopAdvertising()).toBe(false);
+            expect(await BluetoothLe.disconnect(DEVICE)).toBe(false);
+            await expect(BluetoothLe.removeAllServices()).resolves.toBeUndefined();
+            await expect(BluetoothLe.stopAll()).resolves.toBeUndefined();
+        });
+    });
+
+    describe('the native listener and stopAll()', () => {
+        it('a stopAll() without await and a start right after it: the new work gets its events', async () => {
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            expect(nativeListeners()).toBe(1);
+
+            // a React clean-up: stopAll() is not awaited, and the next screen starts a scan at once
+            let release: (value: any) => void = () => undefined;
+            native.stopAll.mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        release = resolve;
+                    }),
+            );
+            const stop = BluetoothLe.stopAll();
+            const scan = BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            release({});
+            await stop;
+            await scan;
+            expect(nativeListeners()).toBe(1);
+
+            const results: any[] = [];
+            const remove = BluetoothLe.addListener('scanResult', (result) => results.push(result));
+            nativeEvent({ type: 'scanResult', scanId: 2, deviceId: DEVICE, rssi: -40 });
+            expect(results).toHaveLength(1);
+            remove();
+        });
+
+        it.each([
+            ['addService', () => OTHER_CALLS.addService()],
+            ['startAdvertising', () => OTHER_CALLS.startAdvertising()],
+            ['connect', () => OTHER_CALLS.connect()],
+        ])('the same with %s after the stopAll()', async (_name, start) => {
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            const stop = BluetoothLe.stopAll();
+            const started = start();
+            await stop;
+            await started;
+            expect(nativeListeners()).toBe(1);
+            const requests: any[] = [];
+            const remove = BluetoothLe.addListener('readRequest', (request) => requests.push(request));
+            nativeEvent({
+                type: 'readRequest',
+                requestId: 1,
+                centralId: DEVICE,
+                service: SERVICE,
+                characteristic: CHARACTERISTIC,
+            });
+            expect(requests).toHaveLength(1);
+            remove();
+        });
+
+        it('a stopAll() with no start after it takes the listener away', async () => {
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            await BluetoothLe.stopAll();
+            expect(nativeListeners()).toBe(0);
+            // a stop call or a read in between is not a start
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+            const stop = BluetoothLe.stopAll();
+            await BluetoothLe.stopScan();
+            await BluetoothLe.getState();
+            await stop;
+            expect(nativeListeners()).toBe(0);
+        });
+    });
+
+    describe('a name of an advertisement is text of a stranger', () => {
+        const scanResultOf = (event: any) => {
+            const results: any[] = [];
+            const remove = BluetoothLe.addListener('scanResult', (result) => results.push(result));
+            nativeEvent({ type: 'scanResult', scanId: 1, deviceId: DEVICE, rssi: -40, ...event });
+            remove();
+            return results[0];
+        };
+        const hex = (text: string) => Buffer.from(text, 'utf8').toString('hex');
+
+        beforeEach(async () => {
+            await BluetoothLe.startScan({ serviceUuids: [SERVICE] });
+        });
+
+        it.each([
+            ['a character that turns the text around', 'Wallet\u202Egnp.exe', 'Walletgnp.exe'],
+            ['direction marks and isolates', '\u200Fabc\u2066def\u2069', 'abcdef'],
+            ['characters without width', 'Xa\u200Bm\u200Dan\uFEFF', 'Xaman'],
+            ['control characters and line breaks', 'one\u0007\ntwo\u2028three\u0085', 'onetwothree'],
+            ['a soft hyphen and a tag character', 'Xa\u00ADman\u{E0041}', 'Xaman'],
+            ['space at the ends', '  Xaman  ', 'Xaman'],
+        ])('%s: gone from both names', (_what, raw, clean) => {
+            expect(scanResultOf({ localName: raw })).toMatchObject({ localName: clean, name: clean });
+            const fromData = scanResultOf({ serviceUuids: [SERVICE], serviceData: { [SERVICE]: hex(raw) } });
+            expect(fromData).toMatchObject({ localName: null, name: clean });
+        });
+
+        it('a name with nothing left is no name, and a long name is cut', () => {
+            expect(scanResultOf({ localName: '\u202E\u200B\u0000' })).toMatchObject({ localName: null, name: null });
+            expect(scanResultOf({ localName: 'x'.repeat(300) }).localName).toHaveLength(64);
+        });
+
+        it('a normal name stays as it is, also with letters of other scripts', () => {
+            for (const name of ['Xaman 4F2A', 'Żółć-9', '財布 12', 'محفظة']) {
+                expect(scanResultOf({ localName: name }).localName).toBe(name);
+            }
+        });
+
+        it('startAdvertising() refuses a name that a screen would not show as it is', async () => {
+            for (const name of ['a\u202Eb', 'a\u200Bb', 'a\nb', ' ab', 'a\u0000']) {
+                // eslint-disable-next-line no-await-in-loop
+                await expectCode(
+                    BluetoothLe.startAdvertising({ serviceUuid: SERVICE, localName: name }),
+                    BluetoothLeErrors.INVALID_OPTIONS,
+                );
+            }
+            expect(native.startAdvertising).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('contract with the native sources', () => {
+        // The events are made in Java and in Swift and read here. A name or a key that is not the same on one
+        // side is a silent fault (the event does not come, or a value is "undefined"). This reads the sources.
+        const fs = require('fs');
+        const path = require('path');
+        const root = path.join(__dirname, '../../../..');
+        const read = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8');
+        const wrapper = read('src/common/libs/bluetoothLe.ts');
+        const java = read('android/app/src/main/java/libs/bluetoothle/BluetoothLeCore.java');
+        const swift = read('ios/Xaman/Libs/Common/BluetoothLE/BluetoothLe.swift');
+
+        const emitted = (source: string): string[] =>
+            Array.from(new Set(Array.from(source.matchAll(/\bemit\("([A-Za-z]+)"/g)).map((m) => m[1]))).sort();
+        // the text of every emit("name", ...) call, to its closing bracket
+        const emitCalls = (source: string, name: string): string[] => {
+            const calls: string[] = [];
+            const start = new RegExp(`\\bemit\\("${name}"`, 'g');
+            for (let m = start.exec(source); m; m = start.exec(source)) {
+                let depth = 0;
+                let end = m.index;
+                for (; end < source.length; end++) {
+                    if (source[end] === '(') depth += 1;
+                    if (source[end] === ')') {
+                        depth -= 1;
+                        if (depth === 0) break;
+                    }
+                }
+                calls.push(source.slice(m.index, end + 1));
+            }
+            return calls;
+        };
+        // what the wrapper reads of a native event: the case block of the event (scanResult: its own function)
+        const keysRead = (name: string): string[] => {
+            let block: string;
+            if (name === 'scanResult') {
+                block = wrapper.slice(
+                    wrapper.indexOf('const toScanResult ='),
+                    wrapper.indexOf('const toAdapterState ='),
+                );
+            } else {
+                const from = wrapper.indexOf(`case '${name}':`);
+                block = wrapper.slice(from, wrapper.indexOf('break;', from));
+            }
+            return Array.from(new Set(Array.from(block.matchAll(/\bevent\.([A-Za-z]+)/g)).map((m) => m[1]))).sort();
+        };
+        const listener = wrapper.slice(
+            wrapper.indexOf('const onNativeEvent ='),
+            wrapper.indexOf('const activeModule ='),
+        );
+        const handled = Array.from(listener.matchAll(/^ {8}case '([A-Za-z]+)':$/gm))
+            .map((m) => m[1])
+            .sort();
+
+        it('finds the events in all three sources', () => {
+            expect(handled.length).toBeGreaterThanOrEqual(13);
+            expect(emitted(java).length).toBeGreaterThanOrEqual(12);
+            expect(emitted(swift).length).toBeGreaterThanOrEqual(11);
+        });
+
+        it('every event that the native sides send has a place in the wrapper, and the other way round', () => {
+            expect(emitted(java).filter((name) => !handled.includes(name))).toEqual([]);
+            expect(emitted(swift).filter((name) => !handled.includes(name))).toEqual([]);
+            // Android only: iOS does not tell the app about centrals
+            expect(handled.filter((name) => !emitted(java).includes(name))).toEqual([]);
+            expect(handled.filter((name) => !emitted(swift).includes(name))).toEqual(['centralConnection']);
+        });
+
+        it('every event name of the wrapper is in its type', () => {
+            const type = wrapper.slice(wrapper.indexOf('export interface BluetoothLeEvents {'));
+            handled.forEach((name) => expect(type).toMatch(new RegExp(`^ {4}${name}: `, 'm')));
+        });
+
+        it.each(handled)('%s: every key that the wrapper reads is a key that each native side sends', (name) => {
+            const keys = keysRead(name).filter((key) => key !== 'type');
+            [
+                ['Java', java],
+                ['Swift', swift],
+            ].forEach(([platform, source]) => {
+                const calls = emitCalls(source, name);
+                if (calls.length === 0) {
+                    return;
+                }
+                // a call that passes a map made before it: the keys are near, in the same file
+                const text = calls.some((call) => !/"[A-Za-z]+"\s*[,:]\s/.test(call.slice(call.indexOf(','))))
+                    ? source
+                    : calls.join('\n');
+                keys.forEach((key) => {
+                    expect(`${platform} ${name}: ${text.includes(`"${key}"`) ? key : `no "${key}"`}`).toBe(
+                        `${platform} ${name}: ${key}`,
+                    );
+                });
+            });
+        });
+
+        it('the native sources keep no state outside the module object (a reload gets a new object)', () => {
+            const sources = [
+                'android/app/src/main/java/libs/bluetoothle/BluetoothLeCore.java',
+                'android/app/src/main/java/libs/bluetoothle/BluetoothLeModule.java',
+                'ios/Xaman/Libs/Common/BluetoothLE/BluetoothLe.swift',
+                'ios/Xaman/Libs/Common/BluetoothLE/BluetoothLeDriver.swift',
+                'ios/Xaman/Libs/Common/BluetoothLE/BluetoothLeModule.m',
+            ];
+            sources.forEach((file) => {
+                const code = read(file).replace(/\/\/.*$/gm, '');
+                // Java: a static field that is not final. Swift: static var, a shared object. Objective-C: a static.
+                // (a constant is not state: "static final", "static let", "static ... *const")
+                const notState = [
+                    'final\\b',
+                    'class\\b',
+                    'func\\b',
+                    'let\\b',
+                    '[^;{=]*\\bconst\\b',
+                    // a method
+                    '[\\w<>[\\], ?]+\\s+\\w+\\(',
+                ];
+                const found =
+                    new RegExp(`\\bstatic\\s+(?!${notState.join('|')})[^;{]*[;=]`).exec(code) ||
+                    /\bstatic\s+var\b|\bshared(Instance)?\s*[:=]/.exec(code);
+                expect(`${file}: ${found ? found[0] : 'none'}`).toBe(`${file}: none`);
+            });
         });
     });
 
@@ -352,6 +615,7 @@ describe('BluetoothLe', () => {
                 advertising: false,
                 connections: [],
                 services: [],
+                internalErrors: 0,
             });
         });
 

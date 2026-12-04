@@ -246,6 +246,8 @@ final class BluetoothLeTest: XCTestCase {
   private var core: XamanBluetoothLe!
   private var events = [[String: Any]]()
   private var answers = [Answer]()
+  /// Calls that a test leaves open on purpose (the stop at the end answers them).
+  private var leftOpen = [Answer]()
 
   override func setUp() {
     super.setUp()
@@ -258,6 +260,12 @@ final class BluetoothLeTest: XCTestCase {
   }
 
   override func tearDown() {
+    // a call without an answer at the end of a test is a call that would hang: only the ones a test names may
+    flush()
+    for (index, answer) in answers.enumerated() where !leftOpen.contains(where: { $0 === answer }) {
+      XCTAssertEqual(answer.count, 1, "call \(index) has no answer at the end of the test")
+    }
+    leftOpen = []
     // every call got its answer, one time
     let end = answer()
     core.stopAll(end.completion)
@@ -590,6 +598,17 @@ final class BluetoothLeTest: XCTestCase {
     XCTAssertEqual(found, expected)
   }
 
+  private let stopCalls = ["stopScan", "disconnect", "removeAllServices", "stopAdvertising", "stopAll"]
+
+  /// A stop call with the gate closed: "nothing was going", never an error.
+  private func assertNothingWasGoing(_ name: String, _ answer: Answer) {
+    XCTAssertEqual(answer.count, 1, name)
+    XCTAssertNil(answer.code, name)
+    XCTAssertNotNil(answer.result, name)
+    if let stopped = answer.result?["stopped"] { XCTAssertEqual(stopped as? Bool, false, name) }
+    if let disconnected = answer.result?["disconnected"] { XCTAssertEqual(disconnected as? Bool, false, name) }
+  }
+
   private func assertNothingStarted(_ note: String) {
     XCTAssertEqual(environment.centralsMade + environment.peripheralsMade, 0, "no manager = no question of iOS (\(note))")
     XCTAssertEqual(environment.watches, 0, "no look at the app state (\(note))")
@@ -604,6 +623,10 @@ final class BluetoothLeTest: XCTestCase {
       for status in ["granted", "notDetermined", "denied"] {
         environment.status = status
         for (name, answer) in everyOtherCall() {
+          if stopCalls.contains(name) {
+            assertNothingWasGoing("\(reason) \(status) \(name)", answer)
+            continue
+          }
           XCTAssertEqual(answer.count, 1, "\(reason) \(status) \(name)")
           XCTAssertEqual(answer.code, "NOT_SUPPORTED", "\(reason) \(status) \(name)")
           XCTAssertEqual(answer.facts?["reason"] as? String, reason, "\(reason) \(status) \(name)")
@@ -638,6 +661,10 @@ final class BluetoothLeTest: XCTestCase {
     XCTAssertEqual(environment.centralsMade, 1)
 
     for (name, answer) in everyOtherCall() {
+      if stopCalls.contains(name) {
+        assertNothingWasGoing(name, answer)
+        continue
+      }
       XCTAssertEqual(answer.code, "NOT_SUPPORTED", name)
       XCTAssertEqual(answer.facts?["reason"] as? String, "noHardware", name)
     }
@@ -677,6 +704,10 @@ final class BluetoothLeTest: XCTestCase {
     for (status, code) in expected {
       environment.status = status
       for (name, answer) in everyOtherCall() {
+        if stopCalls.contains(name) {
+          assertNothingWasGoing("\(status) \(name)", answer)
+          continue
+        }
         XCTAssertEqual(answer.count, 1, "\(status) \(name)")
         XCTAssertEqual(answer.code, code, "\(status) \(name)")
       }
@@ -831,6 +862,8 @@ final class BluetoothLeTest: XCTestCase {
     flush()
     XCTAssertNotNil(scan.result)
     XCTAssertTrue(central.log.contains("connect D1"))
+    // the connect waits for the OS, with its time limit
+    leftOpen = [connect]
   }
 
   func testAStopDuringTheLookAtTheAppState() {
@@ -912,19 +945,73 @@ final class BluetoothLeTest: XCTestCase {
     XCTAssertEqual(types().filter { $0 == "scanResult" }.count, 2)
   }
 
+  private func scanResults() -> Int {
+    return types().filter { $0 == "scanResult" }.count
+  }
+
   func testScanWithDuplicatesHasARateLimit() {
     let scan = answer()
     core.startScan(["serviceUuids": [service], "allowDuplicates": true], completion: scan.completion)
     flush()
     let advertisement = BluetoothLeAdvertisement()
+    // the first two events of a device are free (the advertisement, then its scan response)
     onQueue {
-      self.central.events?.centralDiscovered(deviceId: "D1", advertisement: advertisement, rssi: -50)
-      self.central.events?.centralDiscovered(deviceId: "D1", advertisement: advertisement, rssi: -51)
+      for rssi in [-50, -51, -52, -53] {
+        self.central.events?.centralDiscovered(deviceId: "D1", advertisement: advertisement, rssi: rssi)
+      }
     }
-    XCTAssertEqual(types().filter { $0 == "scanResult" }.count, 1)
+    XCTAssertEqual(scanResults(), BluetoothLeLimits.scanFirstEvents)
     advance(BluetoothLeLimits.duplicateIntervalMs)
-    onQueue { self.central.events?.centralDiscovered(deviceId: "D1", advertisement: advertisement, rssi: -52) }
-    XCTAssertEqual(types().filter { $0 == "scanResult" }.count, 2)
+    onQueue {
+      self.central.events?.centralDiscovered(deviceId: "D1", advertisement: advertisement, rssi: -54)
+      self.central.events?.centralDiscovered(deviceId: "D1", advertisement: advertisement, rssi: -55)
+    }
+    XCTAssertEqual(scanResults(), BluetoothLeLimits.scanFirstEvents + 1)
+  }
+
+  func testADeviceThatChangesItsDataWithEachPacketDoesNotGiveAnEventForEachPacket() {
+    for duplicates in [false, true] {
+      tearDown()
+      setUp()
+      let scan = answer()
+      core.startScan(["serviceUuids": [service], "allowDuplicates": duplicates], completion: scan.completion)
+      flush()
+      onQueue {
+        for index in 0..<100 {
+          var advertisement = BluetoothLeAdvertisement()
+          advertisement.manufacturerData = Data([UInt8(index)])
+          self.central.events?.centralDiscovered(deviceId: "D1", advertisement: advertisement, rssi: -50)
+        }
+      }
+      XCTAssertEqual(scanResults(), BluetoothLeLimits.scanFirstEvents, "allowDuplicates \(duplicates)")
+
+      // after the interval the device gives one event, with the data of then
+      advance(BluetoothLeLimits.duplicateIntervalMs)
+      onQueue {
+        var later = BluetoothLeAdvertisement()
+        later.manufacturerData = Data([0xFF])
+        self.central.events?.centralDiscovered(deviceId: "D1", advertisement: later, rssi: -50)
+        self.central.events?.centralDiscovered(deviceId: "D1", advertisement: BluetoothLeAdvertisement(), rssi: -50)
+      }
+      XCTAssertEqual(scanResults(), BluetoothLeLimits.scanFirstEvents + 1)
+      XCTAssertEqual(last("scanResult")?["manufacturerData"] as? String, "FF")
+    }
+  }
+
+  func testAScanHasALimitOnTheNumberOfDevices() {
+    // a sender with a new address for each packet
+    let scan = answer()
+    core.startScan(["serviceUuids": [service], "allowDuplicates": true], completion: scan.completion)
+    flush()
+    onQueue {
+      for index in 0..<(BluetoothLeLimits.maxScanDevices + 500) {
+        self.central.events?.centralDiscovered(deviceId: "X\(index)", advertisement: BluetoothLeAdvertisement(), rssi: -50)
+      }
+    }
+    XCTAssertEqual(scanResults(), BluetoothLeLimits.maxScanDevices)
+    // a device from before the limit still reports
+    onQueue { self.central.events?.centralDiscovered(deviceId: "X0", advertisement: BluetoothLeAdvertisement(), rssi: -40) }
+    XCTAssertEqual(scanResults(), BluetoothLeLimits.maxScanDevices + 1)
   }
 
   func testAScanEndsAtItsTimeLimit() {
@@ -1074,7 +1161,7 @@ final class BluetoothLeTest: XCTestCase {
     XCTAssertEqual(rssi.result?["rssi"] as? Int, -61)
   }
 
-  func testAnOperationWithoutAnswerEndsAtItsTimeLimitAndTheNextOneGoes() {
+  func testAnOperationWithoutAnswerEndsTheConnection() {
     connectAndDiscover()
     let stuck = answer()
     let next = answer()
@@ -1083,13 +1170,42 @@ final class BluetoothLeTest: XCTestCase {
     flush()
     advance(BluetoothLeLimits.operationTimeoutMs)
     XCTAssertEqual(stuck.code, "TIMEOUT")
-    XCTAssertEqual(central.log.last, "readRssi")
+    // The OS does not say for which call an answer is. The next operation is NOT started: the link ends.
+    XCTAssertFalse(central.log.contains("readRssi"))
+    XCTAssertEqual(central.log.last, "cancel D1")
+    XCTAssertEqual(next.code, "DISCONNECTED")
+    XCTAssertEqual(next.facts?["reason"] as? String, "timeout")
+    XCTAssertEqual(last("connectionState")?["state"] as? String, "disconnected")
+    XCTAssertEqual(last("connectionState")?["reason"] as? String, "timeout")
 
-    // the late answer to the first one is not the answer to another call
-    onQueue { self.central.events?.centralValue(deviceId: "D1", service: self.service, characteristic: self.tx, value: Data([1]), error: nil) }
-    XCTAssertEqual(next.count, 0)
-    onQueue { self.central.events?.centralRssi(deviceId: "D1", rssi: -40, error: nil) }
-    XCTAssertEqual(next.result?["rssi"] as? Int, -40)
+    // the late answers find nothing
+    let before = events.count
+    onQueue {
+      self.central.events?.centralValue(deviceId: "D1", service: self.service, characteristic: self.tx, value: Data([1]), error: nil)
+      self.central.events?.centralRssi(deviceId: "D1", rssi: -40, error: nil)
+      self.central.events?.centralDisconnected(deviceId: "D1", error: nil)
+    }
+    XCTAssertEqual(stuck.count, 1)
+    XCTAssertEqual(next.count, 1)
+    XCTAssertEqual(events.count, before)
+  }
+
+  func testALateAnswerIsNeverTheAnswerOfTheNextCallOfTheSameKind() {
+    // write(X, A) gets no answer, JS sends write(X, B): the late answer of A must not be the answer of B
+    connectAndDiscover()
+    let a = answer()
+    core.write("D1", service: service, characteristic: rx, value: "0A", withResponse: true, completion: a.completion)
+    flush()
+    advance(BluetoothLeLimits.operationTimeoutMs)
+    XCTAssertEqual(a.code, "TIMEOUT")
+
+    let b = answer()
+    core.write("D1", service: service, characteristic: rx, value: "0B", withResponse: true, completion: b.completion)
+    flush()
+    XCTAssertEqual(b.code, "NOT_CONNECTED", "the connection is gone: B is not sent on it")
+    onQueue { self.central.events?.centralWrote(deviceId: "D1", service: self.service, characteristic: self.rx, error: nil) }
+    XCTAssertEqual(b.count, 1)
+    XCTAssertEqual(central.log.filter { $0.hasPrefix("write") }.count, 1)
   }
 
   func testCharacteristicsMustBeDiscoveredFirst() {
@@ -1669,6 +1785,128 @@ final class BluetoothLeTest: XCTestCase {
     XCTAssertEqual(scan.facts?["reason"] as? String, "reload")
     XCTAssertEqual(request.code, "STOPPED")
     XCTAssertEqual(environment.centralsMade, made)
+  }
+
+  // MARK: Limits for what a central can make the module do
+
+  func testWritesWithoutResponseOfOneCentralHaveARateLimit() {
+    addTestService()
+    let command = "00002A01-0000-1000-8000-00805F9B34FB"
+    func write(_ centralId: String, _ token: Int, _ byte: UInt8) {
+      peripheral.events?.peripheralWriteRequests(token: token, centralId: centralId, parts: [
+        BluetoothLeWritePart(service: service, characteristic: command, offset: 0, value: Data([byte])),
+      ])
+    }
+    onQueue {
+      for index in 0..<(BluetoothLeLimits.maxWriteCommandsPerSecond + 300) { write("C1", index, 1) }
+      // another central has its own number
+      write("C2", 9000, 2)
+    }
+    XCTAssertEqual(types().filter { $0 == "writeRequest" }.count, BluetoothLeLimits.maxWriteCommandsPerSecond + 1)
+    // the OS gets its answer for each one: it has no place for a request without one
+    XCTAssertEqual(peripheral.responses.count, BluetoothLeLimits.maxWriteCommandsPerSecond + 301)
+    advance(1000)
+    onQueue { write("C1", 9999, 3) }
+    XCTAssertEqual(types().filter { $0 == "writeRequest" }.count, BluetoothLeLimits.maxWriteCommandsPerSecond + 2)
+    XCTAssertEqual(last("writeRequest")?["value"] as? String, "03")
+  }
+
+  func testOneCentralCannotTakeAllThePlacesOfOpenRequests() {
+    addTestService()
+    // Core Bluetooth does not tell a write without response from a write: a central can send them in a row
+    onQueue {
+      for index in 0..<(BluetoothLeLimits.maxOpenRequestsPerCentral + 20) {
+        self.peripheral.events?.peripheralWriteRequests(token: index, centralId: "GREEDY", parts: [
+          BluetoothLeWritePart(service: self.service, characteristic: self.rx, offset: 0, value: Data([1])),
+        ])
+      }
+    }
+    XCTAssertEqual(types().filter { $0 == "writeRequest" }.count, BluetoothLeLimits.maxOpenRequestsPerCentral)
+    XCTAssertEqual(peripheral.responses.last?.attCode, BluetoothLeAtt.unlikelyError)
+    // another central still gets its place
+    onQueue { self.peripheral.events?.peripheralReadRequest(token: 500, centralId: "C2", service: self.service, characteristic: self.rx, offset: 0) }
+    XCTAssertEqual(last("readRequest")?["centralId"] as? String, "C2")
+
+    // and all of them: the request after the limit gets an error answer
+    advance(BluetoothLeLimits.requestTimeoutMs)
+    events = []
+    onQueue {
+      for index in 0..<BluetoothLeLimits.maxOpenRequests {
+        self.peripheral.events?.peripheralReadRequest(token: 600 + index, centralId: "C\(index % 8)", service: self.service, characteristic: self.rx, offset: 0)
+      }
+      self.peripheral.events?.peripheralReadRequest(token: 999, centralId: "C99", service: self.service, characteristic: self.rx, offset: 0)
+    }
+    XCTAssertEqual(types().filter { $0 == "readRequest" }.count, BluetoothLeLimits.maxOpenRequests)
+    XCTAssertEqual(peripheral.responses.last?.token, 999)
+    XCTAssertEqual(peripheral.responses.last?.attCode, BluetoothLeAtt.unlikelyError)
+  }
+
+  func testTheValueOfAReadIsKeptForAShortTimeOnly() {
+    addTestService()
+    onQueue { self.peripheral.events?.peripheralReadRequest(token: 1, centralId: "C1", service: self.service, characteristic: self.rx, offset: 0) }
+    let respond = answer()
+    core.respond(last("readRequest")?["requestId"] as? Int ?? -1, status: 0, value: String(repeating: "AB", count: 30), completion: respond.completion)
+    flush()
+    events = []
+    onQueue { self.peripheral.events?.peripheralReadRequest(token: 2, centralId: "C1", service: self.service, characteristic: self.rx, offset: 22) }
+    XCTAssertNil(last("readRequest"), "the next part comes from the value JS gave")
+    XCTAssertEqual(peripheral.responses.last?.value?.count, 8)
+
+    advance(BluetoothLeLimits.readCacheMs)
+    onQueue { self.peripheral.events?.peripheralReadRequest(token: 3, centralId: "C1", service: self.service, characteristic: self.rx, offset: 22) }
+    XCTAssertEqual(last("readRequest")?["offset"] as? Int, 22, "after the time JS is asked again")
+  }
+
+  func testTheNumberOfKeptReadValuesHasALimit() {
+    addTestService()
+    for index in 0...BluetoothLeLimits.maxReadCache {
+      onQueue { self.peripheral.events?.peripheralReadRequest(token: index, centralId: "C\(index)", service: self.service, characteristic: self.rx, offset: 0) }
+      let respond = answer()
+      core.respond(last("readRequest")?["requestId"] as? Int ?? -1, status: 0, value: "AABBCC", completion: respond.completion)
+      flush()
+      XCTAssertNotNil(respond.result)
+    }
+    // the list was emptied when it was full: the first central is asked again for the next part
+    events = []
+    onQueue { self.peripheral.events?.peripheralReadRequest(token: 900, centralId: "C0", service: self.service, characteristic: self.rx, offset: 1) }
+    XCTAssertNotNil(last("readRequest"))
+    events = []
+    onQueue { self.peripheral.events?.peripheralReadRequest(token: 901, centralId: "C\(BluetoothLeLimits.maxReadCache)", service: self.service, characteristic: self.rx, offset: 1) }
+    XCTAssertNil(last("readRequest"), "the last one still has its value")
+  }
+
+  func testTheConnectionAfterTheLimitIsRefused() {
+    // the manager is there after the first call; then the fake knows the devices of the test
+    let state = answer()
+    core.getState(state.completion)
+    flush()
+    var made = [Answer]()
+    for index in 0...BluetoothLeLimits.maxConnections {
+      onQueue { self.central.known.insert("K\(index)") }
+      let connect = answer()
+      made.append(connect)
+      core.connect("K\(index)", options: [:], completion: connect.completion)
+    }
+    flush()
+    XCTAssertEqual(made.last?.code, "BUSY")
+    XCTAssertEqual(made.last?.facts?["maxConnections"] as? Int, BluetoothLeLimits.maxConnections)
+    leftOpen = made
+  }
+
+  func testTheServiceAfterTheLimitIsRefused() {
+    for index in 0..<4 {
+      let uuid = "0000A00\(index)-0000-1000-8000-00805F9B34FB"
+      let add = answer()
+      core.addService(["uuid": uuid, "characteristics": [["uuid": rx, "properties": ["read"]]]], completion: add.completion)
+      flush()
+      onQueue { self.peripheral.events?.peripheralServiceAdded(uuid: uuid, error: nil) }
+      XCTAssertNotNil(add.result)
+    }
+    let more = answer()
+    core.addService(["uuid": "A009", "characteristics": [["uuid": rx, "properties": ["read"]]]], completion: more.completion)
+    flush()
+    XCTAssertEqual(more.code, "BUSY")
+    XCTAssertEqual(more.facts?["maxServices"] as? Int, 4)
   }
 
   func testTwoModuleObjectsDoNotTouchEachOther() {

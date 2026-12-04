@@ -16,8 +16,13 @@
  *
  * NOT SUPPORTED. On a device without Bluetooth LE for the app (Android 11 and lower, no radio, a simulator, an
  * app binary without the module) isSupported() resolves false, getState() gives `supported: false` with
- * `unsupportedReason`, and every other call rejects with NOT_SUPPORTED (`error.native.reason` has the same
- * reason) and starts nothing. A feature asks isSupported() first and does not show itself when it is false.
+ * `unsupportedReason`, and every call that starts or uses something rejects with NOT_SUPPORTED
+ * (`error.native.reason` has the same reason) and starts nothing. A feature asks isSupported() first and does not
+ * show itself when it is false.
+ *
+ * CLEAN-UP NEVER NEEDS A CATCH FOR "NOTHING TO STOP". stopScan(), stopAdvertising(), removeAllServices(),
+ * disconnect() and stopAll() resolve when nothing is going, also on a device without support and without the
+ * permission (nothing can be going then, and they touch nothing).
  *
  * SECURITY. Read this before you send a byte.
  * - The link of this module is NOT authenticated and NOT encrypted by the module. There is no pairing and no
@@ -188,6 +193,9 @@ export interface BluetoothLeState {
     connections: string[];
     // UUIDs of the services this module added (peripheral role)
     services: string[];
+    // For diagnosis: exceptions that the native module caught inside itself since it was made (Android; iOS: 0).
+    // Not 0 = a fault in the module. The call that it was in got FAILED.
+    internalErrors: number;
 }
 
 export interface BluetoothLePermissionResult {
@@ -273,8 +281,10 @@ export interface BluetoothLeEvents {
     connectionState: {
         deviceId: string;
         state: 'connected' | 'disconnected';
-        // disconnected: why. local = disconnect() of this side
-        reason: 'local' | 'remote' | 'failed' | BluetoothLeStopReason | null;
+        // disconnected: why. local = disconnect() of this side. timeout = an operation got no answer of the OS in
+        // 10 seconds: the module ended the connection (an answer that comes late cannot be told from the answer
+        // to the next call)
+        reason: 'local' | 'remote' | 'failed' | 'timeout' | BluetoothLeStopReason | null;
         error: BluetoothLeError | null;
     };
     // The peer changed its services (or the app of the peer ended and its services went away, while the radio
@@ -283,7 +293,9 @@ export interface BluetoothLeEvents {
     // a notification or indication of a characteristic that subscribe() was called for
     valueChanged: BluetoothLeCharacteristicRef & { value: HexString };
     advertisingStopped: { reason: 'stopped' | BluetoothLeStopReason };
-    // Android only: a central connected to, or left, the GATT server. iOS does not tell the app.
+    // Android only. connected: a device made its FIRST request to a characteristic of this module (a read, a
+    // write, a subscription); not: a device made a radio link. Not connected: that device left, or the services
+    // were removed. iOS does not tell the app about centrals.
     centralConnection: { centralId: string; connected: boolean };
     // answer with respond(requestId, { value }). The value is the WHOLE value: the native side cuts it for
     // the offset of the request and keeps it for the next parts of a long read.
@@ -318,6 +330,8 @@ type Handler = (payload: any) => void;
 
 const listeners: { [name: string]: Set<Handler> } = {};
 let nativeSubscription: { remove: () => void } | undefined;
+// the number of calls that can start something (activeModule): stopAll() looks at it, see there
+let starts = 0;
 
 /* Helpers ==================================================================== */
 const getNativeModule = (): any => {
@@ -641,13 +655,31 @@ const hexOut = (value: any): HexString => (typeof value === 'string' && toHex(va
 const textOrNull = (value: any): string | null => (typeof value === 'string' && value.length > 0 ? value : null);
 const numberOrNull = (value: any): number | null => (typeof value === 'number' ? value : null);
 
-const hasControlCharacter = (text: string): boolean => {
-    for (let i = 0; i < text.length; i++) {
-        if (text.charCodeAt(i) < 0x20) {
-            return true;
-        }
+/**
+ * A name of an advertisement comes from a stranger and a feature will show it to the user. This is the ONE place
+ * that makes it safe to show: no control characters, no characters that change the direction of the text
+ * (they can make a name read as another name), no characters without width, no line breaks; 64 characters at
+ * most. Returns null when nothing is left.
+ */
+const NOT_IN_A_NAME = new RegExp(
+    [
+        '[\\u0000-\\u001F\\u007F-\\u009F]', // control characters
+        '[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]', // text direction
+        '[\\u00AD\\u180E\\u200B-\\u200D\\u2060-\\u2064\\uFEFF]', // no width
+        '[\\u2028\\u2029]', // line and paragraph separators
+        '[\\uFFF9-\\uFFFB]', // annotation marks
+        '\\uDB40[\\uDC00-\\uDC7F]', // tag characters
+    ].join('|'),
+    'g',
+);
+const MAX_NAME_LENGTH = 64;
+
+const cleanName = (value: any): string | null => {
+    if (typeof value !== 'string') {
+        return null;
     }
-    return false;
+    const text = value.replace(NOT_IN_A_NAME, '').trim().slice(0, MAX_NAME_LENGTH);
+    return text.length > 0 ? text : null;
 };
 
 const utf8OrNull = (hex: HexString | undefined): string | null => {
@@ -658,9 +690,7 @@ const utf8OrNull = (hex: HexString | undefined): string | null => {
     const text = bytes.toString('utf8');
     // not text (the bytes do not come back the same): no name
     // U+FFFD: the bytes were not UTF-8
-    return Buffer.from(text, 'utf8').equals(bytes) && !hasControlCharacter(text) && !text.includes('\ufffd')
-        ? text
-        : null;
+    return Buffer.from(text, 'utf8').equals(bytes) && !text.includes('\ufffd') ? cleanName(text) : null;
 };
 
 const toScanResult = (event: any): BluetoothLeScanResult => {
@@ -678,7 +708,7 @@ const toScanResult = (event: any): BluetoothLeScanResult => {
         });
     }
 
-    const localName = textOrNull(event.localName);
+    const localName = cleanName(event.localName);
     // An Android phone cannot put a name of the app's choice in its advertisement: this module sends it as
     // service data of an advertised service
     let name = localName;
@@ -819,6 +849,7 @@ const onNativeEvent = (event: any) => {
  */
 const activeModule = (): any => {
     const module = requireNativeModule();
+    starts += 1;
     if (!nativeSubscription) {
         nativeSubscription = new NativeEventEmitter(module).addListener(NATIVE_EVENT, onNativeEvent);
     }
@@ -858,6 +889,7 @@ const NOT_SUPPORTED_STATE = (reason: string): BluetoothLeState => ({
     advertising: false,
     connections: [],
     services: [],
+    internalErrors: 0,
 });
 
 /* Lib ==================================================================== */
@@ -902,6 +934,7 @@ const BluetoothLe = {
                 advertising: state.advertising === true,
                 connections: Array.isArray(state.connections) ? state.connections.map(String) : [],
                 services: (Array.isArray(state.services) ? state.services : []).map(uuidOut),
+                internalErrors: typeof state.internalErrors === 'number' ? state.internalErrors : 0,
             };
         });
     },
@@ -967,7 +1000,10 @@ const BluetoothLe = {
      * Resolves true when a scan was going.
      */
     stopScan: async (): Promise<boolean> => {
-        const module = requireNativeModule();
+        const module = getNativeModule();
+        if (!module) {
+            return false;
+        }
         return call(async () => (await module.stopScan()).stopped === true);
     },
 
@@ -996,7 +1032,10 @@ const BluetoothLe = {
      */
     disconnect: async (deviceId: string): Promise<boolean> => {
         const id = checkedDeviceId(deviceId);
-        const module = requireNativeModule();
+        const module = getNativeModule();
+        if (!module) {
+            return false;
+        }
         return call(async () => (await module.disconnect(id)).disconnected === true);
     },
 
@@ -1096,7 +1135,10 @@ const BluetoothLe = {
      * Takes all services of this module out of the GATT server. Open requests get an error answer.
      */
     removeAllServices: async (): Promise<void> => {
-        const module = requireNativeModule();
+        const module = getNativeModule();
+        if (!module) {
+            return;
+        }
         await call(() => module.removeAllServices());
     },
 
@@ -1112,9 +1154,11 @@ const BluetoothLe = {
                 typeof options.localName !== 'string' ||
                 options.localName.length === 0 ||
                 Buffer.byteLength(options.localName, 'utf8') > MAX_LOCAL_NAME_BYTES ||
-                hasControlCharacter(options.localName)
+                cleanName(options.localName) !== options.localName
             ) {
-                throw invalid(`localName is text of 1 to ${MAX_LOCAL_NAME_BYTES} bytes (UTF-8)`);
+                throw invalid(
+                    `localName is text of 1 to ${MAX_LOCAL_NAME_BYTES} bytes (UTF-8) that a screen can show as it is`,
+                );
             }
             checked.localName = options.localName;
             // Android sends the name as bytes (service data)
@@ -1128,7 +1172,10 @@ const BluetoothLe = {
      * Resolves true when an advertisement was going.
      */
     stopAdvertising: async (): Promise<boolean> => {
-        const module = requireNativeModule();
+        const module = getNativeModule();
+        if (!module) {
+            return false;
+        }
         return call(async () => (await module.stopAdvertising()).stopped === true);
     },
 
@@ -1178,14 +1225,24 @@ const BluetoothLe = {
     /**
      * Ends everything of this module: the scan, the advertisement, the services and every connection. Every
      * call that waits for an answer rejects with STOPPED. The `stopped` event comes before the answer.
-     * Like every call it rejects on a device without support or without the permission (nothing is going then).
+     * With nothing going it resolves, also on a device without support or without the permission.
+     *
+     * The listener for native events goes away after it, but only when no call that can start something came
+     * in the meantime: `stopAll()` without `await` (a React clean-up) and a `startScan()` right after it is a
+     * normal order, and that scan must get its events.
      */
     stopAll: async (): Promise<void> => {
-        const module = requireNativeModule();
+        const module = getNativeModule();
+        if (!module) {
+            return;
+        }
+        const before = starts;
         try {
             await call(() => module.stopAll());
         } finally {
-            unsubscribeNative();
+            if (starts === before) {
+                unsubscribeNative();
+            }
         }
     },
 
