@@ -12,6 +12,10 @@ Feature: Payment: the review names the issuer of each amount
     #                so a payment can spend USD of A and deliver USD of B.
     #   destination  takes USD of issuer B
     #
+    # The app must be on Xahau Testnet, as for features 13, 15 and 17: feature 02 puts it there. (Home has no
+    # network switch before the first account, so this feature can not do that itself.) A run of this feature
+    # alone is 01 + 02 + 19.
+    #
     # The sign requests are real payloads of the Xaman platform API. They need an API key and secret in
     # .e2e-xaman-api.json (see e2e/helpers/signRequests.js); without it every scenario here is skipped.
 
