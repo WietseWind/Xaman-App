@@ -312,7 +312,7 @@ export function SignMixin<TBase extends Constructor>(Base: TBase) {
                         const confirmed = await new Promise<boolean>((answer) => {
                             Navigator.showAlertModal({
                                 testID: 'node-details-confirm',
-                                type: 'error',
+                                type: 'warning',
                                 title: Localize.t('global.alertDanger'),
                                 text: `${otherNodeDetailsText(otherDetails)}\n\n${Localize.t('payload.nodeDetailsConfirm')}`,
                                 buttons: [

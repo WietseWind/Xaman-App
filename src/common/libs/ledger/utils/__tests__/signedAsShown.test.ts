@@ -1074,7 +1074,7 @@ describe('the transaction that is shown is the transaction that is signed', () =
             expect(await signAnd(transaction, multiSign)).toBe('stopped: undefined');
             expect(Navigator.showAlertModal).toHaveBeenCalledTimes(1);
             const question = jest.mocked(Navigator.showAlertModal).mock.calls[0][0] as any;
-            expect(question.type).toBe('error');
+            expect(question.type).toBe('warning');
             expect(question.text).toContain(otherNodeDetailsText(names));
             expect(question.text).toContain('Are you sure you want to sign it?');
             expect(question.buttons.map((button: any) => [button.testID, button.type])).toEqual([

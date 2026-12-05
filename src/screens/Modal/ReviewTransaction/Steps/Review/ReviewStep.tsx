@@ -283,8 +283,7 @@ class ReviewStep extends Component<Props, State> {
         const { isScamCounterpart } = this.state;
         const dangerousType = !!payload?.risk?.__warn_user;
 
-        if (isScamCounterpart || dangerousType || transactionHasCriticalDelegation(transaction) ||
-            transaction?.namesWithOtherNodeDetails?.().length) {
+        if (isScamCounterpart || dangerousType || transactionHasCriticalDelegation(transaction)) {
             return StyleService.value('$red');
         }
 
@@ -431,7 +430,7 @@ class ReviewStep extends Component<Props, State> {
                     style={AppStyles.flex1}
                     scrollEnabled={canScroll}
                 >
-                    {/* the node gives other details for a name of this request: at the top, in every review */}
+                    {/* the node gives other details for a name of this request: a warning at the top */}
                     <NodeDetailsWarning transaction={transaction} />
                     {mustStillWarn && (
                         <View style={[

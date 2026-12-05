@@ -8,12 +8,12 @@ import NodeDetailsWarning from '../NodeDetailsWarning';
 const transactionWith = (names: string[]) => ({ namesWithOtherNodeDetails: () => names }) as any;
 
 describe('the warning at the top of the review for names with other details of the node', () => {
-    it('is the red block of the review, with the names only', () => {
+    it('is the warning block of the review (orange, not the red block), with the names only', () => {
         const transaction = transactionWith(['Payment', 'DestinationTag']);
         const tree = renderer.create(<NodeDetailsWarning transaction={transaction} />);
         expect(tree.root.findAllByProps({ testID: 'node-details-warning' }).length).toBeGreaterThan(0);
         const [block] = tree.root.findAllByType(InfoMessage);
-        expect(block.props.type).toBe('error');
+        expect(block.props.type).toBe('warning');
         expect(block.props.label).toBe(
             'This node gives other network details than Xaman knows for: Payment, DestinationTag. ' +
             'The signed transaction can differ from what you see here. Sign only if you know why.',

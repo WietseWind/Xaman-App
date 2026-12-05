@@ -76,12 +76,7 @@ describe('the warning for names with other details of the node', () => {
         const first = [].concat(scroll.props.children).filter(Boolean)[0] as any;
         expect(first.type).toBe(NodeDetailsWarning);
         expect(first.props.transaction).toBe(transaction);
-        // and the accept control is red
-        const swipe = all.find((element) => element.props.testID === 'accept-button');
-        if (swipe) expect(swipe.props.color).toBeDefined();
-        expect(step.getSwipeButtonColor()).toBeDefined();
-        // without such a name: the regular colour
-        transaction.namesWithOtherNodeDetails = () => [];
+        // a warning, not a danger: the accept control keeps its regular colour (red is for a danger)
         expect(step.getSwipeButtonColor()).toBeUndefined();
     });
 });
