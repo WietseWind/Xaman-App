@@ -145,6 +145,39 @@ describe('lock gate at the entry points', () => {
         }
     });
 
+    it('an xApp notification does not close the xApp of the user while the app is locked', async () => {
+        // eslint-disable-next-line global-require
+        const { Navigator } = require('@common/helpers/navigator');
+        // eslint-disable-next-line global-require
+        const NavigationService = require('../NavigationService').default;
+        const modal = jest.spyOn(NavigationService, 'getCurrentModal').mockReturnValue('modal.XAppBrowser');
+        const dismiss = jest.spyOn(Navigator, 'dismissModal').mockImplementation(async () => true);
+        const route = jest.spyOn(PushNotificationsService as any, 'routeUser').mockImplementation(async () => {});
+        // the account / network step ends with the app locked (a lock came during it)
+        const apply = jest.spyOn(PushNotificationsService as any, 'applyPushAccountAndNetwork').mockImplementation(
+            async () => {
+                setUserInApp(false);
+                return {};
+            },
+        );
+        try {
+            const handled = PushNotificationsService.handleOpenXApp({
+                messageId: 'z',
+                data: { category: 'OPENXAPP', xappIdentifier: 'some.app', xappTitle: 'App' },
+            } as any);
+            await flush();
+            expect(dismiss).not.toHaveBeenCalled();
+            setUserInApp(true);
+            await handled;
+            expect(dismiss).toHaveBeenCalledTimes(1);
+        } finally {
+            modal.mockRestore();
+            dismiss.mockRestore();
+            route.mockRestore();
+            apply.mockRestore();
+        }
+    });
+
     it('an opened notification with the user in the app is handled in the same turn', () => {
         PushNotificationsService.handleNotificationOpen(push('a', 'payload-a'));
         expect(signRequest).toHaveBeenCalledTimes(1);

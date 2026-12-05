@@ -31,7 +31,7 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
  
  public class RNCWebChromeClient extends WebChromeClient implements LifecycleEventListener {
      protected static final FrameLayout.LayoutParams FULLSCREEN_LAYOUT_PARAMS = new FrameLayout.LayoutParams(
-@@ -50,6 +58,115 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+@@ -50,6 +58,133 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
  
      protected static final int COMMON_PERMISSION_REQUEST = 3;
  
@@ -79,11 +79,29 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
 +        }
 +    }
 +
-+    // alert() and confirm() of a page, as a dialog that the app can close. The title is the one of
-+    // the dialog that the system makes for a page ("The page at … says:", in the language of the
-+    // device), with the origin of the page that asks.
-+    private boolean xamanJsDialog(WebView view, String url, String message, final JsResult result, boolean confirm) {
-+        if (xamanDialogsRefused || view.getProgress() < 100) {
++    // a text of the dialogs that the system makes for a page, in the language of the device
++    private static String xamanSystemText(String name, String fallback, Object... arguments) {
++        try {
++            Resources system = Resources.getSystem();
++            int id = system.getIdentifier(name, "string", "android");
++            if (id != 0) {
++                return arguments.length > 0 ? system.getString(id, arguments) : system.getString(id);
++            }
++        } catch (Exception e) {
++            // the fall-back
++        }
++        return fallback;
++    }
++
++    // alert(), confirm() and the "leave this page?" question of a page, as a dialog that the app
++    // can close. The texts are the ones of the dialog that the system makes for a page ("The page
++    // at … says:", in the language of the device), with the origin of the page that asks.
++    private static final int XAMAN_ALERT = 0;
++    private static final int XAMAN_CONFIRM = 1;
++    private static final int XAMAN_BEFORE_UNLOAD = 2;
++
++    private boolean xamanJsDialog(WebView view, String url, String message, final JsResult result, int kind) {
++        if (kind != XAMAN_BEFORE_UNLOAD && (xamanDialogsRefused || view.getProgress() < 100)) {
 +            result.cancel();
 +            return true;
 +        }
@@ -96,22 +114,22 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
 +        } catch (Exception e) {
 +            // no origin
 +        }
-+        String title = origin;
-+        try {
-+            Resources system = Resources.getSystem();
-+            int id = system.getIdentifier("js_dialog_title", "string", "android");
-+            if (id != 0 && !origin.isEmpty()) {
-+                title = system.getString(id, origin);
-+            }
-+        } catch (Exception e) {
-+            // the origin alone
++        String title = origin.isEmpty() ? origin : xamanSystemText("js_dialog_title", origin, origin);
++        String text = message;
++        String positive = xamanSystemText("ok", "OK");
++        String negative = xamanSystemText("cancel", "Cancel");
++        if (kind == XAMAN_BEFORE_UNLOAD) {
++            title = xamanSystemText("js_dialog_before_unload_title", "Confirm Navigation");
++            text = xamanSystemText("js_dialog_before_unload", message, message);
++            positive = xamanSystemText("js_dialog_before_unload_positive_button", "Leave this Page");
++            negative = xamanSystemText("js_dialog_before_unload_negative_button", "Stay on this Page");
 +        }
 +        final AtomicBoolean answered = new AtomicBoolean(false);
 +        try {
 +            AlertDialog.Builder builder = new AlertDialog.Builder(this.mWebView.getThemedReactContext());
 +            builder.setTitle(title)
-+                    .setMessage(message)
-+                    .setPositiveButton(android.R.string.ok, (dialog, id) -> {
++                    .setMessage(text)
++                    .setPositiveButton(positive, (dialog, id) -> {
 +                        if (answered.compareAndSet(false, true)) {
 +                            result.confirm();
 +                        }
@@ -127,8 +145,8 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
 +                            result.cancel();
 +                        }
 +                    });
-+            if (confirm) {
-+                builder.setNegativeButton(android.R.string.cancel, (dialog, id) -> {
++            if (kind != XAMAN_ALERT) {
++                builder.setNegativeButton(negative, (dialog, id) -> {
 +                    if (answered.compareAndSet(false, true)) {
 +                        result.cancel();
 +                    }
@@ -147,7 +165,7 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
      protected RNCWebView mWebView;
  
      protected View mVideoView;
-@@ -145,48 +262,117 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+@@ -145,48 +280,117 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
      @Override
      public void onPermissionRequest(final PermissionRequest request) {
  
@@ -290,7 +308,7 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
          this.permissionRequest = request;
  
          requestPermissions(requestedAndroidPermissions);
-@@ -195,21 +381,34 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+@@ -195,21 +399,35 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
  
      @Override
      public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
@@ -307,13 +325,13 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
 -            geolocationPermissionOrigin = origin;
 +    @Override
 +    public boolean onJsAlert(WebView view, String url, String message, final JsResult result) {
-+        return xamanJsDialog(view, url, message, result, false);
++        return xamanJsDialog(view, url, message, result, XAMAN_ALERT);
 +    }
  
 -            requestPermissions(Collections.singletonList(Manifest.permission.ACCESS_FINE_LOCATION));
 +    @Override
 +    public boolean onJsConfirm(WebView view, String url, String message, final JsResult result) {
-+        return xamanJsDialog(view, url, message, result, true);
++        return xamanJsDialog(view, url, message, result, XAMAN_CONFIRM);
 +    }
  
 -        } else {
@@ -325,7 +343,8 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
 +            result.confirm();
 +            return true;
          }
-+        return super.onJsBeforeUnload(view, url, message, result);
++        // (when the app closes this dialog at the lock, the answer is "stay")
++        return xamanJsDialog(view, url, message, result, XAMAN_BEFORE_UNLOAD);
 +    }
 +
 +    @Override
@@ -336,6 +355,21 @@ diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactna
      }
  
      private PermissionAwareActivity getPermissionAwareActivity() {
+@@ -303,7 +521,13 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+         if (shouldAnswerToPermissionRequest
+                 && permissionRequest != null
+                 && grantedPermissions != null) {
+-            permissionRequest.grant(grantedPermissions.toArray(new String[0]));
++            if (xamanDialogsRefused) {
++                // xaman-locked: the question of the system was open when the app locked. Its answer
++                // comes now, with the app locked: the page gets a refusal.
++                permissionRequest.deny();
++            } else {
++                permissionRequest.grant(grantedPermissions.toArray(new String[0]));
++            }
+             permissionRequest = null;
+             grantedPermissions = null;
+         }
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
 index 80c6803..e443687 100644
 --- a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java

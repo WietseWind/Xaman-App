@@ -8,9 +8,9 @@ import { AppScreens } from '@common/constants';
 
 import { Navigator } from '@common/helpers/navigator';
 import { GetElapsedRealtime } from '@common/helpers/device';
-import { ExitApp, RefuseWebDialogs } from '@common/helpers/app';
+import { CloseOpenDialogs, ExitApp, RefuseWebDialogs } from '@common/helpers/app';
 import { closeDialogsAtLock } from '@common/helpers/alertGate';
-import { setUserInApp } from '@common/helpers/lockGate';
+import { dropWaitingShows, setUserInApp } from '@common/helpers/lockGate';
 import { autoLockRequired, ZERO_SECONDS_AWAY_LIMIT } from '@common/utils/autoLock';
 import CrashReporter from '@common/libs/crash';
 
@@ -234,8 +234,13 @@ class AuthenticationService extends EventEmitter {
         this.onboarding = false;
         this.inFrontSinceCheck = false;
         this.lockStateKnown = false;
-        // The activity was made again: a dialog of the system that was open has no connection to its
-        // caller any more. It goes, with the answer "no".
+        // The gate first: what the lines below start (the "no" of a dialog, a warning that comes
+        // again) must find it closed.
+        setUserInApp(false);
+        // The activity was made again. The screens that asked for an overlay or a modal that still
+        // waits are gone: those are not shown. A dialog of the system that was open has no connection
+        // to its caller any more: it goes, with the answer "no".
+        dropWaitingShows();
         closeDialogsAtLock();
         // set locked to false
         this.setLockStatus(LockStatus.UNLOCKED);
@@ -324,6 +329,19 @@ class AuthenticationService extends EventEmitter {
     };
 
     /**
+     * React Native says "active" now and this service has no "active" event on record (an event
+     * that was missed): take it as that event, with no lock check of its own. Read at a lock check
+     * and at an authentication, so that one missed event does not keep the gate closed for ever.
+     */
+    private readFrontNow = () => {
+        if (this.rawActive || AppState.currentState !== 'active') return;
+        this.rawActive = true;
+        this.frontPeriod += 1;
+        this.lastSeenInFrontAt = undefined;
+        this.startHeartbeat();
+    };
+
+    /**
      * The app left the front or came back (React Native's own events).
      */
     onRawAppStateChange = (state: RawAppState) => {
@@ -367,6 +385,9 @@ class AuthenticationService extends EventEmitter {
             this.lastSeenInFrontAt = undefined;
             this.startHeartbeat();
             this.syncGate();
+            // Android keeps an alert that was asked for in the moment of a pause and shows it at the
+            // resume: with the app locked it goes at once (it has no connection to its caller).
+            if (this.lockStatus === LockStatus.LOCKED) CloseOpenDialogs();
             if (!this.listening) return;
             this.checkFromEvent('active');
         }
@@ -503,6 +524,7 @@ class AuthenticationService extends EventEmitter {
             lastUnlockedTimestamp: ts,
         });
         this.lockScreenTask = undefined;
+        this.readFrontNow();
         this.lockStateKnown = true;
         this.inFrontSinceCheck = this.rawActive;
         if (this.rawActive) {
@@ -674,9 +696,12 @@ class AuthenticationService extends EventEmitter {
             return;
         }
 
+        this.readFrontNow();
         // the leave that this check is for, and whether the check started at a return
         const { leave } = this;
         const inFront = this.rawActive;
+        // (for the gate: the result counts only when the app did not leave or return in between)
+        const period = this.frontPeriod;
         const nothingWasAway = this.present && !leave && inFront;
 
         let requiresLock = true;
@@ -710,7 +735,7 @@ class AuthenticationService extends EventEmitter {
             }
             // the result of this check, for the gate: "no lock", measured with the app in front
             this.lockStateKnown = true;
-            if (inFront && this.rawActive) this.inFrontSinceCheck = true;
+            if (inFront && this.rawActive && period === this.frontPeriod) this.inFrontSinceCheck = true;
             this.syncGate();
             this.runAfterSuccessAuth();
         }

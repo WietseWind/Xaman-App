@@ -101,4 +101,22 @@ const cancelWaitingShow = (kind: string): boolean => {
     return true;
 };
 
-export { setUserInApp, isUserInApp, whenUserInApp, waitingLine, showWhenUserInApp, cancelWaitingShow };
+/**
+ * The screens that asked for these shows are gone (a soft boot): nothing of what waits is shown.
+ */
+const dropWaitingShows = () => {
+    waitingShows.forEach((waiting) => {
+        waiting.cancelled = true;
+    });
+    waitingShows.clear();
+};
+
+export {
+    setUserInApp,
+    isUserInApp,
+    whenUserInApp,
+    waitingLine,
+    showWhenUserInApp,
+    cancelWaitingShow,
+    dropWaitingShows,
+};

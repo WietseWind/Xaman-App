@@ -160,6 +160,11 @@ const showPrompt = (now: boolean, title: string, message: string, callbackOrButt
                 ? { answered: () => true, dismissed: () => undefined }
                 : trackDialog({
                       onCancel: typeof cancel?.onPress === 'function' ? () => cancel.onPress() : undefined,
+                      // one plain button: closed at the lock, it comes again after the unlock
+                      again:
+                          Array.isArray(buttons) && buttons.length === 1 && !cancel
+                              ? () => showPrompt(false, title, message, callbackOrButtons, options)
+                              : undefined,
                   });
             PromptAndroid.promptWithArgs(config, (action: string, buttonKey: string, input: string) => {
                 if (action !== PromptAndroid.buttonClicked) {

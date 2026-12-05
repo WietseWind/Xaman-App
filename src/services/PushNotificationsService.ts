@@ -515,6 +515,8 @@ class PushNotificationsService extends EventEmitter {
 
         // if already in xapp try to load the xApp from notification and close the current one
         if (NavigationService.getCurrentModal() === AppScreens.Modal.XAppBrowser) {
+            // (the work above took time: the xApp of the user is closed only with the user in the app)
+            if (!isUserInApp()) await whenUserInApp();
             await Navigator.dismissModal();
             // looks like a bug in navigation library, need to add a delay before showing the modal
             delay = 300;

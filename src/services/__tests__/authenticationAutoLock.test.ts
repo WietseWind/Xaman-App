@@ -1545,6 +1545,76 @@ describe('the gate "the user is in the app with the app unlocked" (lockGate)', (
         expect(isUserInApp()).toBe(true);
     });
 
+    it('a soft boot closes the gate before it closes the open dialogs', async () => {
+        const order: string[] = [];
+        const close = jest.spyOn(NativeModules.AppUtilsModule, 'closeOpenDialogs').mockImplementation(async () => {
+            order.push(`dialogs closed, gate ${isUserInApp() ? 'open' : 'closed'}`);
+            return 0;
+        });
+        expect(isUserInApp()).toBe(true);
+        AuthenticationService.reinstate();
+        expect(order).toEqual(['dialogs closed, gate closed']);
+        close.mockRestore();
+    });
+
+    it('a lock check that started before a leave and a return does not open the gate on its old result', async () => {
+        // a check starts in front (a timer event) and waits for the clock
+        // eslint-disable-next-line global-require
+        const read = jest.spyOn(require('@common/helpers/device'), 'GetElapsedRealtime');
+        let answer: (value: number) => void = () => undefined;
+        read.mockImplementationOnce(
+            () =>
+                new Promise<number>((resolve) => {
+                    answer = resolve;
+                }),
+        );
+        const old = AuthenticationService.checkLockScreen();
+        expect(read).toHaveBeenCalledTimes(1);
+        // the app leaves and comes back in that time: the check of the return is on its way
+        read.mockImplementation(() => new Promise<number>(() => {}));
+        service.onRawAppStateChange('background');
+        service.onRawAppStateChange('active');
+        expect(isUserInApp()).toBe(false);
+        // the old check ends now with "no lock": its result is from before the leave
+        answer(clock);
+        await old;
+        await settle();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(isUserInApp()).toBe(false);
+    });
+
+    it('a missed "active" event: the unlock reads the state of the app once more, and the gate opens', async () => {
+        const { AppState } = jest.requireActual('react-native');
+        const before = AppState.currentState;
+        try {
+            await os('background');
+            pass(61);
+            // the app is in front again, and this service got no "active" event
+            AppState.currentState = 'active';
+            await AuthenticationService.checkLockScreen();
+            await settle();
+            expect(status()).toBe(LockStatus.LOCKED);
+            await unlock();
+            expect(isUserInApp()).toBe(true);
+        } finally {
+            AppState.currentState = before;
+        }
+    });
+
+    it('Android: at a return with the app locked the open dialogs of the system are closed once more', async () => {
+        await os('background');
+        pass(61);
+        const close = jest.spyOn(NativeModules.AppUtilsModule, 'closeOpenDialogs').mockImplementation(async () => 0);
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+        // (the lock itself closes them one time; an alert that the system held back comes after it)
+        close.mockClear();
+        await os('background');
+        await os('active');
+        expect(close).toHaveBeenCalledTimes(1);
+        close.mockRestore();
+    });
+
     it('iOS "inactive" (a system alert, the control centre) does not close the gate', async () => {
         await os('inactive');
         expect(isUserInApp()).toBe(true);

@@ -19,6 +19,8 @@
  */
 import { Alert, AlertButton, AlertOptions, Platform } from 'react-native';
 
+import Localize from '@locale';
+
 import { CloseOpenDialogs } from './app';
 import { isUserInApp, whenUserInApp } from './lockGate';
 
@@ -32,16 +34,24 @@ interface OpenDialog {
     // the "no" of the caller
     onDismiss?: () => void;
     onCancel?: () => void;
+    // Information with one way out (one plain button): it has no "no". When it is closed with no
+    // answer it is shown again, and its button runs at the tap of the user.
+    again?: () => void;
     // closes the dialog on the screen, for a dialog that the native close of the app does not know
     close?: () => void;
+    // an alert of React Native (Android shows one of those at a time)
+    alert?: boolean;
 }
 
 const openDialogs = new Set<OpenDialog>();
 // dialogs that wait until no dialog of the app is open
 let whenFreeLine: Array<() => void> = [];
 
+// an alert of React Native is open (a prompt or an action sheet of the app is another window)
+const alertIsOpen = () => [...openDialogs].some((dialog) => dialog.alert);
+
 const showNextWhenFree = () => {
-    if (openDialogs.size > 0) return;
+    if (alertIsOpen()) return;
     whenFreeLine.shift()?.();
 };
 
@@ -54,11 +64,11 @@ const answer = (dialog: OpenDialog): boolean => {
     return true;
 };
 
-// the answer "no"
+// the answer "no" (for information with one way out: it comes again)
 const answerNo = (dialog: OpenDialog) => {
     if (!answer(dialog)) return;
     try {
-        (dialog.onDismiss ?? dialog.onCancel)?.();
+        (dialog.again ?? dialog.onDismiss ?? dialog.onCancel)?.();
     } catch {
         // the "no" of one caller does not stop the "no" of the others
     }
@@ -68,7 +78,7 @@ const answerNo = (dialog: OpenDialog) => {
  * A dialog that is shown now. The caller asks `answered()` when a button was used (true: run the
  * handler of the button), and tells `dismissed()` when the system says the dialog went with no button.
  */
-const trackDialog = (no: Pick<OpenDialog, 'onDismiss' | 'onCancel' | 'close'>) => {
+const trackDialog = (no: Pick<OpenDialog, 'onDismiss' | 'onCancel' | 'again' | 'close' | 'alert'>) => {
     const dialog: OpenDialog = { answered: false, ...no };
     openDialogs.add(dialog);
     return {
@@ -118,7 +128,7 @@ const whenAllowed = (show: () => void) => {
 /** As `whenAllowed`, and on Android not before the dialogs of the app that are open have an answer. */
 const whenFree = (show: () => void) => {
     whenAllowed(() => {
-        if (Platform.OS !== 'android' || openDialogs.size === 0) {
+        if (Platform.OS !== 'android' || !alertIsOpen()) {
             show();
             return;
         }
@@ -144,23 +154,37 @@ const showInner = (show: () => void) => {
     }
 };
 
-// The same buttons and options, with the answers told to the list of open dialogs. iOS gives no
-// answer for an alert with no buttons of the caller (the plain "OK"): it is not in the list there.
-// Android tells every answer, with the "OK" that React Native adds itself.
+// The same buttons and options, with the answers told to the list of open dialogs.
+//
+// An alert with no buttons of the caller gets the "OK" that React Native adds by itself (Android: the
+// same text; iOS: the "OK" of the app's language, in the same style), so that its answer is known.
+//
+// `again` shows the same alert again. It is used for information with one way out (no buttons, or
+// one plain button, and no `onDismiss`): closed at the lock, such an alert comes again after the
+// unlock and its button runs at the tap of the user. No handler runs from the close.
 const withAnswers = (
-    buttons?: AlertButton[],
-    options?: AlertOptions,
+    buttons: AlertButton[] | undefined,
+    options: AlertOptions | undefined,
+    again: () => void,
+    plainDefault: boolean,
 ): { buttons?: AlertButton[]; options?: AlertOptions } => {
-    let list = Array.isArray(buttons) ? buttons : undefined;
-    if (Platform.OS === 'android') {
-        list = list ?? [{ text: 'OK' }];
-    } else if (!list || list.length === 0) {
-        return { buttons, options };
+    const ofCaller = Array.isArray(buttons) && buttons.length > 0 ? buttons : undefined;
+    let list = ofCaller;
+    if (!list && plainDefault && !Array.isArray(buttons)) {
+        list = Platform.OS === 'android' ? [{ text: 'OK' }] : [{ text: Localize.t('global.ok'), style: 'cancel' }];
     }
-    const cancel = list.find((button) => button.style === 'cancel');
+    if (!list) {
+        // (Android tells a dismiss also for an alert with an empty list of buttons)
+        if (Platform.OS !== 'android') return { buttons, options };
+        list = [];
+    }
+    const cancel = ofCaller?.find((button) => button.style === 'cancel');
+    const oneWayOut = !options?.onDismiss && list.length === 1 && !cancel;
     const dialog = trackDialog({
+        alert: true,
         onDismiss: options?.onDismiss ?? undefined,
         onCancel: cancel?.onPress ? () => cancel.onPress!() : undefined,
+        again: oneWayOut ? again : undefined,
     });
     return {
         buttons: list.map((button) => ({
@@ -195,7 +219,7 @@ alertNow.inner = showInner;
 const alertUntilAnswered = (title: string, message: string, button: string) => {
     const show = () => {
         whenFree(() => {
-            const dialog = trackDialog({ onDismiss: show });
+            const dialog = trackDialog({ onDismiss: show, alert: true });
             showInner(() =>
                 Alert.alert(title, message, [{ text: button, onPress: () => dialog.answered() }], {
                     cancelable: false,
@@ -218,7 +242,8 @@ const installAlertGate = () => {
             return;
         }
         const show = () => {
-            const tracked = withAnswers(buttons, options);
+            const again = () => Alert.alert(title, message, buttons, options);
+            const tracked = withAnswers(buttons, options, again, true);
             showInner(() => alert.call(Alert, title, message, tracked.buttons, tracked.options));
         };
         if (isUserInApp()) {
@@ -246,7 +271,9 @@ const installAlertGate = () => {
                 prompt.call(Alert, title, message, callbackOrButtons, type, defaultValue, keyboardType, options);
                 return;
             }
-            const tracked = withAnswers(callbackOrButtons, options);
+            const again = () =>
+                Alert.prompt(title, message, callbackOrButtons, type, defaultValue, keyboardType, options);
+            const tracked = withAnswers(callbackOrButtons, options, again, false);
             prompt.call(Alert, title, message, tracked.buttons, type, defaultValue, keyboardType, tracked.options);
         });
     };

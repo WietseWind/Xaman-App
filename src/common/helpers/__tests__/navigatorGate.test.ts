@@ -8,7 +8,7 @@ import NavigationService from '@services/NavigationService';
 import AppScreens from '@common/constants/screens';
 
 import { Navigator } from '../navigator';
-import { setUserInApp } from '../lockGate';
+import { dropWaitingShows, setUserInApp } from '../lockGate';
 
 const flush = async () => {
     for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -104,10 +104,12 @@ describe('Navigator: nothing is shown while the user is not in the unlocked app'
     });
 
     it('an overlay that its owner closes while it still waits is not shown after the unlock', async () => {
-        const dismiss = jest.spyOn(Navigation, 'dismissOverlay').mockImplementation(async () => 'closed');
+        const dismiss = jest
+            .spyOn(Navigation, 'dismissOverlay')
+            .mockImplementation(() => Promise.reject(new Error('Nothing to dismiss')));
         const shown = Navigator.showOverlay(AppScreens.Overlay.ConnectionIssue, {});
+        // (it is not on the screen: the answer is false)
         await expect(Navigator.dismissOverlay(AppScreens.Overlay.ConnectionIssue)).resolves.toBe(false);
-        expect(dismiss).not.toHaveBeenCalled();
         setUserInApp(true);
         await expect(shown).resolves.toBe(false);
         expect(showOverlay).not.toHaveBeenCalled();
@@ -115,6 +117,68 @@ describe('Navigator: nothing is shown while the user is not in the unlocked app'
         await Navigator.showOverlay(AppScreens.Overlay.ConnectionIssue, {});
         expect(showOverlay).toHaveBeenCalledTimes(1);
         dismiss.mockRestore();
+    });
+
+    it('a close by id of an overlay that is not on the screen answers false (it does not fail)', async () => {
+        setUserInApp(true);
+        const dismiss = jest
+            .spyOn(Navigation, 'dismissOverlay')
+            .mockImplementation(() => Promise.reject(new Error('Nothing to dismiss')));
+        await expect(Navigator.dismissOverlay(AppScreens.Overlay.CriticalProcessing)).resolves.toBe(false);
+        dismiss.mockRestore();
+    });
+
+    it('a close by id of an overlay that is on the screen and fails is an error for the caller', async () => {
+        setUserInApp(true);
+        const has = jest.spyOn(NavigationService, 'hasOverlay').mockReturnValue(true);
+        const dismiss = jest
+            .spyOn(Navigation, 'dismissOverlay')
+            .mockImplementation(() => Promise.reject(new Error('native failure')));
+        await expect(Navigator.dismissOverlay(AppScreens.Overlay.CriticalProcessing)).rejects.toThrow(
+            'native failure',
+        );
+        has.mockRestore();
+        dismiss.mockRestore();
+    });
+
+    it('an overlay on the screen with a second show of it waiting: the close closes it, drops the show', async () => {
+        const has = jest.spyOn(NavigationService, 'hasOverlay').mockReturnValue(true);
+        const dismiss = jest.spyOn(Navigation, 'dismissOverlay').mockImplementation(async () => 'closed');
+        // (asked for again while the app is locked: `now` is not set, so it waits)
+        has.mockReturnValue(false);
+        const second = Navigator.showOverlay(AppScreens.Overlay.ConnectionIssue, {});
+        has.mockReturnValue(true);
+        await expect(Navigator.dismissOverlay(AppScreens.Overlay.ConnectionIssue)).resolves.toBe('closed');
+        expect(dismiss).toHaveBeenCalledWith(AppScreens.Overlay.ConnectionIssue);
+        setUserInApp(true);
+        await expect(second).resolves.toBe(false);
+        expect(showOverlay).not.toHaveBeenCalled();
+        has.mockRestore();
+        dismiss.mockRestore();
+    });
+
+    it('an overlay that is on the screen under another overlay is not shown a second time', async () => {
+        setUserInApp(true);
+        const has = jest
+            .spyOn(NavigationService, 'hasOverlay')
+            .mockImplementation((overlay) => overlay === AppScreens.Overlay.ConnectionIssue);
+        // (the newest overlay is another one: the lock overlay at the moment of the unlock)
+        const newest = jest.spyOn(NavigationService, 'getCurrentOverlay').mockReturnValue(AppScreens.Overlay.Lock);
+        await expect(Navigator.showOverlay(AppScreens.Overlay.ConnectionIssue, {})).resolves.toBe(false);
+        expect(showOverlay).not.toHaveBeenCalled();
+        has.mockRestore();
+        newest.mockRestore();
+    });
+
+    it('a soft boot drops the shows that wait: the screens that asked for them are gone', async () => {
+        const overlay = Navigator.showOverlay(AppScreens.Overlay.ConnectionIssue, {});
+        const modal = Navigator.showModal(AppScreens.Settings.TermOfUse, { asModal: true });
+        dropWaitingShows();
+        setUserInApp(true);
+        await expect(overlay).resolves.toBe(false);
+        await expect(modal).resolves.toBe(false);
+        expect(showOverlay).not.toHaveBeenCalled();
+        expect(showModal).not.toHaveBeenCalled();
     });
 
     it('the app locks again before the wait ends: still nothing is shown', async () => {

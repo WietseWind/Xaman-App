@@ -176,11 +176,56 @@ describe('alert gate', () => {
             expect(no).not.toHaveBeenCalled();
         });
 
-        it('a dialog with one plain button has no "no": nothing runs at the lock', async () => {
-            Alert.alert('T', 'M', [{ text: 'OK', onPress: yes }]);
-            Alert.alert('T', 'M');
+        it('information with one way out (one plain button): closed at the lock, it comes again', async () => {
+            Alert.alert('Done', 'The passcode is changed', [{ text: 'OK', onPress: yes }]);
+            expect(alert).toHaveBeenCalledTimes(1);
+            setUserInApp(false);
             await closeDialogsAtLock();
+            await flush();
+            // no handler runs from the close, and the text is not lost
             expect(yes).not.toHaveBeenCalled();
+            expect(alert).toHaveBeenCalledTimes(1);
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(2);
+            expect(alert.mock.calls[1].slice(0, 2)).toEqual(['Done', 'The passcode is changed']);
+            // the handler runs at the tap of the user, one time
+            shown().buttons[0].onPress();
+            expect(yes).toHaveBeenCalledTimes(1);
+            setUserInApp(false);
+            await closeDialogsAtLock();
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(2);
+        });
+
+        it('an alert with no buttons of the caller is information too: it gets an "OK" and comes again', async () => {
+            Alert.alert('Error', 'The request is expired');
+            expect(shown().buttons).toHaveLength(1);
+            setUserInApp(false);
+            await closeDialogsAtLock();
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(2);
+            shown().buttons[0].onPress();
+            setUserInApp(false);
+            await closeDialogsAtLock();
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(2);
+        });
+
+        it('one cancel button, or an alert with onDismiss, has its "no": it does not come again', async () => {
+            Alert.alert('T', 'M', [{ text: 'Close', style: 'cancel', onPress: no }]);
+            Alert.alert('T', 'M', [{ text: 'OK', onPress: yes }], { onDismiss: dismiss });
+            setUserInApp(false);
+            await closeDialogsAtLock();
+            setUserInApp(true);
+            await flush();
+            expect(no).toHaveBeenCalledTimes(1);
+            expect(dismiss).toHaveBeenCalledTimes(1);
+            expect(yes).not.toHaveBeenCalled();
+            expect(alert).toHaveBeenCalledTimes(2);
         });
 
         it('a prompt with buttons has the same rule', async () => {
