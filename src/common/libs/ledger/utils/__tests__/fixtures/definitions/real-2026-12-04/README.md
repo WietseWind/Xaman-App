@@ -13,4 +13,6 @@ Real `server_definitions` answers of public nodes, read on 4 December 2026 (UTC)
 
 These are the nodes of the five networks of the app configuration (`src/common/constants/network.ts`). The full hashes are in the files.
 
+`direct-rpc-nodes.json`: the direct RPC nodes of the app configuration (`directRpcEndpoints`), read on 5 December 2026 (UTC). Each one gave a table with the same hash as one of the files above, so no table is stored for them: the file holds the node, the time, the server version, the validated ledger and the definitions hash. One host of the list (`wss://rpc.xahau.network`) did not resolve at that time.
+
 `checkDefinitions.test.ts` holds every file against the built-in table of its network family, and says which names are the only differences.

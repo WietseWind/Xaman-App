@@ -58,6 +58,10 @@ import { AuthMethods, Props, SignOptions, State, Steps } from './types';
 import { computeBinaryTransactionHash } from 'xrpl-accountlib/dist/utils';
 import { batchJsonForSigning } from '@common/libs/ledger/utils/batchSigners';
 import { completeRawMultiSign, prepareRawMultiSign } from '@common/libs/ledger/utils/rawMultiSign';
+import { assertSignedKind, signingKind } from '@common/libs/ledger/utils/signedAsShown';
+
+// the review of a claim of a payment channel: the one thing that the signing library signs as a claim
+const reviewedClaim = (transaction: { Type?: string }) => transaction?.Type === 'PaymentChannelAuthorize';
 
 /* Component ==================================================================== */
 class VaultOverlay extends Component<Props, State> {
@@ -410,6 +414,8 @@ class VaultOverlay extends Component<Props, State> {
                 signerInstance,
                 definitions,
             ) as SignedObjectType;
+            // what the library signed is the kind of thing that was reviewed, or the signature is not given out
+            assertSignedKind(reviewedClaim(transaction), (signedObject as any)?.type);
 
             if (isBatchCoSign) {
                 if (signedObject?.txJson && (signedObject?.txJson as any)?.BatchSigners) {
@@ -511,6 +517,11 @@ class VaultOverlay extends Component<Props, State> {
                 multiSign,
                 definitions,
             );
+            // before the card signs: the library prepared the kind of thing that was reviewed
+            assertSignedKind(
+                reviewedClaim(transaction),
+                signingKind(preparedTx?.transaction as any) === 'claim' ? 'SignedPayChanAuth' : 'SignedTx',
+            );
 
             // Multi sign: sign as the selected account, also when the card is its regular key (the same rule
             // as with a private key). Except when the selected account is the transaction Account: it can not
@@ -600,6 +611,7 @@ class VaultOverlay extends Component<Props, State> {
                         signedObject = completeRawMultiSign(preparedMultiSign, sig, definitions);
                     } else {
                         signedObject = AccountLib.rawSigning.complete(preparedTx, sig, definitions);
+                        assertSignedKind(reviewedClaim(transaction), (signedObject as any)?.type);
                         // console.log('a')
  
                         if (preparedFeeTx) {

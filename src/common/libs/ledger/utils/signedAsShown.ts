@@ -10,8 +10,9 @@ import { builtInDefinitions } from './checkDefinitions';
  *
  * The codec makes the bytes from the JSON with the definitions of the network. A name that those definitions
  * do not have as a field of the bytes is left out by the codec without an error. So before a signature: the
- * JSON is made into bytes, the bytes are read back with the same definitions, and the result must be the
- * JSON again: the same names at every depth, with the same values. If not, the app does not sign.
+ * JSON is made into bytes, the bytes are read back with the same definitions, and the result must be what
+ * the review shows: the same names at every depth, with the same values, and each of them in the bytes that
+ * are signed. If not, the app does not sign.
  *
  * What is refused is what the review shows: a name of the request that the transaction class has, a name that
  * the definitions have, and inside an object or a list every name of a field that the app knows. A name
@@ -20,21 +21,26 @@ import { builtInDefinitions } from './checkDefinitions';
  *
  * The codec gives some values back in another form. These are the same value, and not a difference:
  *   - an X-address: the bytes hold the classic address, and the tag of the X-address as SourceTag (Account)
- *     or DestinationTag (Destination)
+ *     or DestinationTag (Destination); an X-address without a tag as the issuer of an amount
  *   - hex text in lower case: the codec gives upper case
- *   - a number as text, or with another decimal form ("7" and 7, "1.50" and "1.5")
- *   - a number of a 64-bit field: the codec gives 16 hex characters
+ *   - an amount as text with another decimal form ("1.50" and "1.5")
+ *   - a value of a 64-bit field as a number or as short hex text: the codec gives 16 hex characters
+ *   - a standard currency code as 40 hex characters: the codec gives the code of three characters
+ *   - a permission value as a number: the codec gives the name of that permission
  *   - `type` and `type_hex` in a step of Paths: they repeat what the other keys of the step say, and the
  *     bytes do not hold them
- *   - a code that is given as a number (a permission value): the codec gives the name of that code
  *   - `hash` at the top: the identifying hash of a transaction of the ledger, not a field
+ * A value of a field of 8, 16 or 32 bits is a number in the request (a name for a field of names, as the
+ * transaction type): text for a number is not taken as the same value, because the review and the codec
+ * could read such a text in two ways.
  */
 
 const { isValidXAddress, xAddressToClassicAddress } = libraries.rippleAddressCodec;
 
 /**
- * A name in a request that no table knows (not the definitions of the network, not a built-in table) and
- * that the review does not show: a name with a typing fault, a private name of an integration.
+ * A name in a request that no table knows (not the definitions of the network, not a built-in table, not a
+ * transaction class) and that the review does not show: a name with a typing fault, a private name of an
+ * integration.
  *   - 'asBefore': the name is left out of the bytes, as it always was, and the request is signed; a log line
  *     has the names (never the values)
  *   - 'refuse': the request is not signed
@@ -50,23 +56,24 @@ export const shortList = (names: string[]) =>
 
 const HEX = /^[0-9a-fA-F]+$/;
 const HEX_64_BIT = /^[0-9A-F]{16}$/;
+// a standard currency code in its form of 160 bits
+const STANDARD_CURRENCY_HEX = /^0{24}([0-9A-F]{6})0{10}$/i;
+const INTEGER_TYPES = ['UInt8', 'UInt16', 'UInt32'];
 // what a step of Paths can have next to its account / currency / issuer
 const PATH_STEP_ONLY = ['type', 'type_hex'];
 // A name of a ledger answer that the transaction classes keep, and that is not a field of a transaction: the
 // identifying hash of a transaction that is on the ledger already. It is not shown as a field and it is not
 // in the bytes. (When the definitions say that it is in the bytes, it is compared as every other name.)
 const NOT_A_FIELD = ['hash'];
+// Names that the signing library reads at the top of a JSON to select what it signs (a transaction, or a
+// claim of a payment channel). They are not names of fields of a transaction: never in a JSON for signing.
+export const SIGNING_LIBRARY_NAMES = ['channel', 'amount', 'command', 'signingPubKey'];
+// the one field that takes a code as a number and gives its name back
+const CODE_FIELDS = ['PermissionValue'];
 
 let bundled: XrplDefinitions | undefined;
-// The names of fields that the app knows: the review can show such a name inside an object (a memo, a signer,
-// an inner transaction of a Batch, …), also when the definitions of the network do not have it.
 let knownNames: Set<string> | undefined;
-const isKnownName = (name: string) => {
-    knownNames = knownNames ?? new Set(
-        [...builtInDefinitions('xrpl').FIELDS, ...builtInDefinitions('xahau').FIELDS].map(([field]) => String(field)),
-    );
-    return knownNames.has(name);
-};
+let notSigned: Set<string> | undefined;
 
 const own = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
 const isObject = (value: unknown): value is Record<string, any> =>
@@ -76,23 +83,80 @@ const fieldOf = (definitions: XrplDefinitions, name: string) => {
     return fields && own(fields, name) ? fields[name] : undefined;
 };
 
-const sameScalar = (shown: unknown, signed: unknown): boolean => {
-    if (shown === signed) return true;
+// The names of fields that the app knows: every field of a built-in table and every field that a transaction
+// class has. The review can show such a name inside an object (a memo, a signer, an inner transaction of a
+// Batch, …), also when the definitions of the network do not have it.
+const isKnownName = (name: string) => {
+    if (!knownNames) {
+        const builtIn = [...builtInDefinitions('xrpl').FIELDS, ...builtInDefinitions('xahau').FIELDS];
+        knownNames = new Set(builtIn.map(([field]) => String(field)));
+        // loaded at call time: the transaction classes import this file
+        const classes = [
+            ...Object.values(require('@common/libs/ledger/transactions/genuine')),
+            ...Object.values(require('@common/libs/ledger/transactions/pseudo')),
+        ] as any[];
+        const declared = classes.flatMap((item) => [
+            ...Object.keys(item?.Fields ?? {}), ...Object.keys(item?.CommonFields ?? {}),
+        ]);
+        knownNames = new Set([...knownNames, ...declared]);
+    }
+    return knownNames.has(name);
+};
+
+const isNotSigned = (name: string) => {
+    if (!notSigned) {
+        const builtIn = [...builtInDefinitions('xrpl').FIELDS, ...builtInDefinitions('xahau').FIELDS];
+        // the signature fields that the app knows: in the bytes of a transaction, not in the signed bytes
+        notSigned = new Set(
+            builtIn.filter(([, info]) => (info as any).isSerialized && !(info as any).isSigningField)
+                .map(([field]) => String(field)),
+        );
+    }
+    return notSigned.has(name);
+};
+
+const sameText = (shown: unknown, signed: unknown) =>
+    typeof shown === 'string' && typeof signed === 'string' &&
+    (shown === signed || (HEX.test(shown) && HEX.test(signed) && shown.toUpperCase() === signed.toUpperCase()));
+
+const sameNumber = (shown: unknown, signed: unknown) => {
     const valid = (value: unknown) =>
         typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value));
     if (!valid(shown) || !valid(signed)) return false;
-    const a = String(shown);
-    const b = String(signed);
-    if (a === b) return true;
-    if (HEX.test(a) && HEX.test(b) && a.toUpperCase() === b.toUpperCase()) return true;
-    const x = new BigNumber(a);
-    const y = new BigNumber(b);
-    if (!x.isNaN() && !y.isNaN() && x.isEqualTo(y)) return true;
-    return typeof shown === 'number' && HEX_64_BIT.test(b) && new BigNumber(b, 16).isEqualTo(shown);
+    const a = new BigNumber(String(shown));
+    const b = new BigNumber(String(signed));
+    return !a.isNaN() && !b.isNaN() && a.isEqualTo(b);
 };
 
-// a value that is not an object of fields: an amount, a currency, a path set, a list of hashes, …
-const sameValue = (shown: unknown, signed: unknown): boolean => {
+const sameCurrency = (shown: unknown, signed: unknown) => {
+    if (shown === signed || sameText(shown, signed)) return true;
+    const standard = typeof shown === 'string' ? STANDARD_CURRENCY_HEX.exec(shown) : null;
+    return !!standard && Buffer.from(standard[1], 'hex').toString('ascii') === signed;
+};
+
+const sameAccount = (shown: unknown, signed: unknown) => {
+    if (shown === signed) return true;
+    if (typeof shown !== 'string' || !isValidXAddress(shown)) return false;
+    const { classicAddress, tag } = xAddressToClassicAddress(shown);
+    return tag === false && classicAddress === signed;
+};
+
+// a value of a 64-bit field: a number, or hex text (the codec reads text as hex), against the 16 hex
+// characters of the codec; a field that the codec gives back as a decimal number is compared as a number
+const same64Bit = (shown: unknown, signed: unknown) => {
+    if (shown === signed) return true;
+    if (typeof signed !== 'string' || !HEX_64_BIT.test(signed)) {
+        return sameNumber(shown, signed) || sameText(shown, signed);
+    }
+    const strip = (hex: string) => hex.replace(/^0+(?=.)/, '').toUpperCase();
+    if (typeof shown === 'number') {
+        return Number.isSafeInteger(shown) && shown >= 0 && strip(shown.toString(16)) === strip(signed);
+    }
+    return typeof shown === 'string' && HEX.test(shown) && strip(shown) === strip(signed);
+};
+
+// a value that is not an object of fields: an amount, an asset, a path set, a list of hashes, …
+const sameValue = (shown: unknown, signed: unknown, key?: string): boolean => {
     if (Array.isArray(shown) || Array.isArray(signed)) {
         return Array.isArray(shown) && Array.isArray(signed) && shown.length === signed.length &&
             shown.every((entry, index) => sameValue(entry, signed[index]));
@@ -101,81 +165,156 @@ const sameValue = (shown: unknown, signed: unknown): boolean => {
         if (!isObject(shown) || !isObject(signed)) return false;
         const names = Object.keys(shown).filter((name) => shown[name] !== undefined && !PATH_STEP_ONLY.includes(name));
         return names.length === Object.keys(signed).length &&
-            names.every((name) => own(signed, name) && sameValue(shown[name], signed[name]));
+            names.every((name) => own(signed, name) && sameValue(shown[name], signed[name], name));
     }
-    return sameScalar(shown, signed);
+    if (key === 'currency') return sameCurrency(shown, signed);
+    if (key === 'issuer' || key === 'account') return sameAccount(shown, signed);
+    if (key === 'value') return sameNumber(shown, signed);
+    return shown === signed || sameText(shown, signed);
 };
 
 /**
- * Compare a JSON with the bytes that the codec makes of it.
- * @param json the JSON for signing: each name at its top is a name that the review shows
- * @returns `notAsShown`: the names (with their place) that the review shows and that the bytes would not carry
- * as they are shown; `notKnown`: the names inside objects that no table knows (they are not in the bytes and
- * not in the review)
+ * What the signing library signs for a JSON: a transaction, or a claim of a payment channel. The same rule
+ * as the library has (a test holds this against the library).
+ */
+export function signingKind(json: Record<string, any> | undefined): 'claim' | 'transaction' {
+    const type = String(json?.TransactionType || '').toLowerCase();
+    const command = String(json?.command || '').toLowerCase();
+    const pair = (json?.channel && json?.amount) || (json?.Channel && json?.Amount);
+    return type === 'paymentchannelauthorize' || command === 'channel_authorize' ||
+        (!json?.TransactionType && !json?.command && !!pair) ? 'claim' : 'transaction';
+}
+
+/**
+ * Compare what the review shows with the bytes that the codec makes.
+ * @param shown the JSON for signing, with all that the request has inside its objects and lists: each name
+ * at its top is a name that the review shows
+ * @param given the definitions of the network
+ * @param forBytes the JSON that the codec gets, when it is not `shown` itself (the transaction classes
+ * leave names that the definitions do not have out of the objects and lists of the JSON for signing)
+ * @returns `notAsShown`: the names (with their place) that the review shows and that the signed bytes would
+ * not carry as they are shown; `notKnown`: the names inside objects that no table knows (they are not in the
+ * bytes and not in the review)
  * @throws when the codec can not make the bytes
  */
 export function compareWithBytes(
-    json: Record<string, any>, given?: XrplDefinitions,
+    shown: Record<string, any>, given?: XrplDefinitions, forBytes: Record<string, any> = shown,
 ): { notAsShown: string[]; notKnown: string[] } {
     // without definitions of a network the codec uses its own table
     bundled = given ? bundled : bundled ?? new XrplDefinitions(binary.DEFAULT_DEFINITIONS);
     const definitions = given ?? bundled!;
-    const signed = binary.decode(binary.encode(json, definitions), definitions);
+    const signed = binary.decode(binary.encode(forBytes, definitions), definitions);
     const differences: string[] = [];
     const notKnown: string[] = [];
-    // a code that is given as a number: the codec gives its name back (a permission, a type). The same value
-    // when the name gives the bytes of that number. A name that is shown is never taken for another name.
-    const sameCode = (name: string, shown: unknown, bytes: unknown) => {
-        if (typeof shown !== 'number' || typeof bytes !== 'string') return false;
+    // a code that is given as a number: the codec gives its name back. The same value when the name gives
+    // the bytes of that number.
+    const sameCode = (name: string, value: unknown, bytes: unknown) => {
+        if (!CODE_FIELDS.includes(name) || typeof value !== 'number' || typeof bytes !== 'string') return false;
         try {
-            return binary.encode({ [name]: shown }, definitions) === binary.encode({ [name]: bytes }, definitions);
+            return binary.encode({ [name]: value }, definitions) === binary.encode({ [name]: bytes }, definitions);
         } catch {
             return false;
         }
     };
+    const sameLeaf = (type: string, name: string, value: unknown, bytes: unknown) => {
+        if (INTEGER_TYPES.includes(type)) {
+            // a number is a number, a name is a name: the type of the value in the request is the type in the bytes
+            return (typeof value === typeof bytes && value === bytes) || sameCode(name, value, bytes);
+        }
+        if (type === 'UInt64') return same64Bit(value, bytes);
+        if (type === 'Currency') return sameCurrency(value, bytes);
+        if (type === 'Amount' || type === 'Number') {
+            return isObject(value) || isObject(bytes) ? sameValue(value, bytes) : sameNumber(value, bytes);
+        }
+        return sameValue(value, bytes);
+    };
+    // a name that the definitions do not have in the bytes: shown (refused), or known to no table (as before)
+    const lost = (name: string, path: string, inside: boolean) =>
+        (inside && !fieldOf(definitions, name) && !isKnownName(name) ? notKnown : differences).push(path);
 
-    const compare = (shown: Record<string, any>, bytes: Record<string, any> | undefined, prefix: string) => {
+    const compare = (
+        json: Record<string, any>, bytes: Record<string, any> | undefined, prefix: string, notSigning: boolean,
+    ) => {
         // a tag that an X-address brings into the bytes
         const tags = new Map<string, number>();
-        for (const [name, value] of Object.entries(shown)) {
+        for (const [name, value] of Object.entries(json)) {
             const path = `${prefix}${name}`;
             const field = fieldOf(definitions, name);
             if (value === undefined || (!prefix && field?.isSerialized !== true && NOT_A_FIELD.includes(name))) {
                 // not in the JSON, or not a field
-            } else if (!field && prefix && !isKnownName(name)) {
-                // inside an object, a name that no table knows: not shown, and never in the bytes
-                notKnown.push(path);
-            } else if (field?.isSerialized !== true || !bytes || !own(bytes, name)) {
+            } else if (!prefix && SIGNING_LIBRARY_NAMES.includes(name)) {
                 differences.push(path);
-            } else if (field.type.name === 'STObject' && isObject(value)) {
-                compare(value, isObject(bytes[name]) ? bytes[name] : undefined, `${path}.`);
-            } else if (field.type.name === 'STArray' && Array.isArray(value)) {
+            } else if (field?.isSerialized !== true) {
+                lost(name, path, !!prefix);
+            } else if (!notSigning && !field.isSigningField && !isNotSigned(name)) {
+                // in the bytes of the transaction, and not in the bytes that are signed
+                differences.push(path);
+            } else if (!bytes || !own(bytes, name)) {
+                differences.push(path);
+            } else if (field.type.name === 'STObject') {
+                if (isObject(value) && isObject(bytes[name])) {
+                    compare(value, bytes[name], `${path}.`, notSigning || !field.isSigningField);
+                } else differences.push(path);
+            } else if (field.type.name === 'STArray') {
                 const entries = bytes[name];
-                if (!Array.isArray(entries) || entries.length !== value.length) differences.push(path);
+                if (!Array.isArray(value) || !Array.isArray(entries)) differences.push(path);
                 else {
+                    // An entry of the list is in the bytes when it holds a field of the definitions. Another
+                    // entry (empty, or with names that the definitions do not have) is left out as before.
+                    const kept: [Record<string, any>, number][] = [];
                     value.forEach((entry, index) => {
-                        if (isObject(entry) && isObject(entries[index])) compare(entry, entries[index], `${path}[${index}].`);
-                        else differences.push(`${path}[${index}]`);
+                        const names = isObject(entry)
+                            ? Object.keys(entry).filter((key) => entry[key] !== undefined) : [];
+                        const inBytes = names.some((key) => fieldOf(definitions, key)?.isSerialized === true);
+                        if (inBytes) kept.push([entry, index]);
+                        else if (!isObject(entry)) notKnown.push(`${path}[${index}]`);
+                        else names.forEach((key) => lost(key, `${path}[${index}].${key}`, true));
                     });
+                    if (kept.length !== entries.length) differences.push(path);
+                    else {
+                        kept.forEach(([entry, index], position) => {
+                            if (isObject(entries[position])) {
+                                compare(entry, entries[position], `${path}[${index}].`, notSigning || !field.isSigningField);
+                            } else differences.push(`${path}[${index}]`);
+                        });
+                    }
                 }
             } else if (field.type.name === 'AccountID' && typeof value === 'string' && isValidXAddress(value)) {
                 const { classicAddress, tag } = xAddressToClassicAddress(value);
                 if (bytes[name] !== classicAddress) differences.push(path);
                 if (tag !== false) tags.set(name === 'Destination' ? 'DestinationTag' : 'SourceTag', tag);
-            } else if (!sameValue(value, bytes[name]) && !sameCode(name, value, bytes[name])) {
+            } else if (!sameLeaf(field.type.name, name, value, bytes[name])) {
                 differences.push(path);
             }
         }
         // a name in the bytes that the JSON does not have
         for (const name of Object.keys(bytes ?? {})) {
-            if ((!own(shown, name) || shown[name] === undefined) && tags.get(name) !== bytes![name]) {
+            if ((!own(json, name) || json[name] === undefined) && tags.get(name) !== bytes![name]) {
                 differences.push(`${prefix}${name}`);
             }
         }
     };
 
-    compare(json, signed, '');
+    compare(shown, signed, '', false);
     return { notAsShown: [...new Set(differences)], notKnown: [...new Set(notKnown)] };
+}
+
+/**
+ * When the codec can not make the bytes of a JSON: the names at its top whose value the codec refuses.
+ * @returns empty when no single name is the cause
+ */
+export function notEncodable(json: Record<string, any>, given?: XrplDefinitions): string[] {
+    bundled = given ? bundled : bundled ?? new XrplDefinitions(binary.DEFAULT_DEFINITIONS);
+    const definitions = given ?? bundled!;
+    return Object.keys(json).filter((name) => {
+        if (json[name] === undefined) return false;
+        try {
+            binary.encode({ [name]: json[name] }, definitions);
+            return false;
+        } catch {
+            return true;
+        }
+    });
 }
 
 /**
@@ -193,10 +332,22 @@ export const notSignedAsShownText = (names: string[]) =>
     Localize.t('payload.notSignedAsShown', { fields: shortList(names) });
 
 /**
- * Refuse, before a signature is made, a JSON that the bytes would not carry as it is shown.
+ * Refuse, before a signature is made, a JSON that the bytes would not carry as it is shown, or that the
+ * signing library would sign as another kind of thing than a transaction.
  * @throws with a text for the user
  */
 export function assertSignedAsShown(json: Record<string, any>, definitions?: XrplDefinitions): void {
     const fields = notSignedAsShown(json, definitions);
+    if (!fields.length && signingKind(json) !== 'transaction') fields.push('TransactionType');
     if (fields.length) throw new Error(notSignedAsShownText(fields));
+}
+
+/**
+ * After the signing library answered: what it signed is the kind of thing that was reviewed. If not, the
+ * signature is not given out.
+ * @param claim the review was the review of a claim of a payment channel
+ * @param signedType the `type` of the answer of the signing library
+ */
+export function assertSignedKind(claim: boolean, signedType: unknown): void {
+    if ((signedType === 'SignedPayChanAuth') !== claim) throw new Error(notSignedAsShownText(['TransactionType']));
 }

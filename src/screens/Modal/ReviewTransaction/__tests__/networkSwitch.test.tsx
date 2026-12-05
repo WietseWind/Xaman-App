@@ -264,6 +264,28 @@ it('does not hold the review for a marked node that does not answer: the refusal
     jest.mocked(NetworkService.hasRejectedDefinitions).mockReturnValue(false);
 });
 
+it('does not hold the review for the second question to a marked node (a type not in the table)', async () => {
+    const { view, context, transaction } = await setup();
+    const refusal = new Error('This node gives network details that do not match.');
+    transaction.assertSigningContext.mockImplementation(() => { throw refusal; });
+    jest.mocked(NetworkService.hasRejectedDefinitions).mockReturnValue(true);
+    // the first question is answered at once; the type is not in the table, and the second question gets no answer
+    jest.mocked(NetworkService.updateNetworkDefinitions)
+        .mockImplementation(((force?: boolean) => (force ? new Promise(() => {}) : Promise.resolve())) as any);
+    jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue({ transactionNames: ['TrustSet'] } as any);
+    jest.useFakeTimers();
+    button(view).props.onPress(); const switching = confirm(); network.resolve();
+    await jest.advanceTimersByTimeAsync(2900);
+    expect(NetworkService.updateNetworkDefinitions).toHaveBeenCalledWith(true);
+    expect(transaction.assertSigningContext).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(200);
+    await switching;
+    jest.useRealTimers();
+    expect(context.setError).toHaveBeenCalledWith(refusal);
+    expect(context.setTransaction).not.toHaveBeenCalled();
+    jest.mocked(NetworkService.hasRejectedDefinitions).mockReturnValue(false);
+});
+
 it('checks that what the review shows is what the signature is over, before the review starts', async () => {
     const { view, context, transaction } = await setup();
     const refusal = new Error('Xaman cannot sign this request as it is shown.');

@@ -21,7 +21,7 @@ import {
     unsupportedDefinitionFields,
 } from '@common/libs/ledger/utils/definitionFields';
 import {
-    compareWithBytes, notSignedAsShownText, shortList, UnknownRequestNames,
+    compareWithBytes, notEncodable, notSignedAsShownText, shortList, signingKind, UnknownRequestNames,
 } from '@common/libs/ledger/utils/signedAsShown';
 
 export abstract class BaseTransaction {
@@ -113,8 +113,32 @@ export abstract class BaseTransaction {
     }
 
     /**
-     * The transaction that is shown is the transaction that is signed: every name of the JSON for signing, at
-     * every depth, is in the bytes with its value (issue 627). Called before each signature.
+     * What the review shows against the bytes that would be signed (issue 627).
+     * @returns `notAsShown`: names that the review shows and the signed bytes would not carry as shown;
+     * `notKnown`: names of the request that no table knows and that the review does not show
+     * @throws when the codec can not make the bytes
+     */
+    signingDifferences(): { notAsShown: string[]; notKnown: string[] } {
+        const json = this.JsonForSigning as Record<string, any>;
+        const result = compareWithBytes(this.JsonAsShown, this.SigningDefinitions, json);
+        // The signing library signs a claim of a payment channel for some JSON forms. Only the review of such
+        // a claim is the review of a claim.
+        const claim = (this as any).Type === 'PaymentChannelAuthorize';
+        const kind = signingKind(json);
+        if ((kind === 'claim') !== claim) {
+            const names = ['Channel', 'Amount', 'channel', 'amount', 'command', 'TransactionType']
+                .filter((name) => json[name] !== undefined);
+            result.notAsShown.push(...(names.length ? names : ['TransactionType']));
+        }
+        return {
+            notAsShown: [...new Set(result.notAsShown)],
+            notKnown: [...new Set([...this.NamesNotKnown, ...result.notKnown])],
+        };
+    }
+
+    /**
+     * The transaction that is shown is the transaction that is signed: every name that the review shows, at
+     * every depth, is in the signed bytes with its value. Called before each signature.
      * @param atReview where the review is prepared: a JSON that the codec can not make into bytes yet is left
      * to the check before the signature
      */
@@ -124,21 +148,25 @@ export abstract class BaseTransaction {
             if (atReview) return; // the review says so itself, and the signature is refused
             throw new Error(`Xaman cannot sign this transaction yet: it carries ${unsupported.join(', ')}.`);
         }
-        let result: ReturnType<typeof compareWithBytes>;
+        let result: { notAsShown: string[]; notKnown: string[] };
         try {
-            result = compareWithBytes(this.JsonAsShown, this.SigningDefinitions);
+            result = this.signingDifferences();
         } catch (error) {
+            // The codec can not make the bytes. When the value of a field is the cause, the refusal names that
+            // field, also where the review is prepared: the request can not be signed as it is.
+            const names = notEncodable(this.JsonForSigning, this.SigningDefinitions);
+            if (names.length) throw new Error(notSignedAsShownText(names));
             if (atReview) return;
             throw error;
         }
         // Names of the request that no table knows and that the review does not show: at the top the
         // transaction class leaves them out, inside an object the codec does. As before, with a log line.
-        const notKnown = [...this.NamesNotKnown, ...result.notKnown];
-        if (notKnown.length && !atReview) {
+        if (result.notKnown.length && !atReview) {
             LoggerService.createLogger('Signing')
-                .warn(`Names of the request that are not signed (no table knows them): ${shortList(notKnown)}`);
+                .warn(`Names of the request that are not shown and not signed: ${shortList(result.notKnown)}`);
         }
-        const fields = UnknownRequestNames.mode === 'refuse' ? [...result.notAsShown, ...notKnown] : result.notAsShown;
+        const fields = UnknownRequestNames.mode === 'refuse'
+            ? [...result.notAsShown, ...result.notKnown] : result.notAsShown;
         if (fields.length) throw new Error(notSignedAsShownText(fields));
     }
 

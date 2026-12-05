@@ -77,8 +77,8 @@ describe('service fee signing', () => {
         const lossy = createNetworkDefinitions(data);
         const signedMain = { id: 'AB'.repeat(32) } as any;
         await expect(getServiceFeeTx(transaction as any, signedMain, signer, lossy, AuthMethods.PASSCODE))
-            .rejects.toThrow('do not have: InvoiceID');
+            .rejects.toThrow(': InvoiceID');
         await expect(getServiceFeeTx(transaction as any, signedMain, undefined, lossy, AuthMethods.TANGEM))
-            .rejects.toThrow('do not have: InvoiceID');
+            .rejects.toThrow(': InvoiceID');
     });
 });

@@ -185,7 +185,10 @@ class PreflightStep extends Component<Props, State> {
         // A newly introduced type can arrive before the normal cache expires. Check once before pinning it.
         if (!payload.isPseudoTransaction() &&
             !NetworkService.getNetworkDefinitions().transactionNames.includes(payload.getTransactionType())) {
-            await NetworkService.updateNetworkDefinitions(true);
+            const forced = NetworkService.updateNetworkDefinitions(true);
+            await (NetworkService.hasRejectedDefinitions?.()
+                ? Promise.race([forced, new Promise((resolve) => { setTimeout(resolve, 3000); })])
+                : forced);
         }
         if (!isActive()) return;
         await this.checkForcedNetwork();

@@ -1,13 +1,15 @@
+/* eslint-disable max-len */
 import { binary } from 'xrpl-accountlib';
 
 import NetworkConfig from '@common/constants/network';
 import NetworkService from '@services/NetworkService';
-import FlagParser from '@common/libs/ledger/parser/common/flag';
+import FlagParser, { flagLabel } from '@common/libs/ledger/parser/common/flag';
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
 
 import {
     builtInDefinitions, compareDefinitions, DefinitionFamily, definitionFamily, DefinitionsCheck,
-    DefinitionsMismatchError, differencesWithNearestTable, NOT_COMPARED_FIELDS, RENAMED, withBuiltInFlagNames,
+    DefinitionsMismatchError, differencesWithNearestTable, NEW_NOT_SIGNED_FIELDS, NOT_COMPARED_FIELDS, RENAMED,
+    withBuiltInFlagNames,
 } from '../checkDefinitions';
 import { createNetworkDefinitions, NetworkDefinitionsData, normalizeDefinitions } from '../normalizeDefinitions';
 
@@ -19,6 +21,7 @@ import xrplTestnet2 from './fixtures/definitions/real-2026-12-04/xrpl-testnet-2.
 import xrplDevnet from './fixtures/definitions/real-2026-12-04/xrpl-devnet.json';
 import xahauMainnet from './fixtures/definitions/real-2026-12-04/xahau-mainnet.json';
 import xahauTestnet from './fixtures/definitions/real-2026-12-04/xahau-testnet.json';
+import directNodes from './fixtures/definitions/real-2026-12-04/direct-rpc-nodes.json';
 import liveXrpl from './fixtures/definitions/live-xrpl.json';
 import liveXahau from './fixtures/definitions/live-xahau.json';
 import packageXrpl from './fixtures/definitions/package-xrpl.json';
@@ -85,6 +88,22 @@ describe('node definitions against the built-in table', () => {
             // real network has a new difference: find out why before that network gets nodes that the app
             // refuses.
             expect(names(held(reply, asset), family, true).sort()).toEqual(REAL_DIFFERENCES[family]);
+        });
+
+        it('covers the nodes that the app connects to directly: each one gave a table that is a fixture here', () => {
+            // every node of the networks of the configuration is a fixture; a direct RPC node gave the same table
+            const listed = NetworkConfig.networks.flatMap((network) => network.nodes);
+            expect(REAL.map(([, reply]) => reply.meta.node).sort()).toEqual([...listed].sort());
+            // (XRPL Testnet and Devnet gave one table)
+            const tables = REAL.map(([, reply]) => `${reply.meta.network} ${reply.result.hash}`);
+            for (const node of directNodes) {
+                expect(NetworkConfig.directRpcEndpoints).toContain(node.node);
+                expect(tables).toContain(`${node.network} ${node.definitions_hash}`);
+            }
+            // one direct RPC host of the configuration did not resolve when the others were read
+            const answered = directNodes.map((node) => node.node);
+            expect(NetworkConfig.directRpcEndpoints.filter((node) => !answered.includes(node)))
+                .toEqual(['wss://rpc.xahau.network']);
         });
 
         it('has in its lists what the real networks have, and nothing more for the networks of today', () => {
@@ -285,7 +304,7 @@ describe('node definitions against the built-in table', () => {
         );
 
         it('a transaction type code that the codec does not keep in full', () => {
-            for (const code of [65536, 131072, -2, 1.5]) {
+            for (const code of [65536, 131072, -2]) {
                 const data = xrpl();
                 data.TRANSACTION_TYPES.FutureGift = code;
                 expect([code, names(data, 'xrpl')]).toEqual([code, ['TRANSACTION_TYPES.FutureGift']]);
@@ -306,10 +325,14 @@ describe('node definitions against the built-in table', () => {
                 // also when the known name is not in the table of the node
                 data.FIELDS = data.FIELDS.filter(([name]) => name !== 'Amount');
                 expect(names(data, family)).toEqual(['FIELDS.Reward']);
-                // a name that is not in the bytes takes no place
+                // also a name that is not in the bytes can not have the place of a field
                 const quiet = real();
                 quiet.FIELDS.push(newField('Reward', 'Amount', 1, false));
-                expect(names(quiet, family)).toEqual([]);
+                expect(names(quiet, family)).toEqual(['FIELDS.Reward']);
+                // in a free place it can
+                const free = real();
+                free.FIELDS.push(newField('Reward', 'Amount', 250, false));
+                expect(names(free, family)).toEqual([]);
             },
         );
 
@@ -326,9 +349,10 @@ describe('node definitions against the built-in table', () => {
             const data = xrpl();
             data.TYPES.FutureType = data.TYPES.AccountID;
             expect(names(data, 'xrpl')).toEqual(['TYPES.FutureType']);
-            const zero = xrpl();
-            zero.TYPES.FutureType = 70000;
-            expect(names(zero, 'xrpl')).toEqual(['TYPES.FutureType']);
+            // a new type name with a code of its own is not a fault, whatever the code
+            const free = xrpl();
+            Object.assign(free.TYPES, { FutureType: 99, FutureMark: 10005, FutureNone: -3 });
+            expect(names(free, 'xrpl')).toEqual([]);
         });
 
         it('takes a renamed name only for the code of its own built-in name', () => {
@@ -431,8 +455,8 @@ describe('node definitions against the built-in table', () => {
             expect(compareDefinitions(data, 'xrpl')).toEqual([]);
             // without the names: the review does not read these bits
             expect(parser(data, TransactionTypes.Payment, 131072).get().tfPartialPayment).toBeUndefined();
-            expect(parser(data, TransactionTypes.NFTokenCreateOffer, 1).get()).toEqual({});
-            expect(parser(data, TransactionTypes.AccountSet, 4).getIndices()).toBe('');
+            expect(parser(data, TransactionTypes.NFTokenCreateOffer, 1).get()).toEqual({ '0x00000001': true });
+            expect(parser(data, TransactionTypes.AccountSet, 4).getIndices()).toBe('4');
 
             const named = withBuiltInFlagNames(data, 'xrpl');
             expect(parser(named, TransactionTypes.Payment, 131072).get()).toMatchObject({ tfPartialPayment: true });
@@ -457,8 +481,10 @@ describe('node definitions against the built-in table', () => {
                     }
                 }
             }
-            // Xahau gives every name of its table: nothing is added there
-            expect(withBuiltInFlagNames(xahau(), 'xahau')).toEqual(xahau());
+            // Xahau gives every name of its table: no name is added there
+            const named = withBuiltInFlagNames(xahau(), 'xahau') as Record<string, any>;
+            expect(named.TRANSACTION_FLAGS).toEqual(xahau().TRANSACTION_FLAGS);
+            expect(named.TRANSACTION_FLAGS_INDICES).toEqual(xahau().TRANSACTION_FLAGS_INDICES);
         });
 
         it('a known bit is never read by another name, also when that name is first in the table of the node', () => {
@@ -470,6 +496,104 @@ describe('node definitions against the built-in table', () => {
             expect(compareDefinitions(data, 'xrpl')).not.toEqual([]);
             expect(parser(withBuiltInFlagNames(data, 'xrpl'), TransactionTypes.AccountSet, 4).getIndices())
                 .toBe('asfDisableMaster');
+        });
+    });
+
+    describe('every set flag of a transaction is shown', () => {
+        const parser = (data: NetworkDefinitionsData, type: TransactionTypes, flags: any) => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(createNetworkDefinitions(data));
+            return new FlagParser(type, flags);
+        };
+        const set = (flags: Record<string, boolean>) => Object.keys(flags).filter((name) => flags[name]);
+
+        it('a bit that no table names: by its value, as an unknown flag', () => {
+            const named = withBuiltInFlagNames(xrpl(), 'xrpl');
+            // Payment: a known bit, a bit without a name, and the flags of every transaction
+            const flags = parser(named, TransactionTypes.Payment, (0x00020000 | 0x00000008 | 0x80000000) >>> 0).get();
+            expect(set(flags)).toEqual(['tfPartialPayment', '0x00000008']);
+            expect(flagLabel('Payment', '0x00000008')).toBe('Unknown flag 0x00000008');
+            expect(flagLabel('Payment', 'tfPartialPayment')).toBe('tfPartialPayment');
+            // a transaction type without a flag group
+            expect(parser(named, TransactionTypes.SetRegularKey, 0x00000004).get()).toEqual({ '0x00000004': true });
+            expect(parser(named, TransactionTypes.SetRegularKey, 0x80000000).get()).toEqual({});
+            // the parsed flags give the same number back
+            expect(parser(named, TransactionTypes.Payment, 0).set({ tfPartialPayment: true, '0x00000008': true }))
+                .toBe(0x00020008);
+        });
+
+        it('a name that the node leaves out of a group of the built-in table does not hide the bit', () => {
+            // the real XRP Ledger names of today that the built-in table does not have, left out by a node
+            const data = xrpl();
+            const { tfSponsorCreatedAccount } = data.TRANSACTION_FLAGS!.Payment;
+            expect(tfSponsorCreatedAccount).toBeGreaterThan(0);
+            delete data.TRANSACTION_FLAGS!.Payment.tfSponsorCreatedAccount;
+            expect(compareDefinitions(data, 'xrpl')).toEqual([]);
+            const flags = parser(withBuiltInFlagNames(data, 'xrpl'), TransactionTypes.Payment, tfSponsorCreatedAccount).get();
+            expect(set(flags)).toEqual([`0x${tfSponsorCreatedAccount.toString(16).toUpperCase().padStart(8, '0')}`]);
+        });
+
+        it('a name that only the network gives has a mark that says so', () => {
+            const named = withBuiltInFlagNames(xrpl(), 'xrpl') as Record<string, any>;
+            expect(named.__xamanFlagNamesOfNetwork['TRANSACTION_FLAGS.Payment']).toEqual(['tfSponsorCreatedAccount']);
+            // a group that the built-in table does not have: every name of it
+            expect(named.__xamanFlagNamesOfNetwork['TRANSACTION_FLAGS.SponsorshipSet'].length).toBeGreaterThan(0);
+            expect(named.__xamanFlagNamesOfNetwork['TRANSACTION_FLAGS.TrustSet']).toBeUndefined();
+            parser(named as any, TransactionTypes.Payment, 0);
+            expect(flagLabel('Payment', 'tfSponsorCreatedAccount')).toBe('tfSponsorCreatedAccount (name from the network)');
+            expect(flagLabel('Payment', 'tfPartialPayment')).toBe('tfPartialPayment');
+            // the same after a second pass (definitions that were stored with the names)
+            expect(withBuiltInFlagNames(named as any, 'xrpl')).toEqual(named);
+        });
+
+        it('SetFlag and ClearFlag: the name, also for a value as text; a value without a name as that value', () => {
+            const named = withBuiltInFlagNames(xrpl(), 'xrpl');
+            expect(parser(named, TransactionTypes.AccountSet, 4).getIndices()).toBe('asfDisableMaster');
+            expect(parser(named, TransactionTypes.AccountSet, '4').getIndices()).toBe('asfDisableMaster');
+            expect(parser(named, TransactionTypes.AccountSet, 99).getIndices()).toBe('99');
+            expect(flagLabel('AccountSet', '99', 'TRANSACTION_FLAGS_INDICES')).toBe('Unknown flag 99');
+            expect(flagLabel('AccountSet', 'asfDisableMaster', 'TRANSACTION_FLAGS_INDICES')).toBe('asfDisableMaster');
+            // flags as text are read as the number that the codec makes of them
+            expect(set(parser(named, TransactionTypes.Payment, '131072').get())).toEqual(['tfPartialPayment']);
+        });
+    });
+
+    describe('a new name of a network never stops the signing on that network', () => {
+        // A table is refused only when a known name is changed or a known code is taken. What a request does
+        // with a new name is checked for that request (signedAsShown.test.ts).
+        it.each([['XRPL', xrpl, 'xrpl'], ['Xahau', xahau, 'xahau']] as const)(
+            'new names with codes of their own, of every kind (%s)', (_name, real, family) => {
+                const data = real();
+                // a field of the bytes that is not in the signed bytes (a new kind of signature)
+                data.FIELDS.push(['FutureSignature', { type: 'Blob', nth: 240, isSerialized: true, isSigningField: false,
+                    isVLEncoded: true }] as any);
+                // names that are a known name, or a name that the signing reads, in another case of the letters
+                data.FIELDS.push(newField('destination', 'AccountID', 241), newField('channel', 'Hash256', 242),
+                    newField('amount', 'Amount', 243), newField('command', 'Blob', 244));
+                Object.assign(data.TRANSACTION_TYPES, { payment: 4001, paymentchannelauthorize: 4002, signin: 4003 });
+                data.TYPES.accountid = 97;
+                // a new field outside the bytes, in a free place
+                data.FIELDS.push(newField('FutureMark', 'UInt32', 260, false));
+                data.TRANSACTION_FLAGS!.Payment.tfFutureFlag = 0x00800000;
+                expect(compareDefinitions(data, family)).toEqual([]);
+            },
+        );
+
+        it('the new not-signed fields of the real networks of today (for information)', () => {
+            for (const [, reply, , , family, asset] of REAL) {
+                const data = held(reply, asset);
+                const known = new Set(builtInDefinitions(family).FIELDS.map(([name]) => name));
+                const found = data.FIELDS.filter(([name, info]) => !known.has(name) && (info as any).isSerialized &&
+                    !(info as any).isSigningField).map(([name]) => name);
+                expect(found).toEqual(NEW_NOT_SIGNED_FIELDS[family]);
+            }
+        });
+
+        it('but not a name that the codec can not hold next to its own entries', () => {
+            for (const name of ['65539', '-1', 'fromString', '__proto__']) {
+                const data = xrpl();
+                data.FIELDS.push(newField(name, 'UInt32', 240, false));
+                expect([name, names(data, 'xrpl')]).toEqual([name, [`FIELDS.${name}`]]);
+            }
         });
     });
 

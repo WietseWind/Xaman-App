@@ -16,6 +16,11 @@ import { NetworkDefinitionsData, normalizeDefinitions } from './normalizeDefinit
  * must have a code of its own. New amendments stay possible in the free codes, and the review shows such a
  * name with its warning.
  *
+ * The design rule: a table is refused only when a name that the built-in table knows is changed, or when a
+ * code of the built-in table is taken (or when the codec can not work with the table at all). A NEW name of a
+ * network, with a code of its own, never stops the signing on that network: what a request does with such a
+ * name is checked for that request, before its signature (`signedAsShown.ts`).
+ *
  * There are two built-in tables, one per network family: the same name can have another code on Xahau than
  * on the XRP Ledger (on the real networks: 23 transaction types and 11 fields).
  *
@@ -38,6 +43,8 @@ type FieldInfo = { type: string; nth: number; isSerialized: boolean; isSigningFi
 type FlagGroups = Map<string, Map<string, number>>;
 type CodeTable = 'TYPES' | 'TRANSACTION_TYPES';
 type Reference = {
+    // the name of the built-in field in each place, also of a field that is not in the bytes
+    places: Map<string, string>;
     data: NetworkDefinitionsData;
     codes: Record<CodeTable, Map<string, number>>;
     names: Record<CodeTable, Map<number, string>>;
@@ -114,6 +121,17 @@ export const RENAMED: Record<DefinitionFamily, Record<CodeTable | 'FIELDS', Reco
 };
 const NOT_RENAMED = { TYPES: {}, TRANSACTION_TYPES: {}, FIELDS: {} };
 
+// For information (no rule of the table check): the new fields of the real networks of today that are in
+// the bytes of a transaction and not in the bytes that are signed (a signature). A request that uses such a
+// field is not signed (the app does not know the field as a signature), every other request is.
+export const NEW_NOT_SIGNED_FIELDS: Record<DefinitionFamily, string[]> = {
+    xrpl: ['SponsorSignature'],
+    xahau: [],
+};
+
+// field names that the codec can not hold next to its own entries
+const NOT_A_FIELD_NAME = /^(-?\d+|__proto__|fromString)$/;
+
 const FLAG_TABLES = ['TRANSACTION_FLAGS', 'TRANSACTION_FLAGS_INDICES', 'TRANSACTION_MUTABLE_FLAGS'];
 // the flag tables that the review reads names from
 const REVIEW_FLAG_TABLES = ['TRANSACTION_FLAGS', 'TRANSACTION_FLAGS_INDICES'];
@@ -122,8 +140,6 @@ const REVIEW_FLAG_TABLES = ['TRANSACTION_FLAGS', 'TRANSACTION_FLAGS_INDICES'];
 // field that is in the bytes
 const CODE_MAX = 0xFFFF;
 const BYTE_MAX = 0xFF;
-// the lowest code of a name that the table does not know
-const CODE_MIN: Record<CodeTable, number> = { TYPES: 1, TRANSACTION_TYPES: 0 };
 
 const BUILT_IN: Record<DefinitionFamily, { source: unknown; nativeAsset: string }> = {
     xrpl: { source: binary.DEFAULT_DEFINITIONS, nativeAsset: 'XRP' },
@@ -173,7 +189,10 @@ const reference = (family: DefinitionFamily): Reference => {
         data.FIELDS = [...fields.entries()] as typeof data.FIELDS;
         const fieldNames = new Map<string, string>();
         for (const [name, info] of fields) if (info.isSerialized) fieldNames.set(place(data.TYPES, info), name);
+        const places = new Map<string, string>();
+        for (const [name, info] of fields) places.set(place(data.TYPES, info), name);
         table = {
+            places,
             data,
             codes: {
                 TYPES: new Map(Object.entries(data.TYPES)),
@@ -238,8 +257,9 @@ export function compareDefinitions(
                 if (!own(renamed[table], name) || (renamed[table] as Record<string, string>)[name] !== owner) {
                     add(table, name, `the code of ${owner}`, String(code));
                 }
-            } else if (!Number.isInteger(code) || code < CODE_MIN[table] || code > CODE_MAX) {
-                add(table, name, `a code from ${CODE_MIN[table]} to ${CODE_MAX}`, String(code));
+            } else if (table === 'TRANSACTION_TYPES' && (!Number.isInteger(code) || code < 0 || code > CODE_MAX)) {
+                // the bytes hold 16 bits of a transaction type: no real type has another code
+                add(table, name, `a code from 0 to ${CODE_MAX}`, String(code));
             }
             const first = seen.get(code);
             if (first !== undefined) add(table, name, `the code of ${first}`, String(code));
@@ -262,8 +282,15 @@ export function compareDefinitions(
             }
         } else if (expected) {
             if (!sameField(expected, given)) add('FIELDS', name, fieldText(expected), fieldText(given));
+        } else if (NOT_A_FIELD_NAME.test(name)) {
+            // the codec can not hold such a name next to its own entries: it can not work with this table
+            add('FIELDS', name, 'a name of a field', name);
+        } else if (!given.isSerialized) {
+            // a name that the table does not know and that is not in the bytes: not in the place of a field
+            if (builtIn.places.has(at)) add('FIELDS', name, `the place of ${builtIn.places.get(at)}`, fieldText(given));
         } else if (given.isSerialized) {
-            // a name that the table does not know, in the bytes: a place of its own, inside what the codec keeps
+            // a name that the table does not know, in the bytes: a place of its own, inside the one byte that
+            // the bytes have for a type code and for an nth (no real field has another place)
             const owner = builtIn.fieldNames.get(at);
             const code = node.TYPES[given.type];
             if (owner !== undefined) {
@@ -310,17 +337,23 @@ export function compareDefinitions(
 export function withBuiltInFlagNames(node: NetworkDefinitionsData, family: DefinitionFamily): NetworkDefinitionsData {
     const builtIn = reference(family).data as Record<string, any>;
     const data = { ...node } as Record<string, any>;
+    // the names that only the network gives, per group: the review shows them with a mark that says so
+    const ofNetwork: Record<string, string[]> = {};
     for (const table of REVIEW_FLAG_TABLES) {
-        if (builtIn[table]) {
-            const merged: Record<string, Record<string, number>> = { ...(data[table] ?? {}) };
-            for (const [group, known] of Object.entries(builtIn[table] as Record<string, Record<string, number>>)) {
-                const given = own(merged, group) ? merged[group] : {};
-                const other = Object.entries(given).filter(([name]) => !own(known, name));
-                merged[group] = { ...known, ...Object.fromEntries(other) };
-            }
-            data[table] = merged;
+        const known = (builtIn[table] ?? {}) as Record<string, Record<string, number>>;
+        const merged: Record<string, Record<string, number>> = { ...(data[table] ?? {}) };
+        for (const [group, flags] of Object.entries(merged)) {
+            const names = Object.keys(flags ?? {}).filter((name) => !own(known, group) || !own(known[group], name));
+            if (names.length) ofNetwork[`${table}.${group}`] = names;
         }
+        for (const [group, flags] of Object.entries(known)) {
+            const given = own(merged, group) ? merged[group] : {};
+            const other = Object.entries(given).filter(([name]) => !own(flags, name));
+            merged[group] = { ...flags, ...Object.fromEntries(other) };
+        }
+        if (builtIn[table] || data[table]) data[table] = merged;
     }
+    data.__xamanFlagNamesOfNetwork = ofNetwork;
     const accountSet = data.TRANSACTION_FLAGS_INDICES?.AccountSet;
     if (accountSet) data.ACCOUNT_SET_FLAGS = { ...accountSet };
     return data as NetworkDefinitionsData;
