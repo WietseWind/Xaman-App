@@ -20,8 +20,10 @@ const IsPadDevice = (): boolean => {
 
 // The lowest shape the layout takes: that of the iPhone SE (375 x 667), the lowest phone the app is made for.
 const PAD_SHAPE_MIN = 667 / 375;
-// The highest shape: a window that is higher than this (no window of iPadOS 27.2 is) gets the app in its middle.
-const PAD_SHAPE_MAX = 3;
+// The highest shape: a window that is higher than this gets the app in its middle. The highest windows of iPadOS
+// 27.2 are below it: 372 x 1133 (the first window on an iPad mini, 3.05) and 375 x 1366 (the narrowest window on
+// an iPad Pro 12.9, 3.64).
+const PAD_SHAPE_MAX = 4;
 // The narrowest layout: the iPhone SE. The widest is the size the native side tells (an iPhone Pro Max).
 const PAD_WIDTH_MIN = 375;
 

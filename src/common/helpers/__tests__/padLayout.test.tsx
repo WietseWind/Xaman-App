@@ -175,14 +175,16 @@ describe('the layout for a window (issue 706)', () => {
         ['iPad Pro 12.9, first window, landscape', [512, 1024], [430, 860]],
         ['iPad (A16), first window', [410, 1180], [410, 1180]],
         ['iPad (A16), first window, landscape', [410, 820], [410, 820]],
-        ['iPad mini, first window', [375, 1133], [375, 1125]],
+        ['iPad mini, first window', [372, 1133], [375, 1142]],
         ['iPad mini, first window, landscape', [375, 744], [375, 744]],
+        ['iPad Pro 12.9, the narrowest window', [375, 1366], [375, 1366]],
+        ['iPad Pro 12.9, a low window of the first width', [512, 486], [430, 764]],
         ['the size of an iPhone Pro Max', [430, 932], [430, 932]],
         ['the size of an iPhone SE', [375, 667], [375, 667]],
         ['the smallest window of iPadOS', [375, 486], [375, 667]],
-        ['the whole screen of an iPad Pro 12.9', [1024, 1366], [430, 764]],
-        ['the whole screen of an iPad Pro 12.9, landscape', [1366, 1024], [430, 764]],
-        ['the whole screen of an iPad (A16), landscape', [1180, 820], [430, 764]],
+        ['as large as the screen of an iPad Pro 12.9 (iPadOS 27.2 gives no such window)', [1024, 1366], [430, 764]],
+        ['the same in landscape', [1366, 1024], [430, 764]],
+        ['as large as the screen of an iPad (A16), landscape', [1180, 820], [430, 764]],
         ['a low, wide window', [900, 500], [430, 764]],
     ];
 
@@ -193,7 +195,7 @@ describe('the layout for a window (issue 706)', () => {
         expect(layout.width).toBeGreaterThanOrEqual(375);
         expect(layout.width).toBeLessThanOrEqual(430);
         expect(layout.height / layout.width).toBeGreaterThanOrEqual(667 / 375 - 0.01);
-        expect(layout.height / layout.width).toBeLessThanOrEqual(3 + 0.01);
+        expect(layout.height / layout.width).toBeLessThanOrEqual(4 + 0.01);
     });
 
     it.each(CASES)('%s: shown as a whole, and it reaches two opposite edges of the window', (_name, win, size) => {
@@ -206,18 +208,18 @@ describe('the layout for a window (issue 706)', () => {
         const fillsWidth = Math.abs(drawn.width - window.width) < 0.001;
         const fillsHeight = Math.abs(drawn.height - window.height) < 0.001;
         expect(fillsWidth || fillsHeight).toBe(true);
-        // a window that is not wider in shape than an iPhone SE and not higher than 3 : 1 is filled: no free band
+        // a window that is not wider in shape than an iPhone SE and not higher than 4 : 1 is filled: no free band
         // above and below the app (less than a point: the height of the layout is a whole number)
         const shape = window.height / window.width;
-        if (shape >= 667 / 375 && shape <= 3) {
+        if (shape >= 667 / 375 && shape <= 4) {
             expect(window.height - drawn.height).toBeLessThan(1.5);
             expect(fillsWidth).toBe(true);
             expect(box.below).toBe(0);
         }
     });
 
-    it('a window that is higher than 3 : 1: the layout has that highest shape', () => {
-        expect(padLayoutFor(BASE, { width: 375, height: 1366 })).toEqual({ width: 375, height: 1125 });
+    it('a window that is higher than 4 : 1: the layout has that highest shape', () => {
+        expect(padLayoutFor(BASE, { width: 375, height: 1600 })).toEqual({ width: 375, height: 1500 });
     });
 
     it('no window size: the size of the native side', () => {

@@ -15,8 +15,8 @@ Apps** and **Stage Manager**. What an iPhone app gets depends on the iPadOS vers
 | | iPadOS 26.5, every mode | iPadOS 27.2, Full Screen Apps | iPadOS 27.2, Windowed Apps and Stage Manager |
 |---|---|---|---|
 | What the app gets | The screen of a phone, window = screen. The system scales it | The screen of a phone (390 × 844 on an iPad Pro 12.9, 375 × 667 on an iPad A16), window = screen. The system shows it at its own size in the middle of the display, with a button that makes it larger | The real screen of the iPad (1024 × 1366 on an iPad Pro 12.9) and a real window on it |
-| Window at first | The phone screen | The phone screen | Half the width of the screen and its whole height: 516 × 1376 (iPad Pro 13), 512 × 1366 (iPad Pro 12.9), 410 × 1180 (iPad A16) |
-| The user changes the size | The system scales the same phone screen | Not possible (only the button of the system) | The app gets every size, from 375 × 486 to the whole screen. The system keeps the size for the next start, also after an update of the app |
+| Window at first | The phone screen | The phone screen | Half the width of the screen and its whole height: 516 × 1376 (iPad Pro 13), 512 × 1366 (iPad Pro 12.9), 410 × 1180 (iPad A16), 372 × 1133 (iPad mini) |
+| The user changes the size | The system scales the same phone screen | Not possible (only the button of the system) | The app gets every size from 375 × 486 to the first size: the window of an iPhone app is never wider than half of the screen, and the Zoom control of the window changes nothing. The system keeps the size for the next start, also after an update of the app |
 | The iPad turns | The system turns the phone screen; the content of a portrait app stays upright | The same | The window stays upright and gets the height of the turned screen (512 × 1024). The app is asked to turn |
 | Safe area of the window | top 20, bottom 25 | That of the phone (top 47, bottom 34) | iPad Pro: top 47, bottom 34 in portrait; in landscape top 0, bottom 20, **left 47, right 47**. iPad with a home button: top 20 in portrait, nothing in landscape |
 
@@ -79,15 +79,17 @@ per start**: that of a phone. It is made for the window the app starts in (`padL
 | Width | The width of the window, from 375 (iPhone SE) to 430 (iPhone Pro Max) | Every width is one the app has on a phone |
 | Height | The width × the shape of the window (height ÷ width) | The layout, made larger or smaller as a whole, then fills the window: no free band above and below the app |
 | Lowest shape | That of an iPhone SE (375 × 667) | A window that is wider than that has the app in its middle, over its whole height |
-| Highest shape | 3 : 1 | No window of iPadOS 27.2 is higher |
+| Highest shape | 4 : 1 | The highest windows of iPadOS 27.2 are below it: 372 × 1133 (iPad mini, first window), 375 × 1366 (iPad Pro 12.9, the narrowest window) |
 
 | Window at the start | Layout | Shown |
 |---|---|---|
 | 512 × 1366 (iPad Pro 12.9, first window) | 430 × 1147 | 1.19 times as large: fills the window |
 | 512 × 1024 (the same in landscape) | 430 × 860 | 1.19 times as large: fills the window |
 | 410 × 1180 (iPad A16, first window) | 410 × 1180 | As it is: fills the window |
-| 375 × 486 (the smallest window) | 375 × 667 | 0.73 times as large, in the middle |
-| 1024 × 1366 (the whole screen) | 430 × 764 | 1.79 times as large, in the middle, over the whole height |
+| 372 × 1133 (iPad mini, first window) | 375 × 1142 | 0.99 times as large: fills the window |
+| 375 × 1366 (iPad Pro 12.9, the narrowest window) | 375 × 1366 | As it is: fills the window |
+| 375 × 486 (the smallest window) | 375 × 667 | 0.73 times as large, in the middle, over the whole height |
+| 512 × 486 (a low window of the first width) | 430 × 764 | 0.64 times as large, in the middle, over the whole height |
 
 `AppSizes` is made for that size, with the insets of a phone (the same in portrait and in landscape).
 
@@ -120,8 +122,8 @@ Before issue #706 `SceneDelegate.m` asked the system to keep the window at the s
 (`sizeRestrictions`). What iPadOS 27.2 did with that, measured: it did not change the window at the start of the
 app (the first window stayed 512 × 1366), and from the moment the user changed the size it held the window at the
 width of the layout. A minimum that is larger than the window made the system draw the window at the minimum size
-while the app stayed in the smaller one. Now the user can give the window each size the system has, and the app
-fits in it.
+while the app stayed in the smaller one. Now the user can give the window each size the system has (it is never
+wider than half of the screen for an iPhone app), and the app fits in it.
 
 ## Where the code is
 
@@ -175,9 +177,9 @@ the app in portrait and a start in landscape**:
    runs: the same.
 2. Windowed Apps and Stage Manager: the app fills its window in both starts. Turn the iPad while the app runs: the
    app keeps the layout of the start and fits in the window; stop and start the app: it fills the window again.
-3. Windowed Apps: drag the handle in the lower right corner of the window: smaller, larger, wide, the whole screen.
+3. Windowed Apps: drag the handle in the lower right corner of the window: small, narrow and high, low and wide.
    The app is shown as a whole in each. Stop and start the app in each: it has the shape of that window (a window
-   that is wider than a phone has the app in its middle).
+   that is wider in shape than an iPhone SE has the app in its middle).
 4. In each state: the tab screens, a form with the keyboard, a sign request, the action sheet of the centre tab
    button, the network list, an alert, the lock screen (it comes after 1 minute away).
 
@@ -195,7 +197,8 @@ remove that folder, or the newer JavaScript runs in the older app.
   display there; only an app that is made for the iPad (device family 2) gets the display.
 - After a change of the window (a turn, a new size) the app keeps the layout of its start until the next start: it
   fits in the window, with a free part beside it or above and under it.
-- The layout is shown larger than its own size in most windows (1.19 times in the first window of an iPad Pro 12.9):
+- The layout is shown larger than its own size in a window that is wider than 430 pt (1.19 times in the first
+  window of an iPad Pro 12.9; the largest there is, because the window is never wider than half of the screen):
   text and pictures are drawn for the size of the layout and then made larger, so they are a little less sharp than
   on a phone.
 - The tab bar keeps its own size (it is a native view), while the screens above it are made larger or smaller.
