@@ -66,6 +66,85 @@ describe('lock gate at the entry points', () => {
         expect(handle.mock.calls.map((call) => call[0])).toEqual(['xumm://one', 'xumm://two']);
     });
 
+    it('the next link that waited starts when the work of the one before it has ended (also a slow one)', async () => {
+        const order: string[] = [];
+        let endFirst: () => void = () => undefined;
+        handle.mockImplementation((url: string) => {
+            order.push(`${url} starts`);
+            if (url !== 'xumm://slow') return undefined;
+            return new Promise<void>((resolve) => {
+                endFirst = () => {
+                    order.push(`${url} ends`);
+                    resolve();
+                };
+            });
+        });
+        setUserInApp(false);
+        LinkingService.handleDeepLink({ url: 'xumm://slow' });
+        LinkingService.handleDeepLink({ url: 'xumm://fast' });
+        setUserInApp(true);
+        await flush();
+        expect(order).toEqual(['xumm://slow starts']);
+        endFirst();
+        await flush();
+        expect(order).toEqual(['xumm://slow starts', 'xumm://slow ends', 'xumm://fast starts']);
+    });
+
+    it('a route that starts after the app locked again (its request took time) closes and shows nothing', async () => {
+        // eslint-disable-next-line global-require
+        const { Navigator } = require('@common/helpers/navigator');
+        // eslint-disable-next-line global-require
+        const NavigationService = require('../NavigationService').default;
+        const current = jest.spyOn(NavigationService, 'getCurrentOverlay').mockReturnValue('overlay.SwitchAccount');
+        const dismiss = jest.spyOn(Navigator, 'dismissOverlay').mockImplementation(async () => true);
+        const modal = jest.spyOn(Navigator, 'showModal').mockImplementation(async () => 'modal');
+        try {
+            for (const service of [LinkingService, PushNotificationsService] as any[]) {
+                dismiss.mockClear();
+                modal.mockClear();
+                setUserInApp(false);
+                const route = service.routeUser('modal.ReviewTransaction', {}, {}, 'MODAL', 0);
+                // eslint-disable-next-line no-await-in-loop
+                await flush();
+                expect(dismiss).not.toHaveBeenCalled();
+                expect(modal).not.toHaveBeenCalled();
+                setUserInApp(true);
+                // eslint-disable-next-line no-await-in-loop
+                await route;
+                expect(dismiss).toHaveBeenCalledWith('overlay.SwitchAccount');
+                expect(modal).toHaveBeenCalledTimes(1);
+            }
+        } finally {
+            current.mockRestore();
+            dismiss.mockRestore();
+            modal.mockRestore();
+        }
+    });
+
+    it('the account and the network of a notification change only with the user in the unlocked app', async () => {
+        // eslint-disable-next-line global-require
+        const { CoreRepository } = require('@store/repositories');
+        const resolve = jest
+            .spyOn(PushNotificationsService as any, 'resolvePushAccountAndNetwork')
+            .mockReturnValue({ account: { address: 'rNew' }, network: undefined });
+        const current = jest.spyOn(CoreRepository, 'getDefaultAccount').mockReturnValue({ address: 'rOld' });
+        const change = jest.spyOn(CoreRepository, 'setDefaultAccount').mockImplementation(() => {});
+        try {
+            // the app locked after the notification was opened (a request in between took time)
+            setUserInApp(false);
+            const applied = PushNotificationsService.applyPushAccountAndNetwork({ messageId: 'y' } as any);
+            await flush();
+            expect(change).not.toHaveBeenCalled();
+            setUserInApp(true);
+            await applied;
+            expect(change).toHaveBeenCalledTimes(1);
+        } finally {
+            resolve.mockRestore();
+            current.mockRestore();
+            change.mockRestore();
+        }
+    });
+
     it('an opened notification with the user in the app is handled in the same turn', () => {
         PushNotificationsService.handleNotificationOpen(push('a', 'payload-a'));
         expect(signRequest).toHaveBeenCalledTimes(1);
@@ -140,6 +219,16 @@ describe('lock gate and the connection problem overlay', () => {
         NetworkService.showConnectionProblem();
         await flush();
         expect(overlay).not.toHaveBeenCalled();
+        setUserInApp(true);
+        await flush();
+        expect(overlay).toHaveBeenCalledTimes(1);
+    });
+
+    it('locked, the problem is told three times: one overlay after the unlock', async () => {
+        setUserInApp(false);
+        NetworkService.showConnectionProblem();
+        NetworkService.showConnectionProblem();
+        NetworkService.showConnectionProblem();
         setUserInApp(true);
         await flush();
         expect(overlay).toHaveBeenCalledTimes(1);

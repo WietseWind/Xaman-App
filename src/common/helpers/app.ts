@@ -87,15 +87,29 @@ const ExitApp = (): void => {
  */
 const CloseOpenDialogs = async (): Promise<number> => {
     try {
-        return (await AppUtilsModule?.closeOpenDialogs?.()) ?? 0;
+        return (await NativeModules.AppUtilsModule?.closeOpenDialogs?.()) ?? 0;
     } catch {
         return 0;
+    }
+};
+
+/**
+ * Tell the web views if their pages can show a dialog (`alert()`, `confirm()`, the camera question).
+ * While the app is locked they can not: such a dialog is a window over the lock screen. A page that
+ * asks in that time gets the answer "no" at once.
+ */
+const RefuseWebDialogs = (refuse: boolean): void => {
+    try {
+        NativeModules.AppUtilsModule?.refuseWebDialogs?.(refuse);
+    } catch {
+        // a build with no such method: nothing to tell
     }
 };
 
 /* Export ==================================================================== */
 export {
     CloseOpenDialogs,
+    RefuseWebDialogs,
     GetAppVersionCode,
     GetAppBuildNumber,
     GetAppReadableVersion,

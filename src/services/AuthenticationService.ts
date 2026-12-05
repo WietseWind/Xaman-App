@@ -8,7 +8,7 @@ import { AppScreens } from '@common/constants';
 
 import { Navigator } from '@common/helpers/navigator';
 import { GetElapsedRealtime } from '@common/helpers/device';
-import { ExitApp } from '@common/helpers/app';
+import { ExitApp, RefuseWebDialogs } from '@common/helpers/app';
 import { closeDialogsAtLock } from '@common/helpers/alertGate';
 import { setUserInApp } from '@common/helpers/lockGate';
 import { autoLockRequired, ZERO_SECONDS_AWAY_LIMIT } from '@common/utils/autoLock';
@@ -94,8 +94,17 @@ class AuthenticationService extends EventEmitter {
     private timerSubscription?: { remove: () => void };
     // the main screens are the root: lock checks run
     private listening = false;
-    // lock checks that run now
-    private checksInFlight = 0;
+    // the onboarding is the root: there is no passcode yet, so nothing can be locked
+    private onboarding = false;
+    // For the gate (`lockGate`) only. The app is in front since a lock check that passed there, or
+    // since an authentication there. Set by the result of a lock check or an authentication; cleared
+    // when the app leaves the front, locks, or starts again. (Not `present` / `leave`: those are for
+    // the measure of the time away.)
+    private inFrontSinceCheck = false;
+    // For the web views only: a lock check or an authentication gave a result in this process state.
+    private lockStateKnown = false;
+    // the pages of a web view are told to show no dialog (undefined: nothing told yet)
+    private webDialogsRefused?: boolean;
     // the last moment JavaScript ran with the app in front (wall clock, ms); 0 = not known
     private lastSeenInFront = 0;
     // the same moment by the elapsed real time (seconds), the clock that the user can not set;
@@ -154,6 +163,7 @@ class AuthenticationService extends EventEmitter {
      * On app root changed/set
      */
     private onRootChanged = (root: RootType) => {
+        this.onboarding = root === RootType.OnboardingRoot;
         if (root === RootType.DefaultRoot) {
             // this will listen for app state changes and will check if we need to lock the app
             this.addAppStateListener();
@@ -163,17 +173,29 @@ class AuthenticationService extends EventEmitter {
     };
 
     /**
-     * Tell the gate (`@common/helpers/lockGate`) if the user is in the app with the app unlocked:
-     * unlocked, no lock check on its way, and (once the lock rule is in use) in front since a check
-     * that passed or an authentication. Work that starts by itself (a link, a push action, an alert
-     * of a service) waits for this.
+     * Tell the gate (`@common/helpers/lockGate`) if the user is in the app with the app unlocked.
+     * Only facts of this moment decide (no count of work that runs). The gate reads four fields:
+     * - `lockStatus`: the app is unlocked;
+     * - `inFrontSinceCheck`: the result of a lock check ("no lock", with the app in front) or an
+     *   authentication, not cleared since by a leave, a lock or a new start;
+     * - `rawActive`: React Native says the app is in front now;
+     * - `onboarding`: there is no passcode yet, unlocked is enough.
+     * In every other state ("not known" too: the start of the process, a soft boot, a lock check on
+     * its way after a return) the gate is closed. Work that starts by itself and the helpers that
+     * show something wait for this. The fields for the measure of the time away (`present`, `leave`,
+     * the heartbeat) are not read here.
+     *
+     * The pages of a web view show no dialog while the app is locked or its lock state is not known.
      */
     private syncGate = () => {
-        setUserInApp(
-            this.lockStatus === LockStatus.UNLOCKED &&
-                this.checksInFlight === 0 &&
-                (!this.listening || (this.present && this.rawActive)),
-        );
+        const unlocked = this.lockStatus === LockStatus.UNLOCKED;
+        setUserInApp(unlocked && (this.onboarding || (this.inFrontSinceCheck && this.rawActive)));
+
+        const refuse = !unlocked || !(this.onboarding || this.lockStateKnown);
+        if (refuse !== this.webDialogsRefused) {
+            this.webDialogsRefused = refuse;
+            RefuseWebDialogs(refuse);
+        }
     };
 
     /**
@@ -209,6 +231,12 @@ class AuthenticationService extends EventEmitter {
         this.lockScreenTask = undefined;
         this.leave = undefined;
         this.present = false;
+        this.onboarding = false;
+        this.inFrontSinceCheck = false;
+        this.lockStateKnown = false;
+        // The activity was made again: a dialog of the system that was open has no connection to its
+        // caller any more. It goes, with the answer "no".
+        closeDialogsAtLock();
         // set locked to false
         this.setLockStatus(LockStatus.UNLOCKED);
 
@@ -292,7 +320,6 @@ class AuthenticationService extends EventEmitter {
         if (!this.present || this.leave || !this.listening) return;
         this.present = false;
         this.leave = leave;
-        this.syncGate();
         this.checkFromEvent('heartbeat');
     };
 
@@ -329,6 +356,7 @@ class AuthenticationService extends EventEmitter {
                 };
             }
             this.present = false;
+            this.inFrontSinceCheck = false;
             this.syncGate();
             if (!this.listening) return;
             this.scheduleCheckWhileAway();
@@ -475,6 +503,8 @@ class AuthenticationService extends EventEmitter {
             lastUnlockedTimestamp: ts,
         });
         this.lockScreenTask = undefined;
+        this.lockStateKnown = true;
+        this.inFrontSinceCheck = this.rawActive;
         if (this.rawActive) {
             // the user is here now: a leave from before counts no more
             this.leave = undefined;
@@ -515,18 +545,22 @@ class AuthenticationService extends EventEmitter {
             // alert user next attempt will wipe the entire app
             if (failedAttempts === MAX_FAILED_PASSCODE_ATTEMPTS - 1) {
                 // alert
-                Navigator.showAlertModal({
-                    type: 'error',
-                    title: Localize.t('global.critical'),
-                    text: Localize.t('global.autoWipeAlert', { times: failedAttempts }),
-                    buttons: [
-                        {
-                            text: Localize.t('global.dismiss'),
-                            onPress: () => {},
-                            light: false,
-                        },
-                    ],
-                });
+                // (an alert of the lock screen itself: it shows while the app is locked)
+                Navigator.showAlertModal(
+                    {
+                        type: 'error',
+                        title: Localize.t('global.critical'),
+                        text: Localize.t('global.autoWipeAlert', { times: failedAttempts }),
+                        buttons: [
+                            {
+                                text: Localize.t('global.dismiss'),
+                                onPress: () => {},
+                                light: false,
+                            },
+                        ],
+                    },
+                    true,
+                );
             }
 
             if (failedAttempts >= MAX_FAILED_PASSCODE_ATTEMPTS) {
@@ -594,6 +628,7 @@ class AuthenticationService extends EventEmitter {
     private showLockScreen = (): Promise<void> => {
         if (this.lockScreenTask) return this.lockScreenTask;
         this.present = false;
+        this.inFrontSinceCheck = false;
         this.setLockStatus(LockStatus.LOCKED);
         // A dialog of the system that is open (an alert, a prompt, an action sheet) is a window over
         // every screen, also over the lock screen: it goes when the lock comes, with the answer "no".
@@ -634,18 +669,6 @@ class AuthenticationService extends EventEmitter {
      * - In front since a check that passed: nothing was away.
      */
     checkLockScreen = async (): Promise<void> => {
-        // while a check runs, the gate is closed: its answer can be "locked"
-        this.checksInFlight += 1;
-        this.syncGate();
-        try {
-            await this.runLockCheck();
-        } finally {
-            this.checksInFlight -= 1;
-            this.syncGate();
-        }
-    };
-
-    private runLockCheck = async (): Promise<void> => {
         if (this.getLockStatus() === LockStatus.LOCKED) {
             await this.showLockScreen();
             return;
@@ -685,6 +708,10 @@ class AuthenticationService extends EventEmitter {
                 this.leave = undefined;
                 this.present = true;
             }
+            // the result of this check, for the gate: "no lock", measured with the app in front
+            this.lockStateKnown = true;
+            if (inFront && this.rawActive) this.inFrontSinceCheck = true;
+            this.syncGate();
             this.runAfterSuccessAuth();
         }
     };

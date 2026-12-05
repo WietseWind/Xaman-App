@@ -82,6 +82,7 @@ export interface AppUtilsModuleInterface extends NativeModule {
     exitApp: () => void;
     /** Closes the dialogs of the system that are on the screen; gives the number that were closed. */
     closeOpenDialogs?(): Promise<number>;
+    refuseWebDialogs?(refuse: boolean): void;
 
     /**
      * Sets a timeout event with the specified key and delay.

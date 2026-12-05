@@ -279,3 +279,12 @@ Given('a system dialog of the app is on the screen', async () => {
 Given('no system dialog of the app is on the screen', async () => {
     assert(await waitForSystemDialog(false, 10000), 'a system dialog of the app is on the screen');
 });
+
+// For some time: a dialog that waits for the unlock must not come while the app is locked.
+Given('no system dialog of the app comes in {int} sec', { timeout: 120 * 1000 }, async (seconds) => {
+    const deadline = Date.now() + seconds * 1000;
+    do {
+        assert(!(await systemDialogIsUp()), 'a system dialog of the app came on the screen');
+        await new Promise((resolve) => { setTimeout(resolve, 300); });
+    } while (Date.now() < deadline);
+});

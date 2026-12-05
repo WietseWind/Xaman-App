@@ -22,6 +22,7 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.module.annotations.ReactModule;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
 
+import com.reactnativecommunity.webview.RNCWebChromeClient;
 import libs.ui.OpenDialogs;
 
 import java.util.HashMap;
@@ -232,6 +233,15 @@ public class AppUtilsModule extends ReactContextBaseJavaModule {
                 }
             }
         });
+    }
+
+    /**
+     * The pages of the web views can / can not show a dialog (alert(), confirm(), the camera
+     * question). Not while the app is locked: such a dialog is a window over the lock screen.
+     */
+    @ReactMethod
+    public void refuseWebDialogs(final boolean refuse) {
+        RNCWebChromeClient.xamanRefuseDialogs(refuse);
     }
 
     @ReactMethod

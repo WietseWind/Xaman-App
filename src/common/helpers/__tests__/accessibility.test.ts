@@ -22,9 +22,14 @@ describe('WarnSecretReadAloud', () => {
         ]);
         // one button, and the warning comes again when it goes with no answer (the app locked)
         const [, , buttons, options] = alert.mock.calls[0] as any[];
-        expect(buttons).toEqual([{ text: Localize.t('global.ok') }]);
+        expect(buttons.map((button: any) => button.text)).toEqual([Localize.t('global.ok')]);
         expect(options.cancelable).toBe(false);
         options.onDismiss();
+        expect(alert).toHaveBeenCalledTimes(2);
+        // the button is the answer: it does not come again
+        const [, , buttonsAgain, optionsAgain] = alert.mock.calls[1] as any[];
+        buttonsAgain[0].onPress();
+        optionsAgain.onDismiss();
         expect(alert).toHaveBeenCalledTimes(2);
     });
 

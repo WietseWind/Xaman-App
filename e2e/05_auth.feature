@@ -99,6 +99,55 @@ Feature: Lock
         Then I tap 'tab-Home'
         Given I should have 'home-tab-view'
 
+    # A link that comes while the app is locked does nothing then. It is handled after the unlock, one time.
+    Scenario: A link that is opened while the app is locked waits for the unlock
+        Then I send the app to the background
+        Then I wait 8 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Then I open the url 'https://xumm.app/sign/2d87bba7-12f8-4b69-a9ac-8bccfbd3d04b' with the app locked
+        Given I should have 'lock-overlay'
+        Given no system dialog of the app comes in 6 sec
+        Given the lock screen is the only content for assistive technology
+        Then I enter my passcode
+        Given I should see alert with content 'Payload handled by another client'
+        Then I tap alert button with label 'OK'
+        Given no system dialog of the app comes in 4 sec
+        Given I should have 'home-tab-view'
+
+    # A dialog of a page in a web view (alert()) is a window of the system too.
+    Scenario: A dialog of a page that is open when the lock comes
+        Then I open the url 'https://xumm.app/detect/xapp:xumm.support'
+        Given I should have 'xapp-browser-modal'
+        Given I should wait 60 sec to see 'xapp-webview'
+        Then the page of the xApp asks alert in 1 sec, with the name 'open at the lock'
+        Given a system dialog of the app is on the screen
+        Then I send the app to the background
+        Then I wait 8 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Then I enter my passcode
+        Given I should have 'xapp-webview'
+        Then I answer the alert of the page if it is on the screen
+        Given no system dialog of the app is on the screen
+        Given the page of the xApp has the answer for its alert 'open at the lock'
+
+    Scenario: A page that asks for a dialog while the app is locked gets no dialog
+        Then the page of the xApp asks alert in 14 sec, with the name 'asked while locked'
+        Then I send the app to the background
+        Then I wait 8 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Given no system dialog of the app comes in 10 sec
+        Given the lock screen is the only content for assistive technology
+        Then I enter my passcode
+        Given I should have 'xapp-webview'
+        Given no system dialog of the app is on the screen
+        Given the page of the xApp has the answer for its alert 'asked while locked'
+        Then the page of the xApp asks alert in 1 sec, with the name 'in the unlocked app'
+        Given a system dialog of the app is on the screen
+        Then I tap alert button with label 'Ok'
+        Given the page of the xApp has the answer for its alert 'in the unlocked app'
+        Then I tap 'close-button'
+        Given I should have 'home-tab-view'
+
     Scenario: Unlock the app after coming from background
         Then I send the app to the background
         Then I wait 20 sec and then bring the app to foreground

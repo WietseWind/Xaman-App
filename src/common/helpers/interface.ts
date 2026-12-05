@@ -11,7 +11,8 @@ import {
 
 import StyleService from '@services/StyleService';
 
-import { trackDialog, whenAllowed } from './alertGate';
+import { alertNow, trackDialog, whenAllowed } from './alertGate';
+import { isUserInApp, whenUserInApp } from './lockGate';
 
 interface PromptOptions extends AlertOptions {
     type?: 'default' | 'plain-text';
@@ -21,7 +22,25 @@ interface PromptOptions extends AlertOptions {
     placeholder?: string;
 }
 
+// the toast that waits for the user in the unlocked app: one, the newest
+let waitingToast: { message: string; duration?: number } | undefined;
+
 const Toast = (message: string, duration?: number) => {
+    // A toast is over every screen (also over the lock screen) and it is spoken on iOS: not while the
+    // user is not in the unlocked app. The newest one comes when the user is there again.
+    if (!isUserInApp()) {
+        const first = !waitingToast;
+        waitingToast = { message, duration };
+        if (first) {
+            whenUserInApp().then(() => {
+                const toast = waitingToast;
+                waitingToast = undefined;
+                if (toast) Toast(toast.message, toast.duration);
+            });
+        }
+        return;
+    }
+
     const toast = Platform.OS === 'android' ? ToastAndroid : NativeModules.Toast;
     toast.showWithGravity(
         message,
@@ -42,33 +61,43 @@ const ActionSheet = (options: ActionSheetIOSOptions, callback: any, style?: 'dar
     // the answer "cancel" (see alertGate). Android gives no index for a cancel, iOS the cancel index.
     whenAllowed(() => {
         const cancelled = Platform.OS === 'android' ? undefined : options.cancelButtonIndex;
-        const dialog = trackDialog({ onDismiss: () => callback(cancelled) });
+        const dialog = trackDialog({
+            onDismiss: () => callback(cancelled),
+            // iOS: React Native closes its newest action sheet (Android: the native close of the app)
+            close: Platform.OS === 'ios' ? () => ActionSheetIOS.dismissActionSheet() : undefined,
+        });
         actionSheet.showActionSheetWithOptions({ ...defaultOptions, ...options }, (...answer: any[]) => {
             if (dialog.answered()) callback(...answer);
         });
     });
 };
 
-const Prompt = (title: string, message: string, callbackOrButtons?: any, options?: PromptOptions) => {
+// `now`: the dialog shows at once, also while the app is locked or its lock state is not known yet
+// (the lock screen, an error of the start of the app); it is not closed when the app locks.
+const showPrompt = (now: boolean, title: string, message: string, callbackOrButtons?: any, options?: PromptOptions) => {
     const defaultOptions = {
         userInterfaceStyle: options?.userInterfaceStyle ?? StyleService.isDarkMode() ? 'dark' : 'light',
     } as AlertOptions;
 
     if (!callbackOrButtons || !options || options.type === 'default') {
         // no input needed
-        Alert.alert(title, message, callbackOrButtons, { ...defaultOptions, ...options });
+        (now ? alertNow : Alert.alert)(title, message, callbackOrButtons, { ...defaultOptions, ...options });
     } else {
         // platform === ios
         if (Platform.OS === 'ios') {
-            Alert.prompt(
-                title,
-                message,
-                callbackOrButtons,
-                options.type,
-                options.defaultValue,
-                options.keyboardType,
-                defaultOptions,
-            );
+            const show = () =>
+                Alert.prompt(
+                    title,
+                    message,
+                    callbackOrButtons,
+                    options.type,
+                    options.defaultValue,
+                    options.keyboardType,
+                    defaultOptions,
+                );
+            // (inside `alertNow` the prompt of React Native does not wait)
+            if (now) alertNow.inner(show);
+            else show();
             return;
         }
 
@@ -123,13 +152,15 @@ const Prompt = (title: string, message: string, callbackOrButtons?: any, options
 
         // A window of its own: not while the app is locked or away, and when the app locks it goes with
         // the answer of its cancel button (see alertGate).
-        whenAllowed(() => {
+        (now ? (show: () => void) => show() : whenAllowed)(() => {
             const cancel = Array.isArray(buttons)
                 ? buttons.find((button: any) => button.style === 'cancel')
                 : undefined;
-            const dialog = trackDialog({
-                onCancel: typeof cancel?.onPress === 'function' ? () => cancel.onPress() : undefined,
-            });
+            const dialog = now
+                ? { answered: () => true, dismissed: () => undefined }
+                : trackDialog({
+                      onCancel: typeof cancel?.onPress === 'function' ? () => cancel.onPress() : undefined,
+                  });
             PromptAndroid.promptWithArgs(config, (action: string, buttonKey: string, input: string) => {
                 if (action !== PromptAndroid.buttonClicked) {
                     dialog.dismissed();
@@ -148,6 +179,13 @@ const Prompt = (title: string, message: string, callbackOrButtons?: any, options
     }
 };
 
+const Prompt = (title: string, message: string, callbackOrButtons?: any, options?: PromptOptions) =>
+    showPrompt(false, title, message, callbackOrButtons, options);
+
+/** As `Prompt`, for the lock screen and the start of the app: it shows at once. */
+const PromptNow = (title: string, message: string, callbackOrButtons?: any, options?: PromptOptions) =>
+    showPrompt(true, title, message, callbackOrButtons, options);
+
 const VibrateHapticFeedback = (
     type:
         | 'impactLight'
@@ -162,4 +200,4 @@ const VibrateHapticFeedback = (
 };
 
 /* Export ==================================================================== */
-export { Toast, ActionSheet, Prompt, VibrateHapticFeedback };
+export { Toast, ActionSheet, Prompt, PromptNow, VibrateHapticFeedback };

@@ -14,6 +14,7 @@ import { AppScreens } from '@common/constants';
 
 import Localize from '@locale';
 
+import { cancelWaitingShow, isUserInApp, showWhenUserInApp } from './lockGate';
 import NavigationService, { ComponentTypes, RootType } from '@services/NavigationService';
 import StyleService from '@services/StyleService';
 
@@ -540,7 +541,15 @@ const Navigator = {
         overlay: AppScreenKeys,
         passProps: EnforcedProps<P>,
         options: Options = {},
+        now: boolean = false,
     ): Promise<string | boolean> {
+        // An overlay is over every screen, also over the lock screen. While the user is not in the
+        // unlocked app it waits for the user: one per overlay, the first. The lock overlay itself and
+        // an overlay of the lock screen (`now`) show at once.
+        if (!now && overlay !== AppScreens.Overlay.Lock && !isUserInApp()) {
+            return showWhenUserInApp(`overlay ${overlay}`, () => Navigator.showOverlay(overlay, passProps, options));
+        }
+
         const currentOverlay = NavigationService.getCurrentOverlay();
 
         if (currentOverlay !== overlay) {
@@ -603,6 +612,9 @@ const Navigator = {
         // This helper never closes the lock overlay: only the lock code does (dismissLockOverlay). A
         // call with no id is for the caller's own overlay, and the lock overlay can come after it: the
         // newest overlay that is not the lock overlay goes, or nothing.
+        // an overlay that still waits for the user in the unlocked app is not shown any more
+        if (overlay && cancelWaitingShow(`overlay ${overlay}`)) return Promise.resolve(false);
+
         const current = NavigationService.getCurrentOverlay();
         const overlayToDismiss = overlay ??
             (current === AppScreens.Overlay.Lock ? NavigationService.getCurrentOverlayUnderLock() : current);
@@ -667,6 +679,13 @@ const Navigator = {
             const { explainRetiredTangemBackup } = require('./retiredTangemBackup') as
                 typeof import('./retiredTangemBackup');
             return explainRetiredTangemBackup().then(() => false);
+        }
+        // A modal that code asks for while the user is not in the unlocked app waits for the user:
+        // one per modal, the first.
+        if (!isUserInApp()) {
+            return showWhenUserInApp(`modal ${modal}`, () =>
+                Navigator.showModal(modal, passProps, options, reservation),
+            );
         }
         const currentScreen = NavigationService.getCurrentModal();
         const owner = modalReservations.get(modal)?.token;
@@ -743,10 +762,11 @@ const Navigator = {
      * Displays a modal overlay with an alert message and passed props.
      *
      * @param {AlertOverlayProps} props - The props for the alert overlay.
+     * @param {boolean} now - an alert of the lock screen itself: it shows while the app is locked
      * @return {Promsie<string | boolean>}
      */
-    showAlertModal(props: AlertOverlayProps): Promise<string | boolean> {
-        return Navigator.showOverlay<AlertOverlayProps>(AppScreens.Overlay.Alert, props);
+    showAlertModal(props: AlertOverlayProps, now: boolean = false): Promise<string | boolean> {
+        return Navigator.showOverlay<AlertOverlayProps>(AppScreens.Overlay.Alert, props, {}, now);
     },
 
     /**

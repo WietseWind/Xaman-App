@@ -677,17 +677,23 @@ class NetworkService extends EventEmitter {
         });
     };
 
+    // the connection problem overlay waits for the user in the unlocked app
+    private connectionProblemWaits = false;
+
     /**
      * Show's connection problem overlay
      */
     showConnectionProblem = () => {
         // not over the lock screen and not while the app is away: when the user is in the app again,
-        // and only if there is still no connection
+        // one time, and only if there is still no connection
         if (isUserInApp()) {
             Navigator.showOverlay<{}>(AppScreens.Overlay.ConnectionIssue, {});
             return;
         }
+        if (this.connectionProblemWaits) return;
+        this.connectionProblemWaits = true;
         whenUserInApp().then(() => {
+            this.connectionProblemWaits = false;
             if (!this.isConnected()) Navigator.showOverlay<{}>(AppScreens.Overlay.ConnectionIssue, {});
         });
     };

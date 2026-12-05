@@ -9,7 +9,6 @@ import { CoreRepository } from '@store/repositories';
 import { Clipboard } from '@common/helpers/clipboard';
 import { IsDebugBuild, IsTestFlightBuild } from '@common/helpers/app';
 import { Navigator } from '@common/helpers/navigator';
-import { isUserInApp, whenUserInApp } from '@common/helpers/lockGate';
 import { Toast } from '@common/helpers/interface';
 
 import Localize from '@locale';
@@ -57,12 +56,6 @@ export const reportUnexpectedBackendResponse = (details: UnexpectedBackendRespon
             return;
         }
     } catch {
-        return;
-    }
-
-    // not over the lock screen and not while the app is away: when the user is in the app again
-    if (!isUserInApp()) {
-        whenUserInApp().then(() => reportUnexpectedBackendResponse(details));
         return;
     }
 

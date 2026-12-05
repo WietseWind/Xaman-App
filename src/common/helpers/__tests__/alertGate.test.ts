@@ -1,6 +1,13 @@
-import { Alert, NativeModules } from 'react-native';
+import { Alert, NativeModules, Platform } from 'react-native';
 
-import { alertNow, closeDialogsAtLock, installAlertGate, removeAlertGate, whenAllowed } from '../alertGate';
+import {
+    alertNow,
+    alertUntilAnswered,
+    closeDialogsAtLock,
+    installAlertGate,
+    removeAlertGate,
+    whenAllowed,
+} from '../alertGate';
 import { setUserInApp } from '../lockGate';
 
 const flush = async () => {
@@ -60,7 +67,7 @@ describe('alert gate', () => {
             setUserInApp(false);
             alertNow('Error', 'text');
             expect(alert).toHaveBeenCalledTimes(1);
-            expect(alert).toHaveBeenCalledWith('Error', 'text');
+            expect(alert.mock.calls[0].slice(0, 2)).toEqual(['Error', 'text']);
         });
 
         it('whenAllowed runs its work at once or after the gate opens', async () => {
@@ -194,6 +201,194 @@ describe('alert gate', () => {
             Alert.alert('T', 'M', [{ text: 'No', style: 'cancel', onPress: no }]);
             await closeDialogsAtLock();
             expect(no).toHaveBeenCalledTimes(1);
+        });
+    });
+    describe('the answer "no" comes at the lock itself', () => {
+        const yes = jest.fn();
+        const no = jest.fn();
+        beforeEach(() => {
+            yes.mockClear();
+            no.mockClear();
+        });
+
+        it('a "no" that throws does not stop the "no" of the other dialogs', async () => {
+            Alert.alert('One', 'M', [
+                {
+                    text: 'No',
+                    style: 'cancel',
+                    onPress: () => {
+                        throw new Error('handler');
+                    },
+                },
+            ]);
+            Alert.alert('Two', 'M', [{ text: 'No', style: 'cancel', onPress: no }]);
+            await closeDialogsAtLock();
+            expect(no).toHaveBeenCalledTimes(1);
+        });
+
+        it('a dialog that is opened right after the lock (a fast unlock): a plain dismiss is no cancel', async () => {
+            Alert.alert('Old', 'M', [{ text: 'No', style: 'cancel', onPress: jest.fn() }]);
+            closeDialogsAtLock();
+            // the unlock a moment later, then a new dialog; the user closes it with Back
+            Alert.alert('New', 'M', [{ text: 'No', style: 'cancel', onPress: no }]);
+            shown().options.onDismiss();
+            expect(no).not.toHaveBeenCalled();
+        });
+
+        it('a button that is used while the user is not in the unlocked app (the moment of a return) is a "no"', () => {
+            Alert.alert('T', 'M', [
+                { text: 'No', style: 'cancel', onPress: no },
+                { text: 'Yes', onPress: yes },
+            ]);
+            // the app went away and came back: the lock check of the return has not ended yet
+            setUserInApp(false);
+            shown().buttons[1].onPress();
+            expect(yes).not.toHaveBeenCalled();
+            expect(no).toHaveBeenCalledTimes(1);
+            // and nothing more for this dialog
+            setUserInApp(true);
+            shown().buttons[1].onPress();
+            expect(yes).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('alerts that wait: one per message', () => {
+        it('the same information three times while locked is one alert after the unlock', async () => {
+            setUserInApp(false);
+            Alert.alert('Error', 'The request is expired');
+            Alert.alert('Error', 'The request is expired');
+            Alert.alert('Error', 'The request is expired');
+            Alert.alert('Error', 'Another text');
+            setUserInApp(true);
+            await flush();
+            expect(alert.mock.calls.map((call) => call[1])).toEqual(['The request is expired', 'Another text']);
+            // after it was shown the same text can come again
+            setUserInApp(false);
+            Alert.alert('Error', 'The request is expired');
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(3);
+        });
+
+        it('an alert with a handler is a question to its caller: each one stays', async () => {
+            const first = jest.fn();
+            const second = jest.fn();
+            setUserInApp(false);
+            Alert.alert('Question', 'Same text', [{ text: 'OK', onPress: first }]);
+            Alert.alert('Question', 'Same text', [{ text: 'OK', onPress: second }]);
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(2);
+        });
+    });
+
+    describe('Android shows one alert at a time', () => {
+        let os: jest.ReplaceProperty<string>;
+        beforeEach(() => {
+            os = jest.replaceProperty(Platform, 'OS', 'android');
+        });
+        afterEach(() => {
+            os.restore();
+        });
+        // React Native on Android: a new alert takes the place of the one on the screen, which tells "dismissed"
+        const replaced = (index: number) => alert.mock.calls[index][3].onDismiss();
+        const press = (index: number, button = 0) => alert.mock.calls[index][2][button].onPress();
+        const titles = () => alert.mock.calls.map((call) => call[0]);
+
+        it('every alert is known to be open, also the plain one (React Native adds its "OK")', async () => {
+            Alert.alert('Plain', 'M');
+            expect(shown().buttons.map((button) => button.text)).toEqual(['OK']);
+            // so a warning does not take its place
+            alertUntilAnswered('Warning', 'M', 'I understand');
+            await flush();
+            expect(titles()).toEqual(['Plain']);
+            press(0);
+            await flush();
+            expect(titles()).toEqual(['Plain', 'Warning']);
+        });
+
+        it('alerts that waited come one after the other: each one when the one before it has an answer', async () => {
+            setUserInApp(false);
+            Alert.alert('One', 'M');
+            Alert.alert('Two', 'M');
+            setUserInApp(true);
+            await flush();
+            expect(titles()).toEqual(['One']);
+            press(0);
+            await flush();
+            expect(titles()).toEqual(['One', 'Two']);
+        });
+
+        it('a warning that another alert took the place of comes again after that alert, not over it', async () => {
+            alertUntilAnswered('Warning', 'M', 'I understand');
+            expect(titles()).toEqual(['Warning']);
+            Alert.alert('Other', 'M');
+            replaced(0);
+            await flush();
+            // (before: the warning came again at once and removed the other alert)
+            expect(titles()).toEqual(['Warning', 'Other']);
+            press(1);
+            await flush();
+            expect(titles()).toEqual(['Warning', 'Other', 'Warning']);
+            press(2);
+            await flush();
+            expect(titles()).toEqual(['Warning', 'Other', 'Warning']);
+        });
+
+        it('two warnings do not remove each other: the second one comes after the answer to the first', async () => {
+            alertUntilAnswered('Rooted', 'M', 'I understand');
+            alertUntilAnswered('Screen reader', 'M', 'OK');
+            await flush();
+            expect(titles()).toEqual(['Rooted']);
+            press(0);
+            await flush();
+            expect(titles()).toEqual(['Rooted', 'Screen reader']);
+            press(1);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(2);
+        });
+    });
+
+    describe('a warning that the user must answer', () => {
+        it('has one button, can not be dismissed, and is over when the button is used', async () => {
+            alertUntilAnswered('Warning', 'Text', 'I understand');
+            expect(alert).toHaveBeenCalledTimes(1);
+            expect(alert.mock.calls[0].slice(0, 2)).toEqual(['Warning', 'Text']);
+            expect(shown().buttons.map((button) => button.text)).toEqual(['I understand']);
+            expect(shown().options.cancelable).toBe(false);
+            shown().buttons[0].onPress();
+            await closeDialogsAtLock();
+            setUserInApp(false);
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(1);
+        });
+
+        it('closed at the lock: it comes again after the unlock, one time', async () => {
+            alertUntilAnswered('Warning', 'Text', 'I understand');
+            setUserInApp(false);
+            await closeDialogsAtLock();
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(1);
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(2);
+            shown().buttons[0].onPress();
+            setUserInApp(false);
+            await closeDialogsAtLock();
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(2);
+        });
+
+        it('asked for while the app is locked: it waits', async () => {
+            setUserInApp(false);
+            alertUntilAnswered('Warning', 'Text', 'I understand');
+            await flush();
+            expect(alert).not.toHaveBeenCalled();
+            setUserInApp(true);
+            await flush();
+            expect(alert).toHaveBeenCalledTimes(1);
         });
     });
 });

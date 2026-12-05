@@ -4,7 +4,7 @@
 
 import moment from 'moment-timezone';
 
-import { UIManager, I18nManager, Platform, Alert, Text, TextInput, Appearance } from 'react-native';
+import { UIManager, I18nManager, Platform, Text, TextInput, Appearance } from 'react-native';
 
 import messaging from '@react-native-firebase/messaging';
 import { Navigation } from 'react-native-navigation';
@@ -13,9 +13,9 @@ import { Navigation } from 'react-native-navigation';
 import { AppScreens, ErrorMessages } from '@common/constants';
 
 // helpers
-import { Prompt } from '@common/helpers/interface';
+import { PromptNow } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
-import { installAlertGate } from '@common/helpers/alertGate';
+import { alertNow, alertUntilAnswered, installAlertGate } from '@common/helpers/alertGate';
 import { withSideSafeArea } from '@common/helpers/sideSafeArea';
 import {
     GetDeviceTimeZone,
@@ -125,7 +125,8 @@ class Application {
         });
     }
 
-    // handle errors in app startup
+    // handle errors in app startup (the alerts show at once: the lock state is not known here, or the
+    // app is locked with no lock screen)
     handleError = (exception: Error) => {
         // The datastore is of a newer version of the app: its own screen, with no way to wipe or reset.
         if (isDatastoreNewerThanCodeError(exception)) {
@@ -144,7 +145,7 @@ class Application {
                 message.indexOf('KEYSTORE_UNRECOVERABLE') > -1 ||
                 message.indexOf('Keystore alias missing') > -1
             ) {
-                Alert.alert('Error', ErrorMessages.storageDecryptionFailed, [
+                alertNow('Error', ErrorMessages.storageDecryptionFailed, [
                     {
                         text: 'Try again later',
                         onPress: ExitApp,
@@ -152,17 +153,17 @@ class Application {
                     { text: 'Wipe Xaman', style: 'destructive', onPress: this.wipeStorage },
                 ]);
             } else if (message.indexOf('Encrypted interprocess sharing is currently unsupported') > -1) {
-                Alert.alert('Error', ErrorMessages.appAlreadyRunningInDifferentProcess, [
+                alertNow('Error', ErrorMessages.appAlreadyRunningInDifferentProcess, [
                     {
                         text: 'Quit',
                         onPress: ExitApp,
                     },
                 ]);
             } else {
-                Alert.alert('Error', message);
+                alertNow('Error', message);
             }
         } else {
-            Alert.alert('Error', 'Unexpected error happened');
+            alertNow('Error', 'Unexpected error happened');
         }
 
         services.LoggerService.logError('APP_STARTUP_ERROR', exception);
@@ -223,7 +224,7 @@ class Application {
             } catch {
                 // the alert comes in any case
             }
-            Alert.alert('Update needed', ErrorMessages.storageNewerThanApp, [{ text: 'Quit', onPress: ExitApp }], {
+            alertNow('Update needed', ErrorMessages.storageNewerThanApp, [{ text: 'Quit', onPress: ExitApp }], {
                 cancelable: false,
             });
         });
@@ -241,19 +242,13 @@ class Application {
 
         const Localize = require('@locale').default;
 
-        const warn = () => {
-            Alert.alert(
-                Localize.t('global.warning'),
-                Localize.t(
-                    Platform.OS === 'android' ? 'global.deviceIsRootedWarning' : 'global.deviceIsJailBrokenWarning',
-                ),
-                [{ text: Localize.t('global.IUnderstand') }],
-                // The user must see this warning: when it goes with no answer (the app locked), it
-                // comes again when the user is in the app again.
-                { cancelable: false, onDismiss: warn },
-            );
-        };
-        warn();
+        // The user must see this warning: when it goes with no answer (the app locked, another alert
+        // in its place), it comes again when the user is in the app again.
+        alertUntilAnswered(
+            Localize.t('global.warning'),
+            Localize.t(Platform.OS === 'android' ? 'global.deviceIsRootedWarning' : 'global.deviceIsJailBrokenWarning'),
+            Localize.t('global.IUnderstand'),
+        );
     };
 
     /**
@@ -286,7 +281,7 @@ class Application {
     };
 
     wipeStorage = () => {
-        Prompt(
+        PromptNow(
             'WARNING',
             'You are wiping Xaman, This action cannot be undone. Are you sure?',
             [

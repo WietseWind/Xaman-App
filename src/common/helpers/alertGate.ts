@@ -2,17 +2,22 @@
  * Dialogs of the system (an alert, a prompt, an action sheet) are a window of their own, over every
  * screen of the app, also over the lock screen. Two rules keep them away from the lock screen:
  *
- * 1. A dialog that code asks for while the app is locked or away waits for the user in the unlocked
- *    app (`lockGate`). `installAlertGate()` (once, at the start of the app) puts that wait in front of
+ * 1. A dialog that code asks for while the user is not in the unlocked app waits for the user
+ *    (`lockGate`). `installAlertGate()` (once, at the start of the app) puts that wait in front of
  *    `Alert.alert` and `Alert.prompt` of React Native, so every caller has it; the helpers `Prompt`
- *    and `ActionSheet` use `whenAllowed`. The lock screen has an alert of its own: it uses `alertNow`.
+ *    and `ActionSheet` use `whenAllowed`. The lock screen and the start of the app have alerts that
+ *    must show at once: they use `alertNow`.
  *
  * 2. A dialog that is open when the app locks is closed (`closeDialogsAtLock`), and its answer is
  *    "no": the `onDismiss` of the caller runs, or with none the handler of its cancel button. Never
  *    another button. The same on Android and iOS (iOS by itself gives no answer for a dialog that is
  *    closed by code; Android gives only `onDismiss`).
+ *
+ * Android shows one alert at a time: a new alert takes the place of the one on the screen. An alert
+ * that waited, and a warning that the user must answer (`alertUntilAnswered`), are shown when no
+ * dialog of the app is open, so they take the place of nothing.
  */
-import { Alert, AlertButton, AlertOptions } from 'react-native';
+import { Alert, AlertButton, AlertOptions, Platform } from 'react-native';
 
 import { CloseOpenDialogs } from './app';
 import { isUserInApp, whenUserInApp } from './lockGate';
@@ -27,94 +32,80 @@ interface OpenDialog {
     // the "no" of the caller
     onDismiss?: () => void;
     onCancel?: () => void;
+    // closes the dialog on the screen, for a dialog that the native close of the app does not know
+    close?: () => void;
 }
 
 const openDialogs = new Set<OpenDialog>();
-// the app closes the open dialogs now (the lock comes)
-let closingAtLock = false;
+// dialogs that wait until no dialog of the app is open
+let whenFreeLine: Array<() => void> = [];
+
+const showNextWhenFree = () => {
+    if (openDialogs.size > 0) return;
+    whenFreeLine.shift()?.();
+};
 
 const answer = (dialog: OpenDialog): boolean => {
     if (dialog.answered) return false;
     dialog.answered = true;
     openDialogs.delete(dialog);
+    // after the handler of this answer (it can show a dialog of its own)
+    if (whenFreeLine.length > 0) Promise.resolve().then(showNextWhenFree);
     return true;
 };
 
-// the answer "no" for a dialog that the lock closed
+// the answer "no"
 const answerNo = (dialog: OpenDialog) => {
     if (!answer(dialog)) return;
-    (dialog.onDismiss ?? dialog.onCancel)?.();
+    try {
+        (dialog.onDismiss ?? dialog.onCancel)?.();
+    } catch {
+        // the "no" of one caller does not stop the "no" of the others
+    }
 };
 
 /**
- * A dialog that is shown now. The caller tells `answered()` when a button gave the answer, and
- * `dismissed()` when the system says the dialog went with no button.
+ * A dialog that is shown now. The caller asks `answered()` when a button was used (true: run the
+ * handler of the button), and tells `dismissed()` when the system says the dialog went with no button.
  */
-const trackDialog = (no: { onDismiss?: () => void; onCancel?: () => void }) => {
+const trackDialog = (no: Pick<OpenDialog, 'onDismiss' | 'onCancel' | 'close'>) => {
     const dialog: OpenDialog = { answered: false, ...no };
     openDialogs.add(dialog);
     return {
-        answered: () => answer(dialog),
-        dismissed: () => {
-            if (closingAtLock) {
+        answered: (): boolean => {
+            // A button of a dialog that is still on the screen while the user is not in the unlocked
+            // app (the moment of a return, before the lock check has ended) is a "no".
+            if (!isUserInApp()) {
                 answerNo(dialog);
-            } else if (answer(dialog)) {
-                dialog.onDismiss?.();
+                return false;
             }
+            return answer(dialog);
+        },
+        dismissed: () => {
+            if (answer(dialog)) dialog.onDismiss?.();
         },
     };
 };
 
 /**
- * The app locks: close the dialogs of the system that are on the screen, each with the answer "no".
+ * The app locks (or its activity was made again): the dialogs of the system that are on the screen
+ * go, each with the answer "no".
  */
-const closeDialogsAtLock = async () => {
-    closingAtLock = true;
-    try {
-        await CloseOpenDialogs();
-    } finally {
-        [...openDialogs].forEach(answerNo);
-        // (Android tells the dismiss of each dialog a moment later: it is the same answer)
-        setTimeout(() => {
-            closingAtLock = false;
-        }, 1000);
-    }
-};
-
-/* React Native's Alert ==================================================================== */
-let alertOfReactNative: typeof Alert.alert | undefined;
-let promptOfReactNative: typeof Alert.prompt | undefined;
-
-// The same buttons and options, with the answers told to the list of open dialogs. A dialog with no
-// buttons of the caller (the plain "OK") has no "no" to give: it is not in the list.
-const withAnswers = (
-    buttons?: AlertButton[],
-    options?: AlertOptions,
-): { buttons?: AlertButton[]; options?: AlertOptions } => {
-    if (!Array.isArray(buttons) && !options?.onDismiss) return { buttons, options };
-    const cancel = Array.isArray(buttons) ? buttons.find((button) => button.style === 'cancel') : undefined;
-    const dialog = trackDialog({
-        onDismiss: options?.onDismiss,
-        onCancel: cancel?.onPress ? () => cancel.onPress!() : undefined,
+const closeDialogsAtLock = (): Promise<number> => {
+    const open = [...openDialogs];
+    open.forEach((dialog) => {
+        try {
+            dialog.close?.();
+        } catch {
+            // the native close below is the fall-back
+        }
     });
-    return {
-        buttons: Array.isArray(buttons)
-            ? buttons.map((button) => ({
-                  ...button,
-                  onPress: (value?: string) => {
-                      if (dialog.answered()) button.onPress?.(value);
-                  },
-              }))
-            : buttons,
-        options: { ...options, onDismiss: dialog.dismissed },
-    };
+    // the answers now: an answer of the system that comes later finds the dialog answered
+    open.forEach(answerNo);
+    return CloseOpenDialogs();
 };
 
-/** An alert that shows now, also while the app is locked. For the lock screen. */
-const alertNow = (...args: AlertArguments) => {
-    (alertOfReactNative ?? Alert.alert).apply(Alert, args);
-};
-
+/* The wait ==================================================================== */
 /** Runs `show` now with the user in the unlocked app, else when the user is there again. */
 const whenAllowed = (show: () => void) => {
     if (isUserInApp()) {
@@ -124,18 +115,132 @@ const whenAllowed = (show: () => void) => {
     whenUserInApp().then(show);
 };
 
+/** As `whenAllowed`, and on Android not before the dialogs of the app that are open have an answer. */
+const whenFree = (show: () => void) => {
+    whenAllowed(() => {
+        if (Platform.OS !== 'android' || openDialogs.size === 0) {
+            show();
+            return;
+        }
+        whenFreeLine.push(() => whenFree(show));
+    });
+};
+
+/* React Native's Alert ==================================================================== */
+let alertOfReactNative: typeof Alert.alert | undefined;
+let promptOfReactNative: typeof Alert.prompt | undefined;
+// React Native's own alert code runs now (on iOS its `Alert.alert` calls `Alert.prompt`): that inner
+// call is not a new dialog, it does not wait and it is not counted again
+let inner = 0;
+// alerts with no handler (information only) that wait: the same one is not added a second time
+const waitingInformation = new Set<string>();
+
+const showInner = (show: () => void) => {
+    inner += 1;
+    try {
+        show();
+    } finally {
+        inner -= 1;
+    }
+};
+
+// The same buttons and options, with the answers told to the list of open dialogs. iOS gives no
+// answer for an alert with no buttons of the caller (the plain "OK"): it is not in the list there.
+// Android tells every answer, with the "OK" that React Native adds itself.
+const withAnswers = (
+    buttons?: AlertButton[],
+    options?: AlertOptions,
+): { buttons?: AlertButton[]; options?: AlertOptions } => {
+    let list = Array.isArray(buttons) ? buttons : undefined;
+    if (Platform.OS === 'android') {
+        list = list ?? [{ text: 'OK' }];
+    } else if (!list || list.length === 0) {
+        return { buttons, options };
+    }
+    const cancel = list.find((button) => button.style === 'cancel');
+    const dialog = trackDialog({
+        onDismiss: options?.onDismiss ?? undefined,
+        onCancel: cancel?.onPress ? () => cancel.onPress!() : undefined,
+    });
+    return {
+        buttons: list.map((button) => ({
+            ...button,
+            onPress: (value?: string) => {
+                if (dialog.answered()) button.onPress?.(value);
+            },
+        })),
+        options: { ...options, onDismiss: dialog.dismissed },
+    };
+};
+
+const hasHandler = (buttons?: AlertButton[], options?: AlertOptions) =>
+    !!options?.onDismiss || (Array.isArray(buttons) && buttons.some((button) => !!button.onPress));
+
+/**
+ * An alert that shows now, also while the app is locked or its lock state is not known yet. For the
+ * lock screen and for the errors of the start of the app. It is not closed when the app locks.
+ */
+const alertNow = (...args: AlertArguments) => {
+    // through `Alert.alert` of this moment: inside `showInner` the gate passes it on as it is
+    showInner(() => Alert.alert(...args));
+};
+/** Runs `show` as a part of `alertNow`: a call of `Alert.alert` / `Alert.prompt` in it shows at once. */
+alertNow.inner = showInner;
+
+/**
+ * A warning that the user must answer with its one button. When it goes with no answer (the app
+ * locked, or on Android another alert took its place), it comes again when the user is in the
+ * unlocked app and no other dialog of the app is open.
+ */
+const alertUntilAnswered = (title: string, message: string, button: string) => {
+    const show = () => {
+        whenFree(() => {
+            const dialog = trackDialog({ onDismiss: show });
+            showInner(() =>
+                Alert.alert(title, message, [{ text: button, onPress: () => dialog.answered() }], {
+                    cancelable: false,
+                    onDismiss: dialog.dismissed,
+                }),
+            );
+        });
+    };
+    show();
+};
+
 const installAlertGate = () => {
     if (alertOfReactNative) return;
     const { alert, prompt } = Alert;
     alertOfReactNative = alert;
     promptOfReactNative = prompt;
     Alert.alert = (title, message, buttons, options) => {
-        whenAllowed(() => {
+        if (inner > 0) {
+            alert.call(Alert, title, message, buttons, options);
+            return;
+        }
+        const show = () => {
             const tracked = withAnswers(buttons, options);
-            alert.call(Alert, title, message, tracked.buttons, tracked.options);
+            showInner(() => alert.call(Alert, title, message, tracked.buttons, tracked.options));
+        };
+        if (isUserInApp()) {
+            show();
+            return;
+        }
+        // It waits. Information only (no handler): one of the same text is enough.
+        const information = hasHandler(buttons, options) ? undefined : `${title}\n${message}`;
+        if (information !== undefined) {
+            if (waitingInformation.has(information)) return;
+            waitingInformation.add(information);
+        }
+        whenFree(() => {
+            if (information !== undefined) waitingInformation.delete(information);
+            show();
         });
     };
     Alert.prompt = (title, message, callbackOrButtons, type, defaultValue, keyboardType, options) => {
+        if (inner > 0) {
+            prompt.call(Alert, title, message, callbackOrButtons, type, defaultValue, keyboardType, options);
+            return;
+        }
         whenAllowed(() => {
             if (!Array.isArray(callbackOrButtons)) {
                 prompt.call(Alert, title, message, callbackOrButtons, type, defaultValue, keyboardType, options);
@@ -150,7 +255,9 @@ const installAlertGate = () => {
 /** For tests: React Native's own functions again, and no open dialog. */
 const removeAlertGate = () => {
     openDialogs.clear();
-    closingAtLock = false;
+    whenFreeLine = [];
+    waitingInformation.clear();
+    inner = 0;
     if (!alertOfReactNative) return;
     Alert.alert = alertOfReactNative;
     Alert.prompt = promptOfReactNative!;
@@ -159,4 +266,12 @@ const removeAlertGate = () => {
 };
 
 export type { AlertArguments, PromptArguments };
-export { installAlertGate, removeAlertGate, alertNow, whenAllowed, trackDialog, closeDialogsAtLock };
+export {
+    installAlertGate,
+    removeAlertGate,
+    alertNow,
+    alertUntilAnswered,
+    whenAllowed,
+    trackDialog,
+    closeDialogsAtLock,
+};
