@@ -726,8 +726,10 @@ class AuthenticationService extends EventEmitter {
                     // (the start of the app), so nothing of the app is behind the lock screen
                     { plainBackdrop: Platform.OS === 'android' && !NavigationService.hasMainScreens() },
                     {
-                        // the lock screen is the only content for assistive technology while the app is locked
-                        overlay: { handleKeyboardEvents: false, accessibilityModal: true },
+                        // The lock screen is the only content for assistive technology while the app is
+                        // locked, and its window has the keyboard focus (a hardware keyboard, Full
+                        // Keyboard Access): the passcode can be entered with a keyboard alone.
+                        overlay: { handleKeyboardEvents: true, accessibilityModal: true },
                         // Navigator.showOverlay asks for light status bar icons for every overlay
                         // (they have a dark backdrop). The lock overlay is light in the light
                         // theme: light icons can not be read there (issue 660).
