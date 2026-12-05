@@ -92,7 +92,7 @@ class AlertOverlay extends Component<Props, State> {
                 useNativeDriver: false,
             }),
         ]).start(() => {
-            Navigator.dismissOverlay();
+            Navigator.dismissOverlay(AppScreens.Overlay.Alert);
 
             if (typeof onDismissed === 'function') {
                 onDismissed();
