@@ -131,7 +131,8 @@ public class ActionSheetModule extends ReactContextBaseJavaModule {
             }
         });
 
-        // show dialog
+        // show dialog (the app closes it when it locks: see OpenDialogs)
+        OpenDialogs.register(dialog);
         dialog.show();
     }
 }

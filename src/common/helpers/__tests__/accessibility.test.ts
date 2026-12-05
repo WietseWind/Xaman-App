@@ -16,10 +16,16 @@ describe('WarnSecretReadAloud', () => {
         await WarnSecretReadAloud();
 
         expect(alert).toHaveBeenCalledTimes(1);
-        expect(alert).toHaveBeenCalledWith(
+        expect(alert.mock.calls[0].slice(0, 2)).toEqual([
             Localize.t('global.warning'),
             Localize.t('account.secretReadAloudWarning'),
-        );
+        ]);
+        // one button, and the warning comes again when it goes with no answer (the app locked)
+        const [, , buttons, options] = alert.mock.calls[0] as any[];
+        expect(buttons).toEqual([{ text: Localize.t('global.ok') }]);
+        expect(options.cancelable).toBe(false);
+        options.onDismiss();
+        expect(alert).toHaveBeenCalledTimes(2);
     });
 
     it('says nothing without a screen reader', async () => {

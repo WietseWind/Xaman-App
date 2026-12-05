@@ -23,6 +23,7 @@ import NetworkModel from '@store/models/objects/network';
 import { NetworkType } from '@store/types';
 
 import { Navigator } from '@common/helpers/navigator';
+import { isUserInApp, whenUserInApp } from '@common/helpers/lockGate';
 import { GetAppVersionCode } from '@common/helpers/app';
 import CrashReporter from '@common/libs/crash';
 
@@ -680,7 +681,15 @@ class NetworkService extends EventEmitter {
      * Show's connection problem overlay
      */
     showConnectionProblem = () => {
-        Navigator.showOverlay<{}>(AppScreens.Overlay.ConnectionIssue, {});
+        // not over the lock screen and not while the app is away: when the user is in the app again,
+        // and only if there is still no connection
+        if (isUserInApp()) {
+            Navigator.showOverlay<{}>(AppScreens.Overlay.ConnectionIssue, {});
+            return;
+        }
+        whenUserInApp().then(() => {
+            if (!this.isConnected()) Navigator.showOverlay<{}>(AppScreens.Overlay.ConnectionIssue, {});
+        });
     };
 
     /**

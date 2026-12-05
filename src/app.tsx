@@ -15,6 +15,7 @@ import { AppScreens, ErrorMessages } from '@common/constants';
 // helpers
 import { Prompt } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
+import { installAlertGate } from '@common/helpers/alertGate';
 import { withSideSafeArea } from '@common/helpers/sideSafeArea';
 import {
     GetDeviceTimeZone,
@@ -57,6 +58,9 @@ class Application {
     private logger: any;
 
     constructor() {
+        // alerts of the system wait while the app is locked or away
+        installAlertGate();
+
         this.storage = new DataStorage();
         this.logger = services.LoggerService.createLogger('App');
         this.initialized = false;
@@ -237,12 +241,19 @@ class Application {
 
         const Localize = require('@locale').default;
 
-        Alert.alert(
-            Localize.t('global.warning'),
-            Localize.t(Platform.OS === 'android' ? 'global.deviceIsRootedWarning' : 'global.deviceIsJailBrokenWarning'),
-            [{ text: Localize.t('global.IUnderstand') }],
-            { cancelable: false },
-        );
+        const warn = () => {
+            Alert.alert(
+                Localize.t('global.warning'),
+                Localize.t(
+                    Platform.OS === 'android' ? 'global.deviceIsRootedWarning' : 'global.deviceIsJailBrokenWarning',
+                ),
+                [{ text: Localize.t('global.IUnderstand') }],
+                // The user must see this warning: when it goes with no answer (the app locked), it
+                // comes again when the user is in the app again.
+                { cancelable: false, onDismiss: warn },
+            );
+        };
+        warn();
     };
 
     /**

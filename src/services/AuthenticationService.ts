@@ -9,6 +9,8 @@ import { AppScreens } from '@common/constants';
 import { Navigator } from '@common/helpers/navigator';
 import { GetElapsedRealtime } from '@common/helpers/device';
 import { ExitApp } from '@common/helpers/app';
+import { closeDialogsAtLock } from '@common/helpers/alertGate';
+import { setUserInApp } from '@common/helpers/lockGate';
 import { autoLockRequired, ZERO_SECONDS_AWAY_LIMIT } from '@common/utils/autoLock';
 import CrashReporter from '@common/libs/crash';
 
@@ -92,6 +94,8 @@ class AuthenticationService extends EventEmitter {
     private timerSubscription?: { remove: () => void };
     // the main screens are the root: lock checks run
     private listening = false;
+    // lock checks that run now
+    private checksInFlight = 0;
     // the last moment JavaScript ran with the app in front (wall clock, ms); 0 = not known
     private lastSeenInFront = 0;
     // the same moment by the elapsed real time (seconds), the clock that the user can not set;
@@ -159,6 +163,20 @@ class AuthenticationService extends EventEmitter {
     };
 
     /**
+     * Tell the gate (`@common/helpers/lockGate`) if the user is in the app with the app unlocked:
+     * unlocked, no lock check on its way, and (once the lock rule is in use) in front since a check
+     * that passed or an authentication. Work that starts by itself (a link, a push action, an alert
+     * of a service) waits for this.
+     */
+    private syncGate = () => {
+        setUserInApp(
+            this.lockStatus === LockStatus.UNLOCKED &&
+                this.checksInFlight === 0 &&
+                (!this.listening || (this.present && this.rawActive)),
+        );
+    };
+
+    /**
      * Add appState listener (once: setRoot comes at every start of the main screens)
      */
     private addAppStateListener = () => {
@@ -172,6 +190,7 @@ class AuthenticationService extends EventEmitter {
         if (started && this.rawActive && !this.present && this.getLockStatus() === LockStatus.UNLOCKED) {
             this.checkFromEvent('main screens');
         }
+        this.syncGate();
     };
 
     /**
@@ -180,6 +199,7 @@ class AuthenticationService extends EventEmitter {
     private removeAppStateListener = () => {
         AppService.removeListener('appStateChange', this.onAppStateChange);
         this.listening = false;
+        this.syncGate();
     };
 
     /**
@@ -272,6 +292,7 @@ class AuthenticationService extends EventEmitter {
         if (!this.present || this.leave || !this.listening) return;
         this.present = false;
         this.leave = leave;
+        this.syncGate();
         this.checkFromEvent('heartbeat');
     };
 
@@ -308,6 +329,7 @@ class AuthenticationService extends EventEmitter {
                 };
             }
             this.present = false;
+            this.syncGate();
             if (!this.listening) return;
             this.scheduleCheckWhileAway();
             this.checkFromEvent('background');
@@ -316,6 +338,7 @@ class AuthenticationService extends EventEmitter {
             this.frontPeriod += 1;
             this.lastSeenInFrontAt = undefined;
             this.startHeartbeat();
+            this.syncGate();
             if (!this.listening) return;
             this.checkFromEvent('active');
         }
@@ -396,6 +419,8 @@ class AuthenticationService extends EventEmitter {
 
         // the tab bar handlers of the navigation open nothing while the app is locked
         NavigationService.setAppLocked(status === LockStatus.LOCKED);
+
+        this.syncGate();
 
         // emit the event
         this.emit('lockStateChange', status);
@@ -570,6 +595,9 @@ class AuthenticationService extends EventEmitter {
         if (this.lockScreenTask) return this.lockScreenTask;
         this.present = false;
         this.setLockStatus(LockStatus.LOCKED);
+        // A dialog of the system that is open (an alert, a prompt, an action sheet) is a window over
+        // every screen, also over the lock screen: it goes when the lock comes, with the answer "no".
+        closeDialogsAtLock();
         const task = Promise.resolve()
             .then(() =>
                 Navigator.showOverlay<LockOverlayProps>(
@@ -606,6 +634,18 @@ class AuthenticationService extends EventEmitter {
      * - In front since a check that passed: nothing was away.
      */
     checkLockScreen = async (): Promise<void> => {
+        // while a check runs, the gate is closed: its answer can be "locked"
+        this.checksInFlight += 1;
+        this.syncGate();
+        try {
+            await this.runLockCheck();
+        } finally {
+            this.checksInFlight -= 1;
+            this.syncGate();
+        }
+    };
+
+    private runLockCheck = async (): Promise<void> => {
         if (this.getLockStatus() === LockStatus.LOCKED) {
             await this.showLockScreen();
             return;

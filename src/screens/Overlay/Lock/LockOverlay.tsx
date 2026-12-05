@@ -24,7 +24,8 @@ import { AppStateStatus } from '@services/AppService';
 import { BiometricErrors } from '@common/libs/biometric';
 
 import { Navigator } from '@common/helpers/navigator';
-import { Prompt, VibrateHapticFeedback } from '@common/helpers/interface';
+import { VibrateHapticFeedback } from '@common/helpers/interface';
+import { alertNow } from '@common/helpers/alertGate';
 import { AppScreens } from '@common/constants';
 
 import { BlurView, SecurePinInput } from '@components/General';
@@ -200,7 +201,8 @@ class LockOverlay extends Component<Props, State> {
                 }
 
                 if (errorMessage && !system) {
-                    Prompt(Localize.t('global.error'), errorMessage);
+                    // an alert of the lock screen itself: it shows while the app is locked
+                    alertNow(Localize.t('global.error'), errorMessage);
                 }
             });
     };

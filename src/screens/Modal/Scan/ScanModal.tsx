@@ -151,8 +151,9 @@ class ScanModal extends Component<Props, State> {
             // Invalidate work before React commits the paused camera view.
             this.readGeneration++;
             this.cameraActivityEpoch++;
-            const { isLoading } = this.state;
-            if (isLoading) this.shouldRead = true;
+            // The scanner reads again after the unlock: a dialog of the scanner that was open goes when
+            // the app locks, and its button is the only other thing that starts the reading again.
+            this.shouldRead = true;
             this.setState({ cameraVisible: false, torchEnabled: false, isLoading: false });
         } else if (status === LockStatus.UNLOCKED) {
             this.setState({ cameraVisible: this.screenVisible });

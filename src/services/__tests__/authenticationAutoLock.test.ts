@@ -1330,3 +1330,109 @@ describe('a card prompt of the Tangem SDK is no exception any more', () => {
         expect(status()).toBe(LockStatus.LOCKED);
     });
 });
+
+// Work that starts by itself (a deep link, a push action, an alert of a service) waits for this gate.
+describe('the gate "the user is in the app with the app unlocked" (lockGate)', () => {
+    const { isUserInApp, whenUserInApp } = jest.requireActual('@common/helpers/lockGate');
+
+    it('the usual state (unlocked, in front, the main screens): open', () => {
+        expect(isUserInApp()).toBe(true);
+    });
+
+    it('a new process: open before its lock check (alerts of the start show), closed while it runs', async () => {
+        newProcess();
+        NavigationService.emit('setRoot', RootType.OnboardingRoot);
+        service.syncGate();
+        expect(isUserInApp()).toBe(true);
+        const check = AuthenticationService.checkLockScreen();
+        expect(isUserInApp()).toBe(false);
+        await check;
+        // (the main screens are not there yet: only the lock status counts)
+        expect(isUserInApp()).toBe(true);
+        NavigationService.emit('setRoot', RootType.DefaultRoot);
+        await settle();
+        expect(isUserInApp()).toBe(true);
+    });
+
+    it('a new process, last unlock too long ago: closed while locked, open after the unlock', async () => {
+        newProcess();
+        NavigationService.emit('setRoot', RootType.OnboardingRoot);
+        clock += 3600;
+        const waited = jest.fn();
+        const start = startOfTheApp();
+        whenUserInApp().then(waited);
+        await start;
+        expect(status()).toBe(LockStatus.LOCKED);
+        expect(isUserInApp()).toBe(false);
+        expect(waited).not.toHaveBeenCalled();
+        await unlock();
+        expect(isUserInApp()).toBe(true);
+        expect(waited).toHaveBeenCalledTimes(1);
+    });
+
+    it('away: closed. A short pause: open again when the check at the return passed, not before', async () => {
+        await os('background');
+        expect(isUserInApp()).toBe(false);
+        const waited = jest.fn();
+        whenUserInApp().then(waited);
+        pass(3);
+        await settle();
+        expect(waited).not.toHaveBeenCalled();
+        // the return: the check runs, the gate stays closed until its answer
+        AppService.handleAppStateChange('active');
+        service.onRawAppStateChange('active');
+        expect(isUserInApp()).toBe(false);
+        await settle();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(isUserInApp()).toBe(true);
+        expect(waited).toHaveBeenCalledTimes(1);
+    });
+
+    it('a long time away: the return locks, the gate stays closed until the unlock', async () => {
+        const waited = jest.fn();
+        await os('background');
+        whenUserInApp().then(waited);
+        pass(61);
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+        expect(isUserInApp()).toBe(false);
+        expect(waited).not.toHaveBeenCalled();
+        await unlock();
+        expect(isUserInApp()).toBe(true);
+        expect(waited).toHaveBeenCalledTimes(1);
+    });
+
+    it('"0 seconds": the lock comes while the app is away; closed until the unlock at the return', async () => {
+        settings.minutesAutoLock = 0;
+        await os('background');
+        pass(6);
+        await lockTimer();
+        expect(status()).toBe(LockStatus.LOCKED);
+        expect(isUserInApp()).toBe(false);
+        await os('active');
+        expect(isUserInApp()).toBe(false);
+        await unlock();
+        expect(isUserInApp()).toBe(true);
+    });
+
+    it('an unlock that ends while the app is away (a prompt paused the app): closed until the return', async () => {
+        await os('background');
+        pass(61);
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+        await os('background');
+        await unlock();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(isUserInApp()).toBe(false);
+        pass(1);
+        await os('active');
+        expect(isUserInApp()).toBe(true);
+    });
+
+    it('iOS "inactive" (a system alert, the control centre) does not close the gate', async () => {
+        await os('inactive');
+        expect(isUserInApp()).toBe(true);
+        await os('active');
+        expect(isUserInApp()).toBe(true);
+    });
+});

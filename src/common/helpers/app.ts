@@ -79,8 +79,23 @@ const ExitApp = (): void => {
     AppUtilsModule.exitApp();
 };
 
+/**
+ * Close the dialogs of the system that are on the screen (alerts, the prompt, the action sheet): they
+ * are a window of their own, over every screen of the app. The app calls this when it locks. No button
+ * answer goes to the code that asked for the dialog.
+ * @returns the number of dialogs that were closed
+ */
+const CloseOpenDialogs = async (): Promise<number> => {
+    try {
+        return (await AppUtilsModule?.closeOpenDialogs?.()) ?? 0;
+    } catch {
+        return 0;
+    }
+};
+
 /* Export ==================================================================== */
 export {
+    CloseOpenDialogs,
     GetAppVersionCode,
     GetAppBuildNumber,
     GetAppReadableVersion,

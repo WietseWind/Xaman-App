@@ -151,6 +151,39 @@ RCT_EXPORT_METHOD(exitApp)
   exit(0);
 }
 
+// Closes the alerts and action sheets that are on the screen: the app calls this when it locks,
+// because an alert is over every window of the app, also over the lock screen. No button answer
+// goes to JavaScript.
+RCT_EXPORT_METHOD(closeOpenDialogs:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSInteger closed = 0;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+      if (![scene isKindOfClass:[UIWindowScene class]]) {
+        continue;
+      }
+      for (UIWindow *window in [((UIWindowScene *)scene).windows copy]) {
+        UIViewController *top = window.rootViewController;
+        while (top.presentedViewController != nil) {
+          top = top.presentedViewController;
+        }
+        if (![top isKindOfClass:[UIAlertController class]]) {
+          continue;
+        }
+        [top dismissViewControllerAnimated:NO completion:nil];
+        // an alert of React Native is in a window of its own: that window goes too
+        SEL hide = NSSelectorFromString(@"hide");
+        if ([top respondsToSelector:hide]) {
+          ((void (*)(id, SEL))[top methodForSelector:hide])(top, hide);
+        }
+        closed += 1;
+      }
+    }
+    resolve(@(closed));
+  });
+}
+
 
 RCT_EXPORT_METHOD(timeoutEvent:(NSString *)timeoutId timeout:(int)timeout
                   resolver:(RCTPromiseResolveBlock)resolve

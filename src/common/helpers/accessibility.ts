@@ -18,7 +18,17 @@ const WarnSecretReadAloud = async (): Promise<void> => {
     }
 
     if (screenReaderEnabled) {
-        Alert.alert(Localize.t('global.warning'), Localize.t('account.secretReadAloudWarning'));
+        const warn = () => {
+            Alert.alert(
+                Localize.t('global.warning'),
+                Localize.t('account.secretReadAloudWarning'),
+                [{ text: Localize.t('global.ok') }],
+                // The user must hear this warning: when it goes with no answer (the app locked), it
+                // comes again when the user is in the app again.
+                { cancelable: false, onDismiss: warn },
+            );
+        };
+        warn();
     }
 };
 

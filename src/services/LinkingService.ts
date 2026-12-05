@@ -12,6 +12,7 @@ import NavigationService, { ComponentTypes, RootType } from '@services/Navigatio
 import { Payload, PayloadOrigin, XAppOrigin } from '@common/libs/payload';
 import { Navigator, AppScreenKeys } from '@common/helpers/navigator';
 import { Prompt } from '@common/helpers/interface';
+import { isUserInApp, whenUserInApp } from '@common/helpers/lockGate';
 import CrashReporter from '@common/libs/crash';
 import { AppScreens } from '@common/constants';
 
@@ -116,7 +117,8 @@ class LinkingService {
                 return;
             }
             if (currentOverlay && currentOverlay !== AppScreens.Overlay.Lock) {
-                await Navigator.dismissOverlay();
+                // by its id: the overlay that was there at the start of this route, not the newest one of now
+                await Navigator.dismissOverlay(currentOverlay as AppScreenKeys);
             }
             if (identify?.needsPreparation() && !await identify.prepare()) {
                 releaseGuard();
@@ -718,6 +720,12 @@ class LinkingService {
     handleDeepLink = async ({ url }: { url: string }) => {
         // ignore if the app is not initialized or not url
         if (!url || typeof url !== 'string') return;
+
+        // A link shows nothing and changes nothing while the app is locked or away, or before the lock
+        // check of a return has passed: it waits for the user in the unlocked app and is handled then,
+        // one time; links that waited keep their order. (With the user in the app there is no wait at
+        // all: the link is handled in the same turn, as before.)
+        if (!isUserInApp()) await whenUserInApp();
 
         if (hasTangemIdentifyExit()) {
             const identify = captureTangemIdentifyRoute();

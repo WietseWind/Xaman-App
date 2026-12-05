@@ -11,6 +11,8 @@ import {
 
 import StyleService from '@services/StyleService';
 
+import { trackDialog, whenAllowed } from './alertGate';
+
 interface PromptOptions extends AlertOptions {
     type?: 'default' | 'plain-text';
     defaultValue?: string;
@@ -36,7 +38,15 @@ const Toast = (message: string, duration?: number) => {
 const ActionSheet = (options: ActionSheetIOSOptions, callback: any, style?: 'dark' | 'light') => {
     const defaultOptions = { userInterfaceStyle: style || StyleService.isDarkMode() ? 'dark' : 'light' };
     const actionSheet = Platform.OS === 'android' ? NativeModules.ActionSheetAndroid : ActionSheetIOS;
-    actionSheet.showActionSheetWithOptions({ ...defaultOptions, ...options }, callback);
+    // A window of its own: not while the app is locked or away, and when the app locks it goes with
+    // the answer "cancel" (see alertGate). Android gives no index for a cancel, iOS the cancel index.
+    whenAllowed(() => {
+        const cancelled = Platform.OS === 'android' ? undefined : options.cancelButtonIndex;
+        const dialog = trackDialog({ onDismiss: () => callback(cancelled) });
+        actionSheet.showActionSheetWithOptions({ ...defaultOptions, ...options }, (...answer: any[]) => {
+            if (dialog.answered()) callback(...answer);
+        });
+    });
 };
 
 const Prompt = (title: string, message: string, callbackOrButtons?: any, options?: PromptOptions) => {
@@ -111,17 +121,29 @@ const Prompt = (title: string, message: string, callbackOrButtons?: any, options
             };
         }
 
-        PromptAndroid.promptWithArgs(config, (action: string, buttonKey: string, input: string) => {
-            if (action !== PromptAndroid.buttonClicked) {
-                return;
-            }
-            if (buttonKey === PromptAndroid.buttonNeutral) {
-                typeof buttonNeutral.onPress === 'function' && buttonNeutral.onPress(input);
-            } else if (buttonKey === PromptAndroid.buttonNegative) {
-                typeof buttonNegative.onPress === 'function' && buttonNegative.onPress();
-            } else if (buttonKey === PromptAndroid.buttonPositive) {
-                typeof buttonPositive.onPress === 'function' && buttonPositive.onPress(input);
-            }
+        // A window of its own: not while the app is locked or away, and when the app locks it goes with
+        // the answer of its cancel button (see alertGate).
+        whenAllowed(() => {
+            const cancel = Array.isArray(buttons)
+                ? buttons.find((button: any) => button.style === 'cancel')
+                : undefined;
+            const dialog = trackDialog({
+                onCancel: typeof cancel?.onPress === 'function' ? () => cancel.onPress() : undefined,
+            });
+            PromptAndroid.promptWithArgs(config, (action: string, buttonKey: string, input: string) => {
+                if (action !== PromptAndroid.buttonClicked) {
+                    dialog.dismissed();
+                    return;
+                }
+                if (!dialog.answered()) return;
+                if (buttonKey === PromptAndroid.buttonNeutral) {
+                    typeof buttonNeutral.onPress === 'function' && buttonNeutral.onPress(input);
+                } else if (buttonKey === PromptAndroid.buttonNegative) {
+                    typeof buttonNegative.onPress === 'function' && buttonNegative.onPress();
+                } else if (buttonKey === PromptAndroid.buttonPositive) {
+                    typeof buttonPositive.onPress === 'function' && buttonPositive.onPress(input);
+                }
+            });
         });
     }
 };

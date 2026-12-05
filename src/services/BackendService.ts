@@ -12,6 +12,7 @@ import { AppScreens } from '@common/constants';
 import { Endpoints } from '@common/constants/endpoints';
 
 import { Navigator } from '@common/helpers/navigator';
+import { whenUserInApp } from '@common/helpers/lockGate';
 import { GetDeviceUniqueId } from '@common/helpers/device';
 import { GetAppReadableVersion } from '@common/helpers/app';
 
@@ -335,17 +336,20 @@ class BackendService {
                     const profile = ProfileRepository.getProfile();
 
                     if (profile && profile.signedTOSVersion < Number(tosAndPrivacyPolicyVersion)) {
-                        // show the modal to check new policy and confirm new agreement
-                        Navigator.showModal<TermOfUseViewProps>(
-                            AppScreens.Settings.TermOfUse,
-                            { asModal: true },
-                            {
-                                modalPresentationStyle: OptionsModalPresentationStyle.fullScreen,
-                                modal: {
-                                    swipeToDismiss: false,
+                        // show the modal to check new policy and confirm new agreement, when the
+                        // user is in the unlocked app (this call also runs at a return of the app)
+                        whenUserInApp().then(() => {
+                            Navigator.showModal<TermOfUseViewProps>(
+                                AppScreens.Settings.TermOfUse,
+                                { asModal: true },
+                                {
+                                    modalPresentationStyle: OptionsModalPresentationStyle.fullScreen,
+                                    modal: {
+                                        swipeToDismiss: false,
+                                    },
                                 },
-                            },
-                        );
+                            );
+                        });
                     }
                 }
 

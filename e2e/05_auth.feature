@@ -72,6 +72,33 @@ Feature: Lock
         Given I should have 'home-tab-view'
         Given the main screen is content for assistive technology again
 
+    # A dialog of the system is a window over every screen of the app, also over the lock screen.
+    Scenario: A dialog of the system that is open goes when the lock comes
+        Then I tap 'tab-Settings'
+        Given I should have 'settings-tab-screen'
+        Then I tap 'advanced-button'
+        Given I should have 'advanced-settings-screen'
+        Then I tap 'session-log-button'
+        Given I should have 'session-log-view'
+        Then I note the screen before the lock
+        Then I tap 'session-log-menu-button'
+        Given a system dialog of the app is on the screen
+        Then I send the app to the background
+        Then I wait 8 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Given no system dialog of the app is on the screen
+        Given the lock screen is the only content for assistive technology
+        Then I enter my passcode
+        Given I should have 'session-log-view'
+        Given no system dialog of the app is on the screen
+        Given the screen is as it was before the lock
+        Then I tap 'back-button'
+        Given I should have 'advanced-settings-screen'
+        Then I tap 'back-button'
+        Given I should have 'settings-tab-screen'
+        Then I tap 'tab-Home'
+        Given I should have 'home-tab-view'
+
     Scenario: Unlock the app after coming from background
         Then I send the app to the background
         Then I wait 20 sec and then bring the app to foreground

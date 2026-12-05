@@ -57,7 +57,7 @@ class RequestDeclineOverlay extends Component<Props, State> {
         }
 
         // close overlay
-        await Navigator.dismissOverlay();
+        await Navigator.dismissOverlay(AppScreens.Overlay.RequestDecline);
     };
 
     onDecline = async () => {
@@ -67,7 +67,7 @@ class RequestDeclineOverlay extends Component<Props, State> {
             onDecline();
         }
         // close overlay
-        await Navigator.dismissOverlay();
+        await Navigator.dismissOverlay(AppScreens.Overlay.RequestDecline);
     };
 
     render() {

@@ -33,6 +33,7 @@ import { HOSTNAME } from '@common/constants/endpoints';
 
 import { Images } from '@common/helpers/images';
 import { Navigator } from '@common/helpers/navigator';
+import { isUserInApp, whenUserInApp } from '@common/helpers/lockGate';
 import { GetAppVersionCode } from '@common/helpers/app';
 
 import { Payload, PayloadOrigin } from '@common/libs/payload';
@@ -94,6 +95,7 @@ class XAppBrowserModal extends Component<Props, State> {
     static screenName = AppScreens.Modal.XAppBrowser;
 
     private backHandler?: NativeEventSubscription;
+    private mounted = false;
     private appearanceListener?: NativeEventSubscription;
     private softLoadingTimeout?: ReturnType<typeof setTimeout>;
     private readonly webView: React.RefObject<WebViewHandle>;
@@ -164,6 +166,8 @@ class XAppBrowserModal extends Component<Props, State> {
     }
 
     componentDidMount() {
+        this.mounted = true;
+
         // disable android back button on xApp browser
         this.backHandler = BackHandler.addEventListener('hardwareBackPress', () => true);
 
@@ -181,6 +185,8 @@ class XAppBrowserModal extends Component<Props, State> {
     }
 
     componentWillUnmount() {
+        this.mounted = false;
+
         // clear listeners
         if (this.backHandler) {
             this.backHandler.remove();
@@ -616,6 +622,15 @@ class XAppBrowserModal extends Component<Props, State> {
     };
 
     handleCommand = (command: XAppMethods, parsedData: any) => {
+        // A command of the page shows nothing and changes nothing while the app is locked or away: it
+        // waits for the user in the unlocked app (the commands keep their order).
+        if (!isUserInApp()) {
+            whenUserInApp().then(() => {
+                if (this.mounted) this.handleCommand(command, parsedData);
+            });
+            return;
+        }
+
         const { app, isAppReady, coreSettings } = this.state;
 
         // no xapp is initiated ?

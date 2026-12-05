@@ -16,6 +16,7 @@ import { AccountRepository, CoreRepository, NetworkRepository } from '@store/rep
 import { AccountModel, NetworkModel } from '@store/models';
 
 import { AppScreenKeys, Navigator } from '@common/helpers/navigator';
+import { isUserInApp, whenUserInApp } from '@common/helpers/lockGate';
 import CrashReporter from '@common/libs/crash';
 import { AppScreens } from '@common/constants';
 
@@ -336,7 +337,8 @@ class PushNotificationsService extends EventEmitter {
             // Delayed routes also record context before a new Identify can open.
             if (hasTangemIdentifyExit() || presentationDelay > 0) identify = captureTangemIdentifyRoute();
             if (currentOverlay && currentOverlay !== AppScreens.Overlay.Lock) {
-                await Navigator.dismissOverlay();
+                // by its id: the overlay that was there at the start of this route, not the newest one of now
+                await Navigator.dismissOverlay(currentOverlay as AppScreenKeys);
             }
             if (identify?.needsPreparation() && !await identify.prepare()) {
                 releaseGuard();
@@ -584,7 +586,7 @@ class PushNotificationsService extends EventEmitter {
      * Handle notifications when app is open from the notification
      * @param notification
      */
-    handleNotificationOpen = (notification: FirebaseMessagingTypes.RemoteMessage) => {
+    handleNotificationOpen = async (notification: FirebaseMessagingTypes.RemoteMessage) => {
         // check if we already handled this notification
         if (!notification || notification.messageId === this.lastOpenedMessageId) {
             return;
@@ -592,6 +594,12 @@ class PushNotificationsService extends EventEmitter {
 
         // assign last message id
         this.lastOpenedMessageId = notification.messageId;
+
+        // An opened notification shows nothing and changes nothing (the default account, the network)
+        // while the app is locked or away, or before the lock check of a return has passed: it waits
+        // for the user in the unlocked app and is handled then, one time; notifications that waited keep
+        // their order. (With the user in the app there is no wait at all.)
+        if (!isUserInApp()) await whenUserInApp();
 
         CrashReporter.breadcrumb(`push opened ${this.getNotificationType(notification) ?? 'unknown'}`);
 
