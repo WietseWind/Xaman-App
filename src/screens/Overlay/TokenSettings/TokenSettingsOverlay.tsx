@@ -81,6 +81,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
             isLoading: false,
             isReviewScreenVisible: false,
             latestLineBalance: 0,
+            latestLine: undefined,
             canRemove: false,
             issuerTransferFee: undefined,
         };
@@ -219,8 +220,10 @@ class TokenSettingsOverlay extends Component<Props, State> {
                             this.setState(
                                 {
                                     latestLineBalance: balance.toNumber(),
+                                    // the line as the ledger has it now: Remove builds its TrustSet from it
+                                    latestLine: line,
                                     // not with a balance (a balance below zero is what the account issued
-                                    // on this line), and not on a line that the account, as issuer, froze
+                                    // on this line), and not on a line that the account itself froze
                                     canRemove: canRemoveTrustLine(line),
                                 },
                                 resolve,
@@ -356,7 +359,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
 
     removeTrustLine = async () => {
         const { token, account } = this.props;
-        const { latestLineBalance } = this.state;
+        const { latestLineBalance, latestLine } = this.state;
 
         try {
             // there is dust balance in the account
@@ -429,6 +432,25 @@ class TokenSettingsOverlay extends Component<Props, State> {
                 isRemoving: true,
             });
 
+            // Limit 0 and No Ripple as the default of the account, from the line as the ledger has it now.
+            // Nothing for a line that the account itself froze: Remove does not lift a freeze.
+            const removeTransaction =
+                !token?.isMPToken() && latestLine
+                    ? trustLineRemoveTransaction({
+                        account: account.address,
+                        currency: token.currency.currencyCode,
+                        peer: token.currency.issuer,
+                        defaultRipple: !!account.flags?.defaultRipple,
+                        line: latestLine,
+                    })
+                    : undefined;
+
+            if (!token?.isMPToken() && !removeTransaction) {
+                this.setState({ isRemoving: false });
+                Alert.alert(Localize.t('global.error'), Localize.t('asset.failedRemove'));
+                return;
+            }
+
             const trustSet = token?.isMPToken()
                 ? new MPTokenAuthorize({
                     TransactionType: TransactionTypes.MPTokenAuthorize,
@@ -436,18 +458,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                     Flags: 1,
                     MPTokenIssuanceID: token.currency.currencyCode,
                 })
-                // Limit 0, No Ripple as the default of the account (with DefaultRipple: tfClearNoRipple,
-                // without it: tfSetNoRipple), and tfClearFreeze only when the account holds on this line: a
-                // freeze that the account set as issuer is not lifted by "Remove"
-                : new TrustSet(
-                    trustLineRemoveTransaction({
-                        account: account.address,
-                        currency: token.currency.currencyCode,
-                        peer: token.currency.issuer,
-                        defaultRipple: !!account.flags?.defaultRipple,
-                        issuingSide: token.isIssuerSide(),
-                    }),
-                );
+                : new TrustSet(removeTransaction!);
 
             const payload = Payload.build(trustSet.JsonForSigning);
 

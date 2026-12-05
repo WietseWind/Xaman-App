@@ -502,12 +502,15 @@ describe('"Remove" (issue 718)', () => {
     const tfClearNoRipple = 262144;
     const tfClearFreeze = 2097152;
 
+    const removeOf = (line: any, defaultRipple: boolean) =>
+        trustLineRemoveTransaction({ account: 'rAccount', currency: 'ABC', peer: 'rOther', defaultRipple, line });
+
     it('is offered for a holder as before: only without a balance (below 0.0001)', () => {
         expect(canRemoveTrustLine({ balance: '0', limit: '100', limit_peer: '0' })).toBe(true);
         expect(canRemoveTrustLine({ balance: '0.00009', limit: '100', limit_peer: '0' })).toBe(true);
         expect(canRemoveTrustLine({ balance: '0.0001', limit: '100', limit_peer: '0' })).toBe(false);
         expect(canRemoveTrustLine({ balance: '25', limit: '0', limit_peer: '0' })).toBe(false);
-        // a holder line that the issuer froze: as before
+        // a holder line that the ISSUER froze: as before
         expect(canRemoveTrustLine(lineOf('xahau', 'freeze-cases', 'H5', 'FZ0', 'ISS').parsed)).toBe(true);
         expect(canRemoveTrustLine(lineOf('xahau', 'freeze-cases', 'H2', 'FRZ', 'ISS').parsed)).toBe(false);
         expect(canRemoveTrustLine(lineOf('xahau', 'before', 'HOLD', 'ZER', 'ISS').parsed)).toBe(true);
@@ -518,42 +521,87 @@ describe('"Remove" (issue 718)', () => {
         expect(canRemoveTrustLine({ balance: '-0.00001', limit: '0', limit_peer: '10' })).toBe(false);
     });
 
-    it('is not offered on the issuing side of a line that the account froze', () => {
-        const frozen = lineOf('xahau', 'freeze-cases', 'ISS', 'FZ0', 'H5').parsed;
-        expect(frozen).toMatchObject({ balance: '0', freeze: true });
-        expect(trustLineSide(frozen)).toBe('issuer');
-        expect(canRemoveTrustLine(frozen)).toBe(false);
-        // the same line without the freeze, and a zero balance line of the issuer that is not frozen
-        expect(canRemoveTrustLine({ ...frozen, freeze: false })).toBe(true);
-        expect(canRemoveTrustLine(lineOf('xahau', 'before', 'ISS', 'ABC', 'H3').parsed)).toBe(true);
+    describe('a line that the account itself froze: never, on whatever side', () => {
+        it('the issuing side, zero balance, the holder has a limit', () => {
+            const frozen = lineOf('xahau', 'freeze-cases', 'ISS', 'FZ0', 'H5').parsed;
+            expect(frozen).toMatchObject({ balance: '0', limit: '0', limit_peer: '100', freeze: true });
+            expect(trustLineSide(frozen)).toBe('issuer');
+            expect(canRemoveTrustLine(frozen)).toBe(false);
+            expect(removeOf(frozen, true)).toBeUndefined();
+            // the same line without the freeze, and a zero balance line of the issuer that is not frozen
+            expect(canRemoveTrustLine({ ...frozen, freeze: false })).toBe(true);
+            expect(canRemoveTrustLine(lineOf('xahau', 'before', 'ISS', 'ABC', 'H3').parsed)).toBe(true);
+        });
+
+        it('the holder took its limit away: the line reads as a line of a holder, and stays frozen', () => {
+            // the ledger: the issuer froze the line, then the holder set its limit to 0. The freeze keeps the line.
+            const frozen = lineOf('xahau', 'freeze-holder-limit-0', 'ISS', 'FZ0', 'H5').parsed;
+            expect(frozen).toMatchObject({ balance: '0', limit: '0', limit_peer: '0', freeze: true });
+            // not the issuing side by the side rule ...
+            expect(trustLineSide(frozen)).toBe('holder');
+            // ... and still no Remove, and no TrustSet: it would lift the freeze and delete the line
+            expect(canRemoveTrustLine(frozen)).toBe(false);
+            expect(removeOf(frozen, true)).toBeUndefined();
+            expect(removeOf(frozen, false)).toBeUndefined();
+        });
+
+        it('two accounts with a limit for each other, zero balance, own freeze', () => {
+            const mutual = { balance: '0', limit: '500', limit_peer: '300', no_ripple: true, freeze: true };
+            expect(trustLineSide(mutual)).toBe('holder');
+            expect(canRemoveTrustLine(mutual)).toBe(false);
+            expect(removeOf(mutual, false)).toBeUndefined();
+            expect(canRemoveTrustLine({ ...mutual, freeze: false })).toBe(true);
+        });
+
+        it('a clear holder line (own limit, zero or dust balance) with an own freeze', () => {
+            const holder = { balance: '0', limit: '100', limit_peer: '0', no_ripple: true, freeze: true };
+            expect(trustLineSide(holder)).toBe('holder');
+            expect(canRemoveTrustLine(holder)).toBe(false);
+            expect(removeOf(holder, false)).toBeUndefined();
+            expect(canRemoveTrustLine({ ...holder, balance: '0.00005' })).toBe(false);
+        });
+
+        it('no line of the fixture with an own freeze gets a Remove', () => {
+            const ownFreeze = everyLine.filter(({ parsed }) => parsed.freeze);
+            expect(ownFreeze.length).toBeGreaterThanOrEqual(7);
+            ownFreeze.forEach(({ parsed }) => {
+                expect(canRemoveTrustLine(parsed)).toBe(false);
+                expect(removeOf(parsed, true)).toBeUndefined();
+            });
+        });
     });
 
     it('builds for a holder the same TrustSet as before: with tfClearFreeze', () => {
         expect(trustLineRemoveFlags({ defaultRipple: false, issuingSide: false })).toBe(tfSetNoRipple + tfClearFreeze);
         expect(trustLineRemoveFlags({ defaultRipple: true, issuingSide: false })).toBe(tfClearNoRipple + tfClearFreeze);
+        const holder = lineOf('xahau', 'before', 'HOLD', 'ZER', 'ISS').parsed;
         expect(
             trustLineRemoveTransaction({
                 account: 'rHolder',
-                currency: 'ABC',
+                currency: 'ZER',
                 peer: 'rIssuer',
                 defaultRipple: false,
-                issuingSide: false,
+                line: holder,
             }),
         ).toEqual({
             TransactionType: 'TrustSet',
             Account: 'rHolder',
-            LimitAmount: { currency: 'ABC', issuer: 'rIssuer', value: 0 },
+            LimitAmount: { currency: 'ZER', issuer: 'rIssuer', value: 0 },
             Flags: 2228224,
         });
+        // a holder line that the issuer froze (not the account): the same TrustSet as before
+        expect(removeOf(lineOf('xahau', 'freeze-cases', 'H5', 'FZ0', 'ISS').parsed, false)!.Flags).toBe(2228224);
     });
 
     it('builds from the issuing side a TrustSet without tfClearFreeze', () => {
+        const issuing = lineOf('xahau', 'before', 'ISS', 'ABC', 'H3').parsed;
+        expect(trustLineSide(issuing)).toBe('issuer');
         const transaction = trustLineRemoveTransaction({
             account: 'rIssuer',
             currency: 'ABC',
             peer: 'rHolder',
             defaultRipple: true,
-            issuingSide: true,
+            line: issuing,
         });
 
         expect(transaction).toEqual({
@@ -563,7 +611,12 @@ describe('"Remove" (issue 718)', () => {
             Flags: tfClearNoRipple,
         });
         // eslint-disable-next-line no-bitwise
-        expect(transaction.Flags & tfClearFreeze).toBe(0);
+        expect(transaction!.Flags & tfClearFreeze).toBe(0);
         expect(trustLineRemoveFlags({ defaultRipple: false, issuingSide: true })).toBe(tfSetNoRipple);
+    });
+
+    it('builds nothing for a line with a balance: the gate and the TrustSet read the same line', () => {
+        expect(removeOf(lineOf('xahau', 'before', 'HOLD', 'ABC', 'ISS').parsed, false)).toBeUndefined();
+        expect(removeOf(lineOf('xahau', 'before', 'ISS', 'ABC', 'HOLD').parsed, true)).toBeUndefined();
     });
 });
