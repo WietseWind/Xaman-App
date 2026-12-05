@@ -20,6 +20,7 @@ import { MutationsMixinType, SignMixinType } from '@common/libs/ledger/mixin/typ
 // import DropShadow from 'react-native-drop-shadow';
 
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
+import { canRemoveTrustLine, trustLineRemoveTransaction } from '@common/utils/trustLineSide';
 
 import { Prompt, Toast } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
@@ -218,9 +219,9 @@ class TokenSettingsOverlay extends Component<Props, State> {
                             this.setState(
                                 {
                                     latestLineBalance: balance.toNumber(),
-                                    // a balance below zero is what the account issued on this line, not
-                                    // an amount that can go back to an issuer
-                                    canRemove: balance.isLessThan(0.0001) && !balance.isLessThan(0),
+                                    // not with a balance (a balance below zero is what the account issued
+                                    // on this line), and not on a line that the account, as issuer, froze
+                                    canRemove: canRemoveTrustLine(line),
                                 },
                                 resolve,
                             );
@@ -428,17 +429,6 @@ class TokenSettingsOverlay extends Component<Props, State> {
                 isRemoving: true,
             });
 
-            let transactionFlags = 2097152; // tfClearFreeze
-
-            // If the (own) account DOES HAVE the defaultRipple flag,
-            //  CLEAR the noRipple flag on the Trust Line, so set: tfClearNoRipple
-            if (account.flags?.defaultRipple) {
-                transactionFlags |= 262144;
-            } else {
-                // If the (own) account DOES NOT HAVE the defaultRipple flag SET the tfSetNoRipple flag
-                transactionFlags |= 131072; // tfClearNoRipple
-            }
-
             const trustSet = token?.isMPToken()
                 ? new MPTokenAuthorize({
                     TransactionType: TransactionTypes.MPTokenAuthorize,
@@ -446,16 +436,18 @@ class TokenSettingsOverlay extends Component<Props, State> {
                     Flags: 1,
                     MPTokenIssuanceID: token.currency.currencyCode,
                 })
-                : new TrustSet({
-                    TransactionType: TransactionTypes.TrustSet,
-                    Account: account.address,
-                    LimitAmount: {
+                // Limit 0, No Ripple as the default of the account (with DefaultRipple: tfClearNoRipple,
+                // without it: tfSetNoRipple), and tfClearFreeze only when the account holds on this line: a
+                // freeze that the account set as issuer is not lifted by "Remove"
+                : new TrustSet(
+                    trustLineRemoveTransaction({
+                        account: account.address,
                         currency: token.currency.currencyCode,
-                        issuer: token.currency.issuer,
-                        value: 0,
-                    },
-                    Flags: transactionFlags,
-                });
+                        peer: token.currency.issuer,
+                        defaultRipple: !!account.flags?.defaultRipple,
+                        issuingSide: token.isIssuerSide(),
+                    }),
+                );
 
             const payload = Payload.build(trustSet.JsonForSigning);
 
@@ -1022,6 +1014,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                                 styles.embeddedSendButtonContainer,
                                             ]}>
                                                 <RaisedButton
+                                                    testID="token-settings-send-button"
                                                     // small
                                                     containerStyle={[
                                                         styles.sendButton,

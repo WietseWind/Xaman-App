@@ -568,10 +568,12 @@ class SendView extends Component<Props, State> {
 
             if (error) {
                 Navigator.showAlertModal({
+                    testID: 'send-error-alert',
                     type: 'error',
                     text: error.message,
                     buttons: [
                         {
+                            testID: 'send-error-ok-button',
                             text: Localize.t('global.ok'),
                             onPress: () => {},
                             light: false,
@@ -701,6 +703,7 @@ class SendView extends Component<Props, State> {
         return (
             <Header
                 leftComponent={{
+                    testID: 'send-header-back-button',
                     icon: 'IconChevronLeft',
                     onPress: this.onHeaderBackPress,
                 }}
