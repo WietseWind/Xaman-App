@@ -22,8 +22,9 @@
  *
  * An iPad (iPadOS 27) is the other device with a window that changes: the app is an iPhone app in a window of the
  * system there, which the user can resize and which has another shape when the iPad turns. The app keeps one phone
- * layout (AppSizes.padLayout) in a box in the middle of that window, made smaller when the window is smaller than
- * the box (padBoxFor). The backdrops go on to the edges of the window in the same way.
+ * layout (AppSizes.padLayout, made for the shape of the window at the start) in a box in the middle of that window,
+ * shown as large as the window lets it be (padBoxFor). The backdrops go on to the edges of the window in the same
+ * way.
  *
  * New Android builds use a separate live-window wrapper and retain Android's own system chrome. Ordinary Android
  * phones keep their size formulas and fit only when the app window becomes smaller. Old Android builds and other
@@ -64,7 +65,7 @@ export type SideSafeAreaState = { left: number; right: number; width: number; he
 // The size the screen is laid out for (AppSizes).
 export type LayoutSize = { width?: number; height?: number };
 
-// iPad: the place of the layout box in the window. scale is less than 1 when the window is smaller than the box.
+// iPad: the place of the layout box in the window. scale: how much larger (more than 1) or smaller the box is shown.
 export type PadBox = { left: number; top: number; width: number; height: number; scale: number; below: number };
 
 type ColumnStyle = { marginLeft: number; marginRight: number; flex?: number; height?: number; marginTop?: number };
@@ -203,19 +204,24 @@ export const columnStyleFor = (
 };
 
 /**
- * iPad: where the box of the one phone layout is in the window. The box is in the middle. A window that is smaller
- * than the box shows the whole box, made smaller (the box keeps its own size for the layout, so nothing in the app
- * changes size or place in it). below: the height of the window under the box (0 when the box is made smaller).
+ * iPad: where the box of the one phone layout is in the window. The box keeps its own size for the layout (nothing
+ * in the app changes size or place in it) and is shown as a whole, as large as the window lets it be: made larger
+ * or smaller around the middle of the window. In the window the app started in the layout has the shape of the
+ * window (padLayout.ts), so the box fills it. After a change of the window (the user changed its size, the iPad
+ * turned) the box fits in one direction and is in the middle in the other.
+ * below: the height of the window under the box, in the sizes of the layout.
  */
 export const padBoxFor = (window: { width: number; height?: number }, layout: LayoutSize): PadBox => {
     const width = positive(layout.width);
     const height = positive(layout.height);
     const windowWidth = positive(window.width) || width;
     const windowHeight = positive(window.height) || height;
-    const scale = width > 0 && height > 0 ? Math.min(1, windowWidth / width, windowHeight / height) : 1;
+    const scale = width > 0 && height > 0 ? Math.min(windowWidth / width, windowHeight / height) : 1;
     const left = (windowWidth - width) / 2;
     const top = (windowHeight - height) / 2;
-    return { left, top, width, height, scale, below: scale < 1 ? 0 : positive(top) };
+    const free = positive((windowHeight - height * scale) / 2);
+    // less than a point of the window is no free part (a size that is no whole number)
+    return { left, top, width, height, scale, below: free >= 1 && scale > 0 ? free / scale : 0 };
 };
 
 // The native view, asked for once: React Native takes a view name one time only. Kept on the global object, so a
@@ -317,7 +323,7 @@ export const withSideInsets = <P extends object>(
                 width: box.width,
                 height: box.height,
             };
-            if (box.scale < 1) {
+            if (box.scale !== 1) {
                 style.transform = [{ scale: box.scale }];
             }
             const NativeSideSafeArea = getNativeView();
