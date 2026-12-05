@@ -108,6 +108,13 @@ describe('AuthenticationService', () => {
             await authenticationService.showLockScreen();
             expect(order).toEqual(['locked true', 'lock overlay']);
             expect(authenticationService.isLocked).toBe(true);
+            // the lock screen is the only content for assistive technology
+            expect(overlay).toHaveBeenCalledTimes(1);
+            expect(overlay.mock.calls[0][0]).toBe('overlay.lock');
+            expect((overlay.mock.calls[0][2] as any).overlay).toEqual({
+                handleKeyboardEvents: false,
+                accessibilityModal: true,
+            });
 
             // @ts-ignore
             authenticationService.setLockStatus(LockStatus.UNLOCKED);

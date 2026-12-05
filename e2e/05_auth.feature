@@ -23,6 +23,7 @@ Feature: Lock
         Then I send the app to the background
         Then I wait 8 sec and then bring the app to foreground
         Given I should have 'lock-overlay'
+        Given the lock screen is the only content for assistive technology
         Then I enter my passcode
         Given I should see 'home-tab-view'
 

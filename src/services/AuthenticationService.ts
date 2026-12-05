@@ -576,7 +576,8 @@ class AuthenticationService extends EventEmitter {
                     AppScreens.Overlay.Lock,
                     {},
                     {
-                        overlay: { handleKeyboardEvents: false },
+                        // the lock screen is the only content for assistive technology while the app is locked
+                        overlay: { handleKeyboardEvents: false, accessibilityModal: true },
                         // Navigator.showOverlay asks for light status bar icons for every overlay
                         // (they have a dark backdrop). The lock overlay is light in the light
                         // theme: light icons can not be read there (issue 660).

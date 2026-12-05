@@ -483,6 +483,30 @@ const pickNodeForTestId = (xml, testId) => {
     });
 };
 
+// The hierarchy as an accessibility service such as a screen reader gets it: without the views that are not
+// important for accessibility. (The dumps of the steps ask for every view, see ensureUncompressedDump.)
+const androidAccessibilityDumpXml = async () => {
+    const ui = device.getUiDevice();
+    // the dump set-up of the steps first (timeouts, the place of the dump file)
+    await androidDumpXml();
+    await ui.setCompressedLayoutHeirarchy(true);
+    try {
+        let xml = '';
+        // twice: the first read can still be the file of the dump before
+        for (let i = 0; i < 2; i += 1) {
+            cachedXml = '';
+            cachedAt = 0;
+            xml = await androidDumpXml();
+            await sleep(300);
+        }
+        return xml;
+    } finally {
+        await ui.setCompressedLayoutHeirarchy(false);
+        cachedXml = '';
+        cachedAt = 0;
+    }
+};
+
 const androidBoundsByTestId = async (testId) => {
     const xml = await androidDumpXml();
     const pick = pickNodeForTestId(xml, testId);
@@ -2551,6 +2575,7 @@ module.exports = {
     androidLayoutByTestId,
     androidHasTestId,
     androidSwipeTestId,
+    androidAccessibilityDumpXml,
     androidLongPressTestId,
     enterAndroidMnemonicWords,
     androidTypeText,

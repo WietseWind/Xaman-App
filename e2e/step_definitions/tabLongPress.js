@@ -68,13 +68,13 @@ const waitUntilGone = async (testIds, timeoutMs, what) => {
 };
 
 // Android: a tab is in the hierarchy with its description ("Home, tab, 1 out of 5"), not with its test ID. The
-// centre tab has no text, so its description starts with the comma.
+// centre tab has no text: its description starts with its name for screen readers.
 const androidTab = async (tabId) => {
     if (tabId !== 'tab-Actions') {
         return tabId;
     }
-    const selected = await androidDumpIncludes('content-desc="selected, , tab, 3 out of 5"');
-    return selected ? 'selected, , tab, 3 out of 5' : ', tab, 3 out of 5';
+    const selected = await androidDumpIncludes('content-desc="selected, Xaman, tab, 3 out of 5"');
+    return selected ? 'selected, Xaman, tab, 3 out of 5' : 'Xaman, tab, 3 out of 5';
 };
 
 const pressAndroidBack = () => {

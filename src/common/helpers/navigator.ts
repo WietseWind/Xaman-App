@@ -298,6 +298,14 @@ const getBottomTabLongPressHint = (tab: string): string | undefined => {
     }
 };
 
+/**
+ * The name of a tab for screen readers, for a tab that has no text of its own: the centre button is
+ * the logo of the app. The name of the app is not translated.
+ */
+const getBottomTabAccessibilityLabel = (tab: string): string | undefined => {
+    return tab === 'Actions' ? 'Xaman' : undefined;
+};
+
 const bottomTabsChildren: LayoutTabsChildren[] = [];
 
 /* Lib ==================================================================== */
@@ -354,6 +362,7 @@ const Navigator = {
                             ...getBottomTabIconOptions(TabBarIcons, get(AppScreens.TabBar, tab)),
                             testID: `tab-${tab}`,
                             longPressHint: getBottomTabLongPressHint(tab),
+                            accessibilityLabel: getBottomTabAccessibilityLabel(tab),
                             ...bottomTabStyles,
                             ...androidIconSize(TabBarIcons, get(AppScreens.TabBar, tab)),
                         },
@@ -857,6 +866,7 @@ const Navigator = {
                         ...currentBottomTab,
                         text: tab !== 'Actions' ? Localize.t(`global.${tab.toLowerCase()}`) : '',
                         longPressHint: getBottomTabLongPressHint(tab),
+                        accessibilityLabel: getBottomTabAccessibilityLabel(tab),
                         ...getBottomTabIconOptions(TabBarIcons, getTab),
                         ...bottomTabStyles,
                         ...androidIconSize(TabBarIcons, getTab),
