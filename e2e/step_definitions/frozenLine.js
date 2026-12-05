@@ -151,18 +151,38 @@ Then('I pick the {string} as the recipient', { timeout: 3 * 60 * 1000 }, async (
     takeNamedScreenshot(`frozen-line-summary-to-${name.replace(/ /g, '-')}`);
 });
 
-// the thumb of the swipe button, to the right end of the screen
+// The swipe button is the last thing of the summary: on a small screen it is below the part in view. Bring it
+// in view, then move its thumb to the right end.
 Then('I slide the send button', { timeout: 2 * 60 * 1000 }, async () => {
-    await until(() => has('submit-button', 2000), 30000, 'the swipe button of the summary');
-    // the fee of the network and the service fee come in after the summary shows
+    await until(() => has('send-summary-view', 2000), 30000, 'the summary of the payment');
+    // the fee of the network and the service fee come in after the summary shows, and then the swipe button
     await sleep(2500);
     if (isAndroid()) {
-        const thumb = (await androidLayoutByTestId('submit-button')).bounds;
         const view = (await androidLayoutByTestId('send-summary-view')).bounds;
+        const x = String(Math.round((view.x1 + view.x2) / 2));
+        const height = view.y2 - view.y1;
+        // from the middle of the summary up: the end of the summary comes in view
+        execFileSync('adb', ['-s', androidSerial(), 'shell', 'input', 'swipe',
+            x, String(Math.round(view.y1 + height * 0.6)), x, String(Math.round(view.y1 + height * 0.2)), '300'],
+        { timeout: 10000 });
+        await sleep(1200);
+        await until(() => has('submit-button', 2000), 30000, 'the swipe button of the summary');
+        const thumb = (await androidLayoutByTestId('submit-button')).bounds;
         const y = String(Math.round((thumb.y1 + thumb.y2) / 2));
         execFileSync('adb', ['-s', androidSerial(), 'shell', 'input', 'swipe',
             String(Math.round((thumb.x1 + thumb.x2) / 2)), y, String(view.x2 - 30), y, '700'], { timeout: 10000 });
     } else {
+        await waitFor(element(by.id('submit-button'))).toExist().withTimeout(30000);
+        // the summary is one scroll view
+        for (const type of ['RCTScrollView', 'RCTScrollViewComponentView']) {
+            try {
+                await element(by.type(type).withAncestor(by.id('send-summary-view'))).atIndex(0).scrollTo('bottom');
+                break;
+            } catch (e) {
+                // the other type, or at the end already
+            }
+        }
+        await sleep(800);
         await element(by.id('submit-button')).swipe('right', 'slow', 0.85);
     }
     await sleep(1000);
