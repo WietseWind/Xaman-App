@@ -362,6 +362,32 @@ const GetBootId = async (): Promise<string | null | undefined> => {
 };
 
 /**
+ * Does this native build have the record of the leaves of the front (GetFrontRecord)?
+ */
+const HasFrontRecord = (): boolean => typeof DeviceUtilsModule?.getFrontRecord === 'function';
+
+/**
+ * The leaves of the front that the native side saw, for this process: how many, the elapsed real
+ * time of the last one, and the elapsed real time now (whole seconds). JS gets a leave as an
+ * event, and an event waits while the JavaScript thread is busy; this record does not wait.
+ * @returns undefined when this native build has no such call, or it gives no usable answer
+ */
+const GetFrontRecord = async (): Promise<{ leaves: number; lastLeaveAt: number; now: number } | undefined> => {
+    if (typeof DeviceUtilsModule?.getFrontRecord !== 'function') return undefined;
+    try {
+        const record = await DeviceUtilsModule.getFrontRecord();
+        const leaves = Number(record?.leaves);
+        const lastLeaveAt = Number(record?.lastLeaveAt);
+        const now = Number(record?.now);
+        if (!Number.isInteger(leaves) || leaves < 0) return undefined;
+        if (!Number.isFinite(lastLeaveAt) || !Number.isFinite(now) || now < 0) return undefined;
+        return { leaves, lastLeaveAt, now };
+    } catch {
+        return undefined;
+    }
+};
+
+/**
  * Get device unique id
  * @returns string
  */
@@ -396,6 +422,8 @@ export {
     GetDeviceLocaleSettings,
     GetElapsedRealtime,
     GetBootId,
+    GetFrontRecord,
+    HasFrontRecord,
     GetDeviceBrand,
     GetDeviceOSVersion,
     GetDeviceUniqueId,
