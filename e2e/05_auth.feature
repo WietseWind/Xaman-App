@@ -19,13 +19,50 @@ Feature: Lock
         Then the app should stay unlocked for 6 sec
         Given I should see 'home-tab-view'
 
+    # While the app is locked, the lock screen is the only content that takes input and that assistive
+    # technology gets. The looks before the lock are the control: the same looks find the content.
     Scenario: With lock timeout zero a pause of 8 seconds locks
+        Given the main screen is content for assistive technology
+        Then I move the keyboard focus to 'account-switch-button'
         Then I send the app to the background
         Then I wait 8 sec and then bring the app to foreground
         Given I should have 'lock-overlay'
         Given the lock screen is the only content for assistive technology
+        Given the keyboard reaches only the lock screen
         Then I enter my passcode
         Given I should see 'home-tab-view'
+        Given the main screen is content for assistive technology again
+        Given the keyboard reaches the main screen again
+
+    Scenario: The lock screen is the only content also with an overlay under it
+        Given I should have 'home-tab-view'
+        Then I long press the tab 'tab-Home'
+        Given the account switcher is open
+        Then I send the app to the background
+        Then I wait 8 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Given the lock screen is the only content for assistive technology
+        Given the keyboard reaches only the lock screen
+        Then I enter my passcode
+        Given the account switcher is open
+        Then I close the account switcher
+        Given I should have 'home-tab-view'
+        Given the main screen is content for assistive technology again
+
+    Scenario: The lock screen is the only content also with a modal under it
+        Given I should have 'home-tab-view'
+        Then I long press the tab 'tab-Actions'
+        Given the scanner is open, not the actions sheet
+        Then I send the app to the background
+        Then I wait 8 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Given the lock screen is the only content for assistive technology
+        Given the keyboard reaches only the lock screen
+        Then I enter my passcode
+        Given 'scan-modal' is content for assistive technology again
+        Then I close the scanner
+        Given I should have 'home-tab-view'
+        Given the main screen is content for assistive technology again
 
     Scenario: Unlock the app after coming from background
         Then I send the app to the background

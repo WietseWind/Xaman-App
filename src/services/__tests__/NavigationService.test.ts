@@ -435,6 +435,20 @@ describe('NavigationService', () => {
         expect(navigationService.handleAndroidBackButton()).toBe(true);
         expect(dismissOverlaySpy).toBeCalledTimes(0);
 
+        // also not when another overlay came over the lock screen: it stays, the lock screen stays
+        navigationService.setCurrentOverlay(AppScreens.Overlay.Alert);
+        expect(navigationService.handleAndroidBackButton()).toBe(true);
+        expect(dismissOverlaySpy).toBeCalledTimes(0);
+
+        // and not while the app is locked and the lock overlay is still on its way
+        // @ts-ignore
+        navigationService.overlays = [];
+        navigationService.setCurrentOverlay(AppScreens.Overlay.SwitchAccount);
+        navigationService.setAppLocked(true);
+        expect(navigationService.handleAndroidBackButton()).toBe(true);
+        expect(dismissOverlaySpy).toBeCalledTimes(0);
+        navigationService.setAppLocked(false);
+
         // should close the overlay
         // @ts-ignore
         navigationService.overlays = [];

@@ -377,9 +377,9 @@ class NavigationService extends EventEmitter {
         const currentModal = this.getCurrentModal();
         const currentScreen = this.getCurrentScreen();
 
-        // ignore any back button if in the lock screen
-
-        if (currentOverlay === AppScreens.Overlay.Lock) {
+        // Ignore any back button while the app is locked, also when another overlay is over the lock
+        // screen: Back must not close it or act on what is under the lock screen.
+        if (this.isLockScreenUp()) {
             return true;
         }
 

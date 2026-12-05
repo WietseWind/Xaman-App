@@ -507,6 +507,17 @@ const androidAccessibilityDumpXml = async () => {
     }
 };
 
+// One key of a keyboard (a key code of Android; no key = only look), then a new UI dump.
+const androidKeyThenDump = async (keyCode) => {
+    if (keyCode !== undefined) {
+        await device.getUiDevice().pressKeyCode(keyCode);
+        await sleep(400);
+    }
+    cachedXml = '';
+    cachedAt = 0;
+    return androidDumpXml();
+};
+
 const androidBoundsByTestId = async (testId) => {
     const xml = await androidDumpXml();
     const pick = pickNodeForTestId(xml, testId);
@@ -2571,11 +2582,13 @@ module.exports = {
     unlockAndroidPasscodeIfPresent,
     unlockAndroidPasscodeWhenItShows,
     enterAndroidPasscode,
+    clearAndroidPasscodePad,
     androidReadTextByTestId,
     androidLayoutByTestId,
     androidHasTestId,
     androidSwipeTestId,
     androidAccessibilityDumpXml,
+    androidKeyThenDump,
     androidLongPressTestId,
     enterAndroidMnemonicWords,
     androidTypeText,

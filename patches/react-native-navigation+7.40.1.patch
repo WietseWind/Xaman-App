@@ -415,24 +415,25 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabsControlle
 diff --git a/node_modules/react-native-navigation/lib/ios/RNNOverlayManager.m b/node_modules/react-native-navigation/lib/ios/RNNOverlayManager.m
 --- a/node_modules/react-native-navigation/lib/ios/RNNOverlayManager.m
 +++ b/node_modules/react-native-navigation/lib/ios/RNNOverlayManager.m
-@@ -1,11 +1,15 @@
+@@ -1,11 +1,16 @@
  #import "RNNOverlayManager.h"
  #import "RNNOverlayWindow.h"
 +#import "UIViewController+LayoutProtocol.h"
  
 -@implementation RNNOverlayManager
 +@implementation RNNOverlayManager {
-+    NSHashTable<UIWindow *> *_hiddenFromAccessibility;
++    // the windows under a modal overlay, each with its values from before
++    NSMapTable<UIWindow *, NSArray<NSNumber *> *> *_underModal;
 +}
  
  - (instancetype)init {
      self = [super init];
      _overlayWindows = [[NSMutableArray alloc] init];
-+    _hiddenFromAccessibility = [NSHashTable weakObjectsHashTable];
++    _underModal = [NSMapTable weakToStrongObjectsMapTable];
      return self;
  }
  
-@@ -17,6 +21,10 @@
+@@ -17,6 +22,10 @@
      overlayWindow.rootViewController.view.backgroundColor = [UIColor clearColor];
      [overlayWindow setWindowLevel:UIWindowLevelNormal];
      [overlayWindow setHidden:NO];
@@ -443,7 +444,7 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNOverlayManager.m b/
  }
  
  - (void)showOverlayWindowAsKeyWindow:(RNNOverlayWindow *)overlayWindow {
-@@ -42,6 +50,46 @@
+@@ -42,6 +51,53 @@
      [overlayWindow setHidden:YES];
      [overlayWindow setRootViewController:nil];
      [_overlayWindows removeObject:overlayWindow];
@@ -451,10 +452,11 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNOverlayManager.m b/
 +    [[NSNotificationCenter defaultCenter] postNotificationName:@"RNNOverlayWindowDidDetach" object:overlayWindow];
 +}
 +
-+// While an overlay with overlay.accessibilityModal is shown, it is the only content for assistive
-+// technology: the windows under it (the window of the app with its screens and modals, and the
-+// overlays shown before it) hold no accessibility elements. An overlay that is shown after it is
-+// over it and stays reachable.
++// While an overlay with overlay.accessibilityModal is shown, it is the only content that takes input
++// and that assistive technology gets: the windows under it (the window of the app with its screens
++// and modals, and the overlays shown before it) hold no accessibility elements and take no user
++// interaction. An overlay that is shown after it is over it and stays reachable. The values from
++// before are stored per window and written back when the modal overlay goes.
 +- (void)applyAccessibilityModal {
 +    NSInteger top = -1;
 +    for (NSInteger i = 0; i < (NSInteger)_overlayWindows.count; i++) {
@@ -470,21 +472,27 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNOverlayManager.m b/
 +    if (top >= 0 && appWindow != nil) {
 +        [under addObject:appWindow];
 +    }
-+    for (UIWindow *window in _hiddenFromAccessibility.allObjects) {
-+        if (![under containsObject:window]) {
-+            window.accessibilityElementsHidden = NO;
-+            [_hiddenFromAccessibility removeObject:window];
-+        }
-+    }
 +    BOOL changed = NO;
-+    for (UIWindow *window in under) {
-+        if (!window.accessibilityElementsHidden) {
-+            window.accessibilityElementsHidden = YES;
++    for (UIWindow *window in [[_underModal keyEnumerator] allObjects]) {
++        if (![under containsObject:window]) {
++            NSArray<NSNumber *> *was = [_underModal objectForKey:window];
++            window.accessibilityElementsHidden = was[0].boolValue;
++            window.userInteractionEnabled = was[1].boolValue;
++            [_underModal removeObjectForKey:window];
 +            changed = YES;
 +        }
-+        [_hiddenFromAccessibility addObject:window];
++    }
++    for (UIWindow *window in under) {
++        if ([_underModal objectForKey:window] == nil) {
++            [_underModal setObject:@[ @(window.accessibilityElementsHidden), @(window.userInteractionEnabled) ]
++                            forKey:window];
++            window.accessibilityElementsHidden = YES;
++            window.userInteractionEnabled = NO;
++            changed = YES;
++        }
 +    }
 +    if (changed) {
++        // assistive technology reads the screen again: at the show and at the restore
 +        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
 +    }
  }
@@ -946,7 +954,7 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
  
      public BottomTabs(Context context) {
          super(context);
-@@ -62,6 +75,88 @@ public class BottomTabs extends AHBottomNavigation {
+@@ -62,6 +75,90 @@ public class BottomTabs extends AHBottomNavigation {
  
      public void superCreateItems() {
          super.createItems();
@@ -978,7 +986,8 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +    /**
 +     * The name of a tab for accessibility services. The description of a tab starts with its title
 +     * ("Home, tab, 1 out of 5"); a tab with no title has no name there (", tab, 3 out of 5"). With a
-+     * label the description starts with that label.
++     * label the description starts with that label. A tab that has a title keeps its title (on iOS
++     * the label takes the place of the title).
 +     */
 +    public void setAccessibilityLabel(int index, @Nullable String label) {
 +        if (label == null || label.isEmpty()) {
@@ -1000,14 +1009,15 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +
 +    private void applyAccessibilityLabel(int index) {
 +        View tab = getViewAtPosition(index);
-+        final String label = accessibilityLabels.get(index);
-+        if (tab == null || label == null) return;
++        if (tab == null || accessibilityLabels.get(index) == null) return;
 +        ViewCompat.setAccessibilityDelegate(tab, new AccessibilityDelegateCompat() {
 +            @Override
 +            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
 +                super.onInitializeAccessibilityNodeInfo(host, info);
++                // the label of now: a label that was taken away changes nothing
++                String label = accessibilityLabels.get(index);
 +                CharSequence description = info.getContentDescription();
-+                if (description != null) {
++                if (description != null && label != null) {
 +                    info.setContentDescription(describeWithLabel(description.toString(), label));
 +                }
 +            }
@@ -1050,13 +1060,14 @@ diff --git a/node_modules/react-native-navigation/lib/dist/src/interfaces/Option
      /**
       * Pop to root of stack by tapping on already selected tab
       * #### (Android specific)
-@@ -1012,6 +1017,11 @@ export interface OverlayOptions {
+@@ -1012,6 +1017,12 @@ export interface OverlayOptions {
       * Capture touches outside of the Component View
       */
      interceptTouchOutside?: boolean;
 +    /**
-+     * While the overlay is shown, it is the only content for assistive technology: what is under it
-+     * (the screens, the modals, the overlays shown before it) is not in the accessibility tree.
++     * While the overlay is shown, it is the only content that takes input and that assistive
++     * technology gets: what is under it (the screens, the modals, the overlays shown before it) is not
++     * in the accessibility tree and takes no key, pointer or Back.
 +     */
 +    accessibilityModal?: boolean;
      /**
@@ -1120,19 +1131,51 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
          return options;
      }
  }
+diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/navigator/Navigator.java b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/navigator/Navigator.java
+--- a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/navigator/Navigator.java
++++ b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/navigator/Navigator.java
+@@ -106,6 +106,9 @@ public class Navigator extends ParentController<ViewGroup> {
+ 
+     @Override
+     public boolean handleBack(CommandListener listener) {
++        // an overlay with overlay.accessibilityModal is the only content that takes input: Back
++        // does not reach the screens and the modals under it
++        if (overlayManager.isAccessibilityModalShown()) return false;
+         if (modalStack.isEmpty() && root == null) return false;
+         if (modalStack.isEmpty()) return root.handleBack(listener);
+         return modalStack.handleBack(listener, root);
 diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/overlay/OverlayManager.kt b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/overlay/OverlayManager.kt
 --- a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/overlay/OverlayManager.kt
 +++ b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/overlay/OverlayManager.kt
-@@ -10,6 +10,8 @@ import com.reactnativenavigation.views.BehaviourDelegate
+@@ -1,8 +1,13 @@
+ package com.reactnativenavigation.viewcontrollers.overlay
+ 
+ import android.content.res.Configuration
++import android.graphics.Bitmap
++import android.graphics.Canvas
+ import android.view.View
+ import android.view.ViewGroup
++import android.view.ViewTreeObserver
++import android.widget.ImageView
++import androidx.coordinatorlayout.widget.CoordinatorLayout
+ import com.reactnativenavigation.react.CommandListener
+ import com.reactnativenavigation.utils.CoordinatorLayoutUtils
+ import com.reactnativenavigation.viewcontrollers.viewcontroller.ViewController
+@@ -10,6 +15,13 @@ import com.reactnativenavigation.views.BehaviourDelegate
  
  class OverlayManager {
      private val overlayRegistry = mutableMapOf<String, ViewController<*>>()
 +    private val accessibilityModalViews = mutableSetOf<View>()
-+    private val hiddenFromAccessibility = mutableSetOf<View>()
++    // what is under a modal overlay, each view with its values from before
++    private class Under(val importantForAccessibility: Int, val descendantFocusability: Int?, var visibility: Int)
++    private val under = LinkedHashMap<View, Under>()
++    private var picture: ImageView? = null
++    private var guard: ViewTreeObserver.OnPreDrawListener? = null
++    private var guardedContainer: ViewGroup? = null
      fun show(overlaysContainer: ViewGroup, overlay: ViewController<*>, listener: CommandListener) {
          overlaysContainer.visibility = View.VISIBLE
          overlayRegistry[overlay.id] = overlay
-@@ -21,6 +23,43 @@ class OverlayManager {
+@@ -21,6 +33,184 @@ class OverlayManager {
              overlay.view,
              CoordinatorLayoutUtils.matchParentWithBehaviour(BehaviourDelegate(overlay))
          )
@@ -1143,40 +1186,181 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +    }
 +
 +    /**
-+     * While an overlay with overlay.accessibilityModal is shown, it is the only content for assistive
-+     * technology: the views under it (the screens and the modals, which are siblings of the overlays
-+     * container, and the overlays shown before it) are not important for accessibility, with all that
-+     * is in them. An overlay that is shown after it is over it and stays reachable.
++     * While an overlay with overlay.accessibilityModal is shown, it is the only content that takes
++     * input and that assistive technology gets. What is under it (the screens and the modals, which
++     * are siblings of the overlays container, and the overlays shown before it) is not visible, is
++     * not important for accessibility and takes no key focus: no service gets its nodes, no key, no
++     * pointer and no action on an older node reaches it. A still picture of it stays under the
++     * overlay, so an overlay that shows what is behind it (a blur) looks the same. An overlay that
++     * is shown after the modal one is over it and stays reachable. Every value that is changed is
++     * stored per view and written back when the modal overlay goes.
 +     */
 +    private fun applyAccessibilityModal(overlaysContainer: ViewGroup) {
 +        accessibilityModalViews.retainAll { it.parent === overlaysContainer }
++        val now = viewsUnderModal(overlaysContainer)
++        under.keys.filter { it !in now }.forEach { restore(it) }
++        if (now.isEmpty()) {
++            removeGuard()
++            removePicture()
++            return
++        }
++        if (now.any { it !in under }) {
++            // the picture first: it holds what the user saw until now
++            val fresh = now.filter { it !in under }
++            fresh.forEach { under[it] = Under(it.importantForAccessibility, (it as? ViewGroup)?.descendantFocusability, it.visibility) }
++            takePicture(overlaysContainer)
++            fresh.forEach { hide(it) }
++        }
++        placePicture(overlaysContainer)
++        addGuard(overlaysContainer)
++    }
++
++    fun isAccessibilityModalShown() = accessibilityModalViews.any { it.parent != null }
++
++    private fun topModalIndex(overlaysContainer: ViewGroup): Int {
 +        var top = -1
 +        for (i in 0 until overlaysContainer.childCount) {
 +            if (overlaysContainer.getChildAt(i) in accessibilityModalViews) top = i
 +        }
-+        val under = mutableSetOf<View>()
-+        for (i in 0 until top) under.add(overlaysContainer.getChildAt(i))
++        return top
++    }
++
++    private fun viewsUnderModal(overlaysContainer: ViewGroup): LinkedHashSet<View> {
++        val views = LinkedHashSet<View>()
++        val top = topModalIndex(overlaysContainer)
++        if (top < 0) return views
 +        val content = overlaysContainer.parent as? ViewGroup
-+        if (top >= 0 && content != null) {
++        if (content != null) {
 +            for (i in 0 until content.childCount) {
 +                val child = content.getChildAt(i)
-+                if (child !== overlaysContainer) under.add(child)
++                if (child !== overlaysContainer) views.add(child)
 +            }
 +        }
-+        hiddenFromAccessibility.filter { it !in under }.forEach {
-+            it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-+            hiddenFromAccessibility.remove(it)
++        for (i in 0 until top) {
++            val child = overlaysContainer.getChildAt(i)
++            if (child !== picture) views.add(child)
 +        }
-+        under.forEach {
-+            if (it.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
-+                it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
++        return views
++    }
++
++    private fun hide(view: View) {
++        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
++        if (view is ViewGroup) view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
++        // the key focus does not stay under the overlay
++        view.findFocus()?.clearFocus()
++        if (view.visibility == View.VISIBLE) view.visibility = View.INVISIBLE
++    }
++
++    private fun restore(view: View) {
++        val was = under.remove(view) ?: return
++        view.importantForAccessibility = was.importantForAccessibility
++        if (view is ViewGroup && was.descendantFocusability != null) view.descendantFocusability = was.descendantFocusability
++        if (was.visibility == View.VISIBLE && view.visibility == View.INVISIBLE) view.visibility = View.VISIBLE
++    }
++
++    /**
++     * The library (a modal that is shown or closed) or a new view in the content can change what is
++     * under the modal overlay while it is shown: before each draw, what must be hidden is hidden
++     * again, and the visibility that was asked for is kept for the restore.
++     */
++    private fun addGuard(overlaysContainer: ViewGroup) {
++        if (guard != null && guardedContainer === overlaysContainer) return
++        removeGuard()
++        val listener = ViewTreeObserver.OnPreDrawListener {
++            var draw = true
++            viewsUnderModal(overlaysContainer).forEach { view ->
++                val was = under[view]
++                if (was == null) {
++                    under[view] = Under(view.importantForAccessibility, (view as? ViewGroup)?.descendantFocusability, view.visibility)
++                    if (view.visibility == View.VISIBLE) draw = false
++                    hide(view)
++                } else if (view.visibility == View.VISIBLE) {
++                    was.visibility = View.VISIBLE
++                    view.visibility = View.INVISIBLE
++                    draw = false
++                } else if (view.visibility == View.GONE) {
++                    was.visibility = View.GONE
++                }
 +            }
-+            hiddenFromAccessibility.add(it)
++            draw
 +        }
++        overlaysContainer.viewTreeObserver.addOnPreDrawListener(listener)
++        guard = listener
++        guardedContainer = overlaysContainer
++    }
++
++    private fun removeGuard() {
++        val listener = guard ?: return
++        guardedContainer?.viewTreeObserver?.let { if (it.isAlive) it.removeOnPreDrawListener(listener) }
++        guard = null
++        guardedContainer = null
++    }
++
++    private fun placePicture(overlaysContainer: ViewGroup) {
++        val view = picture ?: return
++        val top = topModalIndex(overlaysContainer)
++        if (top < 0) return
++        val at = overlaysContainer.indexOfChild(view)
++        if (at >= 0 && at == top - 1) return
++        if (at >= 0) overlaysContainer.removeView(view)
++        overlaysContainer.addView(
++            view,
++            topModalIndex(overlaysContainer),
++            CoordinatorLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
++        )
++    }
++
++    private fun removePicture() {
++        val view = picture ?: return
++        (view.parent as? ViewGroup)?.removeView(view)
++        view.setImageBitmap(null)
++        picture = null
++    }
++
++    /**
++     * A still picture of what is under the modal overlay at the moment the overlay comes, drawn the
++     * way the window draws it, at an eighth of the size: small text can not be read in it. It is only
++     * in memory, and it goes with the modal overlay. Nothing was drawn yet (the start of the app) or
++     * a view can not draw itself here: the picture is empty.
++     */
++    private fun takePicture(overlaysContainer: ViewGroup) {
++        var bitmap: Bitmap? = null
++        val width = overlaysContainer.width
++        val height = overlaysContainer.height
++        if (width > 0 && height > 0) {
++            try {
++                val made = Bitmap.createBitmap(maxOf(1, width / 8), maxOf(1, height / 8), Bitmap.Config.ARGB_8888)
++                val canvas = Canvas(made)
++                canvas.scale(made.width / width.toFloat(), made.height / height.toFloat())
++                under.forEach { (view, was) ->
++                    if (was.visibility == View.VISIBLE && view.width > 0 && view.height > 0) {
++                        val inOverlays = view.parent === overlaysContainer
++                        canvas.save()
++                        canvas.translate(
++                            (view.left - if (inOverlays) 0 else overlaysContainer.left).toFloat(),
++                            (view.top - if (inOverlays) 0 else overlaysContainer.top).toFloat()
++                        )
++                        view.draw(canvas)
++                        canvas.restore()
++                    }
++                }
++                bitmap = made
++            } catch (e: Throwable) {
++                bitmap = null
++            }
++        }
++        val view = picture ?: ImageView(overlaysContainer.context).also {
++            it.scaleType = ImageView.ScaleType.FIT_XY
++            it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
++            it.isFocusable = false
++            it.isClickable = false
++            picture = it
++        }
++        view.setImageBitmap(bitmap)
      }
  
      fun onConfigurationChanged(configuration: Configuration?) {
-@@ -61,6 +100,7 @@ class OverlayManager {
+@@ -61,6 +251,7 @@ class OverlayManager {
      private fun destroyOverlay(overlaysContainer: ViewGroup, overlay: ViewController<*>) {
          overlay.destroy()
          if (isEmpty) overlaysContainer.visibility = View.GONE
