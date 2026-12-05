@@ -222,6 +222,26 @@
   XCTAssertEqual(after[@"leaves"].unsignedLongLongValue, before[@"leaves"].unsignedLongLongValue + 1);
   XCTAssertGreaterThanOrEqual(after[@"lastLeaveAt"].longLongValue, (long long)clock);
   XCTAssertLessThanOrEqual(after[@"lastLeaveAt"].longLongValue, after[@"now"].longLongValue);
+  // the time asleep at the leave is kept with it, and the device did not sleep since
+  XCTAssertGreaterThanOrEqual(after[@"lastLeaveAsleep"].longLongValue, 0LL);
+  XCTAssertLessThanOrEqual(llabs(after[@"asleep"].longLongValue - after[@"lastLeaveAsleep"].longLongValue), 1000LL);
+}
+
+// The time asleep: the continuous clock minus the uptime clock.
+- (void)testTheTimeAsleepIsTheDifferenceOfTheTwoClocks {
+  XCTAssertEqual([DeviceUtilsModule asleepMillisecondsWithContinuous:5 * NSEC_PER_SEC uptime:5 * NSEC_PER_SEC], 0LL);
+  XCTAssertEqual([DeviceUtilsModule asleepMillisecondsWithContinuous:3605 * NSEC_PER_SEC uptime:5 * NSEC_PER_SEC],
+                 3600000LL);
+  XCTAssertEqual([DeviceUtilsModule asleepMillisecondsWithContinuous:5 * NSEC_PER_SEC uptime:5 * NSEC_PER_SEC + 3], 0LL);
+}
+
+- (void)testTheTimeAsleepNowIsNotNegativeAndDoesNotMoveWhileAwake {
+  int64_t first = [DeviceUtilsModule asleepMilliseconds];
+  XCTAssertGreaterThanOrEqual(first, 0LL);
+  for (int i = 0; i < 200; i++) {
+    XCTAssertLessThanOrEqual(llabs([DeviceUtilsModule asleepMilliseconds] - first), 1000LL);
+  }
+  XCTAssertLessThanOrEqual(llabs([DeviceUtilsModule frontRecord][@"asleep"].longLongValue - first), 1000LL);
 }
 
 - (void)testAReadDoesNotChangeTheRecord {

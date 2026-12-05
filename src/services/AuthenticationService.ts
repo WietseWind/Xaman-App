@@ -60,6 +60,10 @@ const STORED_UNLOCK_NO_ANSWER = 'the check of the stored unlock got no answer in
 // store of it before the app unlocks, and the read of it at a start. A call that never answers
 // must not keep the user out, and must not keep the lock check open.
 const NATIVE_ANSWER_LIMIT_MS = 2500;
+// The native side handles a leave late when the device goes to sleep first. Its record counts only
+// when the device was not asleep in between: the time asleep may differ by this much (ms; the two
+// clocks behind it are read one after the other).
+const ASLEEP_TOLERANCE_MS = 1000;
 // JavaScript did not run for some time while the app stayed in front (the text, then whole seconds)
 const PAUSE_IN_FRONT = 'JavaScript did not run while the app was in front, seconds:';
 
@@ -133,6 +137,8 @@ class AuthenticationService extends EventEmitter {
     // The native count of leaves (GetFrontRecord) at the last return to the front, or at the start
     // in front; undefined = not known. A higher count later = the app left the front since then.
     private leavesSeen?: number;
+    // the time the device was asleep so far (ms), read with `leavesSeen`; undefined = not known
+    private asleepSeen?: number;
     // A heartbeat that came late asks the native side what happened (one question at a time). Until
     // the answer is there this is its own witness of the time away: the last heartbeat before it.
     private lateHeartbeatWitness?: Leave;
@@ -322,32 +328,48 @@ class AuthenticationService extends EventEmitter {
     private readLeavesSeen = () => {
         const period = this.frontPeriod;
         this.leavesSeen = undefined;
+        this.asleepSeen = undefined;
         GetFrontRecord().then((record) => {
-            if (period === this.frontPeriod && this.rawActive) this.leavesSeen = record?.leaves;
+            if (period !== this.frontPeriod || !this.rawActive) return;
+            this.leavesSeen = record?.leaves;
+            this.asleepSeen = record?.asleep;
         });
     };
 
     /**
+     * The device was not asleep between the last return to the front and `asleep` (a value of the
+     * native record). When it was, or when that is not known, the native side can have handled a
+     * leave late, and its record does not count.
+     */
+    private notAsleepSince = (seenAsleep?: number, asleep?: number): boolean =>
+        seenAsleep !== undefined && asleep !== undefined && Math.abs(asleep - seenAsleep) <= ASLEEP_TOLERANCE_MS;
+
+    /**
      * The one leave since `seen`, as the native side saw it: its elapsed real time, the wall clock
      * of that moment, and whether it is more than a second ago (the handler that asks runs late).
-     * undefined when the native side can not say, or more than one leave (or none) lies in
-     * between: then the caller's own witness counts, which is never the later one.
+     * undefined when the native side can not say, more than one leave (or none) lies in between,
+     * or the device was asleep before the native side handled the leave: then the caller's own
+     * witness counts, which is never the later one.
      */
     private nativeLeave = (
         record: FrontRecord,
         seen?: number,
+        seenAsleep?: number,
     ): { at: number; wall: number; late: boolean } | undefined => {
         if (!record || seen === undefined || record.leaves !== seen + 1) return undefined;
         if (record.lastLeaveAt < 0 || record.now < record.lastLeaveAt) return undefined;
+        // the device slept before the native side handled this leave: its moment is the wake
+        if (!this.notAsleepSince(seenAsleep, record.lastLeaveAsleep)) return undefined;
         const ago = record.now - record.lastLeaveAt;
         return { at: record.lastLeaveAt, wall: Date.now() - ago * 1000, late: ago > 1 };
     };
 
     /**
      * A heartbeat came late and no leave is on record: JavaScript did not run for some time. The
-     * native side says which of the two it was. The app did not leave the front: nothing was away
-     * (a busy JavaScript thread is not time away). The app did leave the front and no event came,
-     * or the native side can not say: that time is checked as time away.
+     * native side says which of the two it was. The app did not leave the front and the device was
+     * not asleep: nothing was away (a busy JavaScript thread is not time away). The app did leave
+     * the front and no event came, the device was asleep, or the native side can not say: that
+     * time is checked as time away.
      */
     private lateHeartbeat = (leave: Leave, seconds: number, heartbeat: number) => {
         if (!this.present || this.leave || !this.listening || this.lateHeartbeatWitness) return;
@@ -361,17 +383,24 @@ class AuthenticationService extends EventEmitter {
         }
         const period = this.frontPeriod;
         const seen = this.leavesSeen;
+        const seenAsleep = this.asleepSeen;
         this.lateHeartbeatWitness = leave;
         GetFrontRecord().then((record) => {
             this.lateHeartbeatWitness = undefined;
             // a leave or a return was handled in between: it has its own check
             if (period !== this.frontPeriod || !this.rawActive) return;
-            if (record && seen !== undefined && record.leaves === seen) {
+            // The count did not move and the device was not asleep: the app stayed in front. (A
+            // device that slept can have a leave that the native side did not handle yet.)
+            const stayed = !!record && seen !== undefined && record.leaves === seen;
+            if (stayed && this.notAsleepSince(seenAsleep, record?.asleep)) {
                 this.logger.warn(`${PAUSE_IN_FRONT} ${Math.max(0, Math.round(seconds))}`);
                 return;
             }
-            const native = this.nativeLeave(record, seen);
-            if (record) this.leavesSeen = record.leaves;
+            const native = this.nativeLeave(record, seen, seenAsleep);
+            if (record) {
+                this.leavesSeen = record.leaves;
+                this.asleepSeen = record.asleep;
+            }
             this.awayWithNoEvent(native ? { at: Promise.resolve(native.at), wall: native.wall } : leave);
         });
     };
@@ -447,10 +476,12 @@ class AuthenticationService extends EventEmitter {
             const wasInFront = this.rawActive;
             const seenAt = this.lastSeenInFrontAt;
             const seenLeaves = this.leavesSeen;
+            const seenAsleep = this.asleepSeen;
             this.rawActive = false;
             this.frontPeriod += 1;
             this.lastSeenInFrontAt = undefined;
             this.leavesSeen = undefined;
+            this.asleepSeen = undefined;
             this.stopHeartbeat();
             // A leave starts only from "in front since a check that passed". A leave that is still
             // open stays: the return in between was not seen, or its check did not pass.
@@ -464,7 +495,7 @@ class AuthenticationService extends EventEmitter {
                 // The moment of this leave as the native side saw it. Without it (no such native
                 // call, or more leaves than this one since the last return) the last heartbeat is
                 // the moment the app was still in front.
-                const native = GetFrontRecord().then((record) => this.nativeLeave(record, seenLeaves));
+                const native = GetFrontRecord().then((record) => this.nativeLeave(record, seenLeaves, seenAsleep));
                 this.leave = {
                     // Read at once (not after an await): a resume a moment later waits for this
                     // answer. When the answer is far after the last heartbeat, the handler runs

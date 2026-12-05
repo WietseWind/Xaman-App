@@ -370,9 +370,13 @@ const HasFrontRecord = (): boolean => typeof DeviceUtilsModule?.getFrontRecord =
  * The leaves of the front that the native side saw, for this process: how many, the elapsed real
  * time of the last one, and the elapsed real time now (whole seconds). JS gets a leave as an
  * event, and an event waits while the JavaScript thread is busy; this record does not wait.
+ * `asleep` is the time the device was asleep since its start (ms), now and at the last leave: the
+ * native side handles a leave late when the device goes to sleep first. undefined = not known.
  * @returns undefined when this native build has no such call, or it gives no usable answer
  */
-const GetFrontRecord = async (): Promise<{ leaves: number; lastLeaveAt: number; now: number } | undefined> => {
+const GetFrontRecord = async (): Promise<
+    { leaves: number; lastLeaveAt: number; now: number; asleep?: number; lastLeaveAsleep?: number } | undefined
+> => {
     if (typeof DeviceUtilsModule?.getFrontRecord !== 'function') return undefined;
     try {
         const record = await DeviceUtilsModule.getFrontRecord();
@@ -381,7 +385,15 @@ const GetFrontRecord = async (): Promise<{ leaves: number; lastLeaveAt: number; 
         const now = Number(record?.now);
         if (!Number.isInteger(leaves) || leaves < 0) return undefined;
         if (!Number.isFinite(lastLeaveAt) || !Number.isFinite(now) || now < 0) return undefined;
-        return { leaves, lastLeaveAt, now };
+        const known = (value: unknown) =>
+            typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+        return {
+            leaves,
+            lastLeaveAt,
+            now,
+            asleep: known(record?.asleep),
+            lastLeaveAsleep: known(record?.lastLeaveAsleep),
+        };
     } catch {
         return undefined;
     }

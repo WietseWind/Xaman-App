@@ -54,6 +54,9 @@ let bootNow: string | null | undefined;
 let hasFrontRecord: boolean;
 let nativeLeaves: number;
 let nativeLastLeaveAt: number;
+// the time the device was asleep so far (ms), now and at the last leave; undefined = native code that does not say
+let nativeAsleep: number | undefined;
+let nativeLastLeaveAsleep: number | undefined;
 let nativeLeaveNoted: boolean;
 let witness: string | null | 'of-this-run';
 
@@ -98,7 +101,15 @@ const wallOnly = (ms: number) => jest.setSystemTime(Date.now() + ms);
 const leftNatively = () => {
     nativeLeaves += 1;
     nativeLastLeaveAt = clock;
+    nativeLastLeaveAsleep = nativeAsleep;
     nativeLeaveNoted = true;
+};
+// The device sleeps: time goes on, nothing of the app runs (also not its native side), and the time
+// asleep of the device goes up.
+const deviceAsleep = (seconds: number) => {
+    clock += seconds;
+    jest.setSystemTime(Date.now() + seconds * 1000);
+    if (nativeAsleep !== undefined) nativeAsleep += seconds * 1000;
 };
 
 // time goes on and JavaScript does not run, and the app stays in front: the JavaScript thread is busy
@@ -219,10 +230,20 @@ beforeEach(async () => {
     hasFrontRecord = true;
     nativeLeaves = 3;
     nativeLastLeaveAt = 900;
+    nativeAsleep = 7200000;
+    nativeLastLeaveAsleep = 7200000;
     nativeLeaveNoted = false;
     jest.spyOn(DeviceHelpers, 'HasFrontRecord').mockImplementation(() => hasFrontRecord);
     jest.spyOn(DeviceHelpers, 'GetFrontRecord').mockImplementation(async () =>
-        hasFrontRecord ? { leaves: nativeLeaves, lastLeaveAt: nativeLastLeaveAt, now: clock } : undefined,
+        hasFrontRecord
+            ? {
+                  leaves: nativeLeaves,
+                  lastLeaveAt: nativeLastLeaveAt,
+                  now: clock,
+                  asleep: nativeAsleep,
+                  lastLeaveAsleep: nativeLastLeaveAsleep,
+              }
+            : undefined,
     );
     jest.spyOn(Preferences, 'get').mockImplementation(async (key) => {
         if (key !== Preferences.keys.LAST_UNLOCK_WITNESS) return null;
@@ -1137,6 +1158,131 @@ describe('the app was away and JavaScript got no event', () => {
         expect(status()).toBe(LockStatus.UNLOCKED);
         expect(leaveOnRecord()).toBe(false);
         expect(inFrontSinceCheck()).toBe(true);
+    });
+});
+
+// The native side handles a leave on the main thread of the app. When the device goes to sleep
+// before that (the screen goes off while that thread is busy), the leave is handled at the wake:
+// its moment is then the wake, not the leave. The time asleep of the device shows it.
+describe('the device sleeps before the native side handled the leave', () => {
+    beforeEach(async () => {
+        pass(10);
+        await settle();
+    });
+    const runsAgain = async () => {
+        jest.advanceTimersByTime(2000);
+        await settle();
+    };
+
+    describe.each([
+        ['"0 seconds"', 0],
+        ['1 minute', 1],
+    ])('auto lock %s', (_name, minutes) => {
+        beforeEach(() => {
+            settings.minutesAutoLock = minutes;
+        });
+
+        it('the event of the leave comes first at the wake: the time asleep counts, lock', async () => {
+            deviceAsleep(3600);
+            // the wake: the native side handles the leave now, JavaScript gets the event, the user is back
+            await os('background');
+            await os('active');
+            expect(status()).toBe(LockStatus.LOCKED);
+        });
+
+        it('the heartbeat comes first at the wake (count not moved yet): the time asleep counts, lock', async () => {
+            deviceAsleep(3600);
+            await runsAgain();
+            expect(status()).toBe(LockStatus.LOCKED);
+            expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+        });
+
+        it('the heartbeat first, then the two events: one lock', async () => {
+            deviceAsleep(3600);
+            jest.advanceTimersByTime(2000);
+            await os('background');
+            await os('active');
+            expect(status()).toBe(LockStatus.LOCKED);
+            expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it('asleep for 20 s with auto lock 1 minute: no lock (the rule itself is not changed)', async () => {
+        deviceAsleep(20);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(leaveOnRecord()).toBe(false);
+    });
+
+    it('"0 seconds": asleep for 8 s: lock; 8 s busy with the device awake: no lock', async () => {
+        settings.minutesAutoLock = 0;
+        busy(8);
+        await runsAgain();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        pass(4);
+        await settle();
+        deviceAsleep(8);
+        await runsAgain();
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
+    it('"0 seconds": busy, then a real leave, then the device sleeps while away: lock at the return', async () => {
+        settings.minutesAutoLock = 0;
+        busy(8);
+        leftNatively();
+        deviceAsleep(600);
+        jest.advanceTimersByTime(1);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+    });
+
+    it('"0 seconds": a short leave after a sleep that is over: no lock', async () => {
+        settings.minutesAutoLock = 0;
+        deviceAsleep(3600);
+        await os('background');
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+        await unlock();
+        pass(10);
+        await settle();
+        // JavaScript is busy, the user leaves for 2 s: the native moment of the leave counts again
+        busy(8);
+        leftNatively();
+        busy(1);
+        jest.advanceTimersByTime(1);
+        await os('background');
+        pass(1);
+        await os('active');
+        expect(status()).toBe(LockStatus.UNLOCKED);
+    });
+
+    describe('native code that does not say how long the device was asleep', () => {
+        beforeEach(async () => {
+            nativeAsleep = undefined;
+            nativeLastLeaveAsleep = undefined;
+            // a new return reads the record again (with no time asleep in it)
+            await leaveAndReturn(1);
+            pass(10);
+            await settle();
+        });
+
+        it('"0 seconds": JavaScript busy for 8 s in front: the time counts as time away, as before', async () => {
+            settings.minutesAutoLock = 0;
+            busy(8);
+            await runsAgain();
+            expect(status()).toBe(LockStatus.LOCKED);
+        });
+
+        it('"0 seconds": a leave whose event is 8 s late: the heartbeat before it is the witness', async () => {
+            settings.minutesAutoLock = 0;
+            leftNatively();
+            busy(8);
+            await os('background');
+            await os('active');
+            expect(status()).toBe(LockStatus.LOCKED);
+        });
     });
 });
 

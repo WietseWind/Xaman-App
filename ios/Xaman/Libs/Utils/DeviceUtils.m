@@ -445,6 +445,7 @@ static BOOL RunMarkerHasItsSize(int fd)
 
 static _Atomic(uint64_t) sFrontLeaves = 0;
 static _Atomic(int64_t) sFrontLastLeaveAt = -1;
+static _Atomic(int64_t) sFrontLastLeaveAsleep = -1;
 
 // At the load of the app's code, before any bridge: every leave of the process is counted, also one
 // while the JavaScript is not there yet or is loaded again.
@@ -458,11 +459,24 @@ __attribute__((constructor)) static void XamanWatchTheFront(void)
   }];
 }
 
++ (int64_t)asleepMillisecondsWithContinuous:(uint64_t)continuous uptime:(uint64_t)uptime
+{
+  // (the two clocks are read one after the other: a small negative difference is "not asleep")
+  return continuous > uptime ? (int64_t)((continuous - uptime) / NSEC_PER_MSEC) : 0;
+}
+
++ (int64_t)asleepMilliseconds
+{
+  return [DeviceUtilsModule asleepMillisecondsWithContinuous:clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+                                                      uptime:clock_gettime_nsec_np(CLOCK_UPTIME_RAW)];
+}
+
 + (void)noteTheAppLeftTheFront
 {
   NSNumber *seconds = [DeviceUtilsModule elapsedRealtimeSeconds];
-  // the time first: a reader that sees the new count sees its time too
+  // the times first: a reader that sees the new count sees its times too
   atomic_store(&sFrontLastLeaveAt, seconds != nil ? (int64_t)seconds.unsignedLongLongValue : -1);
+  atomic_store(&sFrontLastLeaveAsleep, [DeviceUtilsModule asleepMilliseconds]);
   atomic_fetch_add(&sFrontLeaves, 1);
 }
 
@@ -474,7 +488,9 @@ __attribute__((constructor)) static void XamanWatchTheFront(void)
   return @{
     @"leaves" : @(leaves),
     @"lastLeaveAt" : @(lastLeaveAt),
+    @"lastLeaveAsleep" : @(atomic_load(&sFrontLastLeaveAsleep)),
     @"now" : now != nil ? now : @(-1),
+    @"asleep" : @([DeviceUtilsModule asleepMilliseconds]),
   };
 }
 

@@ -149,16 +149,19 @@ public class DeviceUtilsModule extends ReactContextBaseJavaModule {
     }
 
     /**
-     * The leaves of the front that the native side saw (see FrontRecord), and the elapsed real time
-     * now, whole seconds.
+     * The leaves of the front that the native side saw (see FrontRecord), the elapsed real time now
+     * (whole seconds) and the time the device was asleep so far (ms; also the value at the last leave).
      */
     @ReactMethod
     public void getFrontRecord(Promise promise) {
         long[] record = FrontRecord.read();
         WritableMap map = Arguments.createMap();
+        long elapsed = android.os.SystemClock.elapsedRealtime();
         map.putDouble("leaves", record[0]);
         map.putDouble("lastLeaveAt", record[1]);
-        map.putDouble("now", android.os.SystemClock.elapsedRealtime() / 1000);
+        map.putDouble("lastLeaveAsleep", record[2]);
+        map.putDouble("now", elapsed / 1000);
+        map.putDouble("asleep", FrontRecord.asleep(elapsed, android.os.SystemClock.uptimeMillis()));
         promise.resolve(map);
     }
 

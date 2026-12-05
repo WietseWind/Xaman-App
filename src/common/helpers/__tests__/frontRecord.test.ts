@@ -16,14 +16,55 @@ afterEach(() => {
 
 describe('GetFrontRecord', () => {
     it('gives the record of the native call', async () => {
-        native.getFrontRecord = jest.fn(async () => ({ leaves: 4, lastLeaveAt: 1200, now: 1260 }));
+        native.getFrontRecord = jest.fn(async () => ({
+            leaves: 4,
+            lastLeaveAt: 1200,
+            now: 1260,
+            asleep: 7200000,
+            lastLeaveAsleep: 3600000,
+        }));
         expect(HasFrontRecord()).toBe(true);
-        expect(await GetFrontRecord()).toEqual({ leaves: 4, lastLeaveAt: 1200, now: 1260 });
+        expect(await GetFrontRecord()).toEqual({
+            leaves: 4,
+            lastLeaveAt: 1200,
+            now: 1260,
+            asleep: 7200000,
+            lastLeaveAsleep: 3600000,
+        });
     });
 
-    it('no leave yet: the time of the last one is -1', async () => {
-        native.getFrontRecord = jest.fn(async () => ({ leaves: 0, lastLeaveAt: -1, now: 30 }));
-        expect(await GetFrontRecord()).toEqual({ leaves: 0, lastLeaveAt: -1, now: 30 });
+    it('no leave yet: the times of the last one are not known', async () => {
+        native.getFrontRecord = jest.fn(async () => ({
+            leaves: 0,
+            lastLeaveAt: -1,
+            now: 30,
+            asleep: 0,
+            lastLeaveAsleep: -1,
+        }));
+        expect(await GetFrontRecord()).toEqual({
+            leaves: 0,
+            lastLeaveAt: -1,
+            now: 30,
+            asleep: 0,
+            lastLeaveAsleep: undefined,
+        });
+    });
+
+    it.each([undefined, null, 'x', NaN, -5, Infinity])('a time asleep of %p is "not known"', async (value) => {
+        native.getFrontRecord = jest.fn(async () => ({
+            leaves: 2,
+            lastLeaveAt: 10,
+            now: 30,
+            asleep: value,
+            lastLeaveAsleep: value,
+        }));
+        expect(await GetFrontRecord()).toEqual({
+            leaves: 2,
+            lastLeaveAt: 10,
+            now: 30,
+            asleep: undefined,
+            lastLeaveAsleep: undefined,
+        });
     });
 
     it.each([
