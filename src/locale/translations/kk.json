@@ -183,7 +183,7 @@
     "normalView": "Қәдімгі Көрініс",
     "flags": "Жалаулар",
     "unknownFlag": "Белгісіз жалауша %{value}",
-    "flagNameFromNetwork": "%{name} (желі берген атау)",
+    "flagNameFromNetwork": "(желі берген атау) %{name}",
     "setFlag": "Жалаушаны орнату",
     "clearFlag": "Жалаушаны Тазалау",
     "messageKey": "Негізгі Хабарлама",

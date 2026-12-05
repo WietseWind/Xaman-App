@@ -183,7 +183,7 @@
     "normalView": "Κανονική προβολή",
     "flags": "Σημαίες",
     "unknownFlag": "Άγνωστη σημαία %{value}",
-    "flagNameFromNetwork": "%{name} (όνομα από το δίκτυο)",
+    "flagNameFromNetwork": "(όνομα από το δίκτυο) %{name}",
     "setFlag": "Ορισμός συναλλαγής",
     "clearFlag": "Διαγραφή σημαίας",
     "messageKey": "MessageKey",

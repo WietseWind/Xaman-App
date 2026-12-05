@@ -183,7 +183,7 @@
     "normalView": "nòmal Gade",
     "flags": "Drapo",
     "unknownFlag": "Drapo enkoni %{value}",
-    "flagNameFromNetwork": "%{name} (non ki soti nan rezo a)",
+    "flagNameFromNetwork": "(non ki soti nan rezo a) %{name}",
     "setFlag": "Mete drapo",
     "clearFlag": "Klè Drapo",
     "messageKey": "MesajKle",

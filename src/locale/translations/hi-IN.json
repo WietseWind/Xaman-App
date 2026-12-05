@@ -183,7 +183,7 @@
     "normalView": "सामान्य दृश्य",
     "flags": "झंडे",
     "unknownFlag": "अज्ञात फ़्लैग %{value}",
-    "flagNameFromNetwork": "%{name} (नेटवर्क से आया नाम)",
+    "flagNameFromNetwork": "(नेटवर्क से आया नाम) %{name}",
     "setFlag": "फ्लैग सेट करें",
     "clearFlag": "फ्लैग हटाएँ",
     "messageKey": "संदेश कुंजी",

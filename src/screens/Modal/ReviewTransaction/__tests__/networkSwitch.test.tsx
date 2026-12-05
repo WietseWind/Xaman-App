@@ -292,10 +292,20 @@ it('checks that what the review shows is what the signature is over, before the 
     (transaction as any).assertSigningFields = jest.fn(() => { throw refusal; });
     button(view).props.onPress(); const switching = confirm(); network.resolve(); definitions.resolve();
     await switching;
-    expect((transaction as any).assertSigningFields).toHaveBeenCalledWith(true);
+    expect((transaction as any).assertSigningFields).toHaveBeenCalledWith(true, false);
     expect(context.setError).toHaveBeenCalledWith(refusal);
     expect(context.setTransaction).not.toHaveBeenCalled();
     expect(context.onPreflightPass).not.toHaveBeenCalled();
+});
+
+it('a request for one of several signers is checked as such a request', async () => {
+    const { view, context, transaction } = await setup();
+    context.payload.isMultiSign = () => true;
+    (transaction as any).assertSigningFields = jest.fn();
+    button(view).props.onPress(); const switching = confirm(); network.resolve(); definitions.resolve();
+    await switching;
+    expect((transaction as any).assertSigningFields).toHaveBeenCalledWith(true, true);
+    expect(context.setTransaction).toHaveBeenCalledWith(transaction);
 });
 
 it('ignores a replaced payload while definitions are pending', async () => {

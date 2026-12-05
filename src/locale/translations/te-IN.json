@@ -183,7 +183,7 @@
     "normalView": "సాదారణ వీక్షణం",
     "flags": "జెండాలు",
     "unknownFlag": "తెలియని ఫ్లాగ్ %{value}",
-    "flagNameFromNetwork": "%{name} (నెట్‌వర్క్ ఇచ్చిన పేరు)",
+    "flagNameFromNetwork": "(నెట్‌వర్క్ ఇచ్చిన పేరు) %{name}",
     "setFlag": "జెండాను అమర్చుము",
     "clearFlag": "జెండా ను తీసివేయుము",
     "messageKey": "సందేశం కీ",

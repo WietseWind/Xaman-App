@@ -183,7 +183,7 @@
     "normalView": "Įprastas vaizdas",
     "flags": "vėliavos",
     "unknownFlag": "Nežinoma žymė %{value}",
-    "flagNameFromNetwork": "%{name} (pavadinimas iš tinklo)",
+    "flagNameFromNetwork": "(pavadinimas iš tinklo) %{name}",
     "setFlag": "Nustatyti Vėliavą",
     "clearFlag": "Aiški vėliava",
     "messageKey": "PranešimoRaktas",

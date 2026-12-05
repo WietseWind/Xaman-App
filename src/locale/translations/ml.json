@@ -183,7 +183,7 @@
     "normalView": "സാധാരണ കാഴ്ച",
     "flags": "പതാകകൾ",
     "unknownFlag": "അജ്ഞാത ഫ്ലാഗ് %{value}",
-    "flagNameFromNetwork": "%{name} (നെറ്റ്‌വർക്ക് നൽകിയ പേര്)",
+    "flagNameFromNetwork": "(നെറ്റ്‌വർക്ക് നൽകിയ പേര്) %{name}",
     "setFlag": "ഫ്ലാഗ് തയ്യാറാക്കുക",
     "clearFlag": "ഫ്ലാഗ് മായ്‌ക്കുക",
     "messageKey": "സന്ദേശകേ",

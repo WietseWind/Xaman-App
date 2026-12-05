@@ -183,7 +183,7 @@
     "normalView": "通常のビュー",
     "flags": "フラグ",
     "unknownFlag": "不明なフラグ %{value}",
-    "flagNameFromNetwork": "%{name} (ネットワークによる名前)",
+    "flagNameFromNetwork": "(ネットワークによる名前) %{name}",
     "setFlag": "フラグを設定",
     "clearFlag": "フラグを削除",
     "messageKey": "メッセージキー",

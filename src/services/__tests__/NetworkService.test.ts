@@ -142,15 +142,59 @@ describe('NetworkService', () => {
             expect(stored.TRANSACTION_FLAGS_INDICES.AccountSet).toEqual(stored.ACCOUNT_SET_FLAGS);
         });
 
-        it('uses a small hash check for a complete older cache without a freshness record', async () => {
+        it('asks for the full definitions when the stored ones have no record of the node that gave them', async () => {
             const cached = { ...normalizeDefinitions(xrplReply), __xamanDefinitionVersion: DEFINITION_CACHE_VERSION };
             jest.replaceProperty(networkService, 'network',
                 network({ definitionsString: JSON.stringify(cached) }) as any);
-            send.mockResolvedValue({ hash: cached.hash });
+            send.mockResolvedValue(xrplReply);
             await networkService.updateNetworkDefinitions();
-            expect(send).toHaveBeenCalledWith({ command: 'server_definitions', hash: cached.hash });
+            expect(send).toHaveBeenCalledTimes(1);
+            expect(send).toHaveBeenCalledWith({ command: 'server_definitions' });
             expect(networkService.getNetworkDefinitions().getHash()).toBe(cached.hash);
-            expect(JSON.parse(update.mock.calls[0][0].definitionsString).__xamanDefinitionsCheckedAt).toBe(Date.now());
+            const stored = JSON.parse(update.mock.calls[0][0].definitionsString);
+            expect(stored.__xamanDefinitionsCheckedAt).toBe(Date.now());
+            expect(stored.__xamanDefinitionsEndpoint).toBe('');
+        });
+
+        it('the hash check is for the node that gave the stored definitions; another node gives its own', async () => {
+            // stored: the definitions that one node gave, with a name that only that node has; they are expired
+            const given = normalizeDefinitions(xrplReply);
+            given.TRANSACTION_FLAGS!.Payment = { ...given.TRANSACTION_FLAGS!.Payment, tfNameOfOneNode: 0x00800000 };
+            const cached = { ...given, __xamanDefinitionVersion: DEFINITION_CACHE_VERSION,
+                __xamanDefinitionsCheckedAt: Date.now() - 61 * 60 * 1000, __xamanDefinitionsEndpoint: 'wss://node-a.example' };
+            // each node says "unchanged" for the hash, as a node with that same hash does
+            const answer = async (request: any) => (request.hash ? { hash: request.hash } : xrplReply);
+            const paymentFlags = () => networkService.getRawNetworkDefinitions().TRANSACTION_FLAGS!.Payment;
+            for (const age of [61 * 60 * 1000, 1000]) {
+                update.mockClear();
+                send.mockReset().mockImplementation(answer as any);
+                (networkService as any).definitionsCache.clear();
+                jest.replaceProperty(networkService, 'network', network({ definitionsString: JSON.stringify({
+                    ...cached, __xamanDefinitionsCheckedAt: Date.now() - age }) }) as any);
+                jest.replaceProperty(networkService as any, 'connectedEndpoint', 'wss://node-b.example');
+                expect(paymentFlags().tfNameOfOneNode).toBe(0x00800000);
+                // eslint-disable-next-line no-await-in-loop
+                await networkService.updateNetworkDefinitions();
+                // the other node is asked without a hash, and its definitions take the place of the stored ones
+                expect(send).toHaveBeenCalledTimes(1);
+                expect(send).toHaveBeenCalledWith({ command: 'server_definitions' });
+                const stored = JSON.parse(update.mock.calls[0][0].definitionsString);
+                expect(stored.__xamanDefinitionsEndpoint).toBe('wss://node-b.example');
+                expect(stored.TRANSACTION_FLAGS.Payment.tfNameOfOneNode).toBeUndefined();
+                expect(paymentFlags().tfNameOfOneNode).toBeUndefined();
+            }
+            // the node that gave the stored definitions gets the hash check
+            update.mockClear();
+            send.mockReset().mockImplementation(answer as any);
+            (networkService as any).definitionsCache.clear();
+            jest.replaceProperty(networkService, 'network',
+                network({ definitionsString: JSON.stringify(cached) }) as any);
+            jest.replaceProperty(networkService as any, 'connectedEndpoint', 'wss://node-a.example');
+            await networkService.updateNetworkDefinitions();
+            expect(send).toHaveBeenCalledTimes(1);
+            expect(send).toHaveBeenCalledWith({ command: 'server_definitions', hash: cached.hash });
+            expect(JSON.parse(update.mock.calls[0][0].definitionsString).__xamanDefinitionsEndpoint).toBe('wss://node-a.example');
+            jest.replaceProperty(networkService as any, 'connectedEndpoint', undefined);
         });
 
         it('does not send a hash from an incomplete or corrupt cache', async () => {

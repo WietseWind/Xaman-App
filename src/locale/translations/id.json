@@ -183,7 +183,7 @@
     "normalView": "Paparan Normal",
     "flags": "Bendera",
     "unknownFlag": "Flag tidak dikenal %{value}",
-    "flagNameFromNetwork": "%{name} (nama dari jaringan)",
+    "flagNameFromNetwork": "(nama dari jaringan) %{name}",
     "setFlag": "Tetapkan Bendera",
     "clearFlag": "Hapus Bendera",
     "messageKey": "KunciPesan",

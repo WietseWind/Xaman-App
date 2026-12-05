@@ -183,7 +183,7 @@
     "normalView": "Normal tingnan",
     "flags": "Mga Bandila",
     "unknownFlag": "Hindi kilalang flag %{value}",
-    "flagNameFromNetwork": "%{name} (pangalan mula sa network)",
+    "flagNameFromNetwork": "(pangalan mula sa network) %{name}",
     "setFlag": "Itakda ang watawat",
     "clearFlag": "linisin",
     "messageKey": "Susi ng Mensahe",

@@ -183,7 +183,7 @@
     "normalView": "Vista normal",
     "flags": "Bandeiras",
     "unknownFlag": "Indicador descoñecido %{value}",
-    "flagNameFromNetwork": "%{name} (nome da rede)",
+    "flagNameFromNetwork": "(nome da rede) %{name}",
     "setFlag": "Establecer indicadores de transaccións",
     "clearFlag": "Eliminar indicador",
     "messageKey": "Clave da mensaxe",

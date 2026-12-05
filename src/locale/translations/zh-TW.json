@@ -183,7 +183,7 @@
     "normalView": "一般檢視",
     "flags": "標記",
     "unknownFlag": "未知旗標 %{value}",
-    "flagNameFromNetwork": "%{name} (網路提供的名稱)",
+    "flagNameFromNetwork": "(網路提供的名稱) %{name}",
     "setFlag": "設定標記",
     "clearFlag": "清除標記",
     "messageKey": "MessageKey",

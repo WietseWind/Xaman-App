@@ -183,7 +183,7 @@
     "normalView": "সাধারণ দৃশ্য",
     "flags": "পতাকা",
     "unknownFlag": "অজানা ফ্ল্যাগ %{value}",
-    "flagNameFromNetwork": "%{name} (নেটওয়ার্কের দেওয়া নাম)",
+    "flagNameFromNetwork": "(নেটওয়ার্কের দেওয়া নাম) %{name}",
     "setFlag": "পতাকা লাগানো",
     "clearFlag": "সাফ পতাকা",
     "messageKey": "ম্যাসেজকি",

@@ -183,7 +183,7 @@
     "normalView": "תצוגה רגילה",
     "flags": "דגלים",
     "unknownFlag": "דגל לא ידוע %{value}",
-    "flagNameFromNetwork": "%{name} (שם מהרשת)",
+    "flagNameFromNetwork": "(שם מהרשת) %{name}",
     "setFlag": "הגדר דגל",
     "clearFlag": "נקה סימון",
     "messageKey": "הטמעת הודעה",

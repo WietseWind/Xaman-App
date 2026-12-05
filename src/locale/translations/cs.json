@@ -183,7 +183,7 @@
     "normalView": "Normální zobrazení",
     "flags": "Příznaky",
     "unknownFlag": "Neznámý příznak %{value}",
-    "flagNameFromNetwork": "%{name} (název ze sítě)",
+    "flagNameFromNetwork": "(název ze sítě) %{name}",
     "setFlag": "Nastavit příznak",
     "clearFlag": "Vymazat příznak",
     "messageKey": "Klíč zprávy",

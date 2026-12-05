@@ -183,7 +183,7 @@
     "normalView": "ಸಾಮಾನ್ಯ ನೋಟ",
     "flags": "ಧ್ವಜಗಳು",
     "unknownFlag": "ಅಪರಿಚಿತ ಫ್ಲ್ಯಾಗ್ %{value}",
-    "flagNameFromNetwork": "%{name} (ನೆಟ್‌ವರ್ಕ್ ನೀಡಿದ ಹೆಸರು)",
+    "flagNameFromNetwork": "(ನೆಟ್‌ವರ್ಕ್ ನೀಡಿದ ಹೆಸರು) %{name}",
     "setFlag": "ಧ್ವಜವನ್ನು ಹೊಂದಿಸಿ",
     "clearFlag": "ಧ್ವಜವನ್ನು ತೆರವುಗೊಳಿಸಿ",
     "messageKey": "ಸಂದೇಶ ಕೇ",

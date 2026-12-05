@@ -183,7 +183,7 @@
     "normalView": "Нормални приказ",
     "flags": "Заставице",
     "unknownFlag": "Непозната заставица %{value}",
-    "flagNameFromNetwork": "%{name} (назив из мреже)",
+    "flagNameFromNetwork": "(назив из мреже) %{name}",
     "setFlag": "Постави ознаку",
     "clearFlag": "Обриши ознаку ",
     "messageKey": "Порука поруке",

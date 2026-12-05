@@ -21,7 +21,8 @@ import {
     unsupportedDefinitionFields,
 } from '@common/libs/ledger/utils/definitionFields';
 import {
-    compareWithBytes, notEncodable, notSignedAsShownText, shortList, signingKind, UnknownRequestNames,
+    compareWithBytes, isBuiltInBytesField, notEncodable, notSignedAsShownText, shortList, SIGNATURE_NAMES,
+    signingKind, UnknownRequestNames,
 } from '@common/libs/ledger/utils/signedAsShown';
 
 export abstract class BaseTransaction {
@@ -116,9 +117,10 @@ export abstract class BaseTransaction {
      * What the review shows against the bytes that would be signed (issue 627).
      * @returns `notAsShown`: names that the review shows and the signed bytes would not carry as shown;
      * `notKnown`: names of the request that no table knows and that the review does not show
+     * @param multiSign the signature is the signature of one of several signers
      * @throws when the codec can not make the bytes
      */
-    signingDifferences(): { notAsShown: string[]; notKnown: string[] } {
+    signingDifferences(multiSign = false): { notAsShown: string[]; notKnown: string[] } {
         const json = this.JsonForSigning as Record<string, any>;
         const result = compareWithBytes(this.JsonAsShown, this.SigningDefinitions, json);
         // The signing library signs a claim of a payment channel for some JSON forms. Only the review of such
@@ -130,9 +132,18 @@ export abstract class BaseTransaction {
                 .filter((name) => json[name] !== undefined);
             result.notAsShown.push(...(names.length ? names : ['TransactionType']));
         }
+        // A signature is not a part of a request. One case stays as it was: a request for one of several
+        // signers can have the signatures of the other signers (`Signers`), and the signature of this signer
+        // is put next to them.
+        result.notAsShown.push(...SIGNATURE_NAMES
+            .filter((name) => json[name] !== undefined && !(multiSign && name === 'Signers')));
+        // A name at the top of the request that is not in the JSON for signing: a field that a built-in table
+        // has in the bytes is a field that the app knows, so its loss is refused; a name that no table knows is
+        // left out as before.
+        const left = this.NamesNotKnown;
         return {
-            notAsShown: [...new Set(result.notAsShown)],
-            notKnown: [...new Set([...this.NamesNotKnown, ...result.notKnown])],
+            notAsShown: [...new Set([...result.notAsShown, ...left.filter(isBuiltInBytesField)])],
+            notKnown: [...new Set([...left.filter((name) => !isBuiltInBytesField(name)), ...result.notKnown])],
         };
     }
 
@@ -141,8 +152,9 @@ export abstract class BaseTransaction {
      * every depth, is in the signed bytes with its value. Called before each signature.
      * @param atReview where the review is prepared: a JSON that the codec can not make into bytes yet is left
      * to the check before the signature
+     * @param multiSign the signature is the signature of one of several signers
      */
-    assertSigningFields(atReview = false): void {
+    assertSigningFields(atReview = false, multiSign = false): void {
         const unsupported = this.unsignableFields();
         if (unsupported.length) {
             if (atReview) return; // the review says so itself, and the signature is refused
@@ -150,14 +162,16 @@ export abstract class BaseTransaction {
         }
         let result: { notAsShown: string[]; notKnown: string[] };
         try {
-            result = this.signingDifferences();
+            result = this.signingDifferences(multiSign);
         } catch (error) {
             // The codec can not make the bytes. When the value of a field is the cause, the refusal names that
             // field, also where the review is prepared: the request can not be signed as it is.
             const names = notEncodable(this.JsonForSigning, this.SigningDefinitions);
             if (names.length) throw new Error(notSignedAsShownText(names));
             if (atReview) return;
-            throw error;
+            // no text of the codec for the user (it can hold values): the details go to the log
+            LoggerService.createLogger('Signing').warn('The codec can not make the bytes of this request', error);
+            throw new Error(notSignedAsShownText(['…']));
         }
         // Names of the request that no table knows and that the review does not show: at the top the
         // transaction class leaves them out, inside an object the codec does. As before, with a log line.

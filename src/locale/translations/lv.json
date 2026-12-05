@@ -183,7 +183,7 @@
     "normalView": "Normāls skats",
     "flags": "Karogi",
     "unknownFlag": "Nezināms karodziņš %{value}",
-    "flagNameFromNetwork": "%{name} (nosaukums no tīkla)",
+    "flagNameFromNetwork": "(nosaukums no tīkla) %{name}",
     "setFlag": "Uzstādīt karogu",
     "clearFlag": "Tīrīt karogu",
     "messageKey": "MessageKey",

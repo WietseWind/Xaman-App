@@ -183,7 +183,7 @@
     "normalView": "Звичайний перегляд",
     "flags": "Прапорці",
     "unknownFlag": "Невідомий прапорець %{value}",
-    "flagNameFromNetwork": "%{name} (назва з мережі)",
+    "flagNameFromNetwork": "(назва з мережі) %{name}",
     "setFlag": "Встановити прапорець",
     "clearFlag": "Очистити прапорець",
     "messageKey": "Ключ повідомлення",

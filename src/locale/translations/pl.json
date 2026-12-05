@@ -183,7 +183,7 @@
     "normalView": "Widok standardowy",
     "flags": "Flagi",
     "unknownFlag": "Nieznana flaga %{value}",
-    "flagNameFromNetwork": "%{name} (nazwa z sieci)",
+    "flagNameFromNetwork": "(nazwa z sieci) %{name}",
     "setFlag": "Oflaguj",
     "clearFlag": "Wyczyść Flagę",
     "messageKey": "KluczWiadomości",

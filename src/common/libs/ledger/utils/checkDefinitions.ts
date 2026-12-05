@@ -1,4 +1,4 @@
-import { binary } from 'xrpl-accountlib';
+import { binary, XrplDefinitions } from 'xrpl-accountlib';
 // The Xahau table of the codec package. The package itself does not load it, the check does.
 import xahauBuiltIn from 'xrpl-binary-codec-prerelease/dist/enums/definitions-xahau.json';
 
@@ -43,6 +43,8 @@ type FieldInfo = { type: string; nth: number; isSerialized: boolean; isSigningFi
 type FlagGroups = Map<string, Map<string, number>>;
 type CodeTable = 'TYPES' | 'TRANSACTION_TYPES';
 type Reference = {
+    // the names of the permissions that the codec has next to the transaction types
+    permissions: Set<string>;
     // the name of the built-in field in each place, also of a field that is not in the bytes
     places: Map<string, string>;
     data: NetworkDefinitionsData;
@@ -129,8 +131,16 @@ export const NEW_NOT_SIGNED_FIELDS: Record<DefinitionFamily, string[]> = {
     xahau: [],
 };
 
-// field names that the codec can not hold next to its own entries
-const NOT_A_FIELD_NAME = /^(-?\d+|__proto__|fromString)$/;
+// The form of a name of the real networks: letters, digits and underscore, a letter first, not long. The
+// review shows names of a node, so a name of another form is not a name (no real network has one).
+export const NAME_FORM = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+// a field name that the codec can not hold next to its own entries
+const NOT_A_FIELD_NAME = /^fromString$/;
+// the types whose values have their length in front (in every real table and both built-in tables)
+const LENGTH_TYPES = ['Blob', 'AccountID', 'Vector256'];
+// what the codec can hold of a type code and of an nth, also for a field that is not in the bytes
+const TYPE_CODE_RANGE = [-32768, 32767];
+const NTH_RANGE = [0, 65535];
 
 const FLAG_TABLES = ['TRANSACTION_FLAGS', 'TRANSACTION_FLAGS_INDICES', 'TRANSACTION_MUTABLE_FLAGS'];
 // the flag tables that the review reads names from
@@ -192,6 +202,7 @@ const reference = (family: DefinitionFamily): Reference => {
         const places = new Map<string, string>();
         for (const [name, info] of fields) places.set(place(data.TYPES, info), name);
         table = {
+            permissions: new Set(Object.keys((new XrplDefinitions(data as any) as any).granularPermissions ?? {})),
             places,
             data,
             codes: {
@@ -207,6 +218,15 @@ const reference = (family: DefinitionFamily): Reference => {
         references.set(family, table);
     }
     return table;
+};
+
+// the codes of the type names that the codec has: the type names of both built-in tables
+let codecTypeCodes: Map<string, number> | undefined;
+const codecTypes = () => {
+    codecTypeCodes = codecTypeCodes ?? new Map([
+        ...Object.entries(reference('xahau').data.TYPES), ...Object.entries(reference('xrpl').data.TYPES),
+    ]);
+    return codecTypeCodes;
 };
 
 /**
@@ -251,8 +271,20 @@ export function compareDefinitions(
         for (const [name, code] of Object.entries(node[table] ?? {})) {
             const expected = builtIn.codes[table].get(name);
             const owner = builtIn.names[table].get(code);
+            const codecCode = table === 'TYPES' ? codecTypes().get(name) : undefined;
             if (expected !== undefined) {
                 if (expected !== code) add(table, name, String(expected), String(code));
+            } else if (!NAME_FORM.test(name)) {
+                add(table, name, 'a name of letters, digits and underscore', String(code));
+            } else if (table === 'TRANSACTION_TYPES' && builtIn.permissions.has(name)) {
+                // a name of a permission that the app knows is the name of that permission, and of nothing else
+                add(table, name, 'the name of a permission', String(code));
+            } else if (codecCode !== undefined && codecCode !== code) {
+                // a type that the codec has (the table of this family does not list it): the code of the codec
+                add(table, name, String(codecCode), String(code));
+            } else if (table === 'TYPES' && (
+                !Number.isInteger(code) || code < TYPE_CODE_RANGE[0] || code > TYPE_CODE_RANGE[1])) {
+                add(table, name, `a code from ${TYPE_CODE_RANGE[0]} to ${TYPE_CODE_RANGE[1]}`, String(code));
             } else if (owner !== undefined) {
                 if (!own(renamed[table], name) || (renamed[table] as Record<string, string>)[name] !== owner) {
                     add(table, name, `the code of ${owner}`, String(code));
@@ -282,9 +314,12 @@ export function compareDefinitions(
             }
         } else if (expected) {
             if (!sameField(expected, given)) add('FIELDS', name, fieldText(expected), fieldText(given));
-        } else if (NOT_A_FIELD_NAME.test(name)) {
-            // the codec can not hold such a name next to its own entries: it can not work with this table
-            add('FIELDS', name, 'a name of a field', name);
+        } else if (NOT_A_FIELD_NAME.test(name) || !NAME_FORM.test(name)) {
+            // not the form of a name, or a name that the codec can not hold next to its own entries
+            add('FIELDS', name, 'a name of a field', name.slice(0, 40));
+        } else if (!Number.isInteger(given.nth) || given.nth < NTH_RANGE[0] || given.nth > NTH_RANGE[1]) {
+            // the codec can not hold such an nth, also for a field that is not in the bytes
+            add('FIELDS', name, `an nth from ${NTH_RANGE[0]} to ${NTH_RANGE[1]}`, fieldText(given));
         } else if (!given.isSerialized) {
             // a name that the table does not know and that is not in the bytes: not in the place of a field
             if (builtIn.places.has(at)) add('FIELDS', name, `the place of ${builtIn.places.get(at)}`, fieldText(given));
@@ -293,6 +328,10 @@ export function compareDefinitions(
             // the bytes have for a type code and for an nth (no real field has another place)
             const owner = builtIn.fieldNames.get(at);
             const code = node.TYPES[given.type];
+            if (given.isVLEncoded !== LENGTH_TYPES.includes(given.type)) {
+                // the length in front of a value is a matter of its type: no real field has it another way
+                add('FIELDS', name, `isVLEncoded ${LENGTH_TYPES.includes(given.type)} for ${given.type}`, fieldText(given));
+            }
             if (owner !== undefined) {
                 if (!own(renamed.FIELDS, name) || (renamed.FIELDS as Record<string, string>)[name] !== owner) {
                     add('FIELDS', name, `the place of ${owner}`, fieldText(given));

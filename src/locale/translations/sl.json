@@ -183,7 +183,7 @@
     "normalView": "Normalni pogled",
     "flags": "Zastavice",
     "unknownFlag": "Neznana zastavica %{value}",
-    "flagNameFromNetwork": "%{name} (ime iz omrežja)",
+    "flagNameFromNetwork": "(ime iz omrežja) %{name}",
     "setFlag": "Nastavi oznako",
     "clearFlag": "Odstrani zastavico",
     "messageKey": "Ključ sporočila",

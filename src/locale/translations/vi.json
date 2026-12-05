@@ -183,7 +183,7 @@
     "normalView": "Xem bình thường",
     "flags": "Cờ",
     "unknownFlag": "Cờ không xác định %{value}",
-    "flagNameFromNetwork": "%{name} (tên do mạng cung cấp)",
+    "flagNameFromNetwork": "(tên do mạng cung cấp) %{name}",
     "setFlag": "Đặt cờ",
     "clearFlag": "Xóa cờ",
     "messageKey": "Chìa khóa tin nhắn",

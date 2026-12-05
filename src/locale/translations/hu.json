@@ -183,7 +183,7 @@
     "normalView": "Normál nézet",
     "flags": "Jelzők",
     "unknownFlag": "Ismeretlen jelző %{value}",
-    "flagNameFromNetwork": "%{name} (a hálózattól kapott név)",
+    "flagNameFromNetwork": "(a hálózattól kapott név) %{name}",
     "setFlag": "Jelző beállítása",
     "clearFlag": "Jelző törlése",
     "messageKey": "MessageKey",

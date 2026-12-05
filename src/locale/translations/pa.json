@@ -183,7 +183,7 @@
     "normalView": "ਸਧਾਰਣ ਦ੍ਰਿਸ਼",
     "flags": "ਝੰਡੇ",
     "unknownFlag": "ਅਣਜਾਣ ਫਲੈਗ %{value}",
-    "flagNameFromNetwork": "%{name} (ਨੈੱਟਵਰਕ ਵੱਲੋਂ ਦਿੱਤਾ ਨਾਮ)",
+    "flagNameFromNetwork": "(ਨੈੱਟਵਰਕ ਵੱਲੋਂ ਦਿੱਤਾ ਨਾਮ) %{name}",
     "setFlag": "ਸੈੱਟ ਝੰਡਾ",
     "clearFlag": "ਸਾਫ ਝੰਡਾ",
     "messageKey": "ਮੈਸੇਜ ਕੀ",

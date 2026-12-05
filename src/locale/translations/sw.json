@@ -183,7 +183,7 @@
     "normalView": "Mtazamo wa Kawaida",
     "flags": "Bendera",
     "unknownFlag": "Bendera isiyojulikana %{value}",
-    "flagNameFromNetwork": "%{name} (jina kutoka kwa mtandao)",
+    "flagNameFromNetwork": "(jina kutoka kwa mtandao) %{name}",
     "setFlag": "Weka Bendera",
     "clearFlag": "Futa Bendera",
     "messageKey": "Funguo ya Ujumbe",

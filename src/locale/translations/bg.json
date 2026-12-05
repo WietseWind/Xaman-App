@@ -183,7 +183,7 @@
     "normalView": "Нормален изглед",
     "flags": "Flags",
     "unknownFlag": "Неизвестен флаг %{value}",
-    "flagNameFromNetwork": "%{name} (име от мрежата)",
+    "flagNameFromNetwork": "(име от мрежата) %{name}",
     "setFlag": "Задаване на флаг",
     "clearFlag": "Изчисти флаг",
     "messageKey": "MessageKey",

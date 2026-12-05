@@ -183,7 +183,7 @@
     "normalView": "عمومی نظارہ",
     "flags": "جھنڈے",
     "unknownFlag": "نامعلوم فلیگ %{value}",
-    "flagNameFromNetwork": "%{name} (نیٹ ورک کا دیا ہوا نام)",
+    "flagNameFromNetwork": "(نیٹ ورک کا دیا ہوا نام) %{name}",
     "setFlag": "پرچم سیٹ کریں",
     "clearFlag": "صاف پرچم",
     "messageKey": "میسجکی",

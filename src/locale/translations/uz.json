@@ -183,7 +183,7 @@
     "normalView": "Normal kurinish",
     "flags": "Bayroqlar",
     "unknownFlag": "Noma’lum bayroq %{value}",
-    "flagNameFromNetwork": "%{name} (tarmoq bergan nom)",
+    "flagNameFromNetwork": "(tarmoq bergan nom) %{name}",
     "setFlag": "Bayroqni o'rnating",
     "clearFlag": "Bayroqni tozalang",
     "messageKey": "Kalit suz",

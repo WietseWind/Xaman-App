@@ -1,7 +1,7 @@
 /* eslint-disable max-len */
 import fs from 'fs';
 import path from 'path';
-import { binary, derive, libraries, rawSigning, sign, XrplDefinitions } from 'xrpl-accountlib';
+import { binary, derive, libraries, nativeAsset, rawSigning, sign, utils, XrplDefinitions } from 'xrpl-accountlib';
 
 import NetworkService from '@services/NetworkService';
 import { Navigator } from '@common/helpers/navigator';
@@ -11,8 +11,8 @@ import { PseudoTransactionTypes } from '@common/libs/ledger/types/enums';
 
 import { createNetworkDefinitions, NetworkDefinitions, normalizeDefinitions } from '../normalizeDefinitions';
 import {
-    assertSignedAsShown, assertSignedKind, compareWithBytes, notSignedAsShown, shortList, signingKind,
-    UnknownRequestNames,
+    assertSignedAsShown, assertSignedKind, assertSigningBytes, compareWithBytes, notSignedAsShown, notSignedAsShownText,
+    shortList, SIGNING_PREFIX, signingKind, UnknownRequestNames,
 } from '../signedAsShown';
 import * as NativeTransactions from '@common/libs/ledger/transactions/genuine';
 import LoggerService from '@services/LoggerService';
@@ -109,10 +109,6 @@ const XRPL_REQUESTS: Record<string, Record<string, any>> = {
     'DelegateSet, permission as a number': {
         ...common, TransactionType: 'DelegateSet', Authorize: B, Permissions: [{ Permission: { PermissionValue: 62 } }, { Permission: { PermissionValue: 'TrustSet' } }],
     },
-    'multi signed, with Signers and an empty key': {
-        ...common, TransactionType: 'Payment', Destination: B, Amount: '1', SigningPubKey: '',
-        Signers: [{ Signer: { Account: B, SigningPubKey: signer.keypair.publicKey, TxnSignature: 'abcdef' } }],
-    },
     'Batch, inner transactions': {
         ...common, TransactionType: 'Batch', Flags: 65536,
         RawTransactions: [
@@ -121,6 +117,11 @@ const XRPL_REQUESTS: Record<string, Record<string, any>> = {
         ],
     },
     'no transaction type (a pseudo transaction)': { Account: A },
+};
+// a transaction with its signatures: what the app gives out, not what a request is
+const MULTI_SIGNED = {
+    ...common, TransactionType: 'Payment', Destination: B, Amount: '1', SigningPubKey: '',
+    Signers: [{ Signer: { Account: B, SigningPubKey: signer.keypair.publicKey, TxnSignature: 'abcdef' } }],
 };
 const XAHAU_REQUESTS: Record<string, Record<string, any>> = {
     'Payment with NetworkID and hook parameters': {
@@ -194,9 +195,52 @@ describe('the transaction that is shown is the transaction that is signed', () =
             expect(transactions.length).toBeGreaterThanOrEqual(75);
         });
 
-        it.each([['the XRP Ledger table', xrpl], ['the Xahau table', xahau]])(
-            'refuses in the fixture transactions only names that are not fields of %s', (_name, definitions) => {
+        // The fixture transactions that the codec can not make into bytes, and why. Every other one is compared.
+        const WHY: Record<string, RegExp> = {
+            // an address with a letter that no address has or with a wrong checksum, a hash of another length
+            'a made-up value': /Unknown letter|checksum_invalid|Invalid Hash length|Invalid hash string/,
+            'a transaction type that this table does not have': /Unable to interpret "TransactionType/,
+            'no transaction type': /required TransactionType/,
+            // the fixture names XRP as an asset; the native asset of this table is another one
+            'XRP as an asset where it is not the native asset': /FieldOrdinal|^$/,
+        };
+        const NOT_ENCODABLE: Record<string, Record<string, string[]>> = {
+            xrpl: {
+                'a made-up value': [
+                    'AccountDeleteTx', 'AccountSetTx Clear', 'AccountSetTx Set', 'CheckCancelTx', 'DepositPreauthTx',
+                    'EscrowCreateTx', 'EscrowFinishTx', 'NFTokenAcceptOfferTx', 'NFTokenBurnTx', 'NFTokenCancelOfferTx',
+                    'NFTokenCreateOfferTx buyOffer', 'NFTokenCreateOfferTx sellOffer', 'NFTokenMintTx',
+                    'PaymentTx ToSelfWithPath', 'PaymentTx XRP2XRP', 'SetRegularKeyTx',
+                ],
+                'a transaction type that this table does not have': [
+                    'ClaimRewardTx Emitted', 'ClaimRewardTx OptIn', 'GenesisMintTx', 'ImportTx RegularKey',
+                    'ImportTx SignerList', 'InvokeTx', 'PaymentChannelAuthorizeTx', 'SetHookTx Create', 'SetHookTx Delete',
+                    'SetHookTx DeleteAll', 'SetHookTx Install', 'SetHookTx NSReset', 'SetHookTx Update', 'URITokenBurnTx',
+                    'URITokenBuyTx', 'URITokenCancelSellOfferTx', 'URITokenCreateSellOfferTx', 'URITokenMintTx',
+                ],
+                'no transaction type': ['BaseTx'],
+            },
+            xahau: {
+                'a made-up value': [
+                    'AccountDeleteTx', 'AccountSetTx Clear', 'AccountSetTx Set', 'CheckCancelTx', 'DepositPreauthTx',
+                    'EscrowCancelTx', 'EscrowCreateTx', 'EscrowFinishTx', 'ImportTx RegularKey', 'InvokeTx',
+                    'NFTokenAcceptOfferTx', 'NFTokenBurnTx', 'NFTokenCancelOfferTx', 'NFTokenCreateOfferTx buyOffer',
+                    'NFTokenCreateOfferTx sellOffer', 'NFTokenMintTx', 'OfferCancelTx', 'OfferCreateTx IOUXRP',
+                    'OfferCreateTx XRPIOU', 'PaymentTx ToSelfWithPath', 'PaymentTx XRP2XRP', 'SetRegularKeyTx',
+                    'URITokenBuyTx', 'URITokenCancelSellOfferTx', 'URITokenCreateSellOfferTx', 'URITokenMintTx',
+                ],
+                'a transaction type that this table does not have': ['PaymentChannelAuthorizeTx'],
+                'no transaction type': ['BaseTx'],
+                'XRP as an asset where it is not the native asset': [
+                    'AMMBidTx', 'AMMClawbackTx', 'AMMDeleteTx', 'AMMDepositTx', 'AMMVoteTx', 'AMMWithdrawTx',
+                ],
+            },
+        };
+
+        it.each([['the XRP Ledger table', xrpl, 'xrpl'], ['the Xahau table', xahau, 'xahau']] as const)(
+            'refuses in the fixture transactions only names that are not fields of %s', (_name, definitions, family) => {
                 let usable = 0;
+                const failed: Record<string, string[]> = {};
                 for (const [name, tx] of transactions) {
                     jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(definitions);
                     let json: Record<string, any> | undefined;
@@ -204,8 +248,10 @@ describe('the transaction that is shown is the transaction that is signed', () =
                     try {
                         json = TransactionFactory.fromJson(JSON.parse(JSON.stringify(tx))).JsonForSigning;
                         result = notSignedAsShown(json, definitions);
-                    } catch {
-                        // a fixture with made-up values (a hash of another length, …): the codec refuses it
+                    } catch (error: any) {
+                        const message = String(error?.message);
+                        const why = Object.keys(WHY).find((reason) => WHY[reason].test(message)) ?? `other: ${message}`;
+                        failed[why] = [...(failed[why] ?? []), name].sort();
                     }
                     if (json && result) {
                         usable += 1;
@@ -214,6 +260,8 @@ describe('the transaction that is shown is the transaction that is signed', () =
                         expect([name, result]).toEqual([name, notFields(json, definitions)]);
                     }
                 }
+                expect(failed).toEqual(NOT_ENCODABLE[family]);
+                expect(usable).toBe(transactions.length - Object.values(NOT_ENCODABLE[family]).flat().length);
                 expect(usable).toBeGreaterThanOrEqual(40);
             },
         );
@@ -244,7 +292,7 @@ describe('the transaction that is shown is the transaction that is signed', () =
                 .toEqual(['Memos[0].Memo.MemoData']);
             expect(notSignedAsShown(XRPL_REQUESTS.SignerListSet, without(realXrpl, 'SignerWeight')))
                 .toEqual(['SignerEntries[0].SignerEntry.SignerWeight', 'SignerEntries[1].SignerEntry.SignerWeight']);
-            expect(notSignedAsShown(XRPL_REQUESTS['multi signed, with Signers and an empty key'], without(realXrpl, 'TxnSignature')))
+            expect(notSignedAsShown(MULTI_SIGNED, without(realXrpl, 'TxnSignature')))
                 .toEqual(['Signers[0].Signer.TxnSignature']);
             expect(notSignedAsShown(XRPL_REQUESTS['Batch, inner transactions'], without(realXrpl, 'DestinationTag')))
                 .toEqual(['RawTransactions[0].RawTransaction.DestinationTag']);
@@ -291,6 +339,36 @@ describe('the transaction that is shown is the transaction that is signed', () =
         });
     });
 
+    describe('a field that the app knows, that the definitions leave out and that the class of the transaction does not have', () => {
+        const base = { Account: A, Fee: '12', Sequence: 1 };
+        const forms: [string, Record<string, any>, string][] = [
+            ['LoanBrokerCoverWithdraw, its tag', { ...base, TransactionType: 'LoanBrokerCoverWithdraw', LoanBrokerID: HASH, Amount: '10', Destination: B, DestinationTag: 777 }, 'DestinationTag'],
+            ['EscrowCreate, its data', { ...base, TransactionType: 'EscrowCreate', Destination: B, Amount: '10', FinishAfter: 800000001, Data: 'AB' }, 'Data'],
+            ['a Payment for another account', { ...base, TransactionType: 'Payment', Destination: B, Amount: '10', Delegate: B }, 'Delegate'],
+            ['a type without a class of its own', { ...base, TransactionType: 'LedgerStateFix', LedgerFixType: 1, Owner: B }, 'Owner'],
+        ];
+        const refusal = (transaction: any, atReview = false) => {
+            try { transaction.assertSigningFields(atReview); return ''; } catch (error: any) { return String(error.message); }
+        };
+
+        it.each(forms)('%s: with the full definitions it is shown and signed; without the field the request is refused', (_name, json, lost) => {
+            const full = TransactionFactory.fromJson(JSON.parse(JSON.stringify(json)), [MixingTypes.Sign]) as any;
+            expect(full.JsonForSigning).toHaveProperty(lost);
+            expect([refusal(full, true), refusal(full)]).toEqual(['', '']);
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(without(realXrpl, lost));
+            const cut = TransactionFactory.fromJson(JSON.parse(JSON.stringify(json)), [MixingTypes.Sign]) as any;
+            expect(cut.signingDifferences().notAsShown).toEqual([lost]);
+            expect(cut.signingDifferences().notKnown).toEqual([]);
+            expect(refusal(cut, true)).toBe(notSignedAsShownText([lost]));
+            expect(refusal(cut)).toBe(notSignedAsShownText([lost]));
+        });
+
+        it('a name that no table knows stays a name that is left out as before', () => {
+            const transaction = TransactionFactory.fromJson({ ...forms[0][1], xNote: 'private' } as any, [MixingTypes.Sign]) as any;
+            expect(transaction.signingDifferences()).toEqual({ notAsShown: [], notKnown: ['xNote'] });
+        });
+    });
+
     describe('before a signature', () => {
         const account = { address: A } as any;
         const request = { TransactionType: 'Payment', Account: A, Destination: B, Amount: usd('10'), SendMax: '1000', Fee: '12', Sequence: 1 };
@@ -318,6 +396,32 @@ describe('the transaction that is shown is the transaction that is signed', () =
             expect(() => transaction.assertSigningFields(true)).toThrow('Xaman cannot sign this request as it is shown');
             expect(() => transaction.assertSigningFields(true)).toThrow(': Amount');
             expect(() => transaction.assertSigningFields()).toThrow(': Amount');
+        });
+
+        it('when no single field is the cause, the refusal is a fixed text: no text of the codec, no value', () => {
+            // each of the two fields is right by itself; together the codec refuses them
+            const json = { ...request, Destination: xAddress(B, 77), DestinationTag: 78 };
+            expect(() => binary.encode(json, xrpl)).toThrow('X-Address');
+            const warn = jest.fn();
+            jest.spyOn(LoggerService, 'createLogger').mockReturnValue({ warn, error: jest.fn(), debug: jest.fn(), info: jest.fn() } as any);
+            const transaction = TransactionFactory.fromJson(JSON.parse(JSON.stringify(json)), [MixingTypes.Sign]);
+            let message = '';
+            try { transaction.assertSigningFields(); } catch (error: any) { message = error.message; }
+            expect(message).toBe(notSignedAsShownText(['…']));
+            // the details are in the log
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(String(warn.mock.calls[0][1])).toContain('X-Address');
+            // the same for the paths that do not have a transaction class (service fee, back-up)
+            message = '';
+            try { assertSignedAsShown(json, xrpl); } catch (error: any) { message = error.message; }
+            expect(message).toBe(notSignedAsShownText(['…']));
+            // whatever the text of the codec is
+            jest.spyOn(transaction, 'signingDifferences').mockImplementation(() => { throw new Error(`a text with ${B} and 12345`); });
+            jest.spyOn(require('../signedAsShown'), 'notEncodable').mockReturnValue([]);
+            message = '';
+            try { transaction.assertSigningFields(); } catch (error: any) { message = error.message; }
+            expect(message).toBe(notSignedAsShownText(['…']));
+            jest.restoreAllMocks();
         });
 
         it('an inner transaction of a Batch that would lose a field', () => {
@@ -392,6 +496,19 @@ describe('the transaction that is shown is the transaction that is signed', () =
             expect(roundTrip(mpt).MaximumAmount).toBe('100000');
         });
 
+        it('a value of a 64-bit field that the codec gives back as a decimal number: a number or text of every length', () => {
+            const mpt = (MaximumAmount: unknown) => ({ ...common, TransactionType: 'MPTokenIssuanceCreate', MaximumAmount });
+            // 16 digits have the look of the hex form of the other 64-bit fields
+            expect(roundTrip(mpt(1000000000000000)).MaximumAmount).toBe('1000000000000000');
+            for (const value of [1000000000000000, 1234567890123456, 123456789012345, 9007199254740991, 100000, 0,
+                '1000000000000000', '9223372036854775807', '100000']) {
+                expect([value, notSignedAsShown(mpt(value), xrpl)]).toEqual([value, []]);
+            }
+            // another number is another value
+            expect(compareWithBytes(mpt(1000000000000001), xrpl, mpt(1000000000000000)).notAsShown).toEqual(['MaximumAmount']);
+            expect(compareWithBytes(mpt('1000000000000001'), xrpl, mpt(1000000000000000)).notAsShown).toEqual(['MaximumAmount']);
+        });
+
         it('a standard currency code as 40 hex characters, an X-address without a tag as issuer', () => {
             const json = XRPL_REQUESTS['Payment, standard currency as 40 hex, X-address as issuer'];
             expect(roundTrip(json)).toMatchObject({
@@ -430,6 +547,41 @@ describe('the transaction that is shown is the transaction that is signed', () =
             });
             expect(notSignedAsShown({ ...base, hash: HASH }, serialised)).toEqual([]);
             expect(binary.decode(binary.encode({ ...base, hash: HASH }, serialised), serialised)).toHaveProperty('hash');
+        });
+    });
+
+    describe('the compare uses the native asset of the definitions that it gets', () => {
+        // the codec keeps the native asset of the last signature for all its work
+        const amm = XRPL_REQUESTS['AMMDeposit, assets'];
+        const xahauPayment = XAHAU_REQUESTS['Payment with NetworkID and hook parameters'];
+        afterEach(() => nativeAsset.set('XRP'));
+
+        it('a signature on one family, then a review on the other family', () => {
+            sign({ ...xahauPayment }, signer, xahau);
+            expect(nativeAsset.get()).toBe('XAH');
+            // the codec by itself can not read the bytes back in this state
+            expect(() => binary.decode(binary.encode(amm, xrpl), xrpl)).toThrow();
+            expect(notSignedAsShown(amm, xrpl)).toEqual([]);
+            expect(() => assertSignedAsShown(amm, xrpl)).not.toThrow();
+            const transaction = TransactionFactory.fromJson(JSON.parse(JSON.stringify(amm)), [MixingTypes.Sign]);
+            expect(() => transaction.assertSigningFields(true)).not.toThrow();
+            expect(() => transaction.assertSigningFields()).not.toThrow();
+            // the codec has its own value back
+            expect(nativeAsset.get()).toBe('XAH');
+            // and the other way
+            sign({ ...XRPL_REQUESTS.TrustSet }, signer, xrpl);
+            expect(nativeAsset.get()).toBe('XRP');
+            const hooks = { ...xahauPayment, Amount: { currency: 'XRP', issuer: C, value: '1' } };
+            expect(notSignedAsShown(hooks, xahau)).toEqual([]);
+            expect(nativeAsset.get()).toBe('XRP');
+        });
+
+        it('the value of the codec comes back also when the codec refuses the JSON', () => {
+            nativeAsset.set('XAH');
+            expect(() => notSignedAsShown({ ...amm, Amount: 'not-an-amount' }, xrpl)).toThrow();
+            expect(nativeAsset.get()).toBe('XAH');
+            expect(() => assertSignedAsShown({ ...amm, Amount: 'not-an-amount' }, xrpl)).toThrow(': Amount');
+            expect(nativeAsset.get()).toBe('XAH');
         });
     });
 
@@ -662,8 +814,8 @@ describe('the transaction that is shown is the transaction that is signed', () =
         });
 
         it('a sign-in is never signed as a claim: names that the signing library reads are refused in every JSON for signing', () => {
-            // a node table with these two names as new fields in free places (the table check refuses such a table
-            // on the networks of the app; here the definitions are used as they are)
+            // a node table with these two names as new fields in free places (new names of a network: the table
+            // check does not refuse such a table, the check of the request does its work)
             const table = tableWith(realXrpl, (data) => {
                 data.FIELDS.push(
                     ['channel', { type: 'Hash256', nth: 240, isSerialized: true, isSigningField: true, isVLEncoded: false }] as any,
@@ -750,9 +902,82 @@ describe('the transaction that is shown is the transaction that is signed', () =
             expect(notSignedAsShown(json, xrpl)).toEqual([]);
         });
 
-        it('the signatures of a transaction are not in the signed bytes, and are not refused', () => {
-            expect(notSignedAsShown(XRPL_REQUESTS['multi signed, with Signers and an empty key'], xrpl)).toEqual([]);
-            expect(notSignedAsShown({ ...common, TransactionType: 'Payment', Destination: B, Amount: '1', TxnSignature: 'ABCD' }, xrpl)).toEqual([]);
+        it('the signatures of a signed transaction are fields of its bytes, not of the signed bytes', () => {
+            // the compare of a transaction that the app signed, read back
+            expect(notSignedAsShown(MULTI_SIGNED, xrpl)).toEqual([]);
+        });
+    });
+
+    describe('a signature is not a part of a request', () => {
+        const payment = { ...common, TransactionType: 'Payment', Destination: B, Amount: '1' };
+        const refusal = (transaction: any, atReview = false, multiSign = false) => {
+            try { transaction.assertSigningFields(atReview, multiSign); return ''; } catch (error: any) { return String(error.message); }
+        };
+
+        it.each([
+            ['TxnSignature', { ...payment, TxnSignature: 'ABCD' }],
+            ['Signers', MULTI_SIGNED],
+            ['Signers', { ...payment, Signers: [] }],
+        ] as [string, Record<string, any>][])('a request with %s at its top is refused, at the review start and before the signature', (name, json) => {
+            const transaction = TransactionFactory.fromJson(JSON.parse(JSON.stringify(json)), [MixingTypes.Sign]);
+            expect(refusal(transaction, true)).toBe(notSignedAsShownText([name]));
+            expect(refusal(transaction)).toBe(notSignedAsShownText([name]));
+            // the paths without a transaction class
+            expect(() => assertSignedAsShown(json, xrpl)).toThrow(`: ${name}`);
+            // the same request without it is signed
+            const clean = TransactionFactory.fromJson(JSON.parse(JSON.stringify({ ...json, [name]: undefined })), [MixingTypes.Sign]);
+            expect([refusal(clean, true), refusal(clean)]).toEqual(['', '']);
+        });
+
+        it('a request for one of several signers can have the signatures of the other signers, as before', () => {
+            const transaction = TransactionFactory.fromJson(JSON.parse(JSON.stringify(MULTI_SIGNED)), [MixingTypes.Sign]);
+            expect([refusal(transaction, true, true), refusal(transaction, false, true)]).toEqual(['', '']);
+            // only for such a request
+            expect(refusal(transaction, true)).toBe(notSignedAsShownText(['Signers']));
+            expect(refusal(transaction)).toBe(notSignedAsShownText(['Signers']));
+            // the signature field of a single signature is not a part of it
+            const single = TransactionFactory.fromJson({ ...JSON.parse(JSON.stringify(MULTI_SIGNED)), TxnSignature: 'ABCD' }, [MixingTypes.Sign]);
+            expect(refusal(single, false, true)).toBe(notSignedAsShownText(['TxnSignature']));
+            // a field that the bytes would lose inside the signatures of the other signers is refused there too
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(without(realXrpl, 'TxnSignature'));
+            const lost = TransactionFactory.fromJson(JSON.parse(JSON.stringify(MULTI_SIGNED)), [MixingTypes.Sign]);
+            expect(refusal(lost, false, true)).toContain('Signers[0].Signer.TxnSignature');
+            // what the signing library does with such a request: the signature of this signer next to the other ones
+            const other = derive.passphrase('Signed as shown regression, a second signer');
+            const first = binary.decode(sign({ ...payment, SigningPubKey: '' }, other.signAs(String(other.address)), xrpl).signedTransaction, xrpl);
+            const second = binary.decode(
+                sign({ ...payment, SigningPubKey: '', Signers: first.Signers }, signer.signAs(B), xrpl).signedTransaction, xrpl,
+            ) as any;
+            expect(second.Signers.map((item: any) => item.Signer.Account).sort()).toEqual([B, String(other.address)].sort());
+        });
+
+        it('the bytes to sign start with the mark of the kind of thing that was reviewed', () => {
+            const hash = HASH.toUpperCase();
+            const key = signer.keypair.publicKey as string;
+            // what the signing library prepares for a card, for each kind
+            const prepared = {
+                transaction: rawSigning.prepare({ ...payment }, key, false, xrpl).message,
+                multiSign: rawSigning.prepare({ ...payment, SigningPubKey: '' }, key, true, xrpl).message,
+                claim: rawSigning.prepare({ TransactionType: 'PaymentChannelAuthorize', Channel: hash, Amount: '10' }, key, false, xrpl).message,
+                batchSigner: utils.batchSignerSigningData(JSON.parse(JSON.stringify(XRPL_REQUESTS['Batch, inner transactions'])), B, xrpl),
+            } as Record<keyof typeof SIGNING_PREFIX, string>;
+            expect(Object.keys(prepared).sort()).toEqual(Object.keys(SIGNING_PREFIX).sort());
+            for (const kind of Object.keys(SIGNING_PREFIX) as (keyof typeof SIGNING_PREFIX)[]) {
+                expect([kind, String(prepared[kind]).slice(0, 8).toUpperCase()]).toEqual([kind, SIGNING_PREFIX[kind]]);
+                for (const other of Object.keys(SIGNING_PREFIX) as (keyof typeof SIGNING_PREFIX)[]) {
+                    const check = () => assertSigningBytes(other, prepared[kind]);
+                    if (other === kind) expect(check).not.toThrow();
+                    else expect(check).toThrow(notSignedAsShownText(['TransactionType']));
+                }
+            }
+            // bytes without a mark, the bytes of a transaction itself, and nothing
+            const bytes = binary.encode(payment, xrpl);
+            for (const message of [bytes, bytes.toLowerCase(), '', undefined, null, 5, SIGNING_PREFIX.transaction.slice(0, 6)]) {
+                for (const kind of Object.keys(SIGNING_PREFIX) as (keyof typeof SIGNING_PREFIX)[]) {
+                    expect(() => assertSigningBytes(kind, message)).toThrow(notSignedAsShownText(['TransactionType']));
+                }
+            }
+            expect(() => assertSigningBytes('transaction', prepared.transaction.toLowerCase())).not.toThrow();
         });
     });
 });

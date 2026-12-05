@@ -183,7 +183,7 @@
     "normalView": "Normale Weergave",
     "flags": "Flags",
     "unknownFlag": "Onbekende vlag %{value}",
-    "flagNameFromNetwork": "%{name} (naam van het netwerk)",
+    "flagNameFromNetwork": "(naam van het netwerk) %{name}",
     "setFlag": "Flag Instellen",
     "clearFlag": "Flag Verwijderen",
     "messageKey": "MessageKey",

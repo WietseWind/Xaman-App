@@ -183,7 +183,7 @@
     "normalView": "ჩვეულებრივი ჩვენება ",
     "flags": "დროშები",
     "unknownFlag": "უცნობი ალამი %{value}",
-    "flagNameFromNetwork": "%{name} (სახელი ქსელიდან)",
+    "flagNameFromNetwork": "(სახელი ქსელიდან) %{name}",
     "setFlag": "დააყენეთ დროშა",
     "clearFlag": "Flag-ის მოხსნა ",
     "messageKey": "შეტყობინების გასაღები",

@@ -183,7 +183,7 @@
     "normalView": "સામાન્ય દૃશ્ય",
     "flags": "ફ્લેગ્સ",
     "unknownFlag": "અજાણ્યો ફ્લેગ %{value}",
-    "flagNameFromNetwork": "%{name} (નેટવર્કે આપેલું નામ)",
+    "flagNameFromNetwork": "(નેટવર્કે આપેલું નામ) %{name}",
     "setFlag": "ધ્વજ સેટ કરો",
     "clearFlag": "સ્પષ્ટ ધ્વજ",
     "messageKey": "સંદેશ કી",

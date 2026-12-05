@@ -183,7 +183,7 @@
     "normalView": "இயல்பான பார்வை",
     "flags": "கொடிகள்",
     "unknownFlag": "அறியப்படாத flag %{value}",
-    "flagNameFromNetwork": "%{name} (நெட்வொர்க் தந்த பெயர்)",
+    "flagNameFromNetwork": "(நெட்வொர்க் தந்த பெயர்) %{name}",
     "setFlag": "குறியை அமைக்கவும்",
     "clearFlag": "கொடியை அழி",
     "messageKey": "செய்தி கே",

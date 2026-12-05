@@ -183,7 +183,7 @@
     "normalView": "Normale uitsig",
     "flags": "Vlae",
     "unknownFlag": "Onbekende vlag %{value}",
-    "flagNameFromNetwork": "%{name} (naam van die netwerk)",
+    "flagNameFromNetwork": "(naam van die netwerk) %{name}",
     "setFlag": "Stel vlaag",
     "clearFlag": "opruim vlag",
     "messageKey": "Boodskapsleutel",

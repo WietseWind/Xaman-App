@@ -81,9 +81,9 @@ class Batch extends BaseGenuineTransaction {
      * The Batch itself, then each inner transaction through its own class: the review shows an inner
      * transaction with the fields of that class, so each of those names has to be in the bytes.
      */
-    signingDifferences(): { notAsShown: string[]; notKnown: string[] } {
+    signingDifferences(multiSign = false): { notAsShown: string[]; notKnown: string[] } {
         const { TransactionFactory } = require('@common/libs/ledger/factory');
-        const outer = super.signingDifferences();
+        const outer = super.signingDifferences(multiSign);
         const inside = (name: string) => /^RawTransactions\[\d+\]\.RawTransaction\./.test(name);
         const notAsShown = [...outer.notAsShown];
         const notKnown = outer.notKnown.filter((name) => !inside(name));

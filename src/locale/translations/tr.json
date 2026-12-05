@@ -183,7 +183,7 @@
     "normalView": "Normal Görünüm",
     "flags": "Etiketler",
     "unknownFlag": "Bilinmeyen bayrak %{value}",
-    "flagNameFromNetwork": "%{name} (ağın verdiği ad)",
+    "flagNameFromNetwork": "(ağın verdiği ad) %{name}",
     "setFlag": "Etiketi Belirle",
     "clearFlag": "Bayrağı Temizle",
     "messageKey": "İleti Anahtarı",

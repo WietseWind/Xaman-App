@@ -183,7 +183,7 @@
     "normalView": "Normálny pohľad",
     "flags": "Vlajky",
     "unknownFlag": "Neznámy príznak %{value}",
-    "flagNameFromNetwork": "%{name} (názov zo siete)",
+    "flagNameFromNetwork": "(názov zo siete) %{name}",
     "setFlag": "Nastaviť vlajku",
     "clearFlag": "Vymazať vlajku",
     "messageKey": "Kľúč správy",

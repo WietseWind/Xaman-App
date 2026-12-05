@@ -183,7 +183,7 @@
     "normalView": "العرض العادي",
     "flags": "أعلام",
     "unknownFlag": "علامة غير معروفة %{value}",
-    "flagNameFromNetwork": "%{name} (اسم من الشبكة)",
+    "flagNameFromNetwork": "(اسم من الشبكة) %{name}",
     "setFlag": "ضع علامة",
     "clearFlag": "صافي لافتة",
     "messageKey": "مفتاح الرسالة",

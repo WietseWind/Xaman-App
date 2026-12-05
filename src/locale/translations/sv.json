@@ -183,7 +183,7 @@
     "normalView": "Normal vy",
     "flags": "Flaggor",
     "unknownFlag": "Okänd flagga %{value}",
-    "flagNameFromNetwork": "%{name} (namn från nätverket)",
+    "flagNameFromNetwork": "(namn från nätverket) %{name}",
     "setFlag": "Ange flagga",
     "clearFlag": "Rensa flagga",
     "messageKey": "Meddelandenyckel",

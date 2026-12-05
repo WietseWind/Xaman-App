@@ -183,7 +183,7 @@
     "normalView": "Обычный вид",
     "flags": "Флажки",
     "unknownFlag": "Неизвестный флаг %{value}",
-    "flagNameFromNetwork": "%{name} (имя из сети)",
+    "flagNameFromNetwork": "(имя из сети) %{name}",
     "setFlag": "Задать флаг",
     "clearFlag": "Очистить флажок",
     "messageKey": "Ключ сообщения",

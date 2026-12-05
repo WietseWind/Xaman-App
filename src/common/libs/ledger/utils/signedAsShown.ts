@@ -1,5 +1,5 @@
 import BigNumber from 'bignumber.js';
-import { binary, libraries, XrplDefinitions } from 'xrpl-accountlib';
+import { binary, libraries, nativeAsset, XrplDefinitions } from 'xrpl-accountlib';
 
 import Localize from '@locale';
 
@@ -70,10 +70,19 @@ const NOT_A_FIELD = ['hash'];
 export const SIGNING_LIBRARY_NAMES = ['channel', 'amount', 'command', 'signingPubKey'];
 // the one field that takes a code as a number and gives its name back
 const CODE_FIELDS = ['PermissionValue'];
+// A signature is not a part of a request: the app makes it. A JSON for signing never has one of these names
+// at its top.
+export const SIGNATURE_NAMES = ['TxnSignature', 'Signers'];
+// The first bytes of what is signed say what it is: a transaction, a transaction for one of several signers,
+// the part of a Batch for an inner account, a claim of a payment channel.
+export const SIGNING_PREFIX = {
+    transaction: '53545800', multiSign: '534D5400', batchSigner: '42434800', claim: '434C4D00',
+};
 
 let bundled: XrplDefinitions | undefined;
 let knownNames: Set<string> | undefined;
 let notSigned: Set<string> | undefined;
+let builtInBytes: Set<string> | undefined;
 
 const own = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
 const isObject = (value: unknown): value is Record<string, any> =>
@@ -101,6 +110,14 @@ const isKnownName = (name: string) => {
         knownNames = new Set([...knownNames, ...declared]);
     }
     return knownNames.has(name);
+};
+
+/** A name that a built-in table has as a field of the bytes: the app knows it, also when a node leaves it out. */
+export const isBuiltInBytesField = (name: string) => {
+    const tables = [builtInDefinitions('xrpl').FIELDS, builtInDefinitions('xahau').FIELDS];
+    builtInBytes = builtInBytes ?? new Set(tables.flatMap((fields) =>
+        fields.filter(([, info]) => (info as any).isSerialized).map(([field]) => String(field))));
+    return builtInBytes.has(name);
 };
 
 const isNotSigned = (name: string) => {
@@ -145,6 +162,8 @@ const sameAccount = (shown: unknown, signed: unknown) => {
 // characters of the codec; a field that the codec gives back as a decimal number is compared as a number
 const same64Bit = (shown: unknown, signed: unknown) => {
     if (shown === signed) return true;
+    // a field that the codec gives back as a decimal number (16 digits look like the hex form)
+    if (typeof shown === 'number' && String(shown) === signed) return true;
     if (typeof signed !== 'string' || !HEX_64_BIT.test(signed)) {
         return sameNumber(shown, signed) || sameText(shown, signed);
     }
@@ -203,7 +222,16 @@ export function compareWithBytes(
     // without definitions of a network the codec uses its own table
     bundled = given ? bundled : bundled ?? new XrplDefinitions(binary.DEFAULT_DEFINITIONS);
     const definitions = given ?? bundled!;
-    const signed = binary.decode(binary.encode(forBytes, definitions), definitions);
+    // The codec keeps the native asset of the last signature for all its work: the compare is made with the
+    // native asset of these definitions, and the codec gets its own value back.
+    const asset = nativeAsset.get();
+    let signed: Record<string, any>;
+    try {
+        if (typeof definitions.getNativeAsset === 'function') nativeAsset.set(definitions.getNativeAsset());
+        signed = binary.decode(binary.encode(forBytes, definitions), definitions);
+    } finally {
+        nativeAsset.set(asset);
+    }
     const differences: string[] = [];
     const notKnown: string[] = [];
     // a code that is given as a number: the codec gives its name back. The same value when the name gives
@@ -306,15 +334,21 @@ export function compareWithBytes(
 export function notEncodable(json: Record<string, any>, given?: XrplDefinitions): string[] {
     bundled = given ? bundled : bundled ?? new XrplDefinitions(binary.DEFAULT_DEFINITIONS);
     const definitions = given ?? bundled!;
-    return Object.keys(json).filter((name) => {
-        if (json[name] === undefined) return false;
-        try {
-            binary.encode({ [name]: json[name] }, definitions);
-            return false;
-        } catch {
-            return true;
-        }
-    });
+    const asset = nativeAsset.get();
+    try {
+        if (typeof definitions.getNativeAsset === 'function') nativeAsset.set(definitions.getNativeAsset());
+        return Object.keys(json).filter((name) => {
+            if (json[name] === undefined) return false;
+            try {
+                binary.encode({ [name]: json[name] }, definitions);
+                return false;
+            } catch {
+                return true;
+            }
+        });
+    } finally {
+        nativeAsset.set(asset);
+    }
 }
 
 /**
@@ -337,9 +371,29 @@ export const notSignedAsShownText = (names: string[]) =>
  * @throws with a text for the user
  */
 export function assertSignedAsShown(json: Record<string, any>, definitions?: XrplDefinitions): void {
-    const fields = notSignedAsShown(json, definitions);
+    let fields: string[];
+    try {
+        fields = notSignedAsShown(json, definitions);
+    } catch {
+        // the codec can not make the bytes: the names whose value it refuses, never the text of the codec
+        fields = notEncodable(json, definitions);
+        if (!fields.length) fields.push('…');
+    }
+    fields.push(...SIGNATURE_NAMES.filter((name) => json[name] !== undefined));
     if (!fields.length && signingKind(json) !== 'transaction') fields.push('TransactionType');
-    if (fields.length) throw new Error(notSignedAsShownText(fields));
+    if (fields.length) throw new Error(notSignedAsShownText([...new Set(fields)]));
+}
+
+/**
+ * The bytes that a key or a card gets to sign start with the mark of the kind of thing that was reviewed. If
+ * not, nothing is signed.
+ * @param kind what was reviewed
+ * @param message the bytes to sign, as hex (not their hash)
+ */
+export function assertSigningBytes(kind: keyof typeof SIGNING_PREFIX, message: unknown): void {
+    if (typeof message !== 'string' || !message.toUpperCase().startsWith(SIGNING_PREFIX[kind])) {
+        throw new Error(notSignedAsShownText(['TransactionType']));
+    }
 }
 
 /**

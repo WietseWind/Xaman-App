@@ -183,7 +183,7 @@
     "normalView": "普通视图",
     "flags": "标志",
     "unknownFlag": "未知标志 %{value}",
-    "flagNameFromNetwork": "%{name} (网络提供的名称)",
+    "flagNameFromNetwork": "(网络提供的名称) %{name}",
     "setFlag": "设置标签",
     "clearFlag": "清除标签",
     "messageKey": "MessageKey",

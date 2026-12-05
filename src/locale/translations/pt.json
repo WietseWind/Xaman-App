@@ -183,7 +183,7 @@
     "normalView": "Vista Normal",
     "flags": "Bandeiras",
     "unknownFlag": "Flag desconhecida %{value}",
-    "flagNameFromNetwork": "%{name} (nome dado pela rede)",
+    "flagNameFromNetwork": "(nome dado pela rede) %{name}",
     "setFlag": "Definir Sinalizador",
     "clearFlag": "Limpar Sinalização",
     "messageKey": "MessageKey",

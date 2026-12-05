@@ -183,7 +183,7 @@
     "normalView": "Vizualizare normală",
     "flags": "Marcaje",
     "unknownFlag": "Indicator necunoscut %{value}",
-    "flagNameFromNetwork": "%{name} (nume dat de rețea)",
+    "flagNameFromNetwork": "(nume dat de rețea) %{name}",
     "setFlag": "Setează marcaj",
     "clearFlag": "Șterge marcaj",
     "messageKey": "MessageKey",

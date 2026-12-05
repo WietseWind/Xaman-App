@@ -183,7 +183,7 @@
     "normalView": "Normaali näkymä",
     "flags": "Liput",
     "unknownFlag": "Tuntematon lippu %{value}",
-    "flagNameFromNetwork": "%{name} (nimi verkosta)",
+    "flagNameFromNetwork": "(nimi verkosta) %{name}",
     "setFlag": "Liputa",
     "clearFlag": "Poista liputus",
     "messageKey": "MessageKey",

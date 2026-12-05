@@ -11,8 +11,15 @@ import Localize from '@locale';
 // A bit of the flags of a transaction that is set and that no table names: the review shows it by its value
 // (issue 627). The key of such a bit in the parsed flags is its value as hex.
 const UNNAMED_FLAG = /^0x[0-9A-F]{8}$/;
-// the flags of every transaction (the canonical signature, an inner transaction of a Batch)
-const UNIVERSAL_FLAGS = 0x80000000 | 0x40000000;
+// the flag of every transaction (the canonical signature); the other flags of every transaction come from
+// the `Universal` group of the definitions
+const CANONICAL_SIGNATURE_FLAG = 0x80000000;
+// The form of a flag name of the real networks. A name of another form (digits only, the form of the key of
+// a bit without a name, a long text, other characters) is not taken as a name: the bit is then a bit
+// without a name.
+const FLAG_NAME_FORM = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const namedFlags = (flags?: Flag): Flag | undefined => (flags
+    ? Object.fromEntries(Object.entries(flags).filter(([name]) => FLAG_NAME_FORM.test(name))) : flags);
 
 /** The flag names of a transaction type that come from the network and are not in the built-in table. */
 const flagNamesOfNetwork = (type: string, table: 'TRANSACTION_FLAGS' | 'TRANSACTION_FLAGS_INDICES'): string[] => {
@@ -61,6 +68,8 @@ class FlagParser {
 
     // the flags of a transaction (not of a ledger entry or an inner object)
     private readonly isTransaction: boolean;
+    // the bits of the flags that every transaction can have
+    private readonly universal: number;
     private readonly _flags?: Flag;
     private readonly _indicesFlags?: Flag;
     private readonly _objectFlags?: Flag;
@@ -88,12 +97,17 @@ class FlagParser {
             },
         };
 
-        this.isTransaction = !(type in LedgerEntryTypes) &&
+        // a name that is a transaction type and a ledger entry type too (DepositPreauth) is a transaction here:
+        // such a ledger entry has no flags
+        this.isTransaction = (type in TransactionTypes || !(type in LedgerEntryTypes)) &&
             !Object.values(InnerObjectTypes).includes(type as InnerObjectTypes);
+        const universal = namedFlags(transactionFlags.Universal ?? transactionFlags.universal) ?? {};
+        this.universal = Object.values(universal)
+            .reduce((bits, value) => (bits | value) >>> 0, CANONICAL_SIGNATURE_FLAG);
 
         // transaction flags
         if (Object.prototype.hasOwnProperty.call(transactionFlags, type)) {
-            this._flags = transactionFlags[type];
+            this._flags = namedFlags(transactionFlags[type]);
         }
 
         // ledger entry flags
@@ -103,7 +117,7 @@ class FlagParser {
 
         // indices flag
         if (Object.prototype.hasOwnProperty.call(indicesFlags, type)) {
-            this._indicesFlags = indicesFlags[type];
+            this._indicesFlags = namedFlags(indicesFlags[type]);
         }
 
         // object flag
@@ -120,11 +134,12 @@ class FlagParser {
             throw new Error(`type ${this.type} does not include flag indices`);
         }
 
-        // a value that no table names is shown as that value, never as nothing
-        return (
-            Object.keys(this._indicesFlags).find((flagName) => this.bitFlags === this._indicesFlags![flagName]) ??
-            (typeof this.bitFlags === 'number' ? String(this.bitFlags) : '')
-        );
+        // The built-in name first, then a name that only the network gives. A value that no table names is
+        // shown as that value, never as nothing.
+        const names = Object.keys(this._indicesFlags).filter((name) => this.bitFlags === this._indicesFlags![name]);
+        const ofNetwork = flagNamesOfNetwork(this.type, 'TRANSACTION_FLAGS_INDICES');
+        return names.find((name) => !ofNetwork.includes(name)) ?? names[0] ??
+            (typeof this.bitFlags === 'number' ? String(this.bitFlags) : '');
     }
 
     setIndices(flagName: string) {
@@ -148,7 +163,7 @@ class FlagParser {
         }
 
         const settings: ParsedFlags = {};
-        let named = UNIVERSAL_FLAGS;
+        let named = this.universal;
 
         // parse transaction flags
         for (const [flagName, value] of Object.entries(_flags ?? {})) {

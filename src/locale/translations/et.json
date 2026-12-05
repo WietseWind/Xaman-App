@@ -183,7 +183,7 @@
     "normalView": "Lihtvaade",
     "flags": "Lipud",
     "unknownFlag": "Tundmatu lipp %{value}",
-    "flagNameFromNetwork": "%{name} (nimi võrgust)",
+    "flagNameFromNetwork": "(nimi võrgust) %{name}",
     "setFlag": "Määra lipp",
     "clearFlag": "Tühista lipp",
     "messageKey": "MessageKey",

@@ -183,7 +183,7 @@
     "normalView": "Vista Normal",
     "flags": "Marcadors",
     "unknownFlag": "Indicador desconegut %{value}",
-    "flagNameFromNetwork": "%{name} (nom de la xarxa)",
+    "flagNameFromNetwork": "(nom de la xarxa) %{name}",
     "setFlag": "Etiquetes",
     "clearFlag": "Elimina etiqueta",
     "messageKey": "MessageKey",

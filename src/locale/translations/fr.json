@@ -183,7 +183,7 @@
     "normalView": "Voir au format normal",
     "flags": "Indicateurs",
     "unknownFlag": "Indicateur inconnu %{value}",
-    "flagNameFromNetwork": "%{name} (nom donné par le réseau)",
+    "flagNameFromNetwork": "(nom donné par le réseau) %{name}",
     "setFlag": "Paramètrer le drapeau",
     "clearFlag": "Effacer le drapeau",
     "messageKey": "Message clé",

@@ -183,7 +183,7 @@
     "normalView": "Standardansicht",
     "flags": "Flaggen",
     "unknownFlag": "Unbekanntes Flag %{value}",
-    "flagNameFromNetwork": "%{name} (Name vom Netzwerk)",
+    "flagNameFromNetwork": "(Name vom Netzwerk) %{name}",
     "setFlag": "Markierung Setzen",
     "clearFlag": "Markierung löschen",
     "messageKey": "MessageKey",

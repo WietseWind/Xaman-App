@@ -924,8 +924,10 @@ class NetworkService extends EventEmitter {
                     this.scheduleDefinitionsRefresh(DEFINITIONS_TTL_MS - age);
                     return;
                 }
-                // A valid previous schema can use a hash check even when its freshness/endpoint record is missing.
-                const hash = validCache ? cached.definitions.rawDefinitions.hash : undefined;
+                // The hash check ("unchanged") is for the node that gave the stored definitions. Another node
+                // is asked for its full definitions (issue 627).
+                const hash = validCache && cached.endpoint === endpoint
+                    ? cached.definitions.rawDefinitions.hash : undefined;
                 const request: ServerDefinitionsRequest = { command: 'server_definitions' };
                 if (hash) request.hash = hash;
                 const response = await this.send<ServerDefinitionsRequest, ServerDefinitionsResponse>(request);

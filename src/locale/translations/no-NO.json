@@ -183,7 +183,7 @@
     "normalView": "Normal Visning",
     "flags": "Flagg",
     "unknownFlag": "Ukjent flagg %{value}",
-    "flagNameFromNetwork": "%{name} (navn fra nettverket)",
+    "flagNameFromNetwork": "(navn fra nettverket) %{name}",
     "setFlag": "Sett flagg",
     "clearFlag": "Fjerne Flagg",
     "messageKey": "MeldingsNøkkel",

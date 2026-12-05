@@ -183,7 +183,7 @@
     "normalView": "Normal View",
     "flags": "Flags",
     "unknownFlag": "Unknown flag %{value}",
-    "flagNameFromNetwork": "%{name} (name from the network)",
+    "flagNameFromNetwork": "(name from the network) %{name}",
     "setFlag": "Set Flag",
     "clearFlag": "Clear Flag",
     "messageKey": "MessageKey",

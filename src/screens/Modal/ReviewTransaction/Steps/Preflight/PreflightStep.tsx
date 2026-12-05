@@ -197,7 +197,7 @@ class PreflightStep extends Component<Props, State> {
         // Capture now, so fee estimation, review and both signers use one schema.
         transaction.assertSigningContext();
         // and what the review shows is what the signature will be over
-        transaction.assertSigningFields?.(true);
+        transaction.assertSigningFields?.(true, payload.isMultiSign());
         setTransaction(transaction);
     };
 

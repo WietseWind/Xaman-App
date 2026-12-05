@@ -183,7 +183,7 @@
     "normalView": "Ikuspegi normala",
     "flags": "Banderak",
     "unknownFlag": "Bandera ezezaguna %{value}",
-    "flagNameFromNetwork": "%{name} (sarearen izena)",
+    "flagNameFromNetwork": "(sarearen izena) %{name}",
     "setFlag": "Ezarri Bandera",
     "clearFlag": "Garbitu bandera",
     "messageKey": "MezuaGakoa",
