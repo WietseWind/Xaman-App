@@ -1,10 +1,15 @@
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
 
 /**
- * The transaction types that change who can sign for the account.
- * (A DelegateSet has its own check and warning: see delegationDetails.)
+ * The transaction types that change who can sign for the account: another key, a list of signers, or
+ * permissions for another account. (A DelegateSet with a critical permission also has its own check and
+ * question: see delegationDetails.)
  */
-const ACCOUNT_CONTROL_TYPES: string[] = [TransactionTypes.SetRegularKey, TransactionTypes.SignerListSet];
+const ACCOUNT_CONTROL_TYPES: string[] = [
+    TransactionTypes.SetRegularKey,
+    TransactionTypes.SignerListSet,
+    TransactionTypes.DelegateSet,
+];
 
 // a Batch does not hold a Batch; the limit only stops input that is made to loop
 const MAX_DEPTH = 3;
@@ -38,7 +43,7 @@ const changesAccountControl = (transaction: any, depth: number): boolean => {
 };
 
 /**
- * Does this sign request change who controls the account: a SetRegularKey or a SignerListSet,
+ * Does this sign request change who controls the account: a SetRegularKey, a SignerListSet or a DelegateSet,
  * also as an inner transaction of a Batch? Takes a transaction class instance or raw transaction JSON.
  */
 export const isAccountControlRequest = (transaction: unknown): boolean => changesAccountControl(transaction, 0);

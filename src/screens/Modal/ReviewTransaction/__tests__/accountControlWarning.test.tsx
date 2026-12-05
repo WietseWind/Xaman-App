@@ -64,6 +64,10 @@ const inner = (transaction: Record<string, any>) => ({
 });
 const payment = { ...common, TransactionType: 'Payment', Destination: B, Amount: '1000000' };
 const setRegularKey = { ...common, TransactionType: 'SetRegularKey', RegularKey: B };
+const delegateSet = (permission: string) => ({
+    ...common, TransactionType: 'DelegateSet', Authorize: B,
+    Permissions: [{ Permission: { PermissionValue: permission } }],
+});
 
 // name → [transaction JSON (undefined: the SignIn pseudo transaction), changes account control, critical delegation]
 const requests: Record<string, [Record<string, any> | undefined, boolean, boolean]> = {
@@ -88,10 +92,13 @@ const requests: Record<string, [Record<string, any> | undefined, boolean, boolea
         ...common, TransactionType: 'Batch', Flags: 65536,
         RawTransactions: [inner(payment), inner({ ...payment, Amount: '2' })],
     }, false, false],
-    'DelegateSet critical': [{
-        ...common, TransactionType: 'DelegateSet', Authorize: B,
-        Permissions: [{ Permission: { PermissionValue: 'Payment' } }],
-    }, false, true],
+    'Batch with an inner DelegateSet': [{
+        ...common, TransactionType: 'Batch', Flags: 65536,
+        RawTransactions: [inner(payment), inner(delegateSet('TrustSet'))],
+    }, true, false],
+    // a critical permission also has the red slider and the question of the delegation itself (not marked too)
+    'DelegateSet critical': [delegateSet('Payment'), true, true],
+    'DelegateSet not critical': [delegateSet('TrustSet'), true, false],
     SignIn: [undefined, false, false],
 };
 const names = Object.keys(requests);
@@ -234,7 +241,7 @@ describe('the "Security sensitive" warning: only for a marked request that chang
         expect(review.slider[0].props.onSwipeSuccess).toBe(warning ? step.onDangerTypeAcceptSwipe : onAccept);
     });
 
-    it.each(['Payment XRP', 'Payment token with SendMax', 'SetRegularKey'])(
+    it.each(['Payment XRP', 'Payment token with SendMax', 'SetRegularKey', 'DelegateSet not critical'])(
         '%s: other risk values of the platform do not make the warning', async (name) => {
             const [, control] = requests[name];
             const unmarked = setup(name, false, { developerMode: true, risk: { score: 99, other: true } });

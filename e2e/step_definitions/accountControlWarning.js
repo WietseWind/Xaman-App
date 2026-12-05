@@ -1,10 +1,10 @@
 // The "Security sensitive" warning at the end of the review (issue 709): only for a sign request that changes
-// who controls the account (SetRegularKey, SignerListSet) and that the platform marks as one that needs more
-// care. A Payment does not get it.
+// who controls the account (SetRegularKey, SignerListSet, DelegateSet) and that the platform marks as one that
+// needs more care. A Payment does not get it.
 // The sign request is a real payload of the Xaman platform API, see ../helpers/signRequests. It is never
 // accepted here: the steps close the review and decline, so nothing is signed.
-// (A key change request can not be made with the test application: the warning itself is covered by the unit
-// tests, src/screens/Modal/ReviewTransaction/__tests__/accountControlWarning.test.tsx.)
+// (The warning itself is covered by the unit tests,
+// src/screens/Modal/ReviewTransaction/__tests__/accountControlWarning.test.tsx.)
 const assert = require('assert');
 const { execFileSync } = require('child_process');
 const { Given, Then } = require('@cucumber/cucumber');

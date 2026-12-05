@@ -280,8 +280,9 @@ class ReviewStep extends Component<Props, State> {
 
     /**
      * The "Security sensitive" warning, the red slider and the extra question at the swipe: only for a sign
-     * request that the platform marks as one that needs more care AND that changes who controls the account.
-     * The platform marks a request for more reasons than that; the risk questions cover every marked request.
+     * request that the platform marks as one that needs more care AND that changes who controls the account
+     * (a key change or a delegation). The platform marks a request for more reasons than that; the risk
+     * questions cover every marked request.
      */
     isMarkedAccountControlRequest = (): boolean => {
         const { transaction, payload } = this.context;

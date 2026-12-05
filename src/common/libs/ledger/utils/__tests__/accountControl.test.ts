@@ -24,6 +24,11 @@ const json: Record<string, any> = {
         ...common, TransactionType: 'DelegateSet', Authorize: B,
         Permissions: [{ Permission: { PermissionValue: 'Payment' } }],
     },
+    DelegateSetNotCritical: {
+        ...common, TransactionType: 'DelegateSet', Authorize: B,
+        Permissions: [{ Permission: { PermissionValue: 'TrustSet' } }],
+    },
+    DelegateSetRevoke: { ...common, TransactionType: 'DelegateSet', Authorize: B, Permissions: [] },
     SetRegularKey: { ...common, TransactionType: 'SetRegularKey', RegularKey: B },
     SetRegularKeyRemove: { ...common, TransactionType: 'SetRegularKey' },
     SignerListSet: {
@@ -49,7 +54,8 @@ describe('isAccountControlRequest', () => {
     const cases: [string, boolean][] = [
         ['Payment', false], ['PaymentTokenSendMax', false], ['OfferCreate', false], ['EscrowCreate', false],
         ['CheckCreate', false], ['TrustSet', false], ['AccountSet', false], ['AccountDelete', false],
-        ['DelegateSet', false], ['SetRegularKey', true], ['SetRegularKeyRemove', true], ['SignerListSet', true],
+        ['DelegateSet', true], ['DelegateSetNotCritical', true], ['DelegateSetRevoke', true],
+        ['SetRegularKey', true], ['SetRegularKeyRemove', true], ['SignerListSet', true],
     ];
 
     it.each(cases)('raw JSON %s → %s', (name, expected) => {
@@ -66,7 +72,9 @@ describe('isAccountControlRequest', () => {
         ['only Payments', ['Payment', 'PaymentTokenSendMax'], false],
         ['an inner SetRegularKey', ['Payment', 'SetRegularKey'], true],
         ['an inner SignerListSet first', ['SignerListSet', 'Payment'], true],
-        ['an inner DelegateSet', ['Payment', 'DelegateSet'], false],
+        ['an inner DelegateSet', ['Payment', 'DelegateSet'], true],
+        ['an inner DelegateSet that is not critical', ['DelegateSetNotCritical', 'Payment'], true],
+        ['a TrustSet and an offer', ['TrustSet', 'OfferCreate'], false],
         ['no inner transactions', [], false],
     ];
 
@@ -109,6 +117,7 @@ describe('isAccountControlRequest', () => {
         const transaction = TransactionFactory.fromJson({ ...common, TransactionType: 'SetRegularKeyV2' } as any);
         expect(isAccountControlRequest(transaction)).toBe(false);
         expect(isAccountControlRequest({ TransactionType: 'setregularkey' })).toBe(false);
+        expect(isAccountControlRequest({ TransactionType: 'DelegateSetV2' })).toBe(false);
     });
 
     it.each([
