@@ -618,7 +618,7 @@ describe('NetworkService', () => {
 
             it.each([
                 ['XRPL Testnet', 'TESTNET', 1, 'XRP', packageXrpl],
-                ['Xahau Testnet', 'XAHAUTESTNET', 21338, 'XAH', packageXahau],
+                ['Xahau Testnet', 'XAHAUTESTNET', 21338, 'XAH', builtInDefinitions('xahau')],
             ])('does not use stored definitions that fail the check, on %s', async (
                 _name, key, networkId, asset, builtIn,
             ) => {
@@ -647,7 +647,9 @@ describe('NetworkService', () => {
                 jest.replaceProperty(networkService, 'network',
                     network({ key: 'XAHAU', networkId: 21337, nativeAsset: { asset: 'XAH' } }) as any);
                 const raw = networkService.getRawNetworkDefinitions();
-                expect(raw.TRANSACTION_TYPES).toEqual({ ...packageXahau.TRANSACTION_TYPES, SignIn: 999 });
+                expect(raw.TRANSACTION_TYPES).toEqual({ ...realXahau.result.TRANSACTION_TYPES, SignIn: 999 });
+                expect(Object.keys(raw.TRANSACTION_TYPES).length)
+                    .toBeGreaterThan(Object.keys(packageXahau.TRANSACTION_TYPES).length);
                 expect(raw.native_currency_code).toBe('XAH');
                 expect(raw.FIELDS).toEqual(builtInDefinitions('xahau').FIELDS);
                 send.mockResolvedValue({ error: 'unknownCmd', status: 'error' });
@@ -655,7 +657,7 @@ describe('NetworkService', () => {
                 expect(update).not.toHaveBeenCalled();
                 expect(networkService.hasRejectedDefinitions()).toBe(false);
                 expect(networkService.getRawNetworkDefinitions().TRANSACTION_TYPES.URITokenMint)
-                    .toBe(packageXahau.TRANSACTION_TYPES.URITokenMint);
+                    .toBe(realXahau.result.TRANSACTION_TYPES.URITokenMint);
                 // a network without a family starts as before
                 jest.replaceProperty(networkService, 'network', network({ key: 'CUSTOM' }) as any);
                 expect(networkService.getNetworkDefinitions().getHash())

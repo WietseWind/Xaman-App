@@ -55,18 +55,18 @@ const REAL: [string, any, string, number, DefinitionFamily, string][] = [
     ['Xahau Mainnet', xahauMainnet, 'XAHAU', 21337, 'xahau', 'XAH'],
     ['Xahau Testnet', xahauTestnet, 'XAHAUTESTNET', 21338, 'xahau', 'XAH'],
 ];
-// what a real network has differently from the codec table of its family: nothing else
+// What a real network has differently from the built-in table of its family: nothing else. (XRP Ledger: the
+// table of the codec package. Xahau: the table of the app, which is the table of the network.)
 const REAL_DIFFERENCES: Record<DefinitionFamily, string[]> = {
     xrpl: ['FIELDS.Generic', 'FIELDS.ImmutableFlags'],
-    xahau: [
-        'FIELDS.LedgerEntry', 'FIELDS.Metadata', 'FIELDS.Transaction', 'FIELDS.Validation',
-        'FIELDS.hash', 'FIELDS.index',
-        'TRANSACTION_TYPES.EnableAmendment', 'TRANSACTION_TYPES.SetFee',
-        'TYPES.Hash192', 'TYPES.Hash384', 'TYPES.Hash512',
-    ],
+    xahau: [],
 };
 
-afterEach(() => { DefinitionsCheck.mode = 'enforce'; });
+afterEach(() => { DefinitionsCheck.mode = 'log'; });
+
+it('the default: definitions that fail the check are used, with a log line (the mode "log")', () => {
+    expect(DefinitionsCheck.mode).toBe('log');
+});
 
 describe('node definitions against the built-in table', () => {
     describe('real networks', () => {
@@ -81,10 +81,10 @@ describe('node definitions against the built-in table', () => {
             expect(differencesWithNearestTable(held(reply, asset))).toEqual([]);
         });
 
-        it.each(REAL)('%s: the names in the lists are the only differences with the codec table', (
+        it.each(REAL)('%s: the names in the lists are the only differences with the table of its family', (
             _name, reply, _key, _networkId, family, asset,
         ) => {
-            // Compared with the codec table as it is, no name left out and no rename taken. If this fails, a
+            // Compared with the table as it is, no name left out and no rename taken. If this fails, a
             // real network has a new difference: find out why before that network gets nodes that the app
             // refuses.
             expect(names(held(reply, asset), family, true).sort()).toEqual(REAL_DIFFERENCES[family]);
@@ -175,8 +175,24 @@ describe('node definitions against the built-in table', () => {
             expect(definitionFamily(undefined)).toBeUndefined();
         });
 
-        it('has the table of the codec package, with the names that are not compared in their real form', () => {
-            const tables = { xrpl: packageXrpl, xahau: packageXahau } as const;
+        it('the Xahau table of the app is the table of Xahau Mainnet and of Xahau Testnet, and newer than the one of the codec', () => {
+            const builtIn = builtInDefinitions('xahau') as Record<string, any>;
+            const kept = ['TYPES', 'LEDGER_ENTRY_TYPES', 'FIELDS', 'TRANSACTION_RESULTS', 'TRANSACTION_TYPES',
+                'TRANSACTION_FLAGS', 'TRANSACTION_FLAGS_INDICES', 'native_currency_code'];
+            for (const reply of [xahauMainnet, xahauTestnet]) {
+                const real = normalizeDefinitions(reply, 'XAH') as Record<string, any>;
+                for (const key of kept) expect([key, builtIn[key]]).toEqual([key, real[key]]);
+            }
+            expect(builtIn.hash).toBe(xahauMainnet.result.hash);
+            // the codec package has an older Xahau table
+            const codec = Object.keys(packageXahau.TRANSACTION_TYPES);
+            expect([codec.length, Object.keys(builtIn.TRANSACTION_TYPES).length]).toEqual([49, 77]);
+            expect(builtIn.TRANSACTION_TYPES).toMatchObject({ Remit: 95, AMMCreate: 35, Cron: 92 });
+            expect(packageXahau.FIELDS.length).toBeLessThan(builtIn.FIELDS.length);
+        });
+
+        it('has the table of the codec package (XRP Ledger) and the table of the network (Xahau), one entry per name', () => {
+            const tables = { xrpl: packageXrpl, xahau: xahauMainnet.result } as const;
             for (const family of ['xrpl', 'xahau'] as const) {
                 const builtIn = builtInDefinitions(family);
                 expect(builtIn.TRANSACTION_TYPES).toEqual(tables[family].TRANSACTION_TYPES);
@@ -402,12 +418,11 @@ describe('node definitions against the built-in table', () => {
     });
 
     describe('a name that is not compared has one of its known forms', () => {
-        it('the form of the real networks, or the form of the codec table where it takes no place of a field', () => {
-            expect(NOT_COMPARED_FIELDS.xahau.hash).toEqual([fieldOf(xahau(), 'hash')]);
+        it('the form of the real networks', () => {
             expect(NOT_COMPARED_FIELDS.xrpl.Generic[0]).toEqual(fieldOf(xrpl(), 'Generic'));
-            const older = xahau();
-            Object.assign(fieldOf(older, 'Transaction'), { nth: 1 });
-            expect(names(older, 'xahau')).toEqual([]);
+            // Xahau: no such name, the table of the app has the forms of the network
+            expect(NOT_COMPARED_FIELDS.xahau).toEqual({});
+            expect(fieldOf(builtInDefinitions('xahau'), 'hash')).toEqual(fieldOf(xahau(), 'hash'));
         });
 
         it.each([
@@ -758,8 +773,9 @@ describe('node definitions against the built-in table', () => {
 
         it('a type name that the codec has keeps the code of the codec, also when the table of the family does not list it', () => {
             const codec = builtInDefinitions('xrpl').TYPES;
-            const missing = ['Issue', 'Currency', 'XChainBridge', 'Number'];
-            for (const name of missing) {
+            const missing = Object.keys(codec).filter((name) => !(name in builtInDefinitions('xahau').TYPES));
+            expect(missing.sort()).toEqual(['Int32', 'Int64']);
+            for (const name of ['Int32', 'Int64']) {
                 expect(builtInDefinitions('xahau').TYPES[name]).toBeUndefined();
                 const data = xahau();
                 data.TYPES[name] = 77;

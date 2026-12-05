@@ -4,6 +4,8 @@
  * The real NetworkService and the real transaction classes: a node gives a table with another code for a
  * transaction type that the app knows, on a network of the app configuration. The app keeps the built-in
  * codes, and refuses to sign on that node before the vault (the only place that makes a signature) opens.
+ * That is the mode 'enforce'. In the default mode ('log') the definitions of the node are used and the app
+ * signs with them, with a log line.
  */
 import { InteractionManager } from 'react-native';
 import { binary, derive, XrplDefinitions } from 'xrpl-accountlib';
@@ -15,6 +17,7 @@ import { MixingTypes } from '@common/libs/ledger/mixin/types';
 import {
     createNetworkDefinitions, DEFINITION_CACHE_VERSION, normalizeDefinitions,
 } from '@common/libs/ledger/utils/normalizeDefinitions';
+import { DefinitionsCheck } from '@common/libs/ledger/utils/checkDefinitions';
 import realXrpl from '@common/libs/ledger/utils/__tests__/fixtures/definitions/real-2026-12-04/xrpl-mainnet-1.json';
 import realXahau from '@common/libs/ledger/utils/__tests__/fixtures/definitions/real-2026-12-04/xahau-mainnet.json';
 
@@ -42,7 +45,7 @@ const remapped = (source: any) => {
 describe.each([
     ['XRP Ledger', realXrpl, 'MAINNET', 0, 'XRP'],
     ['Xahau', realXahau, 'XAHAU', 21337, 'XAH'],
-])('signing on a node with definitions that do not match: %s', (_name, real, key, networkId, asset) => {
+])('a node with definitions that do not match, mode "enforce": %s', (_name, real, key, networkId, asset) => {
     let send: jest.SpyInstance;
     let update: jest.SpyInstance;
     const good = () => ({ ...normalizeDefinitions(real, asset), __xamanDefinitionVersion: DEFINITION_CACHE_VERSION,
@@ -50,6 +53,7 @@ describe.each([
     const signingBytes = (definitions: XrplDefinitions) => binary.encodeForSigning(payment, definitions);
 
     beforeEach(() => {
+        DefinitionsCheck.mode = 'enforce';
         jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation((callback: any) => {
             callback();
             return { then: Promise.resolve().then.bind(Promise.resolve()), cancel: jest.fn() } as any;
@@ -67,7 +71,29 @@ describe.each([
         });
         jest.mocked(Navigator.showOverlay).mockClear();
     });
-    afterEach(() => jest.restoreAllMocks());
+    afterEach(() => { DefinitionsCheck.mode = 'log'; jest.restoreAllMocks(); });
+
+    it('in the default mode the app signs with the definitions of the node, with a log line', async () => {
+        DefinitionsCheck.mode = 'log';
+        const warn = jest.spyOn((NetworkService as any).logger, 'warn').mockImplementation(() => undefined);
+        const reply = remapped(real);
+        send.mockResolvedValue(reply);
+        await NetworkService.updateNetworkDefinitions(true);
+        expect(NetworkService.hasRejectedDefinitions()).toBe(false);
+        expect(NetworkService.getNetworkDefinitions().getHash()).toBe('REMAPPED');
+        expect(JSON.parse(update.mock.calls[0][0].definitionsString).hash).toBe('REMAPPED');
+        const lines = warn.mock.calls.map(([text]) => String(text));
+        expect(lines.some((text) => text.includes('do not agree with the built-in table'))).toBe(true);
+        const transaction = TransactionFactory.fromJson(payment as any, [MixingTypes.Sign]);
+        expect(() => transaction.assertSigningContext()).not.toThrow();
+        expect(() => transaction.assertSigningFields()).not.toThrow();
+        // signed with the definitions of the node
+        expect(signingBytes(transaction.SigningDefinitions)).toBe(signingBytes(createNetworkDefinitions(reply, asset)));
+        (transaction as any).prepare = jest.fn(async () => undefined);
+        (transaction as any).sign(account);
+        await new Promise((resolve) => { setImmediate(resolve); });
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+    });
 
     it('the remapped table would give other bytes to sign for the same request', () => {
         const wrong = createNetworkDefinitions(remapped(real), asset);
