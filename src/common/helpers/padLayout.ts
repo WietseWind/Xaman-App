@@ -20,22 +20,25 @@ const IsPadDevice = (): boolean => {
 
 // The lowest shape the layout takes: that of the iPhone SE (375 x 667), the lowest phone the app is made for.
 const PAD_SHAPE_MIN = 667 / 375;
-// The highest shape: a window that is higher than this gets the app in its middle. The highest windows of iPadOS
-// 27.2 are below it: 372 x 1133 (the first window on an iPad mini, 3.05) and 375 x 1366 (the narrowest window on
-// an iPad Pro 12.9, 3.64).
-const PAD_SHAPE_MAX = 4;
+// The highest shape the layout takes: 2 : 1, about that of the phones the app is made for (an iPhone Pro Max is
+// 2.17 : 1). It is also the shape of the window of an iPad in landscape (512 x 1024, 410 x 820), so the layout is
+// the same in portrait and in landscape: a turn of the iPad changes nothing in the sizes of the app. In a window
+// that is higher (portrait: 512 x 1366) the screens get the rest of the height (sideSafeArea.tsx, padBoxFor).
+const PAD_SHAPE_MAX = 2;
 // The narrowest layout: the iPhone SE. The widest is the size the native side tells (an iPhone Pro Max).
 const PAD_WIDTH_MIN = 375;
 
 /**
  * iPad (iPadOS 27): the layout for a window. Issue 706.
  *
- * The app has one phone layout per start. It takes the shape of the window the app starts in, so that the layout,
- * made larger or smaller as a whole (sideSafeArea.tsx, padBoxFor), fills that window: no free band above and below
- * the app in the high window that iPadOS gives at first.
+ * The sizes of the app (AppSizes) are made one time per start, so the app has one phone layout per start:
  * - width: that of the window, but a width the app has on a phone: 375 to the width the native side tells (430).
- * - height: the width times the shape of the window (height / width). Not lower than the shape of an iPhone SE: a
- *   window that is wider than that has the app in its middle, over its whole height.
+ * - height: the width times the shape of the window (height / width), from the shape of an iPhone SE to 2 : 1.
+ * The layout is shown as large as the window is wide, and each screen is as high as the window (padBoxFor): a
+ * screen gets more height than the layout has in a high window, as a list gets more rows on a higher phone. So
+ * the app fills the window in portrait and in landscape, at the start and after a turn of the iPad, with the
+ * sizes of one phone. A window that is lower than the layout (wider in shape than an iPhone SE) has the app in
+ * its middle, over its whole height.
  * base: what the native side tells (the largest phone layout). window: the window at this moment.
  * @returns {width, height}
  */
@@ -50,7 +53,7 @@ const padLayoutFor = (
     }
     const width = Math.round(Math.min(Math.max(windowWidth, Math.min(PAD_WIDTH_MIN, base.width)), base.width));
     const shape = Math.min(Math.max(windowHeight / windowWidth, PAD_SHAPE_MIN), PAD_SHAPE_MAX);
-    // a whole number, and not more than the shape gives: the layout then has the width of the window, to the point
+    // a whole number, and not more than the shape gives
     return { width, height: Math.floor(width * shape + 0.001) };
 };
 
@@ -60,8 +63,7 @@ let layoutOfThisStart: { width: number; height: number } | undefined;
 /**
  * iPad (iPadOS 27): the size the app is laid out for. The window of the app is a real window there: the user can
  * change its size, and it has another shape when the iPad turns. The app keeps one layout, that of a phone, made
- * for the window it starts in (padLayoutFor), and shows it as a whole in the window of each moment
- * (sideSafeArea.tsx).
+ * for the window it starts in (padLayoutFor), and shows it in the window of each moment (sideSafeArea.tsx).
  * Undefined on every phone, and on an iPad whose system gives the app the screen of a phone (older iPadOS, and
  * iPadOS 27 with "Full Screen Apps").
  * @returns {width, height} | undefined

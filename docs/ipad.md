@@ -69,45 +69,54 @@ It is not possible to hold an iPad in portrait: iPadOS only locks the orientatio
 An iPad that gives the app the screen of a phone keeps portrait. With all orientations the system also offers that
 phone screen low and wide (844 × 390), and the app has no layout for that.
 
-### 2. One phone layout per start, with the shape of the window, shown as large as the window
+### 2. One phone layout, as wide as the window, and screens as high as the window
 
-The sizes of the app (`AppSizes`) are made one time, when the JavaScript side starts. So the app has **one layout
-per start**: that of a phone. It is made for the window the app starts in (`padLayoutFor` in `padLayout.ts`):
+The sizes of the app (`AppSizes`) are made one time, when the JavaScript side starts. They can not follow a window
+that changes. So the app has **one phone layout**, and it is the same in portrait and in landscape
+(`padLayoutFor` in `padLayout.ts`):
 
 | | Rule | Why |
 |---|---|---|
 | Width | The width of the window, from 375 (iPhone SE) to 430 (iPhone Pro Max) | Every width is one the app has on a phone |
-| Height | The width × the shape of the window (height ÷ width) | The layout, made larger or smaller as a whole, then fills the window: no free band above and below the app |
-| Lowest shape | That of an iPhone SE (375 × 667) | A window that is wider than that has the app in its middle, over its whole height |
-| Highest shape | 4 : 1 | The highest windows of iPadOS 27.2 are below it: 372 × 1133 (iPad mini, first window), 375 × 1366 (iPad Pro 12.9, the narrowest window) |
-
-| Window at the start | Layout | Shown |
-|---|---|---|
-| 512 × 1366 (iPad Pro 12.9, first window) | 430 × 1147 | 1.19 times as large: fills the window |
-| 512 × 1024 (the same in landscape) | 430 × 860 | 1.19 times as large: fills the window |
-| 410 × 1180 (iPad A16, first window) | 410 × 1180 | As it is: fills the window |
-| 372 × 1133 (iPad mini, first window) | 375 × 1142 | 0.99 times as large: fills the window |
-| 375 × 1366 (iPad Pro 12.9, the narrowest window) | 375 × 1366 | As it is: fills the window |
-| 375 × 486 (the smallest window) | 375 × 667 | 0.73 times as large, in the middle, over the whole height |
-| 512 × 486 (a low window of the first width) | 430 × 764 | 0.64 times as large, in the middle, over the whole height |
+| Height | The width × the shape of the window (height ÷ width), from the shape of an iPhone SE (375 × 667) to **2 : 1** | 2 : 1 is about the shape of the phones the app is made for, and it is the shape of the window of an iPad in landscape (512 × 1024, 410 × 820). So portrait and landscape give the same layout: a turn of the iPad changes no size of the app |
 
 `AppSizes` is made for that size, with the insets of a phone (the same in portrait and in landscape).
 
-The screen wrapper (`withSideSafeArea`, the same one as for the iPhone Duo) puts each screen in a box of that size
-in the middle of the window, and shows the box as large as the window lets it be (`padBoxFor`: `transform: scale`,
-larger or smaller than 1). In the window of the start the box fills the window.
+The screen wrapper (`withSideSafeArea`, the same one as for the iPhone Duo) puts each screen in a box (`padBoxFor`):
 
-**After a change of the window** (the user changes its size, the iPad turns) the layout stays that of the start: the
-box fits in one direction and is in the middle in the other, and the free part shows the background of the app.
-The next start of the app makes the layout for the new window. (The sizes of the app can not change while it runs;
-the iPhone Duo has the same rule.)
+- The box is as wide as the layout and is shown **as large as the window is wide** (`transform: scale`, larger or
+  smaller than 1).
+- The box is **as high as the window**. In a window that is higher in shape than the layout (an iPad in portrait)
+  the screen gets more height than the layout has: what is laid out with flex gets the rest, as a list gets more
+  rows on a higher phone. Nothing in a screen changes size.
+- A panel that comes up from the end of the screen is placed with the height of the layout; it moves down by what
+  the box has more (`SideSafeAreaContext`, `below`), to the end of the window. A backdrop with content (the lock
+  screen) takes its height from the box (`sideBleedAbsolute`).
+- A window that is lower in shape than the layout (wider than an iPhone SE: the smallest window, 375 × 486) shows
+  the layout as a whole, in the middle, as high as the window.
+
+| Window | Layout | Box of a screen | Shown |
+|---|---|---|---|
+| 512 × 1366 (iPad Pro 12.9, first window, portrait) | 430 × 860 | 430 × 1147 | 1.19 times as large: fills the window |
+| 512 × 1024 (the same iPad in landscape) | 430 × 860 | 430 × 860 | 1.19 times as large: fills the window |
+| 410 × 1180 (iPad A16, first window, portrait) | 410 × 820 | 410 × 1180 | As it is: fills the window |
+| 410 × 820 (the same iPad in landscape) | 410 × 820 | 410 × 820 | As it is: fills the window |
+| 372 × 1133 (iPad mini, first window, portrait) | 375 × 750 | 375 × 1142 | 0.99 times as large: fills the window |
+| 375 × 744 (the same iPad in landscape) | 375 × 744 | 375 × 744 | As it is: fills the window |
+| 375 × 1366 (iPad Pro 12.9, the narrowest window) | 375 × 750 | 375 × 1366 | As it is: fills the window |
+| 375 × 486 (the smallest window) | 375 × 667 | 375 × 667 | 0.73 times as large, in the middle, over the whole height |
+| 512 × 486 (a low window of the first width) | 430 × 764 | 430 × 764 | 0.64 times as large, in the middle, over the whole height |
+
+**A turn of the iPad, or a new size of the window, while the app runs:** the native view of the wrapper tells the
+size of the window each time it changes, and the box follows it. The layout stays; only the height of the box
+changes. The app fills the window before and after the turn, and no screen is made again.
+
+The layout is made for the window of the start. A start in portrait and a start in landscape give the same layout
+on the iPads above. After the user made the window narrower or wider, the layout keeps the width of the start and
+is shown smaller or larger; the next start of the app takes the new width.
 
 The tab bar is the native one: it stays at the end of the window and keeps its own size. A backdrop (the dim or
-blur of an overlay, the lock screen) covers the whole window, as on the iPhone Duo, and a sheet that comes up from
-the end of the screen starts at the end of the window.
-
-The native view of the wrapper tells the size of the window each time it changes, so the box follows the window
-while the app runs. No screen is made again.
+blur of an overlay, the lock screen) covers the whole window, as on the iPhone Duo.
 
 Before issue #706 the layout had one fixed size per iPad (430 × 932 on a large iPad) and was never shown larger
 than that: in the first window (512 × 1366) the app was a phone in the middle, with a free band of 217 pt above
@@ -135,7 +144,7 @@ wider than half of the screen for an iPhone app), and the app fits in it.
 | `src/common/helpers/padLayout.ts` | `IsPadDevice`, `padLayoutFor` (the layout for a window), `GetPadLayout` (the layout of this start, made one time) |
 | `src/common/helpers/device.ts` | `GetLayoutInsets` gives the insets of the layout on an iPad; an iPad is never taken for a fold phone |
 | `src/theme/sizes.ts` | `AppSizes` is made for the layout size on an iPad (`AppSizes.padLayout`) |
-| `src/common/helpers/sideSafeArea.tsx` | `padBoxFor` (the place and the scale of the box), the box in the wrapper, the backdrops |
+| `src/common/helpers/sideSafeArea.tsx` | `padBoxFor` (the place, the height and the scale of the box of a screen), the box in the wrapper, the backdrops |
 | `src/common/helpers/navigator.ts` | `orientation: ['all']` on an iPad with a window of its own, in the default options and in the options of each overlay |
 
 A new overlay follows the rule in `docs/iphone-duo.md` ("A new overlay or a new full-screen backdrop"): the same
@@ -176,10 +185,10 @@ the app in portrait and a start in landscape**:
 1. Full Screen Apps: the app is a phone in the middle of the display, in both starts. Turn the iPad while the app
    runs: the same.
 2. Windowed Apps and Stage Manager: the app fills its window in both starts. Turn the iPad while the app runs: the
-   app keeps the layout of the start and fits in the window; stop and start the app: it fills the window again.
+   app fills the window again at once, with the same sizes (no free band, no free strip).
 3. Windowed Apps: drag the handle in the lower right corner of the window: small, narrow and high, low and wide.
-   The app is shown as a whole in each. Stop and start the app in each: it has the shape of that window (a window
-   that is wider in shape than an iPhone SE has the app in its middle).
+   The app fills a window that is as high in shape as a phone or higher; a window that is wider in shape than an
+   iPhone SE has the app in its middle, over its whole height.
 4. In each state: the tab screens, a form with the keyboard, a sign request, the action sheet of the centre tab
    button, the network list, an alert, the lock screen (it comes after 1 minute away).
 
@@ -195,8 +204,12 @@ remove that folder, or the newer JavaScript runs in the older app.
 - All of this is from the simulators. Not checked on a real iPad.
 - "Full Screen Apps" (and iPadOS 26): the system gives the app the screen of a phone. The app can not fill the
   display there; only an app that is made for the iPad (device family 2) gets the display.
-- After a change of the window (a turn, a new size) the app keeps the layout of its start until the next start: it
-  fits in the window, with a free part beside it or above and under it.
+- In a high window (an iPad in portrait) a screen is higher than the layout the sizes are made for. What is laid
+  out with flex gets the rest; an element that takes its height from `AppSizes.screen.height` keeps the height of
+  the layout (for example the centre of an alert is the centre of the layout, a little above the centre of the
+  window).
+- A window that is wider in shape than an iPhone SE (the smallest window) has the app in its middle, with a free
+  strip on each side.
 - The layout is shown larger than its own size in a window that is wider than 430 pt (1.19 times in the first
   window of an iPad Pro 12.9; the largest there is, because the window is never wider than half of the screen):
   text and pictures are drawn for the size of the layout and then made larger, so they are a little less sharp than
