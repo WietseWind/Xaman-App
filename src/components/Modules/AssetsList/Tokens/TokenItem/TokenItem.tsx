@@ -304,7 +304,8 @@ class TokenItem extends PureComponent<Props, State> {
                             }
                         </Text>
                         <Text numberOfLines={1} style={styles.issuerLabel}>
-                            {token.getFormattedIssuer(undefined, 20)}
+                            {/* "Holder: " takes 8 of the 20 characters that an issuer address gets here */}
+                            {token.getFormattedIssuer(undefined, token.isIssuerSide() ? 12 : 20)}
                         </Text>
                     </View>
                 </View>

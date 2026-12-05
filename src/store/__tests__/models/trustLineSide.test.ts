@@ -51,6 +51,8 @@ describe('a line where the account is the issuer', () => {
         expect(row.isIssuerSide()).toBe(true);
         expect(row.getConfigurationWarning()).toBeUndefined();
         expect(row.getFormattedIssuer(undefined, 19)).toBe(`Holder: ${Truncate(HOLDER, 19)}`);
+        // the list row gives the address 12 characters: with "Holder: " as long as an issuer address there (20)
+        expect(row.getFormattedIssuer(undefined, 12)).toHaveLength(20);
     });
 
     it('is the issuing side with a zero balance when only the holder set a limit', () => {
