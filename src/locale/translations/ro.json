@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs/Xaman nu sprijină niciun emitent de monedă sau o monedă. Avansați doar dacă aveți încredere în emitentul monedei.\r\nÎn cazul în care aveți întrebări sau probleme în ceea ce privește moneda (TrustLine), va trebui să contactați emitentul monedei.\r\n\r\nContinuați pe propria răspundere.",
     "trustLineIsAlreadyExist": "Acest token există deja. Nu puteți adăuga același token din nou.",
     "issuerAddressCopiedToClipboard": "Adresa emitentului a fost copiată în clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Nu se poate încărca lista de tokenuri!",
     "selectCurrency": "Vă rugăm să selectați mai întâi un token",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nEști pe cale să copiezi adresa emitentului. Vă rugăm să nu o trimiteți niciodată fonduri"
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "Câmpuri suplimentare",
     "extraFieldsWarning": "Xaman nu poate decoda complet aceste câmpuri. Semnați doar dacă le înțelegeți și vă așteptați la această cerere. Opriți-vă dacă cineva vă promite recompense sau beneficii.",
+    "fieldNotCoveredBySignature": "Semnătura ta nu acoperă câmpul %{field}. O altă parte poate adăuga sau modifica acest câmp după ce semnezi.",
+    "nodeDetailsWarning": "Acest nod oferă alte detalii de rețea decât cele pe care le cunoaște Xaman pentru: %{names}. Tranzacția semnată poate fi diferită de ceea ce vezi aici. Semnează doar dacă știi de ce.",
+    "nodeDetailsConfirm": "Sigur vrei să o semnezi?",
     "remitPaysReserves": "Atenție: se vor trimite suplimentar %{amount} %{asset} pentru a acoperi rezervele la destinație:",
     "remitPaysReservesUpTo": "Atenție: se vor trimite suplimentar până la %{amount} %{asset} pentru a acoperi rezervele la destinație:",
     "remitPaysActivation": "Activarea contului",

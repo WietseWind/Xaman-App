@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman does not endorse any token or token issuer. You should only proceed if you trust the token issuer.\r\nIn case of questions or problems regarding the token (TrustLine) you will need to contact the token issuer.\r\n\r\nContinue at your own risk.",
     "trustLineIsAlreadyExist": "This token already exists. You cannot add the same token again.",
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Unable to load the list of tokens!",
     "selectCurrency": "Please select a token first",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nYou are about to copy the Issuer Address. Please note that sending assets to the issuer address will PERMANENTLY BURN THE TOKENS. The Issuer Address for an asset should only be used to verify the legitimacy of the asset. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "ਵਾਧੂ ਖੇਤਰ",
     "extraFieldsWarning": "Xaman ਇਹ ਖੇਤਰ ਪੂਰੀ ਤਰ੍ਹਾਂ ਡੀਕੋਡ ਨਹੀਂ ਕਰ ਸਕਦਾ। ਇਨ੍ਹਾਂ ਨੂੰ ਸਮਝਦੇ ਹੋ ਅਤੇ ਇਸ ਬੇਨਤੀ ਦੀ ਉਮੀਦ ਸੀ ਤਾਂ ਹੀ ਦਸਤਖਤ ਕਰੋ। ਕੋਈ ਇਨਾਮ ਜਾਂ ਲਾਭ ਦਾ ਵਾਅਦਾ ਕਰੇ ਤਾਂ ਰੁਕੋ।",
+    "fieldNotCoveredBySignature": "ਤੁਹਾਡੇ ਦਸਤਖ਼ਤ %{field} ਫੀਲਡ ਨੂੰ ਕਵਰ ਨਹੀਂ ਕਰਦੇ। ਤੁਹਾਡੇ ਦਸਤਖ਼ਤ ਕਰਨ ਤੋਂ ਬਾਅਦ ਕੋਈ ਹੋਰ ਧਿਰ ਇਸ ਫੀਲਡ ਨੂੰ ਜੋੜ ਜਾਂ ਬਦਲ ਸਕਦੀ ਹੈ।",
+    "nodeDetailsWarning": "ਇਹ ਨੋਡ Xaman ਨੂੰ ਪਤਾ ਵੇਰਵਿਆਂ ਤੋਂ ਵੱਖਰੇ ਨੈੱਟਵਰਕ ਵੇਰਵੇ ਦਿੰਦਾ ਹੈ: %{names}। ਦਸਤਖ਼ਤ ਕੀਤਾ ਲੈਣ-ਦੇਣ ਇੱਥੇ ਦਿਖ ਰਹੇ ਤੋਂ ਵੱਖਰਾ ਹੋ ਸਕਦਾ ਹੈ। ਸਿਰਫ਼ ਤਾਂ ਹੀ ਦਸਤਖ਼ਤ ਕਰੋ ਜੇ ਤੁਹਾਨੂੰ ਕਾਰਨ ਪਤਾ ਹੈ।",
+    "nodeDetailsConfirm": "ਕੀ ਤੁਸੀਂ ਯਕੀਨਨ ਇਸ 'ਤੇ ਦਸਤਖ਼ਤ ਕਰਨਾ ਚਾਹੁੰਦੇ ਹੋ?",
     "remitPaysReserves": "ਸਾਵਧਾਨ: ਮੰਜ਼ਿਲ 'ਤੇ ਰਿਜ਼ਰਵ ਲਈ ਵਾਧੂ %{amount} %{asset} ਭੇਜੇ ਜਾਣਗੇ:",
     "remitPaysReservesUpTo": "ਸਾਵਧਾਨ: ਮੰਜ਼ਿਲ 'ਤੇ ਰਿਜ਼ਰਵ ਲਈ ਵੱਧ ਤੋਂ ਵੱਧ %{amount} %{asset} ਵਾਧੂ ਭੇਜੇ ਜਾਣਗੇ:",
     "remitPaysActivation": "ਖਾਤਾ ਐਕਟੀਵੇਸ਼ਨ",

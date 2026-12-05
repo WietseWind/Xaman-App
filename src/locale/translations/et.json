@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman ei toeta ühtegi tokenit ega tokeni väljaandjat. Peaksid jätkama ainult siis, kui usaldad tokeni väljaandjat.\r\nKüsimuste või probleemide korral tokeni (TrustLine) kohta pead võtma ühendust tokeni väljaandjaga.\r\n\r\nJätka omal vastutusel.",
     "trustLineIsAlreadyExist": "See token on juba olemas. Sa ei saa sama tokenit uuesti lisada.",
     "issuerAddressCopiedToClipboard": "Väljaandja aadress kopeeritud lõikepuhvrisse",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Ei saa laadida tokenite nimekirja!",
     "selectCurrency": "Palun vali esmalt token",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nOled kopeerimas väljaandja aadressi. Pane tähele, et varade saatmine väljaandja aadressile PÕLETAB TOKENID JÄÄDAVALT. Vara väljaandja aadressi tuleks kasutada ainult vara legitiimsuse kontrollimiseks. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "Lisaväljad",
     "extraFieldsWarning": "Xaman ei saa neid lisavälju täielikult dekodeerida. Allkirjasta vaid siis, kui mõistad neid ja ootasid seda päringut. Peatu, kui keegi lubab sulle tasu või hüvesid.",
+    "fieldNotCoveredBySignature": "Sinu allkiri ei kata välja %{field}. Teine osapool saab selle välja lisada või seda muuta pärast sinu allkirjastamist.",
+    "nodeDetailsWarning": "See sõlm annab teistsuguseid võrguandmeid, kui Xaman teab, järgmiste kohta: %{names}. Allkirjastatud tehing võib erineda sellest, mida siin näed. Allkirjasta ainult siis, kui tead, miks.",
+    "nodeDetailsConfirm": "Kas oled kindel, et soovid selle allkirjastada?",
     "remitPaysReserves": "Hoiatus: sihtkoha reservide katmiseks saadetakse lisaks %{amount} %{asset}:",
     "remitPaysReservesUpTo": "Hoiatus: sihtkoha reservide katmiseks saadetakse lisaks kuni %{amount} %{asset}:",
     "remitPaysActivation": "Konto aktiveerimine",

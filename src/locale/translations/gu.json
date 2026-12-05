@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman does not endorse any token or token issuer. You should only proceed if you trust the token issuer.\r\nIn case of questions or problems regarding the token (TrustLine) you will need to contact the token issuer.\r\n\r\nContinue at your own risk.",
     "trustLineIsAlreadyExist": "This token already exists. You cannot add the same token again.",
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Unable to load the list of tokens!",
     "selectCurrency": "Please select a token first",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nYou are about to copy the Issuer Address. Please note that sending assets to the issuer address will PERMANENTLY BURN THE TOKENS. The Issuer Address for an asset should only be used to verify the legitimacy of the asset. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "વધારાનાં ફીલ્ડ",
     "extraFieldsWarning": "Xaman આ વધારાનાં ફીલ્ડ સંપૂર્ણ રીતે ડીકોડ કરી શકતું નથી. તે સમજતા હો અને આ વિનંતીની અપેક્ષા હોય તો જ સહી કરો. કોઈ ઇનામ કે લાભનું વચન આપે તો અટકો.",
+    "fieldNotCoveredBySignature": "તમારી સહી %{field} ફીલ્ડને આવરી લેતી નથી. તમે સહી કર્યા પછી બીજો પક્ષ આ ફીલ્ડ ઉમેરી અથવા બદલી શકે છે.",
+    "nodeDetailsWarning": "આ નોડ Xaman જે જાણે છે તેનાથી અલગ નેટવર્ક વિગતો આપે છે: %{names}. સહી કરેલો વ્યવહાર તમે અહીં જે જુઓ છો તેનાથી અલગ હોઈ શકે છે. કારણ જાણતા હો તો જ સહી કરો.",
+    "nodeDetailsConfirm": "શું તમે ખરેખર તેના પર સહી કરવા માંગો છો?",
     "remitPaysReserves": "સાવધાન: ગંતવ્ય પરના રિઝર્વ માટે વધારાના %{amount} %{asset} મોકલવામાં આવશે:",
     "remitPaysReservesUpTo": "સાવધાન: ગંતવ્ય પરના રિઝર્વ માટે વધુમાં વધુ %{amount} %{asset} વધારાના મોકલવામાં આવશે:",
     "remitPaysActivation": "એકાઉન્ટ સક્રિયકરણ",

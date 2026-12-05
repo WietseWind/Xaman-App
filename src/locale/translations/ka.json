@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman არ ადასტურებს ტოკენის ან ტოკენის გამცემს. თქვენ უნდა გააგრძელოთ მხოლოდ იმ შემთხვევაში, თუ ენდობით ჟეტონის გამცემს.\r\nჟეტონთან დაკავშირებით კითხვების ან პრობლემების შემთხვევაში (TrustLine) თქვენ უნდა დაუკავშირდეთ ტოკენის გამცემს.\r\n\r\nგანაგრძეთ თქვენი რისკის ქვეშ.",
     "trustLineIsAlreadyExist": "ეს ჟეტონი უკვე არსებობს. თქვენ აღარ შეგიძლიათ დაამატოთ იგივე ჟეტონი",
     "issuerAddressCopiedToClipboard": "გამომცემლის მისამართი დაკოპირდა ბუფერში",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "ტოკენების სიის ჩატვირთვა ვერ ხერხდება!",
     "selectCurrency": "გთხოვთ პირველ რიგში აირჩიოთ ტოკენი",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nYou are about to copy the Issuer Address. Please note that sending assets to the issuer address will PERMANENTLY BURN THE TOKENS. The Issuer Address for an asset should only be used to verify the legitimacy of the asset. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "დამატებითი ველები",
     "extraFieldsWarning": "Xaman ამ ველებს სრულად ვერ შიფრავს. ხელი მოაწერეთ მხოლოდ თუ გესმით ისინი და ამ მოთხოვნას ელოდით. შეჩერდით, თუ ვინმე ჯილდოს ან სარგებელს გპირდებათ.",
+    "fieldNotCoveredBySignature": "თქვენი ხელმოწერა არ მოიცავს ველს %{field}. სხვა მხარეს შეუძლია ამ ველის დამატება ან შეცვლა თქვენი ხელმოწერის შემდეგ.",
+    "nodeDetailsWarning": "ეს კვანძი იძლევა ქსელის სხვა მონაცემებს, ვიდრე Xaman-მა იცის, შემდეგისთვის: %{names}. ხელმოწერილი ტრანზაქცია შეიძლება განსხვავდებოდეს იმისგან, რასაც აქ ხედავთ. ხელი მოაწერეთ მხოლოდ იმ შემთხვევაში, თუ იცით რატომ.",
+    "nodeDetailsConfirm": "დარწმუნებული ხართ, რომ გსურთ ხელის მოწერა?",
     "remitPaysReserves": "ყურადღება: დამატებით გაიგზავნება %{amount} %{asset} დანიშნულების ადგილზე რეზერვების დასაფარად:",
     "remitPaysReservesUpTo": "ყურადღება: დამატებით გაიგზავნება მაქსიმუმ %{amount} %{asset} დანიშნულების ადგილზე რეზერვების დასაფარად:",
     "remitPaysActivation": "ანგარიშის აქტივაცია",

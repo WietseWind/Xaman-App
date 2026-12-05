@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "Το XRPL Labs/Xaman δεν υποστηρίζει κανένα διακριτικό ή εκδότη διακριτικών. Θα πρέπει να προχωρήσετε μόνο αν εμπιστεύεστε τον εκδότη του διακριτικού.\nΣε περίπτωση ερωτήσεων ή προβλημάτων σχετικά με το διακριτικό (Trust Line) θα πρέπει να επικοινωνήσετε με τον εκδότη του διακριτικού.\n\nΣυνεχίστε με δικό σας ρίσκο.",
     "trustLineIsAlreadyExist": "Αυτό το token υπάρχει ήδη. Δεν μπορείτε να προσθέσετε το ίδιο token ξανά.",
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Unable to load the list of tokens!",
     "selectCurrency": "Please select a token first",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nYou are about to copy the Issuer Address. Please note that sending assets to the issuer address will PERMANENTLY BURN THE TOKENS. The Issuer Address for an asset should only be used to verify the legitimacy of the asset. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "Πρόσθετα πεδία",
     "extraFieldsWarning": "Το Xaman δεν μπορεί να αποκωδικοποιήσει πλήρως αυτά τα πεδία. Υπογράψτε μόνο αν τα κατανοείτε και περιμένατε το αίτημα. Σταματήστε αν κάποιος σας υπόσχεται ανταμοιβές ή οφέλη.",
+    "fieldNotCoveredBySignature": "Η υπογραφή σας δεν καλύπτει το πεδίο %{field}. Ένα άλλο μέρος μπορεί να προσθέσει ή να αλλάξει αυτό το πεδίο αφού υπογράψετε.",
+    "nodeDetailsWarning": "Αυτός ο κόμβος δίνει διαφορετικά στοιχεία δικτύου από όσα γνωρίζει το Xaman για: %{names}. Η υπογεγραμμένη συναλλαγή μπορεί να διαφέρει από αυτό που βλέπετε εδώ. Υπογράψτε μόνο αν γνωρίζετε γιατί.",
+    "nodeDetailsConfirm": "Είστε βέβαιοι ότι θέλετε να την υπογράψετε;",
     "remitPaysReserves": "Προσοχή: θα σταλούν επιπλέον %{amount} %{asset} για την κάλυψη των αποθεματικών στον προορισμό:",
     "remitPaysReservesUpTo": "Προσοχή: θα σταλούν επιπλέον έως %{amount} %{asset} για την κάλυψη των αποθεματικών στον προορισμό:",
     "remitPaysActivation": "Ενεργοποίηση λογαριασμού",

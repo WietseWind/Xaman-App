@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman står ikke bag nogen token- eller tokenudsteder. Du bør kun fortsætte, hvis du har tillid til tokenudstederen.\r\nI tilfælde af spørgsmål eller problemer vedrørende den pågældende token (Trust Line) skal du kontakte tokenudstederen.\r\n\r\nFortsæt på egen risiko.",
     "trustLineIsAlreadyExist": "Denne token findes allerede. Du kan ikke tilføje den samme token igen.",
     "issuerAddressCopiedToClipboard": "Udstederadresse kopieret til udklipsholder",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Kan ikke indlæse listen over tokens!",
     "selectCurrency": "Vælg venligst et token først",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nDu er ved at kopiere udstederens adresse. Hvis du sender tokens til deres udsteders adresse, BRÆNDES DE PERMANENT. Brug kun udstederadressen til at kontrollere, om tokenet er ægte."
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "Ekstra felter",
     "extraFieldsWarning": "Xaman kan ikke afkode disse ekstra felter fuldt ud. Underskriv kun, hvis du forstår dem og forventede denne anmodning. Stop, hvis nogen lover dig belønninger eller fordele.",
+    "fieldNotCoveredBySignature": "Din signatur dækker ikke feltet %{field}. En anden part kan tilføje eller ændre dette felt, efter at du har signeret.",
+    "nodeDetailsWarning": "Denne node giver andre netværksoplysninger, end Xaman kender, for: %{names}. Den signerede transaktion kan afvige fra det, du ser her. Signér kun, hvis du ved hvorfor.",
+    "nodeDetailsConfirm": "Er du sikker på, at du vil signere den?",
     "remitPaysReserves": "Advarsel: %{amount} %{asset} ekstra sendes for at dække reserverne hos modtageren:",
     "remitPaysReservesUpTo": "Advarsel: op til %{amount} %{asset} ekstra sendes for at dække reserverne hos modtageren:",
     "remitPaysActivation": "Kontoaktivering",

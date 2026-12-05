@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman does not endorse any token or token issuer. You should only proceed if you trust the token issuer.\r\nIn case of questions or problems regarding the token (TrustLine) you will need to contact the token issuer.\r\n\r\nContinue at your own risk.",
     "trustLineIsAlreadyExist": "Token hau dagoeneko existitzen da. Ezin duzu token bera berriro gehitu.",
     "issuerAddressCopiedToClipboard": "Igorlearen helbidea arbelera kopiatu da",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Ezin izan da tokenen zerrenda kargatu!",
     "selectCurrency": "Mesedez hautatu lehenengo token bat",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nIgorlearen helbidea kopiatu behar duzu. Mesedez kontuan izan igorlearen helbidean aktiboak bidaltzeak TOKENAK BETIKO ERREKO DITUELA. Aktibo baterako igorlearen helbidea aktiboaren legitimotasuna egiaztatzeko soilik erabili behar da. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "Eremu gehigarriak",
     "extraFieldsWarning": "Xamanek ezin ditu eremu hauek guztiz deskodetu. Sinatu soilik ulertzen badituzu eta eskaera hau espero bazenuen. Gelditu norbaitek sariak edo onurak agintzen badizkizu.",
+    "fieldNotCoveredBySignature": "Zure sinadurak ez du %{field} eremua estaltzen. Beste alderdi batek eremu hau gehitu edo alda dezake zuk sinatu ondoren.",
+    "nodeDetailsWarning": "Nodo honek Xamanek ezagutzen dituenez bestelako sare-xehetasunak ematen ditu honentzat: %{names}. Sinatutako transakzioa hemen ikusten duzunaren desberdina izan daiteke. Sinatu bakarrik zergatik den badakizu.",
+    "nodeDetailsConfirm": "Ziur zaude sinatu nahi duzula?",
     "remitPaysReserves": "Kontuz: %{amount} %{asset} gehiago bidaliko dira helmugako erreserbak estaltzeko:",
     "remitPaysReservesUpTo": "Kontuz: gehienez %{amount} %{asset} gehiago bidaliko dira helmugako erreserbak estaltzeko:",
     "remitPaysActivation": "Kontuaren aktibazioa",

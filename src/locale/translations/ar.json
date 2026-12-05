@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "لا تؤيد XRPL Labs / Xaman أي رمز أو مُصدر رمز. يجب عليك المتابعة فقط إذا كنت تثق في مُصدر الرمز.\r\nفي حالة الأسئلة أو المشاكل المتعلقة بالرمز (TrustLine) ستحتاج إلى الاتصال بمُصدر الرمز.\r\n\r\nتابع على مسؤوليتك الخاصة.",
     "trustLineIsAlreadyExist": "هذا الرمز موجود بالفعل. لا يمكنك إضافة نفس الرمز مرة أخرى.",
     "issuerAddressCopiedToClipboard": "تم نسخ عنوان المُصدر إلى الحافظة",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "تعذر تحميل قائمة الرموز!",
     "selectCurrency": "يرجى تحديد رمز أولاً",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nأنت على وشك نسخ عنوان المُصدر. يرجى ملاحظة أن إرسال الأصول إلى عنوان المُصدر سيحرق الرموز نهائياً. يجب استخدام عنوان المُصدر للأصل فقط للتحقق من شرعية الأصل. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "حقول إضافية",
     "extraFieldsWarning": "لا يستطيع Xaman فك ترميز هذه الحقول الإضافية بالكامل. وقّع فقط إذا كنت تفهمها وتتوقع هذا الطلب. توقّف إذا وعدك أحد بمكافآت أو مزايا.",
+    "fieldNotCoveredBySignature": "توقيعك لا يشمل الحقل %{field}. يمكن لطرف آخر إضافة هذا الحقل أو تغييره بعد أن توقّع.",
+    "nodeDetailsWarning": "هذه العقدة تعطي تفاصيل شبكة مختلفة عمّا يعرفه Xaman لـ: %{names}. قد تختلف المعاملة الموقَّعة عمّا تراه هنا. وقِّع فقط إذا كنت تعرف السبب.",
+    "nodeDetailsConfirm": "هل أنت متأكد أنك تريد توقيعها؟",
     "remitPaysReserves": "تنبيه: سيُرسل %{amount} %{asset} إضافية لتغطية الاحتياطيات لدى الوجهة:",
     "remitPaysReservesUpTo": "تنبيه: سيُرسل ما يصل إلى %{amount} %{asset} إضافية لتغطية الاحتياطيات لدى الوجهة:",
     "remitPaysActivation": "تفعيل الحساب",

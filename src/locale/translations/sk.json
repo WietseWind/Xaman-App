@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman neodporúča žiadny token ani emitenta tokenov. Mali by ste pokračovať iba vtedy, ak dôverujete emitentovi tokenu a rozumiete tomu, čo robíte.",
     "trustLineIsAlreadyExist": "Tento token už existuje. Nemôžete pridať rovnaký token znova.",
     "issuerAddressCopiedToClipboard": "Adresa emitenta skopírovaná do schránky",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Nepodarilo sa načítať zoznam tokenov!",
     "selectCurrency": "Prosím najprv vyberte token",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nChystáte sa skopírovať adresu emitenta. Upozorňujeme, že odosielanie aktív na túto adresu NEBUDE úspešné. Adresy emitenta slúžia iba na identifikáciu tokenov."
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "Ďalšie polia",
     "extraFieldsWarning": "Xaman tieto polia nevie úplne dekódovať. Podpíšte iba vtedy, ak im rozumiete a túto požiadavku očakávate. Zastavte sa, ak vám niekto sľubuje odmeny či výhody.",
+    "fieldNotCoveredBySignature": "Váš podpis nepokrýva pole %{field}. Iná strana môže toto pole pridať alebo zmeniť po tom, ako podpíšete.",
+    "nodeDetailsWarning": "Tento uzol udáva iné údaje o sieti, než aké pozná Xaman, pre: %{names}. Podpísaná transakcia sa môže líšiť od toho, čo tu vidíte. Podpíšte len vtedy, ak viete prečo.",
+    "nodeDetailsConfirm": "Naozaj ju chcete podpísať?",
     "remitPaysReserves": "Upozornenie: navyše sa odošle %{amount} %{asset} na pokrytie rezerv u príjemcu:",
     "remitPaysReservesUpTo": "Upozornenie: navyše sa odošle až %{amount} %{asset} na pokrytie rezerv u príjemcu:",
     "remitPaysActivation": "Aktivácia účtu",

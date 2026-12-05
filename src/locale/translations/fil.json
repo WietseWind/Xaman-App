@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman ay hindi nag-eendorso ng anumang token o token issuer. Dapat ka lang magpatuloy kung nagtitiwala ka sa nagbigay ng token. \r\nSa kaso ng mga tanong o problema tungkol sa token (TrustLine) makipag ugnayan ka sa nagpadala ng token.",
     "trustLineIsAlreadyExist": "Umiral na ang token na ito. Hindi mo na maidaragdag muli ang parehong token.",
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Unable to load the list of tokens!",
     "selectCurrency": "Please select a token first",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nMalapit mo nang kopyahin ang Issuer Address. Tandaan na ang pagpapadala ng mga asset sa issuer address ay PERMANENTENG MAGSUSUNOG NG MGA TOKEN. Ang Issuer Address para sa isang asset ay dapat gamitin lamang upang i-verify ang lehitimidad ng asset. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "Mga dagdag na field",
     "extraFieldsWarning": "Hindi lubusang ma-decode ng Xaman ang mga field na ito. Pumirma lang kung nauunawaan mo ang mga ito at inaasahan ang kahilingang ito. Huminto kung may nangakong gantimpala o benepisyo.",
+    "fieldNotCoveredBySignature": "Hindi sakop ng iyong lagda ang field na %{field}. Maaaring idagdag o baguhin ng ibang partido ang field na ito pagkatapos mong lumagda.",
+    "nodeDetailsWarning": "Ang node na ito ay nagbibigay ng ibang detalye ng network kaysa sa alam ng Xaman para sa: %{names}. Maaaring iba ang napirmahang transaksyon sa nakikita mo rito. Pumirma lamang kung alam mo kung bakit.",
+    "nodeDetailsConfirm": "Sigurado ka bang gusto mo itong pirmahan?",
     "remitPaysReserves": "Babala: %{amount} %{asset} na dagdag ang ipapadala para sa mga reserba sa destinasyon:",
     "remitPaysReservesUpTo": "Babala: hanggang %{amount} %{asset} na dagdag ang ipapadala para sa mga reserba sa destinasyon:",
     "remitPaysActivation": "Pag-activate ng account",

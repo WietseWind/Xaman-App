@@ -1357,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman does not endorse any token or token issuer. You should only proceed if you trust the token issuer.\r\nIn case of questions or problems regarding the token (TrustLine) you will need to contact the token issuer.\r\n\r\nContinue at your own risk.",
     "trustLineIsAlreadyExist": "This token already exists. You cannot add the same token again.",
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Unable to load the list of tokens!",
     "selectCurrency": "Please select a token first",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nYou are about to copy the Issuer Address. Please note that sending assets to the issuer address will PERMANENTLY BURN THE TOKENS. The Issuer Address for an asset should only be used to verify the legitimacy of the asset. "
@@ -1400,6 +1402,9 @@
   "payload": {
     "extraFields": "अतिरिक्त फील्ड",
     "extraFieldsWarning": "Xaman ही फील्ड पूर्णपणे डिकोड करू शकत नाही. ती समजत असतील व ही विनंती अपेक्षित असेल तरच स्वाक्षरी करा. कोणी बक्षीस किंवा फायद्याचे वचन दिल्यास थांबा.",
+    "fieldNotCoveredBySignature": "तुमची स्वाक्षरी %{field} फील्डला समाविष्ट करत नाही. तुम्ही स्वाक्षरी केल्यानंतर दुसरा पक्ष हे फील्ड जोडू किंवा बदलू शकतो.",
+    "nodeDetailsWarning": "हा नोड Xaman ला माहीत असलेल्यापेक्षा वेगळे नेटवर्क तपशील देतो: %{names}. स्वाक्षरी केलेला व्यवहार तुम्ही येथे पाहता त्यापेक्षा वेगळा असू शकतो. कारण माहीत असेल तरच स्वाक्षरी करा.",
+    "nodeDetailsConfirm": "तुम्हाला खात्री आहे की तुम्ही यावर स्वाक्षरी करू इच्छिता?",
     "remitPaysReserves": "सावधान: गंतव्यस्थानी राखीव रकमेसाठी अतिरिक्त %{amount} %{asset} पाठवले जातील:",
     "remitPaysReservesUpTo": "सावधान: गंतव्यस्थानी राखीव रकमेसाठी कमाल %{amount} %{asset} अतिरिक्त पाठवले जातील:",
     "remitPaysActivation": "खाते सक्रियकरण",
