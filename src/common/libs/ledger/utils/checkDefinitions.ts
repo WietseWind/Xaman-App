@@ -309,23 +309,40 @@ export function compareDefinitions(
         }
     }
 
-    // Flags. A known name has its value. In a group that the table knows, no other name has the value of a
-    // known name: the review reads a known bit by its built-in name.
+    // Flags. A known name has its value. (A new name for a bit that has a built-in name is not a fault of the
+    // table: the names are not in the bytes, and the review shows the built-in name first and the name of the
+    // network with its mark. See `flagNamesWithKnownValue`.)
+    for (const [group, flags] of flagGroups(node)) {
+        const known = builtIn.flags.get(group);
+        if (known) {
+            for (const [name, value] of flags) {
+                const expected = known.get(name);
+                if (expected !== undefined && expected !== value) add(group, name, String(expected), String(value));
+            }
+        }
+    }
+    return mismatches;
+}
+
+/**
+ * For information (a log line, no refusal): the flag names of a node that give a second name to a bit that
+ * the built-in table names, in a group that the table knows.
+ */
+export function flagNamesWithKnownValue(node: NetworkDefinitionsData, family: DefinitionFamily): DefinitionMismatch[] {
+    const builtIn = reference(family);
+    const found: DefinitionMismatch[] = [];
     for (const [group, flags] of flagGroups(node)) {
         const known = builtIn.flags.get(group);
         if (known) {
             const names = new Map([...known].map(([name, value]) => [value, name] as [number, string]));
             for (const [name, value] of flags) {
-                const expected = known.get(name);
-                if (expected !== undefined) {
-                    if (expected !== value) add(group, name, String(expected), String(value));
-                } else if (names.has(value)) {
-                    add(group, name, `the value of ${names.get(value)}`, String(value));
+                if (!known.has(name) && names.has(value)) {
+                    found.push({ table: group, name, builtIn: `the value of ${names.get(value)}`, node: String(value) });
                 }
             }
         }
     }
-    return mismatches;
+    return found;
 }
 
 /**

@@ -8,8 +8,8 @@ import { TransactionTypes } from '@common/libs/ledger/types/enums';
 
 import {
     builtInDefinitions, compareDefinitions, DefinitionFamily, definitionFamily, DefinitionsCheck,
-    DefinitionsMismatchError, differencesWithNearestTable, NEW_NOT_SIGNED_FIELDS, NOT_COMPARED_FIELDS, RENAMED,
-    withBuiltInFlagNames,
+    DefinitionsMismatchError, differencesWithNearestTable, flagNamesWithKnownValue, NEW_NOT_SIGNED_FIELDS,
+    NOT_COMPARED_FIELDS, RENAMED, withBuiltInFlagNames,
 } from '../checkDefinitions';
 import { createNetworkDefinitions, NetworkDefinitionsData, normalizeDefinitions } from '../normalizeDefinitions';
 
@@ -369,15 +369,35 @@ describe('node definitions against the built-in table', () => {
             expect(names(both, 'xahau')).toEqual(['TRANSACTION_TYPES.Fee']);
         });
 
-        it('a new flag name with the value of a known flag of that group', () => {
+        it('a new flag name for a bit with a built-in name is not a fault of the table: a log line, and both names in the review', () => {
+            // a real network can give a bit a second name: the signing on that network must go on
             const account = xrpl();
             account.ACCOUNT_SET_FLAGS = { asfSomething: 4, ...account.ACCOUNT_SET_FLAGS };
             account.TRANSACTION_FLAGS_INDICES!.AccountSet = { ...account.ACCOUNT_SET_FLAGS };
-            expect(names(account, 'xrpl'))
-                .toEqual(['TRANSACTION_FLAGS_INDICES.AccountSet.asfSomething', 'ACCOUNT_SET_FLAGS.asfSomething']);
             const payment = xahau();
             payment.TRANSACTION_FLAGS!.Payment = { tfOther: 131072, ...payment.TRANSACTION_FLAGS!.Payment };
-            expect(names(payment, 'xahau')).toEqual(['TRANSACTION_FLAGS.Payment.tfOther']);
+            expect(compareDefinitions(account, 'xrpl')).toEqual([]);
+            expect(compareDefinitions(payment, 'xahau')).toEqual([]);
+            expect(flagNamesWithKnownValue(account, 'xrpl').map((item) => `${item.table}.${item.name}`))
+                .toEqual(['TRANSACTION_FLAGS_INDICES.AccountSet.asfSomething', 'ACCOUNT_SET_FLAGS.asfSomething']);
+            expect(flagNamesWithKnownValue(payment, 'xahau')).toEqual([
+                { table: 'TRANSACTION_FLAGS.Payment', name: 'tfOther', builtIn: 'the value of tfPartialPayment', node: '131072' },
+            ]);
+            // no real network of today has such a name
+            for (const [, reply, , , family, asset] of REAL) {
+                expect(flagNamesWithKnownValue(held(reply, asset), family)).toEqual([]);
+            }
+            // the review: the built-in name, and the second name with the mark of the network
+            jest.mocked(NetworkService.getNetworkDefinitions)
+                .mockReturnValue(createNetworkDefinitions(withBuiltInFlagNames(payment, 'xahau')));
+            const flags = new FlagParser(TransactionTypes.Payment, 131072).get();
+            expect(Object.keys(flags).filter((name) => flags[name])).toEqual(['tfPartialPayment', 'tfOther']);
+            expect(flagLabel('Payment', 'tfOther')).toBe('tfOther (name from the network)');
+            expect(flagLabel('Payment', 'tfPartialPayment')).toBe('tfPartialPayment');
+            // SetFlag: the built-in name is the one that the review reads
+            jest.mocked(NetworkService.getNetworkDefinitions)
+                .mockReturnValue(createNetworkDefinitions(withBuiltInFlagNames(account, 'xrpl')));
+            expect(new FlagParser(TransactionTypes.AccountSet, 4).getIndices()).toBe('asfDisableMaster');
         });
     });
 
@@ -488,12 +508,11 @@ describe('node definitions against the built-in table', () => {
         });
 
         it('a known bit is never read by another name, also when that name is first in the table of the node', () => {
-            // such a table does not agree (see above); with the built-in names first the known name is read
+            // with the built-in names first the known name is read
             const data = xrpl();
             data.ACCOUNT_SET_FLAGS = { asfSomething: 4, ...data.ACCOUNT_SET_FLAGS };
             data.TRANSACTION_FLAGS_INDICES!.AccountSet = { ...data.ACCOUNT_SET_FLAGS };
             expect(parser(data, TransactionTypes.AccountSet, 4).getIndices()).toBe('asfSomething');
-            expect(compareDefinitions(data, 'xrpl')).not.toEqual([]);
             expect(parser(withBuiltInFlagNames(data, 'xrpl'), TransactionTypes.AccountSet, 4).getIndices())
                 .toBe('asfDisableMaster');
         });

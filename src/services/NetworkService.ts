@@ -56,7 +56,7 @@ import {
 } from '@common/libs/ledger/utils/normalizeDefinitions';
 import {
     builtInDefinitions, compareDefinitions, definitionFamily, DefinitionsCheck, DefinitionsMismatchError,
-    differencesWithNearestTable, withBuiltInFlagNames,
+    differencesWithNearestTable, flagNamesWithKnownValue, withBuiltInFlagNames,
 } from '@common/libs/ledger/utils/checkDefinitions';
 
 /* Types  ==================================================================== */
@@ -955,6 +955,12 @@ class NetworkService extends EventEmitter {
                             this.logger.warn('Network definitions do not agree with the built-in table (log only)',
                                 new DefinitionsMismatchError(mismatches));
                         } else {
+                            // for information: a bit with a built-in name that the node gives a second name
+                            const second = flagNamesWithKnownValue(definitions.rawDefinitions, family);
+                            if (second.length) {
+                                this.logger.warn('Flag names of the network for bits with a built-in name',
+                                    new DefinitionsMismatchError(second));
+                            }
                             definitions = this.withFlagNames(definitions, family, network.nativeAsset?.asset);
                         }
                     } else {

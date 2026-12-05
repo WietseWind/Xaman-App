@@ -656,9 +656,6 @@ describe('NetworkService', () => {
                     Object.assign(result.FIELDS.find(([name]: [string]) => name === 'hash')[1],
                         { type: 'Amount', nth: 9, isSerialized: true, isSigningField: true });
                 }],
-                ['a new flag name with the value of a known flag', (result: any) => {
-                    result.ACCOUNT_SET_FLAGS = { asfSomething: 4, ...result.ACCOUNT_SET_FLAGS };
-                }],
             ])('does not use a table with %s', async (_name, change) => {
                 jest.replaceProperty(networkService, 'network', network(mainnet) as any);
                 const reply = JSON.parse(JSON.stringify(realXrpl));
@@ -702,6 +699,22 @@ describe('NetworkService', () => {
                 await networkService.updateNetworkDefinitions();
                 expect((networkService.getNetworkDefinitions() as any).transactionFlags.NFTokenCreateOffer)
                     .toBeUndefined();
+            });
+
+            it('a second name of the network for a bit with a built-in name: used, with a log line', async () => {
+                const warn = jest.spyOn((networkService as any).logger, 'warn').mockImplementation(() => undefined);
+                const reply = JSON.parse(JSON.stringify(realXrpl));
+                reply.result.ACCOUNT_SET_FLAGS = { asfSomething: 4, ...reply.result.ACCOUNT_SET_FLAGS };
+                jest.replaceProperty(networkService, 'network', network(mainnet) as any);
+                send.mockResolvedValue(reply);
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                expect(update).toHaveBeenCalledTimes(1);
+                expect(String(warn.mock.calls[0][1]?.message)).toContain('asfSomething');
+                // the built-in name is first: it is the one that the review reads
+                const definitions = networkService.getNetworkDefinitions() as any;
+                const names = Object.keys(definitions.transactionFlagsIndices.AccountSet);
+                expect(names.indexOf('asfDisableMaster')).toBeLessThan(names.indexOf('asfSomething'));
             });
 
             it('in the log mode nothing is refused: the definitions are used as before, with a log line', async () => {
