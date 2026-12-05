@@ -52,10 +52,11 @@ import {
 
 import { Amendments } from '@common/libs/ledger/types/ledger';
 import {
-    createNetworkDefinitions, DEFINITION_CACHE_VERSION, NetworkDefinitions,
+    createNetworkDefinitions, DEFINITION_CACHE_VERSION, NetworkDefinitions, normalizeDefinitions,
 } from '@common/libs/ledger/utils/normalizeDefinitions';
 import {
-    builtInDefinitions, compareDefinitions, definitionFamily, DefinitionsMismatchError, differencesWithNearestTable,
+    builtInDefinitions, compareDefinitions, definitionFamily, DefinitionsCheck, DefinitionsMismatchError,
+    differencesWithNearestTable, withBuiltInFlagNames,
 } from '@common/libs/ledger/utils/checkDefinitions';
 
 /* Types  ==================================================================== */
@@ -136,12 +137,12 @@ class NetworkService extends EventEmitter {
         promise: Promise<void>;
     }>();
     private definitionsRefreshTimer?: ReturnType<typeof setTimeout>;
-    // Per network: the node (endpoint) whose definitions have another code for a name that the built-in
-    // table knows. The app keeps the last good definitions of the network and does not sign on that node
-    // (issue 627). The mark is in memory only. It goes away when that node gives definitions that agree
-    // (it is asked again each minute, and at each new connection to it); it does not apply to another node
-    // of the network, and not after a start of the app, when each node is checked again.
-    private definitionsRejected = new Map<string, string>();
+    // Per network: the nodes (endpoints) whose definitions do not agree with the built-in table. The app
+    // keeps the last good definitions of the network and does not sign on such a node (issue 627). The marks
+    // are in memory only. A mark goes away when that node gives definitions that agree (it is asked again
+    // each minute, and at each new connection to it); it does not apply to another node of the network, and
+    // not after a start of the app, when each node is checked again.
+    private definitionsRejected = new Map<string, Set<string>>();
     // The connection never gives up. The client (xrpl-client) can end in a state that it does not leave by
     // itself, and that `reinstate` does not end either:
     //   - it stops for good after its last connection attempt when the network has one node (`onError`)
@@ -475,21 +476,32 @@ class NetworkService extends EventEmitter {
     private getDefinitionSnapshot = (network?: NetworkModel): DefinitionSnapshot => {
         const key = network?.id?.toString() || 'bundled';
         const nativeAsset = network?.nativeAsset?.asset || 'XRP';
-        const source = network?.definitionsString || network?.definitions || binary.DEFAULT_DEFINITIONS;
+        // A network of the app configuration starts with the built-in table of its family, and its stored
+        // definitions are held against that table too: they can be from a version of the app that did not
+        // check them. If they fail, the built-in table is used, with no freshness record, so the next check
+        // asks the node for its full definitions.
+        const family = definitionFamily(network);
+        const builtIn = family ? builtInDefinitions(family) : binary.DEFAULT_DEFINITIONS;
+        const source = network?.definitionsString || network?.definitions || builtIn;
         const cached = this.definitionsCache.get(key);
         if (cached?.source === source && cached.nativeAsset === nativeAsset) return cached;
         let definitions = createNetworkDefinitions(
             typeof source === 'string' ? JSON.parse(source) : source, nativeAsset,
         );
-        // Stored definitions of a network with a built-in table are held against that table too: they can be
-        // from a version of the app that did not check them. If they fail, the built-in table of the network
-        // family is used, with no freshness record, so the next check asks the node for its full definitions.
-        const family = definitionFamily(network);
-        const mismatches = family && source !== binary.DEFAULT_DEFINITIONS
-            ? compareDefinitions(definitions.rawDefinitions, family) : [];
-        if (family && mismatches.length) {
-            this.logger.warn('Stored network definitions are not used', new DefinitionsMismatchError(mismatches));
-            definitions = createNetworkDefinitions(builtInDefinitions(family), nativeAsset);
+        if (family && source !== builtIn) {
+            const mismatches = compareDefinitions(definitions.rawDefinitions, family);
+            if (mismatches.length) {
+                this.logger.warn(
+                    DefinitionsCheck.mode === 'enforce' ? 'Stored network definitions are not used'
+                        : 'Stored network definitions do not agree with the built-in table (log only)',
+                    new DefinitionsMismatchError(mismatches),
+                );
+            }
+            if (mismatches.length && DefinitionsCheck.mode === 'enforce') {
+                definitions = createNetworkDefinitions(builtIn, nativeAsset);
+            } else if (!mismatches.length) {
+                definitions = this.withFlagNames(definitions, family, nativeAsset);
+            }
         }
         const raw = definitions.rawDefinitions;
         const snapshot = { source, nativeAsset, definitions, version: raw.__xamanDefinitionVersion,
@@ -498,13 +510,27 @@ class NetworkService extends EventEmitter {
         return snapshot;
     };
 
+    // Definitions that agree with the built-in table, with the flag names of that table (a name that the
+    // node leaves out is still read by the review). The same object when nothing is added.
+    private withFlagNames = (definitions: NetworkDefinitions, family: 'xrpl' | 'xahau', nativeAsset?: string) => {
+        const named = withBuiltInFlagNames(definitions.rawDefinitions, family);
+        return JSON.stringify(named) === JSON.stringify(definitions.rawDefinitions)
+            ? definitions : createNetworkDefinitions(named, nativeAsset);
+    };
+
     /**
-     * The connected node gave definitions that do not agree with the built-in table for a known name.
+     * The connected node gave definitions that do not agree with the built-in table of its network.
      * The app does not sign on this node.
      */
     hasRejectedDefinitions = (): boolean => {
         const key = this.network?.id?.toString();
-        return !!key && this.definitionsRejected.get(key) === this.getConnectedEndpoint();
+        return !!key && !!this.definitionsRejected.get(key)?.has(this.getConnectedEndpoint());
+    };
+
+    private markDefinitions = (key: string, endpoint: string, rejected: boolean) => {
+        const marks = this.definitionsRejected.get(key);
+        if (rejected) this.definitionsRejected.set(key, (marks ?? new Set<string>()).add(endpoint));
+        else if (marks?.delete(endpoint) && !marks.size) this.definitionsRejected.delete(key);
     };
 
     /** Keep parsed schemas for every visited network, including when switching back. */
@@ -893,7 +919,7 @@ class NetworkService extends EventEmitter {
                 const currentCache = validCache && cached.endpoint === endpoint;
                 const age = now - (cached?.checkedAt ?? NaN);
                 // a node that failed the check is asked again, also when the stored definitions are fresh
-                const rejected = this.definitionsRejected.get(key) === endpoint;
+                const rejected = !!this.definitionsRejected.get(key)?.has(endpoint);
                 if (!force && !rejected && currentCache && age >= 0 && age < DEFINITIONS_TTL_MS) {
                     this.scheduleDefinitionsRefresh(DEFINITIONS_TTL_MS - age);
                     return;
@@ -912,17 +938,24 @@ class NetworkService extends EventEmitter {
                 // Network I/O is async. Defer the remaining schema work past screen interactions as well.
                 await new Promise<void>((resolve) => { InteractionManager.runAfterInteractions(resolve); });
                 if (!isCurrent()) return;
-                const definitions = unchanged && cached ? cached.definitions
+                const family = definitionFamily(network);
+                // Definitions that do not agree with the built-in table are not stored and not used: the
+                // last good ones stay, and the node is marked. Checked before the codec gets the table.
+                const mismatches = family && !(unchanged && cached)
+                    ? compareDefinitions(normalizeDefinitions(reply, network.nativeAsset?.asset), family) : [];
+                if (mismatches.length && DefinitionsCheck.mode === 'enforce') {
+                    this.markDefinitions(key, endpoint, true);
+                    throw new DefinitionsMismatchError(mismatches);
+                }
+                let definitions = unchanged && cached ? cached.definitions
                     : createNetworkDefinitions(reply, network.nativeAsset?.asset);
                 if (definitions !== cached?.definitions) {
-                    const family = definitionFamily(network);
                     if (family) {
-                        // A known name with another code: these definitions are not stored and not used, the
-                        // last good ones stay, and the node is marked.
-                        const mismatches = compareDefinitions(definitions.rawDefinitions, family);
                         if (mismatches.length) {
-                            this.definitionsRejected.set(key, endpoint);
-                            throw new DefinitionsMismatchError(mismatches);
+                            this.logger.warn('Network definitions do not agree with the built-in table (log only)',
+                                new DefinitionsMismatchError(mismatches));
+                        } else {
+                            definitions = this.withFlagNames(definitions, family, network.nativeAsset?.asset);
                         }
                     } else {
                         // A network without a built-in table (a custom network, a network of a new amendment):
@@ -934,7 +967,7 @@ class NetworkService extends EventEmitter {
                         }
                     }
                 }
-                if (this.definitionsRejected.get(key) === endpoint) this.definitionsRejected.delete(key);
+                this.markDefinitions(key, endpoint, false);
                 const checkedAt = Date.now();
                 const data = { ...definitions.rawDefinitions, __xamanDefinitionVersion: DEFINITION_CACHE_VERSION,
                     __xamanDefinitionsCheckedAt: checkedAt, __xamanDefinitionsEndpoint: endpoint };

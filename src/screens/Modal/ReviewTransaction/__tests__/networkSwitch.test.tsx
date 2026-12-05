@@ -17,7 +17,7 @@ jest.mock('@screens/Modal/ReviewTransaction/Shared', () => ({ ReviewHeader: 'Rev
 jest.mock('@services/NetworkService', () => ({
     __esModule: true, default: {
         getNetwork: jest.fn(), switchNetwork: jest.fn(), updateNetworkDefinitions: jest.fn(),
-        getNetworkDefinitions: jest.fn(),
+        getNetworkDefinitions: jest.fn(), hasRejectedDefinitions: jest.fn(() => false),
     },
 }));
 jest.mock('@store/repositories', () => ({
@@ -244,6 +244,37 @@ it.each(['payload', 'required-network', 'required-action'])(
     expect(view.state.networkSwitchStatus).toBe('idle');
     },
 );
+
+it('does not hold the review for a marked node that does not answer: the refusal comes after 3 seconds', async () => {
+    const { view, context, transaction } = await setup();
+    const refusal = new Error('This node gives network details that do not match.');
+    transaction.assertSigningContext.mockImplementation(() => { throw refusal; });
+    jest.mocked(NetworkService.hasRejectedDefinitions).mockReturnValue(true);
+    jest.useFakeTimers();
+    button(view).props.onPress(); const switching = confirm(); network.resolve();
+    // the node never answers the definitions request
+    await jest.advanceTimersByTimeAsync(2900);
+    expect(transaction.assertSigningContext).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(200);
+    await switching;
+    jest.useRealTimers();
+    expect(context.setError).toHaveBeenCalledWith(refusal);
+    expect(context.setTransaction).not.toHaveBeenCalled();
+    expect(context.onPreflightPass).not.toHaveBeenCalled();
+    jest.mocked(NetworkService.hasRejectedDefinitions).mockReturnValue(false);
+});
+
+it('checks that what the review shows is what the signature is over, before the review starts', async () => {
+    const { view, context, transaction } = await setup();
+    const refusal = new Error('Xaman cannot sign this request as it is shown.');
+    (transaction as any).assertSigningFields = jest.fn(() => { throw refusal; });
+    button(view).props.onPress(); const switching = confirm(); network.resolve(); definitions.resolve();
+    await switching;
+    expect((transaction as any).assertSigningFields).toHaveBeenCalledWith(true);
+    expect(context.setError).toHaveBeenCalledWith(refusal);
+    expect(context.setTransaction).not.toHaveBeenCalled();
+    expect(context.onPreflightPass).not.toHaveBeenCalled();
+});
 
 it('ignores a replaced payload while definitions are pending', async () => {
     const { view, context, transaction } = await setup();

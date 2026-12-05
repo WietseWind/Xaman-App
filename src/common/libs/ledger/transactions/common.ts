@@ -12,14 +12,17 @@ import { createPropertyConfig } from '@common/libs/ledger/parser/fields/factory'
 import { InstanceTypes } from '@common/libs/ledger/types/enums';
 import { binary, XrplDefinitions } from 'xrpl-accountlib';
 import NetworkService from '@services/NetworkService';
+import LoggerService from '@services/LoggerService';
 import Localize from '@locale';
 import {
     definitionExtraFields,
     definitionJson,
     ExtraField,
     unsupportedDefinitionFields,
-    unserializedDefinitionFields,
 } from '@common/libs/ledger/utils/definitionFields';
+import {
+    compareWithBytes, notSignedAsShownText, shortList, UnknownRequestNames,
+} from '@common/libs/ledger/utils/signedAsShown';
 
 export abstract class BaseTransaction {
     InstanceType!: InstanceTypes;
@@ -84,11 +87,59 @@ export abstract class BaseTransaction {
         return unsupportedDefinitionFields(this.JsonForSigning, this.SigningDefinitions);
     }
 
-    assertSigningFields(): void {
+    /**
+     * The JSON for signing, with all that the request has inside its objects and lists. The review reads those
+     * from the request (the memos, the signers, the inner transactions of a Batch), so a name inside them that
+     * the bytes would not carry has to be found. The bytes of this JSON are the bytes of the JSON for signing.
+     */
+    protected get JsonAsShown(): Record<string, any> {
+        const request = (this._tx ?? {}) as Record<string, any>;
+        return Object.fromEntries(Object.entries(this.JsonForSigning).map(([name, value]) => [
+            name,
+            value && typeof value === 'object' && request[name] && typeof request[name] === 'object'
+                ? request[name] : value,
+        ]));
+    }
+
+    // the names at the top of the request that are not in the JSON for signing and that the definitions do not
+    // have: no table knows them, and the review does not show them
+    protected get NamesNotKnown(): string[] {
+        const request = (this._tx ?? {}) as Record<string, any>;
+        const signing = this.JsonForSigning as Record<string, any>;
+        const fields = this.SigningDefinitions?.field as unknown as Record<string, { isSerialized?: boolean }>;
+        return Object.keys(request).filter((name) =>
+            request[name] !== undefined && !Object.prototype.hasOwnProperty.call(signing, name) &&
+            !(fields && Object.prototype.hasOwnProperty.call(fields, name)) && name !== 'hash');
+    }
+
+    /**
+     * The transaction that is shown is the transaction that is signed: every name of the JSON for signing, at
+     * every depth, is in the bytes with its value (issue 627). Called before each signature.
+     * @param atReview where the review is prepared: a JSON that the codec can not make into bytes yet is left
+     * to the check before the signature
+     */
+    assertSigningFields(atReview = false): void {
         const unsupported = this.unsignableFields();
-        const fields = unsupported.length ? unsupported
-            : unserializedDefinitionFields(this.JsonForSigning, this.SigningDefinitions);
-        if (fields.length) throw new Error(`Xaman cannot sign this transaction yet: it carries ${fields.join(', ')}.`);
+        if (unsupported.length) {
+            if (atReview) return; // the review says so itself, and the signature is refused
+            throw new Error(`Xaman cannot sign this transaction yet: it carries ${unsupported.join(', ')}.`);
+        }
+        let result: ReturnType<typeof compareWithBytes>;
+        try {
+            result = compareWithBytes(this.JsonAsShown, this.SigningDefinitions);
+        } catch (error) {
+            if (atReview) return;
+            throw error;
+        }
+        // Names of the request that no table knows and that the review does not show: at the top the
+        // transaction class leaves them out, inside an object the codec does. As before, with a log line.
+        const notKnown = [...this.NamesNotKnown, ...result.notKnown];
+        if (notKnown.length && !atReview) {
+            LoggerService.createLogger('Signing')
+                .warn(`Names of the request that are not signed (no table knows them): ${shortList(notKnown)}`);
+        }
+        const fields = UnknownRequestNames.mode === 'refuse' ? [...result.notAsShown, ...notKnown] : result.notAsShown;
+        if (fields.length) throw new Error(notSignedAsShownText(fields));
     }
 
     public static Fields: { [key: string]: FieldConfig } = {};

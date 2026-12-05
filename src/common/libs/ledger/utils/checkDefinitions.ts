@@ -11,12 +11,13 @@ import { NetworkDefinitionsData, normalizeDefinitions } from './normalizeDefinit
  *   - a type name (TYPES): its code
  *   - a transaction type name (TRANSACTION_TYPES): its code
  *   - a field name (FIELDS): its type, its nth and its three serialisation flags
- *   - a transaction flag name: its bit(s)
- * A name that the built-in table does not know is not checked: new amendments and other networks stay
- * possible, and the review shows such a name with its warning.
+ *   - a transaction flag name: its value
+ * A code that the built-in table knows belongs to the built-in name: a name that the table does not know
+ * must have a code of its own. New amendments stay possible in the free codes, and the review shows such a
+ * name with its warning.
  *
- * There are two built-in tables, one per network family: on Xahau 23 transaction types and 11 fields
- * have another code than the same name on the XRP Ledger.
+ * There are two built-in tables, one per network family: the same name can have another code on Xahau than
+ * on the XRP Ledger (on the real networks: 23 transaction types and 11 fields).
  *
  * The family of a network comes from what the app knows about that network (its own network record), never
  * from the answer of a node: a node can not select the table that it is held against. Only the networks of
@@ -35,13 +36,24 @@ export interface DefinitionMismatch {
 
 type FieldInfo = { type: string; nth: number; isSerialized: boolean; isSigningField: boolean; isVLEncoded: boolean };
 type FlagGroups = Map<string, Map<string, number>>;
+type CodeTable = 'TYPES' | 'TRANSACTION_TYPES';
 type Reference = {
     data: NetworkDefinitionsData;
-    types: Map<string, number>;
-    transactionTypes: Map<string, number>;
+    codes: Record<CodeTable, Map<string, number>>;
+    names: Record<CodeTable, Map<number, string>>;
     fields: Map<string, FieldInfo>;
+    codecFields: Map<string, FieldInfo>;
+    fieldNames: Map<string, string>;
     flags: FlagGroups;
 };
+
+/**
+ * What the app does with definitions that fail the check, on a network with a family:
+ *   - 'enforce': they are not used, and the app does not sign on that node
+ *   - 'log': they are used as before, with a log line
+ * One place, so that a release can go out with the check in 'log' mode.
+ */
+export const DefinitionsCheck: { mode: 'enforce' | 'log' } = { mode: 'enforce' };
 
 // The networks of the app configuration (`NetworkConfig.networks`), by the key and the network id of the
 // network record of the app. The real definitions of each of these were held against the table of its
@@ -54,20 +66,64 @@ const FAMILY_BY_NETWORK = new Map<string, { networkId: number; family: Definitio
     ['XAHAUTESTNET', { networkId: 21338, family: 'xahau' }],
 ]);
 
-// Field names that are not compared, per family. None of them is a field of a transaction: they name the
-// parts of a ledger answer (a transaction with its hash, a ledger entry with its index, the metadata), so
-// they are never in the bytes that the app signs. The real networks give other values for them than the
-// built-in table of the family, so a compare would refuse every real node:
+const form = (type: string, nth: number, flags: string): FieldInfo => ({
+    type, nth, isSerialized: flags[0] === '1', isSigningField: flags[1] === '1', isVLEncoded: flags[2] === '1',
+});
+
+// Field names that are not compared with the codec table, per family, with the forms that are accepted for
+// them. None of them is a field of a transaction: they name the parts of a ledger answer (a transaction with
+// its hash, a ledger entry with its index, the metadata), so they are never in the bytes that the app signs.
+// The real networks give another form for them than the codec table of the family, so a plain compare would
+// refuse every real node:
 //   - XRP Ledger: `Generic` (type Unknown, nth 0) is "serialised" on the nodes and not in the table.
 //   - Xahau: the table has an old form of these six names (nth 1 and 2, where the nodes have 257 and 258).
-// A test holds the real definitions against the tables without this list: these names are the only
-// differences. A new difference on a real network shows there, as a test that fails.
-export const NOT_COMPARED_FIELDS: Record<DefinitionFamily, readonly string[]> = {
-    xrpl: ['Generic'],
-    xahau: ['hash', 'index', 'Transaction', 'LedgerEntry', 'Validation', 'Metadata'],
+// The first form of each name is the form of the real networks, and the app uses that form in its own
+// built-in table. A node must give one of the listed forms, and nothing else. A test holds the real
+// definitions against the codec tables without this list: these names are the only differences. A new
+// difference on a real network shows there, as a test that fails.
+export const NOT_COMPARED_FIELDS: Record<DefinitionFamily, Record<string, FieldInfo[]>> = {
+    xrpl: {
+        Generic: [form('Unknown', 0, '110'), form('Unknown', 0, '010'), form('Unknown', 0, '000')],
+    },
+    xahau: {
+        hash: [form('Hash256', 257, '000')],
+        index: [form('Hash256', 258, '000')],
+        Transaction: [form('Transaction', 257, '000'), form('Transaction', 1, '000')],
+        LedgerEntry: [form('LedgerEntry', 257, '000'), form('LedgerEntry', 1, '000')],
+        Validation: [form('Validation', 257, '000'), form('Validation', 1, '000')],
+        Metadata: [form('Metadata', 257, '000'), form('Metadata', 1, '000')],
+    },
 };
 
+// Names of the real networks that have the code of a built-in name: the network gave that code another name
+// and does not have the built-in name. Only these names can have a built-in code, and only the code of the
+// built-in name that is given here. A test holds the real definitions against the tables without this list:
+// these names are the only ones of the networks of today. The three XRPL type names are the names of older
+// server versions for the types that are Hash192 / Hash384 / Hash512 now.
+export const RENAMED: Record<DefinitionFamily, Record<CodeTable | 'FIELDS', Record<string, string>>> = {
+    xrpl: {
+        TYPES: { UInt192: 'Hash192', UInt384: 'Hash384', UInt512: 'Hash512' },
+        TRANSACTION_TYPES: {},
+        FIELDS: { ImmutableFlags: 'MutableFlags' },
+    },
+    xahau: {
+        TYPES: { Hash192: 'UInt192', Hash384: 'UInt384', Hash512: 'UInt512' },
+        TRANSACTION_TYPES: { EnableAmendment: 'Amendment', SetFee: 'Fee' },
+        FIELDS: {},
+    },
+};
+const NOT_RENAMED = { TYPES: {}, TRANSACTION_TYPES: {}, FIELDS: {} };
+
 const FLAG_TABLES = ['TRANSACTION_FLAGS', 'TRANSACTION_FLAGS_INDICES', 'TRANSACTION_MUTABLE_FLAGS'];
+// the flag tables that the review reads names from
+const REVIEW_FLAG_TABLES = ['TRANSACTION_FLAGS', 'TRANSACTION_FLAGS_INDICES'];
+
+// What the codec keeps: 16 bits of a transaction type code; one byte of the type code and of the nth of a
+// field that is in the bytes
+const CODE_MAX = 0xFFFF;
+const BYTE_MAX = 0xFF;
+// the lowest code of a name that the table does not know
+const CODE_MIN: Record<CodeTable, number> = { TYPES: 1, TRANSACTION_TYPES: 0 };
 
 const BUILT_IN: Record<DefinitionFamily, { source: unknown; nativeAsset: string }> = {
     xrpl: { source: binary.DEFAULT_DEFINITIONS, nativeAsset: 'XRP' },
@@ -75,6 +131,8 @@ const BUILT_IN: Record<DefinitionFamily, { source: unknown; nativeAsset: string 
 };
 
 const references = new Map<DefinitionFamily, Reference>();
+
+const own = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
 
 const flagGroups = (data: NetworkDefinitionsData): FlagGroups => {
     const groups: FlagGroups = new Map();
@@ -88,25 +146,49 @@ const flagGroups = (data: NetworkDefinitionsData): FlagGroups => {
     return groups;
 };
 
+const sameField = (a: FieldInfo, b: FieldInfo) =>
+    a.type === b.type && a.nth === b.nth && a.isSerialized === b.isSerialized &&
+    a.isSigningField === b.isSigningField && a.isVLEncoded === b.isVLEncoded;
+
+const fieldText = (info: FieldInfo) =>
+    `${info.type}/${info.nth}/${[info.isSerialized, info.isSigningField, info.isVLEncoded].map(Number).join('')}`;
+
+// the place of a field in the bytes: the code of its type and its nth
+const place = (types: Record<string, number>, info: FieldInfo) => `${types[info.type]}/${info.nth}`;
+
+const inverse = (codes: Record<string, number>) =>
+    new Map(Object.entries(codes).map(([name, code]) => [code, name] as [number, string]));
+
 const reference = (family: DefinitionFamily): Reference => {
     let table = references.get(family);
     if (!table) {
         // the same form as the definitions of a node, so the same names are compared
         const data = normalizeDefinitions(BUILT_IN[family].source, BUILT_IN[family].nativeAsset);
+        // One entry per field name (the codec tables list some names two times; the codec uses the last one),
+        // and the names that are not compared in the form of the real networks: then no two fields that are
+        // in the bytes have one place.
+        const codecFields = new Map(data.FIELDS.map(([name, info]) => [String(name), info as FieldInfo]));
+        const fields = new Map(codecFields);
+        for (const [name, forms] of Object.entries(NOT_COMPARED_FIELDS[family])) fields.set(name, { ...forms[0] });
+        data.FIELDS = [...fields.entries()] as typeof data.FIELDS;
+        const fieldNames = new Map<string, string>();
+        for (const [name, info] of fields) if (info.isSerialized) fieldNames.set(place(data.TYPES, info), name);
         table = {
             data,
-            types: new Map(Object.entries(data.TYPES)),
-            transactionTypes: new Map(Object.entries(data.TRANSACTION_TYPES)),
-            fields: new Map(data.FIELDS.map(([name, info]) => [String(name), info as FieldInfo])),
+            codes: {
+                TYPES: new Map(Object.entries(data.TYPES)),
+                TRANSACTION_TYPES: new Map(Object.entries(data.TRANSACTION_TYPES)),
+            },
+            names: { TYPES: inverse(data.TYPES), TRANSACTION_TYPES: inverse(data.TRANSACTION_TYPES) },
+            fields,
+            codecFields,
+            fieldNames,
             flags: flagGroups(data),
         };
         references.set(family, table);
     }
     return table;
 };
-
-const fieldText = (field: FieldInfo) =>
-    `${field.type}/${field.nth}/${[field.isSerialized, field.isSigningField, field.isVLEncoded].map(Number).join('')}`;
 
 /**
  * The family of a network, from the network record of the app.
@@ -118,58 +200,130 @@ export const definitionFamily = (network?: { key?: string; networkId?: number })
     return known && known.networkId === network?.networkId ? known.family : undefined;
 };
 
-/** The built-in definitions of a family, in the form that `createNetworkDefinitions` takes. */
+/**
+ * The built-in definitions of a family, in the form that `createNetworkDefinitions` takes: the table of the
+ * codec package, with the names that are not compared in the form of the real networks.
+ */
 export const builtInDefinitions = (family: DefinitionFamily): NetworkDefinitionsData => reference(family).data;
 
 /**
  * Compare the (normalised) definitions of a node with the built-in table of one family.
- * @param notCompared the field names that are left out (the list of the family)
- * @returns each known name that has another code on the node; empty when the node agrees
+ * @param options `plain`, for the tests on the real definitions: every field name is compared with the codec
+ * table and no renamed name is taken, so the result is all that a real network has differently
+ * @returns each fault of the node table; empty when the node agrees
  */
 export function compareDefinitions(
     node: NetworkDefinitionsData,
     family: DefinitionFamily,
-    notCompared: readonly string[] = NOT_COMPARED_FIELDS[family],
+    options: { plain?: boolean } = {},
 ): DefinitionMismatch[] {
     const builtIn = reference(family);
+    const notCompared: Record<string, FieldInfo[]> = options.plain ? {} : NOT_COMPARED_FIELDS[family];
+    const renamed = options.plain ? NOT_RENAMED : RENAMED[family];
+    const knownFields = options.plain ? builtIn.codecFields : builtIn.fields;
     const mismatches: DefinitionMismatch[] = [];
-    const codes = (table: 'TYPES' | 'TRANSACTION_TYPES', known: Map<string, number>) => {
-        for (const [name, code] of Object.entries(node[table] ?? {})) {
-            const expected = known.get(name);
-            if (expected !== undefined && expected !== code) {
-                mismatches.push({ table, name, builtIn: String(expected), node: String(code) });
-            }
-        }
-    };
-    codes('TYPES', builtIn.types);
-    codes('TRANSACTION_TYPES', builtIn.transactionTypes);
+    const add = (table: string, name: string, expected: string, given: string) =>
+        mismatches.push({ table, name, builtIn: expected, node: given });
 
-    // every entry of the list: a later entry of the same name replaces the earlier one in the codec
-    for (const [fieldName, info] of node.FIELDS ?? []) {
-        const name = String(fieldName);
-        const expected = builtIn.fields.get(name);
-        const field = info as FieldInfo;
-        if (expected && !notCompared.includes(name) && (
-            expected.type !== field.type || expected.nth !== field.nth ||
-            expected.isSerialized !== field.isSerialized || expected.isSigningField !== field.isSigningField ||
-            expected.isVLEncoded !== field.isVLEncoded
-        )) {
-            mismatches.push({ table: 'FIELDS', name, builtIn: fieldText(expected), node: fieldText(field) });
+    // Type names and transaction type names. A known name has its code. A known code has its name. A name
+    // that the table does not know has a code inside what the codec keeps. No two names have one code.
+    for (const table of ['TYPES', 'TRANSACTION_TYPES'] as CodeTable[]) {
+        const seen = new Map<number, string>();
+        for (const [name, code] of Object.entries(node[table] ?? {})) {
+            const expected = builtIn.codes[table].get(name);
+            const owner = builtIn.names[table].get(code);
+            if (expected !== undefined) {
+                if (expected !== code) add(table, name, String(expected), String(code));
+            } else if (owner !== undefined) {
+                if (!own(renamed[table], name) || (renamed[table] as Record<string, string>)[name] !== owner) {
+                    add(table, name, `the code of ${owner}`, String(code));
+                }
+            } else if (!Number.isInteger(code) || code < CODE_MIN[table] || code > CODE_MAX) {
+                add(table, name, `a code from ${CODE_MIN[table]} to ${CODE_MAX}`, String(code));
+            }
+            const first = seen.get(code);
+            if (first !== undefined) add(table, name, `the code of ${first}`, String(code));
+            else seen.set(code, name);
         }
     }
 
+    // Fields: every entry of the list (a later entry of the same name replaces the earlier one in the codec)
+    const places = new Map<string, string>();
+    for (const [fieldName, info] of node.FIELDS ?? []) {
+        const name = String(fieldName);
+        const given = info as FieldInfo;
+        const expected = knownFields.get(name);
+        const forms = own(notCompared, name) ? notCompared[name] : undefined;
+        const at = place(node.TYPES, given);
+        if (forms) {
+            // a name that is not compared: one of its known forms, and nothing else
+            if (!forms.some((accepted) => sameField(accepted, given))) {
+                add('FIELDS', name, forms.map(fieldText).join(' or '), fieldText(given));
+            }
+        } else if (expected) {
+            if (!sameField(expected, given)) add('FIELDS', name, fieldText(expected), fieldText(given));
+        } else if (given.isSerialized) {
+            // a name that the table does not know, in the bytes: a place of its own, inside what the codec keeps
+            const owner = builtIn.fieldNames.get(at);
+            const code = node.TYPES[given.type];
+            if (owner !== undefined) {
+                if (!own(renamed.FIELDS, name) || (renamed.FIELDS as Record<string, string>)[name] !== owner) {
+                    add('FIELDS', name, `the place of ${owner}`, fieldText(given));
+                }
+            } else if (!(code >= 1 && code <= BYTE_MAX && given.nth >= 1 && given.nth <= BYTE_MAX)) {
+                add('FIELDS', name, `a type code and an nth from 1 to ${BYTE_MAX}`, fieldText(given));
+            }
+        }
+        // no two names in one place of the bytes (a second entry of one name is that same name)
+        if (given.isSerialized) {
+            const first = places.get(at);
+            if (first !== undefined && first !== name) add('FIELDS', name, `the place of ${first}`, fieldText(given));
+            else places.set(at, name);
+        }
+    }
+
+    // Flags. A known name has its value. In a group that the table knows, no other name has the value of a
+    // known name: the review reads a known bit by its built-in name.
     for (const [group, flags] of flagGroups(node)) {
         const known = builtIn.flags.get(group);
         if (known) {
+            const names = new Map([...known].map(([name, value]) => [value, name] as [number, string]));
             for (const [name, value] of flags) {
                 const expected = known.get(name);
-                if (expected !== undefined && expected !== value) {
-                    mismatches.push({ table: group, name, builtIn: String(expected), node: String(value) });
+                if (expected !== undefined) {
+                    if (expected !== value) add(group, name, String(expected), String(value));
+                } else if (names.has(value)) {
+                    add(group, name, `the value of ${names.get(value)}`, String(value));
                 }
             }
         }
     }
     return mismatches;
+}
+
+/**
+ * The definitions of a node, with the flag names of the built-in table of the family: in a flag group that
+ * the built-in table knows, every built-in name is there with its built-in value, also when the node does
+ * not give it. The names of the node for other bits stay. So the review reads a bit that the app knows by
+ * the name that the app knows.
+ */
+export function withBuiltInFlagNames(node: NetworkDefinitionsData, family: DefinitionFamily): NetworkDefinitionsData {
+    const builtIn = reference(family).data as Record<string, any>;
+    const data = { ...node } as Record<string, any>;
+    for (const table of REVIEW_FLAG_TABLES) {
+        if (builtIn[table]) {
+            const merged: Record<string, Record<string, number>> = { ...(data[table] ?? {}) };
+            for (const [group, known] of Object.entries(builtIn[table] as Record<string, Record<string, number>>)) {
+                const given = own(merged, group) ? merged[group] : {};
+                const other = Object.entries(given).filter(([name]) => !own(known, name));
+                merged[group] = { ...known, ...Object.fromEntries(other) };
+            }
+            data[table] = merged;
+        }
+    }
+    const accountSet = data.TRANSACTION_FLAGS_INDICES?.AccountSet;
+    if (accountSet) data.ACCOUNT_SET_FLAGS = { ...accountSet };
+    return data as NetworkDefinitionsData;
 }
 
 /**
@@ -187,7 +341,7 @@ export function differencesWithNearestTable(node: NetworkDefinitionsData): Defin
     return nearest ?? [];
 }
 
-/** The definitions of a node have another code for a name that the app knows. */
+/** The definitions of a node do not agree with the built-in table. */
 export class DefinitionsMismatchError extends Error {
     public mismatches: DefinitionMismatch[];
 

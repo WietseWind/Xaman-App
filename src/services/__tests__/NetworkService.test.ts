@@ -11,6 +11,7 @@ import ProfileRepository from '@store/repositories/profile';
 import {
     createNetworkDefinitions, DEFINITION_CACHE_VERSION, normalizeDefinitions,
 } from '@common/libs/ledger/utils/normalizeDefinitions';
+import { builtInDefinitions, DefinitionsCheck } from '@common/libs/ledger/utils/checkDefinitions';
 import xrplReply from '@common/libs/ledger/utils/__tests__/fixtures/definitions/live-xrpl.json';
 import xahauReply from '@common/libs/ledger/utils/__tests__/fixtures/definitions/live-xahau.json';
 import packageXrpl from '@common/libs/ledger/utils/__tests__/fixtures/definitions/package-xrpl.json';
@@ -69,6 +70,7 @@ describe('NetworkService', () => {
             });
             (networkService as any).definitionsCache.clear();
             (networkService as any).definitionsRejected.clear();
+            DefinitionsCheck.mode = 'enforce';
             jest.replaceProperty(networkService, 'network', network() as any);
             send = jest.spyOn(networkService, 'send');
             update = jest.spyOn(NetworkRepository, 'update').mockImplementation((data) => {
@@ -594,6 +596,131 @@ describe('NetworkService', () => {
                 await networkService.updateNetworkDefinitions();
                 expect(send).toHaveBeenCalledWith({ command: 'server_definitions' });
                 expect(networkService.getNetworkDefinitions().getHash()).toBe(good.result.hash);
+            });
+
+            it('a network of the app configuration starts with the built-in table of its family', async () => {
+                // nothing stored yet (a new install), and a node that answers with an error
+                jest.replaceProperty(networkService, 'network',
+                    network({ key: 'XAHAU', networkId: 21337, nativeAsset: { asset: 'XAH' } }) as any);
+                const raw = networkService.getRawNetworkDefinitions();
+                expect(raw.TRANSACTION_TYPES).toEqual({ ...packageXahau.TRANSACTION_TYPES, SignIn: 999 });
+                expect(raw.native_currency_code).toBe('XAH');
+                expect(raw.FIELDS).toEqual(builtInDefinitions('xahau').FIELDS);
+                send.mockResolvedValue({ error: 'unknownCmd', status: 'error' });
+                await networkService.updateNetworkDefinitions();
+                expect(update).not.toHaveBeenCalled();
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                expect(networkService.getRawNetworkDefinitions().TRANSACTION_TYPES.URITokenMint)
+                    .toBe(packageXahau.TRANSACTION_TYPES.URITokenMint);
+                // a network without a family starts as before
+                jest.replaceProperty(networkService, 'network', network({ key: 'CUSTOM' }) as any);
+                expect(networkService.getNetworkDefinitions().getHash())
+                    .toBe(createNetworkDefinitions(packageXrpl).getHash());
+            });
+
+            it('marks each node of a network by itself', async () => {
+                jest.replaceProperty(networkService, 'network', network(mainnet) as any);
+                send.mockResolvedValue(remapped());
+                await networkService.updateNetworkDefinitions();
+                jest.replaceProperty(networkService as any, 'connectedEndpoint', 'wss://second-node.example');
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+                // the first node is still marked, and a right answer of one node takes only its own mark away
+                jest.replaceProperty(networkService as any, 'connectedEndpoint', undefined);
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+                send.mockResolvedValue(xrplReply);
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                jest.replaceProperty(networkService as any, 'connectedEndpoint', 'wss://second-node.example');
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+            });
+
+            it.each([
+                ['a new name with the code of a known transaction type', (result: any) => {
+                    result.TRANSACTION_TYPES.FutureGift = result.TRANSACTION_TYPES.Payment;
+                }],
+                ['a transaction type code that the codec cuts', (result: any) => {
+                    result.TRANSACTION_TYPES.FutureGift = 131072;
+                }],
+                ['a new field in the place of a known field', (result: any) => {
+                    result.FIELDS.push(['Reward', { type: 'Amount', nth: 1, isSerialized: true, isSigningField: true,
+                        isVLEncoded: false }]);
+                }],
+                ['a known field left out and its place given to a new name', (result: any) => {
+                    result.FIELDS = result.FIELDS.filter(([name]: [string]) => name !== 'SendMax');
+                    result.FIELDS.push(['Budget', { type: 'Amount', nth: 9, isSerialized: true, isSigningField: true,
+                        isVLEncoded: false }]);
+                }],
+                ['a name that is not a field, made a field', (result: any) => {
+                    Object.assign(result.FIELDS.find(([name]: [string]) => name === 'hash')[1],
+                        { type: 'Amount', nth: 9, isSerialized: true, isSigningField: true });
+                }],
+                ['a new flag name with the value of a known flag', (result: any) => {
+                    result.ACCOUNT_SET_FLAGS = { asfSomething: 4, ...result.ACCOUNT_SET_FLAGS };
+                }],
+            ])('does not use a table with %s', async (_name, change) => {
+                jest.replaceProperty(networkService, 'network', network(mainnet) as any);
+                const reply = JSON.parse(JSON.stringify(realXrpl));
+                change(reply.result);
+                send.mockResolvedValue(reply);
+                await networkService.updateNetworkDefinitions();
+                expect(update).not.toHaveBeenCalled();
+                expect(networkService.hasRejectedDefinitions()).toBe(true);
+                // the same answer without the change is used
+                send.mockResolvedValue(realXrpl);
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                expect(update).toHaveBeenCalledTimes(1);
+            });
+
+            it('reads a known flag by its built-in name, also when the node leaves the name out', async () => {
+                const reply = JSON.parse(JSON.stringify(realXrpl));
+                delete reply.result.TRANSACTION_FLAGS.Payment.tfPartialPayment;
+                delete reply.result.TRANSACTION_FLAGS.NFTokenCreateOffer;
+                delete reply.result.ACCOUNT_SET_FLAGS.asfDisableMaster;
+                reply.result.TRANSACTION_FLAGS.Payment.tfFutureFlag = 0x00800000;
+                jest.replaceProperty(networkService, 'network', network(mainnet) as any);
+                send.mockResolvedValue(reply);
+                await networkService.updateNetworkDefinitions();
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                const check = () => {
+                    const definitions = networkService.getNetworkDefinitions() as any;
+                    expect(definitions.transactionFlags.Payment)
+                        .toMatchObject({ tfPartialPayment: 131072, tfFutureFlag: 0x00800000 });
+                    expect(definitions.transactionFlags.NFTokenCreateOffer).toEqual({ tfSellNFToken: 1 });
+                    expect(definitions.transactionFlagsIndices.AccountSet.asfDisableMaster).toBe(4);
+                    expect(definitions.getHash()).toBe(realXrpl.result.hash);
+                };
+                check();
+                // and after a start of the app, from the stored definitions
+                (networkService as any).definitionsCache.clear();
+                check();
+                // a network without a family gets the names of its node only
+                (networkService as any).definitionsCache.clear();
+                jest.replaceProperty(networkService, 'network', network({ key: 'CUSTOM' }) as any);
+                await networkService.updateNetworkDefinitions();
+                expect((networkService.getNetworkDefinitions() as any).transactionFlags.NFTokenCreateOffer)
+                    .toBeUndefined();
+            });
+
+            it('in the log mode nothing is refused: the definitions are used as before, with a log line', async () => {
+                DefinitionsCheck.mode = 'log';
+                const warn = jest.spyOn((networkService as any).logger, 'warn').mockImplementation(() => undefined);
+                jest.replaceProperty(networkService, 'network', network(mainnet) as any);
+                const reply = remapped(realXrpl);
+                send.mockResolvedValue(reply);
+                await networkService.updateNetworkDefinitions();
+                expect(update).toHaveBeenCalledTimes(1);
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                expect(networkService.getRawNetworkDefinitions().TRANSACTION_TYPES.Payment)
+                    .toBe(reply.result.TRANSACTION_TYPES.Payment);
+                expect(String(warn.mock.calls[0][1]?.message)).toContain('TRANSACTION_TYPES.Payment');
+                // also from the stored definitions
+                (networkService as any).definitionsCache.clear();
+                expect(networkService.getRawNetworkDefinitions().TRANSACTION_TYPES.Payment)
+                    .toBe(reply.result.TRANSACTION_TYPES.Payment);
+                DefinitionsCheck.mode = 'enforce';
             });
 
             it('keeps the last good definitions per network', async () => {
