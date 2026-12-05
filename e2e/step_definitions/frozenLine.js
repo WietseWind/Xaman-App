@@ -209,6 +209,22 @@ Then('I close the alert and leave the send flow', { timeout: 60 * 1000 }, async 
     await until(() => has('home-tab-view', 1500), 20000, 'the Home screen');
 });
 
+// The send flow has a timer of 15 seconds for a validation that gives no answer. It went on after a validation
+// that refused the payment, and showed a "timeout" alert on the Home screen. Wait longer than that timer.
+Given('no other alert should show in the next {int} sec', { timeout: 2 * 60 * 1000 }, async (seconds) => {
+    const deadline = Date.now() + seconds * 1000;
+    while (Date.now() < deadline) {
+        for (const alert of ['send-validation-timeout-alert', 'send-error-alert']) {
+            if (await has(alert, 500)) {
+                takeNamedScreenshot('frozen-line-alert-after-the-refusal');
+                assert.fail(`the alert "${alert}" showed after the send flow was left`);
+            }
+        }
+        await sleep(1500);
+    }
+    assert(await has('home-tab-view', 2000), 'the Home screen is not there');
+});
+
 /* The ledger ==================================================================== */
 Given('the other holder should have {string} of the token on the ledger', { timeout: 3 * 60 * 1000 },
     async (expected) => {

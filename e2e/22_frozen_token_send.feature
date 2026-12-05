@@ -77,5 +77,7 @@ Feature: Tokens: a token that the issuer froze, in the send flow
         Then I slide the send button
         Given the app should say that the issuer froze the line
         Then I close the alert and leave the send flow
+        # the timer of the validation (15 seconds) must not show a second alert
+        Given no other alert should show in the next 20 sec
         Given the holder should still have "9" of the token on the ledger
         Given the other holder should have "1" of the token on the ledger
