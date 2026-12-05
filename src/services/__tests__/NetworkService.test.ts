@@ -782,6 +782,51 @@ describe('NetworkService', () => {
                 DefinitionsCheck.mode = 'enforce';
             });
 
+            it('in the default mode the definitions are used, with the list of the changed known names', async () => {
+                DefinitionsCheck.mode = 'warn';
+                jest.spyOn((networkService as any).logger, 'warn').mockImplementation(() => undefined);
+                const listOf = () => (networkService.getRawNetworkDefinitions() as any).__xamanChangedNames;
+                const none = { types: [], transactionTypes: [], fields: [] };
+                jest.replaceProperty(networkService, 'network', network(mainnet) as any);
+                const reply = remapped(realXrpl);
+                // the node gives a list of its own: not taken
+                reply.result.__xamanChangedNames = none;
+                send.mockResolvedValue(reply);
+                await networkService.updateNetworkDefinitions();
+                expect(update).toHaveBeenCalledTimes(1);
+                expect(networkService.hasRejectedDefinitions()).toBe(false);
+                expect(listOf()).toEqual({ ...none, transactionTypes: ['Payment', 'TrustSet'] });
+                // the flag names of the table are there too, as for definitions that agree
+                expect(networkService.getRawNetworkDefinitions().__xamanFlagNamesOfNetwork).toBeDefined();
+                // from the stored definitions: made again at load, whatever the stored text says
+                const stored = JSON.parse(update.mock.calls[0][0].definitionsString);
+                stored.__xamanChangedNames = none;
+                networkService.network!.definitionsString = JSON.stringify(stored);
+                (networkService as any).definitionsCache.clear();
+                expect(listOf()).toEqual({ ...none, transactionTypes: ['Payment', 'TrustSet'] });
+                // definitions that agree: an empty list
+                send.mockResolvedValue(realXrpl);
+                await networkService.updateNetworkDefinitions(true);
+                expect(listOf()).toEqual(none);
+                // a network without a built-in table has no list, also when its node gives one
+                (networkService as any).definitionsCache.clear();
+                jest.replaceProperty(networkService, 'network', network({ key: 'CUSTOM', networkId: 1337 }) as any);
+                const custom = remapped(xrplReply);
+                custom.result.__xamanChangedNames = { ...none, transactionTypes: ['Payment'] };
+                send.mockResolvedValue(custom);
+                update.mockClear();
+                await networkService.updateNetworkDefinitions(true);
+                expect(listOf()).toBeUndefined();
+                expect(JSON.parse(update.mock.calls[0][0].definitionsString).__xamanChangedNames).toBeUndefined();
+                networkService.network!.definitionsString = JSON.stringify({
+                    ...JSON.parse(update.mock.calls[0][0].definitionsString),
+                    __xamanChangedNames: custom.result.__xamanChangedNames,
+                });
+                (networkService as any).definitionsCache.clear();
+                expect(listOf()).toBeUndefined();
+                DefinitionsCheck.mode = 'enforce';
+            });
+
             it('keeps the last good definitions per network', async () => {
                 // the node of one network fails the check: the definitions of the other network are not touched
                 const xahau = network({ id: 'xahau_id', key: 'XAHAU', networkId: 21337, nativeAsset: { asset: 'XAH' },

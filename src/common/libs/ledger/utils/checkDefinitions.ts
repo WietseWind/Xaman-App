@@ -60,13 +60,22 @@ type Reference = {
 
 /**
  * What the app does with definitions that fail the check, on a network with a family:
+ *   - 'log': they are used as the node gives them, with a log line
+ *   - 'warn': as 'log', and the review of a request that uses a name for which the node gives other details
+ *     than the built-in table says so, and asks the user to confirm before the signature
  *   - 'enforce': they are not used, and the app does not sign on that node
- *   - 'log': they are used as before, with a log line
- * The default is 'log': a network that gives another code for a name that the app knows must stay usable
- * before the app has a new table. What a request does with the definitions of the node is checked for each
- * request, before its signature (`signedAsShown.ts`), in both modes.
+ * The default is 'warn': a network that gives another code for a name that the app knows must stay usable
+ * before the app has a new table, and the user must know. What a request does with the definitions of the
+ * node is checked for each request, before its signature (`signedAsShown.ts`), in every mode.
  */
-export const DefinitionsCheck: { mode: 'enforce' | 'log' } = { mode: 'log' };
+export const DefinitionsCheck: { mode: 'log' | 'warn' | 'enforce' } = { mode: 'warn' };
+
+/**
+ * The names of the built-in table for which a node gives other details: a type name or a transaction type
+ * name with another code, a field with another type, nth or serialisation flag. A name that the built-in
+ * table does not know (a new name of the network) is never one of these.
+ */
+export type ChangedNames = { types: string[]; transactionTypes: string[]; fields: string[] };
 
 // The networks of the app configuration (`NetworkConfig.networks`), by the key and the network id of the
 // network record of the app. The real definitions of each of these were held against the table of its
@@ -357,6 +366,26 @@ export function compareDefinitions(
 }
 
 /**
+ * The names that the built-in table of the family knows and that the node gives with other details.
+ * The names that are not compared (in one of their known forms) and the renamed names of the real networks
+ * are not in it: for the real networks of today the result is empty.
+ */
+export function changedKnownNames(node: NetworkDefinitionsData, family: DefinitionFamily): ChangedNames {
+    const builtIn = reference(family);
+    const notCompared = NOT_COMPARED_FIELDS[family];
+    const codes = (table: CodeTable) => Object.entries(node[table] ?? {})
+        .filter(([name, code]) => builtIn.codes[table].has(name) && builtIn.codes[table].get(name) !== code)
+        .map(([name]) => name);
+    const fields = (node.FIELDS ?? []).filter(([fieldName, info]) => {
+        const name = String(fieldName);
+        if (own(notCompared, name)) return !notCompared[name].some((known) => sameField(known, info as FieldInfo));
+        const expected = builtIn.fields.get(name);
+        return !!expected && !sameField(expected, info as FieldInfo);
+    }).map(([name]) => String(name));
+    return { types: codes('TYPES'), transactionTypes: codes('TRANSACTION_TYPES'), fields: [...new Set(fields)] };
+}
+
+/**
  * For information (a log line, no refusal): the flag names of a node that give a second name to a bit that
  * the built-in table names, in a group that the table knows.
  */
@@ -382,6 +411,8 @@ export function flagNamesWithKnownValue(node: NetworkDefinitionsData, family: De
  * the built-in table knows, every built-in name is there with its built-in value, also when the node does
  * not give it. The names of the node for other bits stay. So the review reads a bit that the app knows by
  * the name that the app knows.
+ * Also made here, each time the definitions are prepared (never taken from what was stored or from the node):
+ * the list of the known names for which the node gives other details (`changedKnownNames`).
  */
 export function withBuiltInFlagNames(node: NetworkDefinitionsData, family: DefinitionFamily): NetworkDefinitionsData {
     const builtIn = reference(family).data as Record<string, any>;
@@ -403,6 +434,7 @@ export function withBuiltInFlagNames(node: NetworkDefinitionsData, family: Defin
         if (builtIn[table] || data[table]) data[table] = merged;
     }
     data.__xamanFlagNamesOfNetwork = ofNetwork;
+    data.__xamanChangedNames = changedKnownNames(node, family);
     const accountSet = data.TRANSACTION_FLAGS_INDICES?.AccountSet;
     if (accountSet) data.ACCOUNT_SET_FLAGS = { ...accountSet };
     return data as NetworkDefinitionsData;

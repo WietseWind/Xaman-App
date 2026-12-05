@@ -46,6 +46,7 @@ import * as GenuineTransactionTemplates from './Templates/genuine';
 import * as PseudoTransactionTemplates from './Templates/pseudo';
 import { FallbackTemplate } from './Templates/fallback';
 import ExtraFields from './ExtraFields';
+import NodeDetailsWarning from './NodeDetailsWarning';
 import RemitCostsCaution from './RemitCostsCaution';
 import { Remit } from '@common/libs/ledger/transactions';
 import { AmountInputEditingContext } from '@components/General/AmountInput/EditingContext';
@@ -282,7 +283,8 @@ class ReviewStep extends Component<Props, State> {
         const { isScamCounterpart } = this.state;
         const dangerousType = !!payload?.risk?.__warn_user;
 
-        if (isScamCounterpart || dangerousType || transactionHasCriticalDelegation(transaction)) {
+        if (isScamCounterpart || dangerousType || transactionHasCriticalDelegation(transaction) ||
+            transaction?.namesWithOtherNodeDetails?.().length) {
             return StyleService.value('$red');
         }
 
@@ -429,6 +431,8 @@ class ReviewStep extends Component<Props, State> {
                     style={AppStyles.flex1}
                     scrollEnabled={canScroll}
                 >
+                    {/* the node gives other details for a name of this request: at the top, in every review */}
+                    <NodeDetailsWarning transaction={transaction} />
                     {mustStillWarn && (
                         <View style={[
                             AppStyles.paddingHorizontalSml,

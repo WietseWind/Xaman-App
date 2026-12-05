@@ -7,6 +7,7 @@ import { TransactionFactory } from '@common/libs/ledger/factory';
 import { MixingTypes } from '@common/libs/ledger/mixin/types';
 import ReviewStep from '../Steps/Review/ReviewStep';
 import PreflightStep from '../Steps/Preflight/PreflightStep';
+import NodeDetailsWarning from '../Steps/Review/NodeDetailsWarning';
 import { FallbackTemplate } from '../Steps/Review/Templates/fallback';
 import * as NativeTemplates from '../Steps/Review/Templates/genuine';
 import DetailsView from '@screens/Events/Details/DetailsView';
@@ -42,6 +43,48 @@ beforeEach(() => {
     jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(definitions());
 });
 afterEach(() => jest.restoreAllMocks());
+
+describe('the warning for names with other details of the node', () => {
+    // every element of what the review step renders, in the order of the screen
+    const elements = (node: any, found: any[] = []): any[] => {
+        if (Array.isArray(node)) node.forEach((item) => elements(item, found));
+        else if (node && typeof node === 'object' && node.props) {
+            found.push(node);
+            elements(node.props.children, found);
+        }
+        return found;
+    };
+    const reviewOf = (transaction: any) => {
+        const step = new ReviewStep({}) as any;
+        step.context = {
+            transaction, source: account, accounts: [account], payload: { isMultiSign: () => false },
+            coreSettings: { developerMode: false }, setSource: jest.fn(), setError: jest.fn(), onAccept: jest.fn(),
+            onClose: jest.fn(), isLoading: false, isReady: true,
+        };
+        return step;
+    };
+
+    it.each([
+        ['a type with its own screen', { TransactionType: 'Payment', Destination: account.address, Amount: '1' }],
+        ['a type without a screen', { TransactionType: 'DefinitionOnly' }],
+    ])('is the first thing in the review, before the details of the transaction: %s', (_name, fields) => {
+        const transaction = TransactionFactory.fromJson({ ...common, ...fields } as any) as any;
+        transaction.namesWithOtherNodeDetails = () => ['Payment'];
+        const step = reviewOf(transaction);
+        const all = elements(step.render());
+        const scroll = all.find((element) => element.props.testID === 'review-content-container');
+        const first = [].concat(scroll.props.children).filter(Boolean)[0] as any;
+        expect(first.type).toBe(NodeDetailsWarning);
+        expect(first.props.transaction).toBe(transaction);
+        // and the accept control is red
+        const swipe = all.find((element) => element.props.testID === 'accept-button');
+        if (swipe) expect(swipe.props.color).toBeDefined();
+        expect(step.getSwipeButtonColor()).toBeDefined();
+        // without such a name: the regular colour
+        transaction.namesWithOtherNodeDetails = () => [];
+        expect(step.getSwipeButtonColor()).toBeUndefined();
+    });
+});
 
 describe('universal transaction routing', () => {
     it('uses the universal review without developer mode', () => {

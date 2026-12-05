@@ -19,7 +19,8 @@ import {
 import { waitForTangemIdentifyCleanup } from '@common/utils/tangemIdentifyNavigation';
 import { Navigator } from '@common/helpers/navigator';
 import { NormalizeFeeDataSet, PrepareTxForHookFee } from '@common/utils/fee';
-import { assertSignedAsShown } from '@common/libs/ledger/utils/signedAsShown';
+import { assertSignedAsShown, namesWithOtherDetails } from '@common/libs/ledger/utils/signedAsShown';
+import { DefinitionsCheck } from '@common/libs/ledger/utils/checkDefinitions';
 import {
     backupCardSerial,
     savedBackupCard,
@@ -214,6 +215,11 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
             const publicKey = GetWalletDerivedPublicKey(original);
             if (utils.deriveAddress(publicKey) !== source.address) throw new TangemBackupError('cardChanged');
             assertSignedAsShown(transaction, definitions);
+            // This flow has no review of the transaction where a warning can stand: a transaction that uses
+            // a name for which the node gives other details than the app has is not signed here.
+            if (DefinitionsCheck.mode !== 'log' && namesWithOtherDetails(transaction, definitions).length) {
+                throw new TangemBackupError('nodeDefinitions');
+            }
             const prepared = rawSigning.prepare(transaction, publicKey, false, definitions);
             const result = await TangemCard.sign({
                 ...GetSignOptions(original, prepared.hashToSign),

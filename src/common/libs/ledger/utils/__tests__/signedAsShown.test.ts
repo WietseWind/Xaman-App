@@ -11,9 +11,10 @@ import { PseudoTransactionTypes } from '@common/libs/ledger/types/enums';
 
 import { createNetworkDefinitions, NetworkDefinitions, normalizeDefinitions } from '../normalizeDefinitions';
 import {
-    assertSignedAsShown, assertSignedKind, assertSigningBytes, compareWithBytes, notSignedAsShown, notSignedAsShownText,
-    shortList, SIGNING_PREFIX, signingKind, UnknownRequestNames,
+    assertSignedAsShown, assertSignedKind, assertSigningBytes, compareWithBytes, namesWithOtherDetails, notSignedAsShown,
+    notSignedAsShownText, otherNodeDetailsText, shortList, SIGNING_PREFIX, signingKind, UnknownRequestNames,
 } from '../signedAsShown';
+import { DefinitionsCheck, withBuiltInFlagNames } from '../checkDefinitions';
 import * as NativeTransactions from '@common/libs/ledger/transactions/genuine';
 import LoggerService from '@services/LoggerService';
 
@@ -27,7 +28,7 @@ jest.mock('@services/NetworkService', () => ({
         getNetworkId: () => 0, getNetwork: () => ({ id: 'signed-as-shown' }), hasRejectedDefinitions: () => false,
     },
 }));
-jest.mock('@common/helpers/navigator', () => ({ Navigator: { showOverlay: jest.fn() } }));
+jest.mock('@common/helpers/navigator', () => ({ Navigator: { showOverlay: jest.fn(), showAlertModal: jest.fn() } }));
 
 const signer = derive.passphrase('Signed as shown regression, offline and unfunded');
 const A = signer.address as string;
@@ -145,6 +146,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(xrpl);
     UnknownRequestNames.mode = 'asBefore';
+    DefinitionsCheck.mode = 'warn';
 });
 
 describe('the transaction that is shown is the transaction that is signed', () => {
@@ -1007,6 +1009,179 @@ describe('the transaction that is shown is the transaction that is signed', () =
         it('the signatures of a signed transaction are fields of its bytes, not of the signed bytes', () => {
             // the compare of a transaction that the app signed, read back
             expect(notSignedAsShown(MULTI_SIGNED, xrpl)).toEqual([]);
+        });
+    });
+
+    describe('a name for which the node gives other details than the built-in table', () => {
+        // the definitions as the app prepares them for a network of its configuration: with the list of the
+        // known names that the node gives in another way
+        const prepared = (source: any, family: 'xrpl' | 'xahau', change: (data: ReturnType<typeof normalizeDefinitions>) => void = () => undefined) => {
+            const data = normalizeDefinitions(source, family === 'xahau' ? 'XAH' : 'XRP');
+            change(data);
+            return createNetworkDefinitions(withBuiltInFlagNames(data, family), family === 'xahau' ? 'XAH' : 'XRP');
+        };
+        const field = (data: any, name: string) => data.FIELDS.find(([item]: [string]) => item === name)[1];
+        const swapTypes = (data: any) => {
+            [data.TRANSACTION_TYPES.Payment, data.TRANSACTION_TYPES.TrustSet] = [data.TRANSACTION_TYPES.TrustSet, data.TRANSACTION_TYPES.Payment];
+        };
+        const payment = { ...common, TransactionType: 'Payment', Destination: B, Amount: '1', DestinationTag: 5 };
+        const KINDS: [string, (data: any) => void, Record<string, any>, string[]][] = [
+            ['a transaction type', swapTypes, payment, ['Payment']],
+            ['a transaction type of an inner transaction of a Batch', swapTypes, XRPL_REQUESTS['Batch, inner transactions'], ['Payment']],
+            ['a transaction type as a permission value', swapTypes, XRPL_REQUESTS['DelegateSet, permission as a number'], ['TrustSet']],
+            ['a field', (data) => { field(data, 'DestinationTag').nth = 250; }, payment, ['DestinationTag']],
+            ['a field inside an object', (data) => { field(data, 'MemoData').nth = 250; }, { ...payment, Memos: [{ Memo: { MemoData: 'AB' } }] }, ['MemoData']],
+            ['a field inside an inner transaction of a Batch', (data) => { field(data, 'DestinationTag').nth = 250; }, XRPL_REQUESTS['Batch, inner transactions'], ['DestinationTag']],
+            ['a field whose type name has another code', (data) => { data.TYPES.UInt8 = 77; }, XRPL_REQUESTS.AccountSet, ['TickSize']],
+        ];
+        const refusal = (transaction: any, atReview = false, multiSign = false) => {
+            try { transaction.assertSigningFields(atReview, multiSign); return ''; } catch (error: any) { return String(error.message); }
+        };
+        // the answer of the user to the question before the signature, as the alert gives it
+        const answer = (yes: boolean) => jest.mocked(Navigator.showAlertModal).mockImplementation(((props: any) => {
+            props.onDismissed();
+            if (yes) props.buttons.find((button: any) => button.testID === 'node-details-confirm-continue-button').onPress();
+        }) as any);
+        const signAnd = async (transaction: any, multiSign = false) => {
+            transaction.prepare = jest.fn(async () => undefined);
+            let result = 'pending';
+            transaction.sign({ address: A }, multiSign).then(() => { result = 'signed'; }, (error: any) => { result = `stopped: ${error?.message}`; });
+            for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => { setImmediate(resolve); });
+            return result;
+        };
+
+        it.each(KINDS)('%s: the names of the request that use it', (_name, change, json, names) => {
+            const definitions = prepared(realXrpl, 'xrpl', change);
+            expect(namesWithOtherDetails(json, definitions)).toEqual(names);
+            // a request that does not use such a name has none; definitions without a list have none
+            expect(namesWithOtherDetails(XRPL_REQUESTS.OfferCancel, definitions)).toEqual([]);
+            expect(namesWithOtherDetails(json, tableWith(realXrpl, change))).toEqual([]);
+            expect(namesWithOtherDetails(json, undefined)).toEqual([]);
+        });
+
+        it.each(KINDS)('%s: the request is not refused; the review has the names, and nothing is signed before the user confirms', async (_name, change, json, names) => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(prepared(realXrpl, 'xrpl', change));
+            const multiSign = false;
+            const make = () => TransactionFactory.fromJson(JSON.parse(JSON.stringify(json)), [MixingTypes.Sign]) as any;
+            const transaction = make();
+            // not a refusal: at the review start and before the signature
+            expect([refusal(transaction, true, multiSign), refusal(transaction, false, multiSign)]).toEqual(['', '']);
+            expect(transaction.namesWithOtherNodeDetails()).toEqual(names);
+            // the check of the vault: not confirmed, not signed
+            expect(() => transaction.assertOtherNodeDetailsConfirmed()).toThrow(otherNodeDetailsText(names));
+            // the user says no (or closes the question): the signing step does not open
+            answer(false);
+            expect(await signAnd(transaction, multiSign)).toBe('stopped: undefined');
+            expect(Navigator.showAlertModal).toHaveBeenCalledTimes(1);
+            const question = jest.mocked(Navigator.showAlertModal).mock.calls[0][0] as any;
+            expect(question.type).toBe('error');
+            expect(question.text).toContain(otherNodeDetailsText(names));
+            expect(question.text).toContain('Are you sure you want to sign it?');
+            expect(question.buttons.map((button: any) => [button.testID, button.type])).toEqual([
+                ['node-details-confirm-continue-button', undefined], ['node-details-confirm-cancel-button', 'dismiss'],
+            ]);
+            expect(Navigator.showOverlay).not.toHaveBeenCalled();
+            expect(() => transaction.assertOtherNodeDetailsConfirmed()).toThrow();
+            // the user says yes: the signing step opens, and the check of the vault agrees
+            answer(true);
+            const second = make();
+            expect(await signAnd(second, multiSign)).toBe('pending');
+            expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+            expect(() => second.assertOtherNodeDetailsConfirmed()).not.toThrow();
+        });
+
+        it('multi sign: the same question', async () => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(prepared(realXrpl, 'xrpl', swapTypes));
+            const transaction = TransactionFactory.fromJson({ ...payment, SigningPubKey: '' } as any, [MixingTypes.Sign]) as any;
+            answer(false);
+            expect(await signAnd(transaction, true)).toBe('stopped: undefined');
+            expect(Navigator.showOverlay).not.toHaveBeenCalled();
+            answer(true);
+            expect(await signAnd(transaction, true)).toBe('pending');
+            expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+        });
+
+        it('a request that uses no such name has no question and no warning, on the same node', async () => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(prepared(realXrpl, 'xrpl', swapTypes));
+            const transaction = TransactionFactory.fromJson({ ...XRPL_REQUESTS.OfferCancel } as any, [MixingTypes.Sign]) as any;
+            expect(transaction.namesWithOtherNodeDetails()).toEqual([]);
+            expect(() => transaction.assertOtherNodeDetailsConfirmed()).not.toThrow();
+            expect(await signAnd(transaction)).toBe('pending');
+            expect(Navigator.showAlertModal).not.toHaveBeenCalled();
+            expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+        });
+
+        it('what the user confirmed is the list of that moment: a name that comes later is not confirmed', () => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(
+                prepared(realXrpl, 'xrpl', (data) => { field(data, 'InvoiceID').nth = 250; field(data, 'DestinationTag').nth = 251; }),
+            );
+            const transaction = TransactionFactory.fromJson({ ...payment } as any, [MixingTypes.Sign]) as any;
+            expect(transaction.namesWithOtherNodeDetails()).toEqual(['DestinationTag']);
+            transaction.confirmOtherNodeDetails();
+            expect(() => transaction.assertOtherNodeDetailsConfirmed()).not.toThrow();
+            // the payment of a service fee uses a field that the request does not have
+            const fee = { TransactionType: 'Payment', Account: A, Destination: B, Amount: '5', InvoiceID: HASH };
+            expect(() => transaction.assertOtherNodeDetailsConfirmed(fee)).toThrow(otherNodeDetailsText(['InvoiceID']));
+            // with a service fee the list of the review has the names of that payment too
+            transaction.ServiceFee = 5;
+            expect(transaction.namesWithOtherNodeDetails()).toEqual(['DestinationTag', 'InvoiceID']);
+            expect(() => transaction.assertOtherNodeDetailsConfirmed()).toThrow(otherNodeDetailsText(['InvoiceID']));
+            transaction.confirmOtherNodeDetails();
+            expect(() => transaction.assertOtherNodeDetailsConfirmed(fee)).not.toThrow();
+            expect(() => transaction.assertOtherNodeDetailsConfirmed()).not.toThrow();
+        });
+
+        it('only in the mode "warn": in the mode "log" there is no warning and no question', async () => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(prepared(realXrpl, 'xrpl', swapTypes));
+            DefinitionsCheck.mode = 'log';
+            const transaction = TransactionFactory.fromJson({ ...payment } as any, [MixingTypes.Sign]) as any;
+            expect(transaction.namesWithOtherNodeDetails()).toEqual([]);
+            expect(() => transaction.assertOtherNodeDetailsConfirmed()).not.toThrow();
+            expect(await signAnd(transaction)).toBe('pending');
+            expect(Navigator.showAlertModal).not.toHaveBeenCalled();
+        });
+
+        it('the text has the names only, and a short list of them', () => {
+            const definitions = prepared(realXrpl, 'xrpl', (data) => {
+                for (const name of ['Destination', 'Amount', 'DestinationTag', 'Fee', 'Sequence', 'Account', 'SigningPubKey']) field(data, name).nth += 100;
+            });
+            const names = namesWithOtherDetails(payment, definitions);
+            expect(names.length).toBe(7);
+            const text = otherNodeDetailsText(names);
+            expect(text).toContain('This node gives other network details than Xaman knows for: ');
+            expect(text).toContain('(+2)');
+            for (const value of [A, B, '12']) expect(text).not.toContain(value);
+        });
+
+        it('the real networks: no request of the corpus and of the request forms has such a name', () => {
+            const tables = { xrpl: prepared(realXrpl, 'xrpl'), xahau: prepared(realXahau, 'xahau') };
+            const root = path.resolve(__dirname, '../../transactions');
+            const files = ['genuine', 'pseudo', 'fallback'].flatMap((folder) =>
+                fs.readdirSync(`${root}/${folder}/__tests__/fixtures`).filter((file) => file.endsWith('.json'))
+                    .map((file) => `${root}/${folder}/__tests__/fixtures/${file}`));
+            const corpus = files.flatMap((file) => {
+                const content = JSON.parse(fs.readFileSync(file, 'utf8'));
+                return (content.tx ? [content] : Object.values(content)).map((entry: any) => entry?.tx)
+                    .filter((tx: any) => tx && typeof tx === 'object');
+            });
+            expect(corpus.length).toBeGreaterThanOrEqual(75);
+            let checked = 0;
+            for (const [family, definitions] of Object.entries(tables)) {
+                expect((definitions.rawDefinitions as any).__xamanChangedNames).toEqual({ types: [], transactionTypes: [], fields: [] });
+                const requests = [...corpus, ...Object.values(family === 'xrpl' ? XRPL_REQUESTS : XAHAU_REQUESTS)];
+                for (const json of requests) {
+                    expect(namesWithOtherDetails(json, definitions)).toEqual([]);
+                    checked += 1;
+                }
+                jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(definitions);
+                for (const json of Object.values(family === 'xrpl' ? XRPL_REQUESTS : XAHAU_REQUESTS).filter((item) => item.TransactionType)) {
+                    const transaction = TransactionFactory.fromJson(JSON.parse(JSON.stringify(json)), [MixingTypes.Sign]) as any;
+                    transaction.ServiceFee = 5;
+                    expect(transaction.namesWithOtherNodeDetails()).toEqual([]);
+                    expect(() => transaction.assertOtherNodeDetailsConfirmed()).not.toThrow();
+                }
+            }
+            expect(checked).toBeGreaterThan(170);
         });
     });
 

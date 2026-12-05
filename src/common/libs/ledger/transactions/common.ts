@@ -21,9 +21,16 @@ import {
     unsupportedDefinitionFields,
 } from '@common/libs/ledger/utils/definitionFields';
 import {
-    compareWithBytes, fieldsOutsideSignedBytes, isBuiltInBytesField, notEncodable, notSignedAsShownText, shortList,
-    SIGNATURE_NAMES, signingKind, UnknownRequestNames,
+    compareWithBytes, fieldsOutsideSignedBytes, isBuiltInBytesField, namesWithOtherDetails, notEncodable,
+    notSignedAsShownText, otherNodeDetailsText, shortList, SIGNATURE_NAMES, signingKind, UnknownRequestNames,
 } from '@common/libs/ledger/utils/signedAsShown';
+import { DefinitionsCheck } from '@common/libs/ledger/utils/checkDefinitions';
+
+// The names of the fields of the payment of the service fee, which is signed with a transaction that has one
+const SERVICE_FEE_PAYMENT = {
+    TransactionType: 'Payment', Account: '', Destination: '', Amount: '', Fee: '', Sequence: 0, NetworkID: 0,
+    LastLedgerSequence: 0, InvoiceID: '', Memos: [{ Memo: { MemoData: '' } }], SigningPubKey: '', TxnSignature: '',
+};
 
 export abstract class BaseTransaction {
     InstanceType!: InstanceTypes;
@@ -36,6 +43,8 @@ export abstract class BaseTransaction {
     private signingNetworkId?: number;
     private signingNetworkKey?: string;
     private signedWithin?: BaseTransaction;
+    // the names with other details of the node that the user confirmed for this transaction
+    private confirmedNodeDetails: string[] = [];
 
     get SigningDefinitions(): XrplDefinitions {
         if (!this.signingDefinitions) {
@@ -157,6 +166,38 @@ export abstract class BaseTransaction {
             notKnown: [...new Set([...left.filter((name) => !isBuiltInBytesField(name)), ...result.notKnown])],
             notCovered,
         };
+    }
+
+    /**
+     * The names that this request uses (and the payment of its service fee, when it has one) for which the
+     * node gives other details than the built-in table of the network. The review shows them in a warning,
+     * and the user confirms them before the signature. Empty in the modes without that warning.
+     */
+    namesWithOtherNodeDetails(): string[] {
+        if (DefinitionsCheck.mode !== 'warn') return [];
+        const definitions = this.SigningDefinitions;
+        const names = namesWithOtherDetails(this.JsonAsShown, definitions);
+        if (Number((this as any).ServiceFee || 0) > 0) {
+            names.push(...namesWithOtherDetails(SERVICE_FEE_PAYMENT, definitions));
+        }
+        return [...new Set(names)];
+    }
+
+    /** The user confirmed the warning for the names that this request uses now. */
+    confirmOtherNodeDetails(): void {
+        this.confirmedNodeDetails = this.namesWithOtherNodeDetails();
+    }
+
+    /**
+     * Before a signature: each name with other details of the node, of this request or of a JSON that is
+     * signed with it, is a name that the user confirmed. If not, nothing is signed.
+     * @param json a JSON that is signed with this transaction (the payment of the service fee)
+     */
+    assertOtherNodeDetailsConfirmed(json?: Record<string, any>): void {
+        if (DefinitionsCheck.mode !== 'warn') return;
+        const names = json ? namesWithOtherDetails(json, this.SigningDefinitions) : this.namesWithOtherNodeDetails();
+        const open = names.filter((name) => !this.confirmedNodeDetails.includes(name));
+        if (open.length) throw new Error(otherNodeDetailsText(open));
     }
 
     /**

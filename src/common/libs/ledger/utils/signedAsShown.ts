@@ -210,6 +210,46 @@ export function signingKind(json: Record<string, any> | undefined): 'claim' | 't
 }
 
 /**
+ * The names that a JSON uses, at every depth, for which the node gives other details than the built-in table
+ * of the network: a transaction type (also of an inner transaction, and as a permission value), a field
+ * name, a field whose type name has another code. The list of those names is made by the app when it
+ * prepares the definitions (`changedKnownNames`), and is kept with them.
+ * @returns the names (a transaction type by its name, a field by its name); empty for definitions without
+ * such a list
+ */
+export function namesWithOtherDetails(json: Record<string, any>, definitions?: XrplDefinitions): string[] {
+    const list = (definitions as any)?.rawDefinitions?.__xamanChangedNames;
+    const strings = (value: unknown): string[] =>
+        (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []);
+    const [types, transactionTypes, fields] =
+        [strings(list?.types), strings(list?.transactionTypes), strings(list?.fields)];
+    if (!definitions || (!types.length && !transactionTypes.length && !fields.length)) return [];
+    const found = new Set<string>();
+    const visit = (value: unknown) => {
+        if (Array.isArray(value)) value.forEach(visit);
+        if (!isObject(value)) return;
+        for (const [name, item] of Object.entries(value)) {
+            if (item !== undefined) {
+                if (fields.includes(name)) found.add(name);
+                const type = fieldOf(definitions, name)?.type?.name;
+                if (type && types.includes(type)) found.add(name);
+                if ((name === 'TransactionType' || name === 'PermissionValue') && typeof item === 'string' &&
+                    transactionTypes.includes(item)) {
+                    found.add(item);
+                }
+                visit(item);
+            }
+        }
+    };
+    visit(json);
+    return [...found];
+}
+
+/** The text of the warning for those names: the names only, and a short list of them */
+export const otherNodeDetailsText = (names: string[]) =>
+    Localize.t('payload.nodeDetailsWarning', { names: shortList(names) });
+
+/**
  * The fields at the top of a JSON that are in the bytes of the transaction and not in the bytes that are
  * signed, and that are not signature fields that the app knows: fields of that kind that only the network
  * knows. (A field that the app knows as a part of the signed bytes is not one of these: see the compare.)

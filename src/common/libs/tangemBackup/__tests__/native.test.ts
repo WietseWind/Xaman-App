@@ -163,6 +163,27 @@ describe('native Tangem back-up adapter', () => {
         delete (NetworkService as any).hasRejectedDefinitions;
     });
 
+    it('does not sign a transaction that uses a name with other details of the node (no review here)', async () => {
+        const { withBuiltInFlagNames, DefinitionsCheck } = require('@common/libs/ledger/utils/checkDefinitions');
+        const { createNetworkDefinitions, normalizeDefinitions } =
+            require('@common/libs/ledger/utils/normalizeDefinitions');
+        const data = normalizeDefinitions(binary.DEFAULT_DEFINITIONS);
+        data.FIELDS.find(([name]: [string]) => name === 'RegularKey')[1].nth = 250;
+        jest.mocked(NetworkService.getNetworkDefinitions)
+            .mockReturnValue(createNetworkDefinitions(withBuiltInFlagNames(data, 'xrpl')));
+        const deps = nativeBackupDependencies(source, () => true);
+        await expect(deps.sign(card as any, tx)).rejects.toMatchObject({ code: 'nodeDefinitions' });
+        expect(RNTangemSdk.sign).not.toHaveBeenCalled();
+        // a transaction without that name is signed on the same node
+        jest.mocked(RNTangemSdk.sign).mockRejectedValue(new Error('the card was asked'));
+        await expect(deps.sign(card as any, { ...tx, TransactionType: 'AccountSet', RegularKey: undefined } as any))
+            .rejects.toThrow('the card was asked');
+        // in the mode that only logs, the transaction goes to the card
+        DefinitionsCheck.mode = 'log';
+        await expect(deps.sign(card as any, tx)).rejects.toThrow('the card was asked');
+        DefinitionsCheck.mode = 'warn';
+    });
+
     it('refuses a transaction that the bytes would not carry as it is made', async () => {
         const deps = nativeBackupDependencies(source, () => true);
         await expect(deps.sign(card as any, { ...tx, NotAFieldOfTheLedger: 'AB' } as any))
