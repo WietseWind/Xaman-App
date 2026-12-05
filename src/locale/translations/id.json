@@ -1400,6 +1400,7 @@
   "payload": {
     "extraFields": "Kolom tambahan",
     "extraFieldsWarning": "Xaman tidak dapat sepenuhnya mendekode kolom ini. Tanda tangani hanya jika Anda memahaminya dan mengharapkan permintaan ini. Berhenti jika seseorang menjanjikan hadiah atau keuntungan.",
+    "fieldNotCoveredBySignature": "Tanda tangan Anda tidak mencakup kolom %{field}. Pihak lain dapat menambahkan atau mengubah kolom ini setelah Anda menandatangani.",
     "remitPaysReserves": "Perhatian: %{amount} %{asset} tambahan akan dikirim untuk menutup cadangan di tujuan:",
     "remitPaysReservesUpTo": "Perhatian: hingga %{amount} %{asset} tambahan akan dikirim untuk menutup cadangan di tujuan:",
     "remitPaysActivation": "Aktivasi akun",

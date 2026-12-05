@@ -1400,6 +1400,7 @@
   "payload": {
     "extraFields": "Papildu lauki",
     "extraFieldsWarning": "Xaman nevar pilnībā atkodēt šos laukus. Parakstiet tikai tad, ja tos saprotat un gaidījāt šo pieprasījumu. Apstājieties, ja kāds sola atlīdzību vai labumus.",
+    "fieldNotCoveredBySignature": "Jūsu paraksts neaptver lauku %{field}. Cita puse var pievienot vai mainīt šo lauku pēc tam, kad esat parakstījis.",
     "remitPaysReserves": "Uzmanību: papildus tiks nosūtīti %{amount} %{asset}, lai segtu rezerves saņēmēja pusē:",
     "remitPaysReservesUpTo": "Uzmanību: papildus tiks nosūtīti līdz %{amount} %{asset}, lai segtu rezerves saņēmēja pusē:",
     "remitPaysActivation": "Konta aktivizēšana",

@@ -1400,6 +1400,7 @@
   "payload": {
     "extraFields": "Ekstra felter",
     "extraFieldsWarning": "Xaman kan ikke afkode disse ekstra felter fuldt ud. Underskriv kun, hvis du forstår dem og forventede denne anmodning. Stop, hvis nogen lover dig belønninger eller fordele.",
+    "fieldNotCoveredBySignature": "Din signatur dækker ikke feltet %{field}. En anden part kan tilføje eller ændre dette felt, efter at du har signeret.",
     "remitPaysReserves": "Advarsel: %{amount} %{asset} ekstra sendes for at dække reserverne hos modtageren:",
     "remitPaysReservesUpTo": "Advarsel: op til %{amount} %{asset} ekstra sendes for at dække reserverne hos modtageren:",
     "remitPaysActivation": "Kontoaktivering",

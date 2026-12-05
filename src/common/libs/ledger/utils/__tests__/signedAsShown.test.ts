@@ -365,7 +365,7 @@ describe('the transaction that is shown is the transaction that is signed', () =
 
         it('a name that no table knows stays a name that is left out as before', () => {
             const transaction = TransactionFactory.fromJson({ ...forms[0][1], xNote: 'private' } as any, [MixingTypes.Sign]) as any;
-            expect(transaction.signingDifferences()).toEqual({ notAsShown: [], notKnown: ['xNote'] });
+            expect(transaction.signingDifferences()).toEqual({ notAsShown: [], notKnown: ['xNote'], notCovered: [] });
         });
     });
 
@@ -630,7 +630,7 @@ describe('the transaction that is shown is the transaction that is signed', () =
             const warn = spyLog();
             expect(() => transaction.assertSigningFields()).not.toThrow();
             expect(transaction.signingDifferences())
-                .toEqual({ notAsShown: [], notKnown: ['RawTransactions[0].RawTransaction.xNote'] });
+                .toEqual({ notAsShown: [], notKnown: ['RawTransactions[0].RawTransaction.xNote'], notCovered: [] });
             expect(String(warn.mock.calls[0][0])).toContain('RawTransactions[0].RawTransaction.xNote');
         });
 
@@ -661,7 +661,7 @@ describe('the transaction that is shown is the transaction that is signed', () =
         it('a name of a field that the app knows is not such a name: it is shown, so it is refused when the bytes lose it', () => {
             // inside an object, a field name of a built-in table that the definitions of the node do not have
             expect(compareWithBytes(clean, without(realXrpl, 'MemoData')))
-                .toEqual({ notAsShown: ['Memos[0].Memo.MemoData'], notKnown: [] });
+                .toEqual({ notAsShown: ['Memos[0].Memo.MemoData'], notKnown: [], notCovered: [] });
             // a Xahau field name in a request on the XRP Ledger
             expect(compareWithBytes({ ...clean, Memos: [{ Memo: { MemoData: 'cd', HookOn: HASH } }] }, xrpl).notAsShown)
                 .toEqual(['Memos[0].Memo.HookOn']);
@@ -780,7 +780,7 @@ describe('the transaction that is shown is the transaction that is signed', () =
             // and such a name inside an object is a known name for the compare itself
             jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(xrpl);
             expect(compareWithBytes({ ...common, TransactionType: 'Payment', Destination: B, Amount: '1', Memos: [{ Memo: { MemoData: 'ab', ImmutableFlags: 1 } }] }, without(realXrpl, 'ImmutableFlags')))
-                .toEqual({ notAsShown: ['Memos[0].Memo.ImmutableFlags'], notKnown: [] });
+                .toEqual({ notAsShown: ['Memos[0].Memo.ImmutableFlags'], notKnown: [], notCovered: [] });
         });
     });
 
@@ -883,22 +883,124 @@ describe('the transaction that is shown is the transaction that is signed', () =
         });
     });
 
-    describe('each shown field is in the bytes that are signed', () => {
+    describe('a field that is in the transaction and not in the bytes that are signed', () => {
+        // a new field of a network of that kind (a signature of another party), in a free place
+        const note = ['FutureNote', { type: 'Blob', nth: 240, isSerialized: true, isSigningField: false, isVLEncoded: true }] as any;
+        const withNote = tableWith(realXrpl, (data) => { data.FIELDS.push(note); });
+        const payment = { ...common, TransactionType: 'Payment', Destination: B, Amount: '1' };
+        const refusal = (transaction: any, atReview = false) => {
+            try { transaction.assertSigningFields(atReview); return ''; } catch (error: any) { return String(error.message); }
+        };
+
         it('a new field of a node that is in the bytes and not in the signed bytes', () => {
-            const table = tableWith(realXrpl, (data) => {
-                data.FIELDS.push(['FutureNote', { type: 'Blob', nth: 240, isSerialized: true, isSigningField: false, isVLEncoded: true }] as any);
-            });
-            const json = { ...common, TransactionType: 'Payment', Destination: B, Amount: '1', FutureNote: 'AB' };
+            const table = withNote;
+            const json = { ...payment, FutureNote: 'AB' };
             expect(binary.decode(binary.encode(json, table), table)).toHaveProperty('FutureNote', 'AB');
             expect(binary.encodeForSigning(json, table)).toBe(binary.encodeForSigning({ ...json, FutureNote: undefined }, table));
+            // a JSON that no review shows field by field (service fee, back-up): refused
             expect(notSignedAsShown(json, table)).toEqual(['FutureNote']);
+            expect(compareWithBytes(json, table)).toEqual({ notAsShown: [], notKnown: [], notCovered: ['FutureNote'] });
         });
 
-        it('the real new field of that kind: a request that uses it is not signed, every other request is', () => {
+        it('a request with such a field is signed: the field stays in the transaction, and the review has it for its warning', () => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(withNote);
+            const transaction = TransactionFactory.fromJson({ ...payment, FutureNote: 'AB' } as any, [MixingTypes.Sign]) as any;
+            expect([refusal(transaction, true), refusal(transaction)]).toEqual(['', '']);
+            expect(transaction.signingDifferences()).toEqual({ notAsShown: [], notKnown: [], notCovered: ['FutureNote'] });
+            expect(transaction.fieldsNotCoveredBySignature()).toEqual(['FutureNote']);
+            // the review lists the field (its warning stands in that list)
+            expect(transaction.ExtraFields.map((field: any) => field.name)).toEqual(['FutureNote']);
+            // the signature is a good signature of the transaction, and the field is in the transaction as it was
+            const signed = sign(transaction.JsonForSigning, signer, withNote);
+            const decoded = binary.decode(signed.signedTransaction, withNote) as any;
+            expect(decoded.FutureNote).toBe('AB');
+            expect(utils.verifySignature(binary.encodeForSigning(decoded, withNote), decoded.TxnSignature, decoded.SigningPubKey)).toBe(true);
+            // a request without such a field has nothing for a warning
+            const plain = TransactionFactory.fromJson({ ...payment } as any, [MixingTypes.Sign]) as any;
+            expect(plain.fieldsNotCoveredBySignature()).toEqual([]);
+        });
+
+        it('the value of such a field is still compared: a value that the bytes give in another way is refused', () => {
+            // the bytes of the field are the bytes of another name in the same place
+            const table = tableWith(realXrpl, (data) => { data.FIELDS.push(note, ['FutureOther', { ...note[1] }] as any); });
+            expect(compareWithBytes({ ...payment, FutureNote: 'AB' }, table).notAsShown.sort()).toEqual(['FutureNote', 'FutureOther']);
+        });
+
+        it('a field that the app knows as a part of the signed bytes must be in them: refused', () => {
+            for (const name of ['Destination', 'Amount', 'DestinationTag', 'Flags']) {
+                const table = tableWith(realXrpl, (data) => {
+                    (data.FIELDS.find(([field]) => field === name)![1] as any).isSigningField = false;
+                });
+                const json = { ...payment, DestinationTag: 5, Flags: 131072 };
+                expect([name, compareWithBytes(json, table)]).toEqual([name, { notAsShown: [name], notKnown: [], notCovered: [] }]);
+                jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(table);
+                const transaction = TransactionFactory.fromJson({ ...json } as any, [MixingTypes.Sign]);
+                expect(refusal(transaction, true)).toBe(notSignedAsShownText([name]));
+                expect(refusal(transaction)).toBe(notSignedAsShownText([name]));
+            }
+        });
+
+        it('a field of a transaction class that the review shows in its own screen, without a place for the warning: refused', () => {
+            // field names of transaction classes that no built-in table has
+            const classes = (Object.values(NativeTransactions) as any[]).filter((item) => item?.Fields && item.Type);
+            const found = ['ImmutableFlags', 'VaultKind', 'SubscriptionDate', 'RedemptionDate']
+                .map((name) => [name, classes.find((item) => name in item.Fields)] as [string, any]).filter(([, item]) => item);
+            expect(found.length).toBeGreaterThan(0);
+            let checked = 0;
+            for (const [name, item] of found) {
+                const table = tableWith(realXrpl, (data) => {
+                    data.FIELDS = data.FIELDS.filter(([field]) => field !== name);
+                    data.FIELDS.push([name, { type: 'UInt32', nth: 241, isSerialized: true, isSigningField: false, isVLEncoded: false }] as any);
+                });
+                jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(table);
+                const transaction = TransactionFactory.fromJson({ ...common, TransactionType: item.Type, [name]: 1 } as any, [MixingTypes.Sign]) as any;
+                let result: any;
+                try { result = transaction.signingDifferences(); } catch { result = undefined; }
+                if (result) {
+                    checked += 1;
+                    expect(transaction.ExtraFields.map((field: any) => field.name)).not.toContain(name);
+                    expect([name, result.notAsShown, result.notCovered]).toEqual([name, expect.arrayContaining([name]), []]);
+                }
+            }
+            expect(checked).toBeGreaterThan(0);
+        });
+
+        it('inside an object every field is in the signed bytes: no warning and no refusal there', () => {
+            const json = { ...payment, Memos: [{ Memo: { MemoData: 'AA', FutureNote: 'ABCD' } }] };
+            const plain = { ...payment, Memos: [{ Memo: { MemoData: 'AA' } }] };
+            expect(binary.encodeForSigning(json, withNote)).not.toBe(binary.encodeForSigning(plain, withNote));
+            expect(binary.encodeForMultisigning(json, B, withNote)).not.toBe(binary.encodeForMultisigning(plain, B, withNote));
+            expect(compareWithBytes(json, withNote)).toEqual({ notAsShown: [], notKnown: [], notCovered: [] });
+        });
+
+        it('an inner transaction of a Batch is in the signed bytes of the Batch with all its fields: no warning for it', () => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(withNote);
+            const batch = JSON.parse(JSON.stringify(XRPL_REQUESTS['Batch, inner transactions']));
+            const before = binary.encodeForSigning(batch, withNote);
+            batch.RawTransactions[0].RawTransaction.FutureNote = 'AB';
+            expect(binary.encodeForSigning(batch, withNote)).not.toBe(before);
+            const transaction = TransactionFactory.fromJson(batch, [MixingTypes.Sign]) as any;
+            expect(transaction.signingDifferences()).toEqual({ notAsShown: [], notKnown: [], notCovered: [] });
+            expect(refusal(transaction)).toBe('');
+            // the inner transaction as the review of the Batch makes it: no warning; by itself it has one
+            const inner = TransactionFactory.fromJson({ ...batch.RawTransactions[0].RawTransaction }) as any;
+            expect(inner.fieldsNotCoveredBySignature()).toEqual(['FutureNote']);
+            inner.inheritSigningContext(transaction);
+            expect(inner.fieldsNotCoveredBySignature()).toEqual([]);
+            expect(inner.signingDifferences().notCovered).toEqual([]);
+            // the Batch itself with such a field at its top: the warning
+            const outer = TransactionFactory.fromJson({ ...JSON.parse(JSON.stringify(batch)), FutureNote: 'CD' }, [MixingTypes.Sign]) as any;
+            expect(outer.signingDifferences().notCovered).toEqual(['FutureNote']);
+        });
+
+        it('the real new field of that kind on the XRP Ledger: a request that uses it is signed, with the field for the warning', () => {
             const json = { ...common, TransactionType: 'Payment', Destination: B, Amount: '1' };
             expect((xrpl.field as any).SponsorSignature).toMatchObject({ isSerialized: true, isSigningField: false });
-            expect(notSignedAsShown({ ...json, SponsorSignature: { SigningPubKey: signer.keypair.publicKey, TxnSignature: 'ABCD' } }, xrpl)
-                .some((name) => name.startsWith('SponsorSignature'))).toBe(true);
+            const sponsored = { ...json, SponsorSignature: { SigningPubKey: signer.keypair.publicKey, TxnSignature: 'ABCD' } };
+            expect(compareWithBytes(sponsored, xrpl)).toEqual({ notAsShown: [], notKnown: [], notCovered: ['SponsorSignature'] });
+            const transaction = TransactionFactory.fromJson(JSON.parse(JSON.stringify(sponsored)), [MixingTypes.Sign]) as any;
+            expect([refusal(transaction, true), refusal(transaction)]).toEqual(['', '']);
+            expect(transaction.fieldsNotCoveredBySignature()).toEqual(['SponsorSignature']);
             expect(notSignedAsShown(json, xrpl)).toEqual([]);
         });
 

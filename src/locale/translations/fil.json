@@ -1400,6 +1400,7 @@
   "payload": {
     "extraFields": "Mga dagdag na field",
     "extraFieldsWarning": "Hindi lubusang ma-decode ng Xaman ang mga field na ito. Pumirma lang kung nauunawaan mo ang mga ito at inaasahan ang kahilingang ito. Huminto kung may nangakong gantimpala o benepisyo.",
+    "fieldNotCoveredBySignature": "Hindi sakop ng iyong lagda ang field na %{field}. Maaaring idagdag o baguhin ng ibang partido ang field na ito pagkatapos mong lumagda.",
     "remitPaysReserves": "Babala: %{amount} %{asset} na dagdag ang ipapadala para sa mga reserba sa destinasyon:",
     "remitPaysReservesUpTo": "Babala: hanggang %{amount} %{asset} na dagdag ang ipapadala para sa mga reserba sa destinasyon:",
     "remitPaysActivation": "Pag-activate ng account",

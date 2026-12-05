@@ -1400,6 +1400,7 @@
   "payload": {
     "extraFields": "Champs supplémentaires",
     "extraFieldsWarning": "Xaman ne peut pas décoder entièrement ces champs. Ne signez que si vous les comprenez et attendiez cette demande. Arrêtez si quelqu’un vous promet des récompenses ou des avantages.",
+    "fieldNotCoveredBySignature": "Votre signature ne couvre pas le champ %{field}. Une autre partie peut ajouter ou modifier ce champ après votre signature.",
     "remitPaysReserves": "Attention : %{amount} %{asset} supplémentaires seront envoyés pour couvrir les réserves chez le destinataire :",
     "remitPaysReservesUpTo": "Attention : jusqu'à %{amount} %{asset} supplémentaires seront envoyés pour couvrir les réserves chez le destinataire :",
     "remitPaysActivation": "Activation du compte",
