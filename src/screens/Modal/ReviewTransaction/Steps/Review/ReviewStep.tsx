@@ -28,6 +28,7 @@ import {
 import { AccountPicker } from '@components/Modules';
 
 import { InstanceTypes, TransactionTypes } from '@common/libs/ledger/types/enums';
+import { isAccountControlRequest } from '@common/libs/ledger/utils/accountControl';
 import { transactionHasCriticalDelegation } from '@common/libs/ledger/utils/delegationDetails';
 
 import { AppInfo, SignerLabel, SignForAccount } from '@components/Modules/ReviewTransaction';
@@ -277,10 +278,20 @@ class ReviewStep extends Component<Props, State> {
         this.setState({ canScroll: false });
     };
 
+    /**
+     * The "Security sensitive" warning, the red slider and the extra question at the swipe: only for a sign
+     * request that the platform marks as one that needs more care AND that changes who controls the account.
+     * The platform marks a request for more reasons than that; the risk questions cover every marked request.
+     */
+    isMarkedAccountControlRequest = (): boolean => {
+        const { transaction, payload } = this.context;
+        return !!payload?.risk?.__warn_user && isAccountControlRequest(transaction);
+    };
+
     getSwipeButtonColor = (): string | undefined => {
-        const { coreSettings, transaction, payload } = this.context;
+        const { coreSettings, transaction } = this.context;
         const { isScamCounterpart } = this.state;
-        const dangerousType = !!payload?.risk?.__warn_user;
+        const dangerousType = this.isMarkedAccountControlRequest();
 
         if (isScamCounterpart || dangerousType || transactionHasCriticalDelegation(transaction)) {
             return StyleService.value('$red');
@@ -413,6 +424,7 @@ class ReviewStep extends Component<Props, State> {
         }
 
         const mustStillWarn = riskMustWarnUser && !riskUserWarnedAccepted;
+        const accountControlWarning = this.isMarkedAccountControlRequest();
 
         return (
             <ImageBackground
@@ -693,7 +705,7 @@ class ReviewStep extends Component<Props, State> {
                                                         <Spacer size={15} />
                                                     </>
                                                 )}
-                                                {!isScamCounterpart && !!payload?.risk?.__warn_user && (
+                                                {!isScamCounterpart && accountControlWarning && (
                                                     <>
                                                         <View testID="danger-type-warning">
                                                             <InfoMessage type="error">
@@ -739,7 +751,7 @@ class ReviewStep extends Component<Props, State> {
                                                         onSwipeSuccess={
                                                             isScamCounterpart
                                                                 ? this.onScamAcceptSwipe
-                                                                : payload?.risk?.__warn_user
+                                                                : accountControlWarning
                                                                     ? this.onDangerTypeAcceptSwipe
                                                                     : onAccept
                                                         }
