@@ -5,6 +5,7 @@ import { get, has } from 'lodash';
 import BigNumber from 'bignumber.js';
 
 import React, { Component } from 'react';
+import { AnimatedAndroidPaneCard } from '@components/General/AndroidPaneCard/AndroidPaneCard';
 import { Platform, Alert, Animated, InteractionManager, Text, View, GestureResponderEvent } from 'react-native';
 import { OptionsModalPresentationStyle, OptionsModalTransitionStyle } from 'react-native-navigation';
 
@@ -19,6 +20,7 @@ import { MutationsMixinType, SignMixinType } from '@common/libs/ledger/mixin/typ
 // import DropShadow from 'react-native-drop-shadow';
 
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
+import { canRemoveTrustLine, trustLineRemoveTransaction } from '@common/utils/trustLineSide';
 
 import { Prompt, Toast } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
@@ -44,6 +46,8 @@ import { XAppBrowserModalProps } from '@screens/Modal/XAppBrowser';
 import { ReviewTransactionModalProps } from '@screens/Modal/ReviewTransaction';
 
 import { AppStyles } from '@theme';
+import { SideSafeAreaFill } from '@common/helpers/sideSafeArea';
+
 import styles from './styles';
 
 /* types ==================================================================== */
@@ -77,6 +81,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
             isLoading: false,
             isReviewScreenVisible: false,
             latestLineBalance: 0,
+            latestLine: undefined,
             canRemove: false,
             issuerTransferFee: undefined,
         };
@@ -88,10 +93,12 @@ class TokenSettingsOverlay extends Component<Props, State> {
     }
 
     componentDidMount() {
-        const { token } = this.props;
+        const { account, token } = this.props;
         this.mounted = true;
 
-        LedgerService.getAccountTransferRate(token.currency.issuer)
+        // The fee of the issuer of what this line holds. On the issuing side of a line that is the account
+        // itself: the other account of the line is a holder, and its own transfer fee says nothing here.
+        LedgerService.getAccountTransferRate(token.isIssuerSide() ? account.address : token.currency.issuer)
             .then((resp) => {
                 this.setState({
                     issuerTransferFee: resp,
@@ -135,7 +142,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                     useNativeDriver: true,
                 }),
             ]).start(async () => {
-                await Navigator.dismissOverlay();
+                await Navigator.dismissOverlay(AppScreens.Overlay.TokenSettings);
                 return resolve();
             });
         });
@@ -148,8 +155,22 @@ class TokenSettingsOverlay extends Component<Props, State> {
         Toast(Localize.t('asset.issuerAddressCopiedToClipboard'));
     };
 
+    copyHolderAddress = () => {
+        const { token } = this.props;
+
+        Clipboard.setString(token.currency.issuer);
+        Toast(Localize.t('asset.holderAddressCopiedToClipboard'));
+    };
+
     onCopyIssuerAddressPress = () => {
         const { token } = this.props;
+
+        // the account is the issuer on this line: the address is the one of a holder, and the caution about
+        // the address of an issuer does not apply
+        if (token.isIssuerSide()) {
+            this.copyHolderAddress();
+            return;
+        }
 
         Navigator.showAlertModal({
             type: 'warning',
@@ -199,7 +220,11 @@ class TokenSettingsOverlay extends Component<Props, State> {
                             this.setState(
                                 {
                                     latestLineBalance: balance.toNumber(),
-                                    canRemove: balance.isLessThan(0.0001),
+                                    // the line as the ledger has it now: Remove builds its TrustSet from it
+                                    latestLine: line,
+                                    // not with a balance (a balance below zero is what the account issued
+                                    // on this line), and not on a line that the account itself froze
+                                    canRemove: canRemoveTrustLine(line),
                                 },
                                 resolve,
                             );
@@ -334,7 +359,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
 
     removeTrustLine = async () => {
         const { token, account } = this.props;
-        const { latestLineBalance } = this.state;
+        const { latestLineBalance, latestLine } = this.state;
 
         try {
             // there is dust balance in the account
@@ -407,15 +432,23 @@ class TokenSettingsOverlay extends Component<Props, State> {
                 isRemoving: true,
             });
 
-            let transactionFlags = 2097152; // tfClearFreeze
+            // Limit 0 and No Ripple as the default of the account, from the line as the ledger has it now.
+            // Nothing for a line that the account itself froze: Remove does not lift a freeze.
+            const removeTransaction =
+                !token?.isMPToken() && latestLine
+                    ? trustLineRemoveTransaction({
+                        account: account.address,
+                        currency: token.currency.currencyCode,
+                        peer: token.currency.issuer,
+                        defaultRipple: !!account.flags?.defaultRipple,
+                        line: latestLine,
+                    })
+                    : undefined;
 
-            // If the (own) account DOES HAVE the defaultRipple flag,
-            //  CLEAR the noRipple flag on the Trust Line, so set: tfClearNoRipple
-            if (account.flags?.defaultRipple) {
-                transactionFlags |= 262144;
-            } else {
-                // If the (own) account DOES NOT HAVE the defaultRipple flag SET the tfSetNoRipple flag
-                transactionFlags |= 131072; // tfClearNoRipple
+            if (!token?.isMPToken() && !removeTransaction) {
+                this.setState({ isRemoving: false });
+                Alert.alert(Localize.t('global.error'), Localize.t('asset.failedRemove'));
+                return;
             }
 
             const trustSet = token?.isMPToken()
@@ -425,16 +458,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                     Flags: 1,
                     MPTokenIssuanceID: token.currency.currencyCode,
                 })
-                : new TrustSet({
-                    TransactionType: TransactionTypes.TrustSet,
-                    Account: account.address,
-                    LimitAmount: {
-                        currency: token.currency.currencyCode,
-                        issuer: token.currency.issuer,
-                        value: 0,
-                    },
-                    Flags: transactionFlags,
-                });
+                : new TrustSet(removeTransaction!);
 
             const payload = Payload.build(trustSet.JsonForSigning);
 
@@ -746,13 +770,20 @@ class TokenSettingsOverlay extends Component<Props, State> {
         let explanation;
         let fixMethod;
 
-        if (token.no_ripple === false) {
+        const warning = token.getConfigurationWarning();
+
+        // no warning for this line (the account is on its issuing side, for example): no Fix
+        if (!warning) {
+            return;
+        }
+
+        if (warning === 'rippling') {
             explanation = Localize.t('asset.ripplingMisconfigurationWarning2', {
                 token: NormalizeCurrencyCode(token.currency.currencyCode),
             });
             // fixMethod = this.disableRippling;
             fixMethod = this.updateLineLimit; // This both sets the limit and disables rippling
-        } else if (Number(token.limit) === 0) {
+        } else {
             explanation = Localize.t('asset.lineLimitMisconfigurationWarning');
             fixMethod = this.updateLineLimit;
         }
@@ -768,6 +799,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                     light: true,
                 },
                 {
+                    testID: 'token-configuration-fix-button',
                     text: 'Fix',
                     onPress: fixMethod,
                     light: false,
@@ -783,7 +815,11 @@ class TokenSettingsOverlay extends Component<Props, State> {
 
     canExchange = () => {
         const { token } = this.props;
-        return !token.obligation && !token.isLiquidityPoolToken() && !token?.isMPToken();
+        // on the issuing side of a line the other account is a holder: there is no token of that account
+        // to exchange
+        return (
+            !token.obligation && !token.isLiquidityPoolToken() && !token?.isMPToken() && !token.isIssuerSide()
+        );
     };
 
     startTouch = (event: GestureResponderEvent) => {
@@ -849,10 +885,10 @@ class TokenSettingsOverlay extends Component<Props, State> {
             outputRange: ['rgba(0,0,0,0)', 'rgba(0,0,0,0.8)'],
         });
 
-        const needsTlFix = (!token.no_ripple || Number(token.limit) === 0) &&
-            !token.obligation &&
-            !token?.isMPToken() &&
-            !token.isLiquidityPoolToken();
+        // the warning comes with a Fix (a TrustSet with a limit and tfSetNoRipple): only on the holding side
+        // of a line, where the ledger takes that Fix
+        const configurationWarning = token.getConfigurationWarning();
+        const needsTlFix = !!configurationWarning;
 
         const showTransferFee = issuerTransferFee && issuerTransferFee > 0;
 
@@ -872,7 +908,8 @@ class TokenSettingsOverlay extends Component<Props, State> {
                         },
                     ]}
                 >
-                    <Animated.View style={[
+                    <SideSafeAreaFill style={{ backgroundColor: interpolateColor }} />
+                    <AnimatedAndroidPaneCard scrollable={false} style={[
                         styles.visibleContent,
                     ]}>
                         <View style={styles.headerContainer}>
@@ -911,6 +948,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                         AppStyles.centerAligned,
                                     ]}>
                                         <AmountText
+                                            testID="token-settings-balance"
                                             value={token.balance}
                                             valueContainerStyle={[
                                                 // AppStyles.borderRed,
@@ -956,7 +994,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                                     {token.getFormattedCurrency()}
                                                 </Text>
                                                 { showTransferFee && (
-                                                    <Text style={[
+                                                    <Text testID="token-settings-transfer-fee" style={[
                                                         styles.tokenTransferFee,
                                                         Number(token.balance) > 0 && AppStyles.colorRed,
                                                     ]}>
@@ -969,9 +1007,12 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                                     style={AppStyles.row}
                                                     activeOpacity={1}
                                                 >
-                                                    <Text style={styles.issuerLabel}>{
-                                                        token.getFormattedIssuer(undefined, 19)
-                                                    }</Text>
+                                                    <Text
+                                                        testID="token-settings-issuer-label"
+                                                        style={styles.issuerLabel}
+                                                    >
+                                                        {token.getFormattedIssuer(undefined, 19)}
+                                                    </Text>
                                                     <Icon style={styles.copyIcon} name="IconCopy" size={15} />
                                                 </TouchableDebounce>
                                             </View>
@@ -984,6 +1025,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                                 styles.embeddedSendButtonContainer,
                                             ]}>
                                                 <RaisedButton
+                                                    testID="token-settings-send-button"
                                                     // small
                                                     containerStyle={[
                                                         styles.sendButton,
@@ -1006,11 +1048,13 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                 <>
                                     <Spacer />
                                     <InfoMessage
+                                        testID="token-configuration-warning"
+                                        actionButtonTestID="token-configuration-info-button"
                                         type="warning"
                                         containerStyle={styles.infoContainer}
                                         labelStyle={styles.infoText}
                                         label={
-                                            !token.no_ripple
+                                            configurationWarning === 'rippling'
                                                 ? Localize.t('asset.suboptimalConfigurationDetected')
                                                 // ^^ dangerousConfigurationDetected
                                                 : Localize.t('asset.restrictingConfigurationDetected')
@@ -1120,7 +1164,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                 />
                             </View>
                         </View>
-                    </Animated.View>
+                    </AnimatedAndroidPaneCard>
                 </Animated.View>
             </View>
         );

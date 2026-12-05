@@ -4,17 +4,19 @@
 
 import moment from 'moment-timezone';
 
-import { UIManager, I18nManager, Platform, Alert, Text, TextInput, Appearance } from 'react-native';
+import { UIManager, I18nManager, Platform, Text, TextInput, Appearance } from 'react-native';
 
 import messaging from '@react-native-firebase/messaging';
 import { Navigation } from 'react-native-navigation';
 
 // constants
-import { ErrorMessages } from '@common/constants';
+import { AppScreens, ErrorMessages } from '@common/constants';
 
 // helpers
-import { Prompt } from '@common/helpers/interface';
+import { PromptNow } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
+import { alertNow, alertUntilAnswered, installAlertGate } from '@common/helpers/alertGate';
+import { withSideSafeArea } from '@common/helpers/sideSafeArea';
 import {
     GetDeviceTimeZone,
     GetDeviceLocaleSettings,
@@ -22,6 +24,7 @@ import {
     GetDeviceOSVersion,
     IsDeviceJailBroken,
     IsDeviceRooted,
+    HideLaunchSplash,
 } from '@common/helpers/device';
 
 import { SetFlagSecure, ExitApp, GetAppVersionCode, GetAppBuildNumber, IsDebugBuild } from '@common/helpers/app';
@@ -32,7 +35,7 @@ import CrashReporter from '@common/libs/crash';
 
 // Storage
 import { CoreRepository } from '@store/repositories';
-import DataStorage from '@store/storage';
+import DataStorage, { DatastoreNewerThanCodeError, isDatastoreNewerThanCodeError } from '@store/storage';
 
 // services
 import * as services from '@services';
@@ -55,6 +58,9 @@ class Application {
     private logger: any;
 
     constructor() {
+        // alerts of the system wait while the app is locked or away
+        installAlertGate();
+
         this.storage = new DataStorage();
         this.logger = services.LoggerService.createLogger('App');
         this.initialized = false;
@@ -63,6 +69,13 @@ class Application {
     }
 
     run() {
+        // The name of the update-needed screen is known from the first moment of every start, with nothing to
+        // show. After the app restarts itself into a new update from that screen (Updates.reloadAsync), Android
+        // starts the root screen that was up once more in the new JS context, before the app has registered a
+        // screen: a name that is not known there stops the app. The screen itself is registered when it is
+        // needed (showUpdateRequired).
+        Navigation.registerComponent(AppScreens.Global.UpdateRequired, () => () => null);
+
         // Listen for app launched event
         Navigation.events().registerAppLaunchedListener(() => {
             // start the app
@@ -112,8 +125,15 @@ class Application {
         });
     }
 
-    // handle errors in app startup
+    // handle errors in app startup (the alerts show at once: the lock state is not known here, or the
+    // app is locked with no lock screen)
     handleError = (exception: Error) => {
+        // The datastore is of a newer version of the app: its own screen, with no way to wipe or reset.
+        if (isDatastoreNewerThanCodeError(exception)) {
+            this.showUpdateRequired(exception);
+            return;
+        }
+
         // normalize error message
         const message = services.LoggerService.normalizeError(exception);
 
@@ -125,7 +145,7 @@ class Application {
                 message.indexOf('KEYSTORE_UNRECOVERABLE') > -1 ||
                 message.indexOf('Keystore alias missing') > -1
             ) {
-                Alert.alert('Error', ErrorMessages.storageDecryptionFailed, [
+                alertNow('Error', ErrorMessages.storageDecryptionFailed, [
                     {
                         text: 'Try again later',
                         onPress: ExitApp,
@@ -133,20 +153,81 @@ class Application {
                     { text: 'Wipe Xaman', style: 'destructive', onPress: this.wipeStorage },
                 ]);
             } else if (message.indexOf('Encrypted interprocess sharing is currently unsupported') > -1) {
-                Alert.alert('Error', ErrorMessages.appAlreadyRunningInDifferentProcess, [
+                alertNow('Error', ErrorMessages.appAlreadyRunningInDifferentProcess, [
                     {
                         text: 'Quit',
                         onPress: ExitApp,
                     },
                 ]);
             } else {
-                Alert.alert('Error', message);
+                alertNow('Error', message);
             }
         } else {
-            Alert.alert('Error', 'Unexpected error happened');
+            alertNow('Error', 'Unexpected error happened');
         }
 
         services.LoggerService.logError('APP_STARTUP_ERROR', exception);
+    };
+
+    /**
+     * The datastore on this device is of a newer version of the app than this code (an over-the-air update
+     * with a newer datastore is gone, or an older build came over it). Nothing was opened and nothing is
+     * changed. Show the update-needed screen: it asks for the newest update and restarts into it.
+     *
+     * The datastore is closed here: only the device locale and the theme of the system are used, and the
+     * one screen is registered by itself (the other screens and the services need the datastore).
+     */
+    showUpdateRequired = (exception: DatastoreNewerThanCodeError) => {
+        CrashReporter.breadcrumb('boot update required');
+        services.LoggerService.logError('DATASTORE_NEWER_THAN_CODE', exception);
+
+        const show = async () => {
+            // the language and number format of the device (the saved choice is in the datastore)
+            const Localize = require('@locale').default;
+            await GetDeviceLocaleSettings()
+                .then((localeSettings: any) => Localize.setLocale(localeSettings.languageCode, localeSettings))
+                .catch(() => Localize.setLocale('en'));
+
+            // the colours of the system
+            services.StyleService.setTheme(Appearance.getColorScheme() === 'dark' ? 'dark' : 'light');
+
+            const UpdateRequired = require('@screens/Global/UpdateRequired').default;
+            Navigation.registerComponent(UpdateRequired.screenName, () => withSideSafeArea(UpdateRequired));
+
+            // The screen marks the launch as healthy for the over-the-air watchdog when it is drawn, and it
+            // asks for the update. Rejects when the screen can not be made the root.
+            await Navigator.startUpdateRequired({
+                fileSchemaVersion: exception.fileSchemaVersion,
+                codeSchemaVersion: exception.codeSchemaVersion,
+            });
+        };
+
+        show().catch((error) => {
+            // The screen could not be shown: say it in plain text, still with no way to wipe. The alert does
+            // what the screen does for itself: it takes the launch image of Android away (the alert would
+            // stay over it, and the image alone after it) and marks the launch as healthy. Its one button
+            // ends the app: the next start tries again.
+            this.logger.error('showUpdateRequired', error);
+            HideLaunchSplash();
+            services.UpdateService.onUpdateRequired();
+            // The screen asks for the update, with the state for the server. A bundle whose screen fails at
+            // every start would never get the update that repairs it: ask from here too. Nothing of the
+            // answer may reach the alert. A new update is downloaded and runs from the next start, which the
+            // button of the alert gives. No restart from here: on Android a restart leaves this alert on the
+            // screen, over the app that works again, with a button that does nothing any more.
+            try {
+                services.UpdateService.fetchRequiredUpdate({
+                    fileSchemaVersion: exception.fileSchemaVersion,
+                    codeSchemaVersion: exception.codeSchemaVersion,
+                    restart: false,
+                }).catch(() => undefined);
+            } catch {
+                // the alert comes in any case
+            }
+            alertNow('Update needed', ErrorMessages.storageNewerThanApp, [{ text: 'Quit', onPress: ExitApp }], {
+                cancelable: false,
+            });
+        });
     };
 
     /**
@@ -161,11 +242,12 @@ class Application {
 
         const Localize = require('@locale').default;
 
-        Alert.alert(
+        // The user must see this warning: when it goes with no answer (the app locked, another alert
+        // in its place), it comes again when the user is in the app again.
+        alertUntilAnswered(
             Localize.t('global.warning'),
             Localize.t(Platform.OS === 'android' ? 'global.deviceIsRootedWarning' : 'global.deviceIsJailBrokenWarning'),
-            [{ text: Localize.t('global.IUnderstand') }],
-            { cancelable: false },
+            Localize.t('global.IUnderstand'),
         );
     };
 
@@ -199,7 +281,7 @@ class Application {
     };
 
     wipeStorage = () => {
-        Prompt(
+        PromptNow(
             'WARNING',
             'You are wiping Xaman, This action cannot be undone. Are you sure?',
             [
@@ -372,7 +454,12 @@ class Application {
                     const Screen = screens[key];
                     // Screen.load defers require() until RNN first shows the screen
                     // (used by Scan so vision-camera is not evaluated at startup).
-                    const provider = typeof Screen.load === 'function' ? Screen.load : () => Screen;
+                    // Every screen stays out of a safe area on a side of the screen (iPhone Duo). On a phone
+                    // without one, withSideSafeArea gives the screen itself.
+                    const provider =
+                        typeof Screen.load === 'function'
+                            ? () => withSideSafeArea(Screen.load())
+                            : () => withSideSafeArea(Screen);
                     Navigation.registerComponent(Screen.screenName, provider);
                     return true;
                 });

@@ -182,6 +182,8 @@
     "jsonView": "Json Tingnan",
     "normalView": "Normal tingnan",
     "flags": "Mga Bandila",
+    "unknownFlag": "Hindi kilalang flag %{value}",
+    "flagNameFromNetwork": "(pangalan mula sa network) %{name}",
     "setFlag": "Itakda ang watawat",
     "clearFlag": "linisin",
     "messageKey": "Susi ng Mensahe",
@@ -350,6 +352,7 @@
     "whatsNew": "Anong bago",
     "pushErrorPermissionMessage": "Hindi mairehistro ang mga abiso sa push. Upang maibigay ang kinakailangang pahintulot sa pag-abiso, mangyaring pumunta sa mga setting ng iyong system at tiyakin na ang Xaman> Pinapagana ang mga notification.",
     "UnableToRegisterPushNotifications": "Hindi mairehistro ang mga abiso sa push",
+    "pushNotAvailableNoPlayServices": "Hindi available ang mga push notification sa device na ito, dahil wala itong Google Play services. Magagamit mo ang Xaman nang walang mga push notification.",
     "readMore": "Magbasa pa",
     "readLess": "Magbasa ng mas kaunti",
     "enterPasscode": "Ipasok ang passcode",
@@ -450,7 +453,15 @@
     "showAll": "Ipinapakita ang lahat ng asset",
     "deviceIsRootedWarning": "Mukhang naka-root ang device na ito. Sa naka-root na device, maaaring mabasa ng ibang mga app ang data na pinoprotektahan ng Xaman, kabilang ang mga lihim ng iyong account. Gamitin ang Xaman sa device na ito sa sarili mong pananagutan.",
     "deviceIsJailBrokenWarning": "Mukhang naka-jailbreak ang device na ito. Sa naka-jailbreak na device, maaaring mabasa ng ibang mga app ang data na pinoprotektahan ng Xaman, kabilang ang mga lihim ng iyong account. Gamitin ang Xaman sa device na ito sa sarili mong pananagutan.",
-    "hiddenWhileScreenIsCaptured": "Nakatago habang nire-record o ibinabahagi ang iyong screen."
+    "hiddenWhileScreenIsCaptured": "Nakatago habang nire-record o ibinabahagi ang iyong screen.",
+    "updateNeededTitle": "Kailangan ng update",
+    "updateNeededExplain": "Ang data ng Xaman sa device na ito ay na-save ng mas bagong bersyon ng app. Hindi ito mabuksan ng bersyong ito. Ligtas ang iyong mga account: walang binago o inalis.",
+    "updateNeededChecking": "Hinahanap ang update…",
+    "updateNeededRestarting": "Nahanap ang update. Magre-restart na ang Xaman.",
+    "updateNeededNotAvailable": "Wala pang available na update. Subukang muli mamaya, o i-install ang pinakabagong bersyon ng Xaman.",
+    "updateNeededCheckFailed": "Hindi mahanap ng Xaman ang update. Suriin ang iyong koneksyon sa internet at subukang muli.",
+    "updateNeededInstallNewest": "I-install ang pinakabagong bersyon ng Xaman para magpatuloy.",
+    "updateNeededCloseAndOpen": "Nasa device na ito ang update. Isara ang Xaman at buksan itong muli."
   },
   "onboarding": {
     "slideOne_title": "Mga Pagbabayad at\r\nmga kahilingan sa pagbabayad\r\nsa XRP Ledger",
@@ -485,7 +496,7 @@
   "setupPermissions": {
     "enableNotifications": "Paganahin ang mga abiso sa push?",
     "permissionDescription": "Gumagamit kami ng push notification upang magpadala ng mga kahilingan sa pag-sign",
-    "pushRegisterError": "Mukhang hindi namin ma-enable ang mga push notification sa ngayon. Maaari mo itong i-activate mamaya sa app settings sa ilalim ng Settings -> Advance. Huwag mag-alala, maaari kang magpatuloy sa setup ngayon!",
+    "pushRegisterError": "Mukhang hindi namin ma-enable ang mga push notification sa ngayon. Maaari mo itong i-activate mamaya sa app settings sa ilalim ng Settings -> Advanced. Huwag mag-alala, maaari kang magpatuloy sa setup ngayon!",
     "continueSetup": "Magpatuloy sa Setup"
   },
   "setupTermOfService": {
@@ -886,6 +897,8 @@
     "releaseInformation": "Paglabas ng impormasyon",
     "termsAndConditions": "Mga Tuntunin at Kundisyon",
     "credits": "mga kredito",
+    "openSourceLicenses": "Open Source Licenses",
+    "openSourceLicensesExplain": "The open source software in Xaman. Tap an entry to see its copyright notice and its licence text.",
     "nodeChangeWarning": "Lumilipat ka mula sa %{from} patungong %{to}. Maaaring hindi mo magamit ang iyong account o tingnan ang kasaysayan ng iyong account!",
     "networkChangeAccountDetailsWarning": "Note: by switching from %{from} to %{to}. You may be unable to use your account or view your account history!",
     "nodeList": "Listahan ng node",
@@ -1148,6 +1161,9 @@
     "identifyTangemExplain": "Mag-scan ng Xaman Tangem card para tingnan kung ito ang naka-save para sa account na ito.",
     "tangemRightCard": "Tugma ang card",
     "tangemDifferentCard": "Ibang card",
+    "tangemDifferentCardExplain": "Hindi ito ang card ng account na ito. I-scan ang card na may pangalang “%{name}”.",
+    "tangemCardNotRead": "Hindi nabasa ang card",
+    "tangemCardNotReadExplain": "Idikit nang lapat ang card sa likod ng telepono at panatilihin ito roon hanggang matapos ang pag-scan. Pagkatapos ay subukang muli.",
     "tangemCardKnownAs": "Naka-save bilang ibang account",
     "tangemCardNotImported": "Ito ay isang hindi kilalang card. Hindi pa ito na-import sa Xaman.",
     "accountMaxLabelLengthError": "Ang label ng account ay dapat mas mababa sa 16 characters!",
@@ -1341,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman ay hindi nag-eendorso ng anumang token o token issuer. Dapat ka lang magpatuloy kung nagtitiwala ka sa nagbigay ng token. \r\nSa kaso ng mga tanong o problema tungkol sa token (TrustLine) makipag ugnayan ka sa nagpadala ng token.",
     "trustLineIsAlreadyExist": "Umiral na ang token na ito. Hindi mo na maidaragdag muli ang parehong token.",
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Unable to load the list of tokens!",
     "selectCurrency": "Please select a token first",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nMalapit mo nang kopyahin ang Issuer Address. Tandaan na ang pagpapadala ng mga asset sa issuer address ay PERMANENTENG MAGSUSUNOG NG MGA TOKEN. Ang Issuer Address para sa isang asset ay dapat gamitin lamang upang i-verify ang lehitimidad ng asset. "
@@ -1384,6 +1402,9 @@
   "payload": {
     "extraFields": "Mga dagdag na field",
     "extraFieldsWarning": "Hindi lubusang ma-decode ng Xaman ang mga field na ito. Pumirma lang kung nauunawaan mo ang mga ito at inaasahan ang kahilingang ito. Huminto kung may nangakong gantimpala o benepisyo.",
+    "fieldNotCoveredBySignature": "Hindi sakop ng iyong lagda ang field na %{field}. Maaaring idagdag o baguhin ng ibang partido ang field na ito pagkatapos mong lumagda.",
+    "nodeDetailsWarning": "Ang node na ito ay nagbibigay ng ibang detalye ng network kaysa sa alam ng Xaman para sa: %{names}. Maaaring iba ang napirmahang transaksyon sa nakikita mo rito. Pumirma lamang kung alam mo kung bakit.",
+    "nodeDetailsConfirm": "Sigurado ka bang gusto mo itong pirmahan?",
     "remitPaysReserves": "Babala: %{amount} %{asset} na dagdag ang ipapadala para sa mga reserba sa destinasyon:",
     "remitPaysReservesUpTo": "Babala: hanggang %{amount} %{asset} na dagdag ang ipapadala para sa mga reserba sa destinasyon:",
     "remitPaysActivation": "Pag-activate ng account",
@@ -1392,6 +1413,11 @@
     "universalTransactionWarning": "Walang partikular na screen ang Xaman para sa ganitong uri ng transaksyon. Suriin ang lahat ng field. Pumirma lamang kung nauunawaan at inaasahan mo ang kahilingang ito. Huminto kung may nangangako ng mga gantimpala.",
     "universalTransactionUnavailable": "Hindi sinusuportahan ng napiling network ang ganitong uri ng transaksyon.",
     "definitionsChanged": "Nagbago ang detalye ng network. Isara ang kahilingan at suriin itong muli.",
+    "nodeDefinitionsRejected": "Hindi tugma ang detalye ng network na ibinibigay ng node na ito. Hindi pumipirma ang Xaman sa node na ito. Subukan muli mamaya, o lumipat sa ibang node kung mayroon ang network na ito.",
+    "notSignedAsShown": "Hindi mapirmahan ng Xaman ang kahilingang ito ayon sa ipinapakita. Hindi mapipirmahan ayon sa ipinapakita: %{fields}",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
+    "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Ang paghawak ng payload ng ibang kliyente",
     "payloadNotFound": "Magbayad ng karga hindi natagpuan",
     "invalidPayloadResult": "Di-wastong resulta ng pagbabayad",
@@ -1430,6 +1456,7 @@
     "escrowIrrevocableConditionWarning": "Hindi maaaring kanselahin ang escrow na ito. Para mailabas ito sa hinaharap, kailangang matupad ang kondisyon. Magpatuloy lang kung nagtitiwala kang matutupad ang kondisyon, o na ibibigay ng kabilang panig ang kailangan sa tamang oras.",
     "notVettedTokenTradeWarning": "Kalakalan sa iyong sariling peligro! Ang token na iyong ikakalakal **ay hindi pa nasuri**.\r\n\r\nKahit sino ay maaring lumikha kabilang ang paggawa ng pekeng bersyon ng umiiral na token na sinasabing kumakatawan sa proyekto. Kung ipagpapalit mo ang token na ito maaring hindi mo ito maibenta pabalik. Maari mong ilagay ang iyong mga ari-arian/pag-iipon sa panganib!",
     "forcedSignersAccountsDoesNotExist": "This request can only be signed by \n\n%{accounts}\n\nThis accounts are not present with signing access.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Ito ay isang multi sign na kahilingan para sa \n\n%{account}\n\nTanging ang mga signer ng account na ito ang maaaring pumirma nito, at wala sa kanila ang narito na may access sa pagpirma.",
     "tradeEntireTokenWorthWarning": "Warning: the amount of %{currency} is equal to or higher than your %{currency} balance of this asset. If this offer is executed, you will fully liquidate your %{currency} position.",
     "paymentToDisallowedNativeAssetWarning": "The destination account configured their account to disallow incoming %{nativeAsset} (non-token) payments. If you proceed, you will most likely need support from the destination account owner.",
@@ -1471,6 +1498,7 @@
     "errorRestorePurchase": "May nangyaring hindi inaasahang error habang sinusuri ang iyong kasaysayan ng pagbili.\n\nMangyaring subukang muli mamaya o makipag-ugnayan sa aming koponan ng suporta kung magpatuloy ang problema.",
     "couldNotFetchProductDetails": "Error fetching product details. Please try again later or contact support if the issue persists.",
     "purchaseFailed": "Purchase failed!",
+    "purchaseNotAvailableNoPlayServices": "Hindi available ang mga in-app na pagbili sa device na ito, dahil wala itong Google Play services.",
     "termsAndConditions": "Terms and conditions",
     "privacyPolicy": "Patakaran sa privacy",
     "benefitsTextOne": "Sign payloads",
@@ -1970,6 +1998,7 @@
   "tangemBackup": {
     "title": "Back-up na card",
     "warningTitle": "Walang naka-set up na back-up card",
+    "warningTitleNetwork": "Walang naka-set up na back-up card (sa network na ito)",
     "warningBody": "I-tap para iugnay ang ibang Xaman Tangem card",
     "secretsTitle": "Hindi pa naka-back up ang mga sikretong numero",
     "secretsBody": "I-tap para isulat ang mga ito ngayon",
@@ -2023,7 +2052,9 @@
     "removeDoneBody": "Gumagana pa rin ang orihinal mong card. Wala nang backup card ang iyong account.",
     "identifyBody": "I-scan ang backup card na naka-link sa account na ito para masuri kung ito ang tamang card.",
     "notYourBackup": "Hindi ito ang iyong backup card.",
-    "yourBackup": "Ito ang iyong backup card."
+    "yourBackup": "Ito ang iyong backup card.",
+    "backupFor": "Back-up na card para sa",
+    "hasBackup": "May back-up na card"
   },
   "accessibility": {
     "moreOptions": "Higit pang opsyon",

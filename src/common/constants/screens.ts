@@ -103,10 +103,12 @@ const screens = {
         ChangePasscode: 'app.Settings.Security.ChangePasscode',
         TermOfUse: 'app.Settings.TermOfUse',
         Credits: 'app.Settings.Credits',
+        OpenSourceLicenses: 'app.Settings.OpenSourceLicenses',
     },
     Global: {
         Picker: 'app.global.Picker',
         Placeholder: 'app.global.Placeholder',
+        UpdateRequired: 'app.global.UpdateRequired',
     },
 } as const;
 

@@ -52,6 +52,9 @@ let androidAlertPending = false;
 // Only for the tab that is selected: the lens is over that tab, a tap on it for another tab is the wrong tab.
 // (device.tap by screen position also works, but it starts a separate XCUITest runner for every tap: about
 // 100 seconds, and it failed once.)
+// the titles of the tabs (the suite runs in English)
+const IOS_TAB_TITLES = { 'tab-Home': 'Home', 'tab-Events': 'Events', 'tab-XApps': 'xApps', 'tab-Settings': 'Settings' };
+
 const tapSelectedTab = async (buttonId, refusal) => {
     try {
         await waitFor(element(by.id(buttonId).and(by.traits(['selected']))))
@@ -169,7 +172,22 @@ Then('I tap {string}', async (buttonId) => {
     // toExist: Next can be fully covered by the iOS keyboard and fail toBeVisible.
     // 10s: picker-modal items (e.g. 10080-item) mount a beat after the modal
     // container appears on a loaded emulator (observed >5s in full-suite runs).
-    await waitFor(btn).toExist().withTimeout(10000);
+    try {
+        await waitFor(btn).toExist().withTimeout(10000);
+    } catch (missing) {
+        // iOS: the button of a tab can be without the test ID of its tab item (seen for the Events tab
+        // on iOS 27, with the tab bar on the screen). The tab is then found by its title in the tab bar.
+        const title = IOS_TAB_TITLES[buttonId];
+        if (!title) {
+            throw missing;
+        }
+        // eslint-disable-next-line no-console
+        console.error(`[e2e] ${buttonId} is not found by its test ID: using the tab with the title "${title}"`);
+        const byTitle = element(by.label(title).and(by.type('_UITabButton'))).atIndex(0);
+        await waitFor(byTitle).toExist().withTimeout(5000);
+        await byTitle.tap();
+        return;
+    }
     try {
         await btn.tap();
     } catch (e) {
@@ -635,6 +653,27 @@ Then('I wait {int} sec and then bring the app to foreground', async (delay) => {
     await device.launchApp({ newInstance: false });
 });
 
+// Issue 660: time with the app in front (a sleep, as the wait in the background above).
+Then('I use the app for {int} sec', { timeout: 300 * 1000 }, async (seconds) => {
+    await new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
+});
+
+// Issue 660: the lock check runs at the return and its overlay can come a moment after the first
+// read of the screen, so one look is not enough: the overlay must stay away for the whole time.
+Then('the app should stay unlocked for {int} sec', { timeout: 120 * 1000 }, async (seconds) => {
+    const deadline = Date.now() + seconds * 1000;
+    while (Date.now() < deadline) {
+        if (device.getPlatform() === 'android') {
+            if (await androidHasTestId('lock-overlay')) {
+                throw new Error('the app shows the lock overlay');
+            }
+        } else {
+            await expect(element(by.id('lock-overlay'))).not.toExist();
+        }
+        await new Promise((resolve) => { setTimeout(resolve, 500); });
+    }
+});
+
 Then('I launch the app with url {string}', async (url) => {
     if (device.getPlatform() === 'android') {
         androidStartActivity(url);
@@ -652,30 +691,43 @@ Then('I launch the app with url {string}', async (url) => {
     await settleAfterLaunch();
 });
 
+// Android: the link as a VIEW intent for the app itself.
+// Detox VIEW is activity-anonymous. After ToS loads xaman.app, Chrome can take the intent.
+const androidViewIntent = (url) => {
+    execFileSync(
+        'adb',
+        [
+            '-s',
+            androidSerial(),
+            'shell',
+            'am',
+            'start',
+            '-W',
+            '-a',
+            'android.intent.action.VIEW',
+            '-d',
+            url,
+            'com.xrpllabs.xumm',
+        ],
+        { timeout: 10000 },
+    );
+};
+
 Then('I open the url {string}', async (url) => {
     if (device.getPlatform() === 'android') {
-        // Detox VIEW is activity-anonymous. After ToS loads xaman.app, Chrome can take the intent.
-        const serial = androidSerial();
-        execFileSync(
-            'adb',
-            [
-                '-s',
-                serial,
-                'shell',
-                'am',
-                'start',
-                '-W',
-                '-a',
-                'android.intent.action.VIEW',
-                '-d',
-                url,
-                'com.xrpllabs.xumm',
-            ],
-            { timeout: 10000 },
-        );
+        androidViewIntent(url);
         // The intent brings the app to the front again. More than the auto lock time after the last
         // unlock, that locks the app a moment later: what the link opened is then behind the lock screen.
         await unlockAndroidPasscodeWhenItShows();
+        return;
+    }
+    await device.openURL({ url });
+});
+
+// The link comes while the app is locked, and the test does not unlock: the lock screen stays.
+Then('I open the url {string} with the app locked', async (url) => {
+    if (device.getPlatform() === 'android') {
+        androidViewIntent(url);
         return;
     }
     await device.openURL({ url });

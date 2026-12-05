@@ -16,6 +16,7 @@ import com.facebook.react.ReactNativeHost;
 import com.facebook.react.ReactPackage;
 import com.facebook.react.bridge.ReactContext;
 import com.facebook.react.modules.network.OkHttpClientProvider;
+import com.facebook.react.modules.websocket.WebSocketModule;
 
 // External Dependencies
 import com.google.android.gms.common.GoogleApiAvailability;
@@ -30,9 +31,13 @@ import expo.modules.updates.UpdatesController;
 import libs.security.SecurityPackage;
 import libs.notification.LocalNotificationPackage;
 import libs.common.CommonPackage;
+import libs.bluetoothle.BluetoothLePackage;
+import libs.nfc.NFCTransportPackage;
 import libs.common.HTTPClientFactory;
+import libs.common.WebSocketHostFilter;
 import libs.common.XamanOta;
 import libs.utils.UtilsPackage;
+import libs.screenfacts.ScreenFactsPackage;
 import libs.ui.UIPackage;
 
 import java.util.List;
@@ -59,10 +64,13 @@ public class ApplicationLoader extends NavigationApplication {
                     List<ReactPackage> packages = new PackageList(this).getPackages();
                     // Local Libs
                     packages.add(new UtilsPackage());
+                    packages.add(new ScreenFactsPackage());
                     packages.add(new UIPackage());
                     packages.add(new LocalNotificationPackage());
                     packages.add(new CommonPackage());
                     packages.add(new SecurityPackage());
+                    packages.add(new NFCTransportPackage());
+                    packages.add(new BluetoothLePackage());
                     return packages;
                 }
 
@@ -162,6 +170,11 @@ public class ApplicationLoader extends NavigationApplication {
         upgradeSecurityProvider();
         // replace default http client
         OkHttpClientProvider.setOkHttpClientFactory(new HTTPClientFactory());
+        // WebSocket connects to known hosts only, as on iOS. A debug build skips the check, as on iOS:
+        // Metro (Fast Refresh) uses WebSocket too.
+        if (!BuildConfig.DEBUG) {
+            WebSocketModule.setCustomClientBuilder(new WebSocketHostFilter());
+        }
     }
 
     /**

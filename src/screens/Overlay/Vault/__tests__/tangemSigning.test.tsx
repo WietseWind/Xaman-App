@@ -20,9 +20,13 @@ import { AccountSet } from '@common/libs/ledger/transactions/genuine/AccountSet'
 import { Batch } from '@common/libs/ledger/transactions/genuine/Batch';
 import mockTangemCard, {
     mockTangemSdkSign,
+    mockTangemSdkError,
     MockTangemCard,
+    TANGEM_WRONG_CARD_NUMBER,
     TANGEM_DERIVATION_PATH,
 } from '@common/utils/__tests__/helpers/mockTangemCard';
+
+import { showTangemWrongCard } from '@common/helpers/tangemWrongCard';
 
 import VaultOverlay from '../VaultOverlay';
 import { AuthMethods } from '../types';
@@ -56,6 +60,7 @@ jest.mock('@common/libs/crash', () => ({ __esModule: true, default: { breadcrumb
 jest.mock('@common/helpers/interface', () => ({ Prompt: jest.fn(), VibrateHapticFeedback: jest.fn() }));
 jest.mock('@common/helpers/keyboard', () => ({ __esModule: true, default: { dismiss: jest.fn() } }));
 jest.mock('@common/helpers/navigator', () => ({ Navigator: { dismissOverlay: jest.fn() } }));
+jest.mock('@common/helpers/tangemWrongCard', () => ({ showTangemWrongCard: jest.fn() }));
 jest.mock('../Methods', () => ({
     PasscodeMethod: 'PasscodeMethod', PassphraseMethod: 'PassphraseMethod', TangemMethod: 'TangemMethod',
 }));
@@ -208,7 +213,8 @@ describe('a normal transaction signed with a card', () => {
 
         expect(RNTangemSdk.startSession).toHaveBeenCalledWith({ attestationMode: 'offline' });
         expect(card.signCalls).toStrictEqual([
-            { cardId: card.cardId, walletPublicKey: card.card.wallets[0].publicKey, hashes: [expect.any(String)] },
+            // no card id: the SDK does not look for one card, the app checks the card that answered
+            { walletPublicKey: card.card.wallets[0].publicKey, hashes: [expect.any(String)] },
         ]);
 
         const { json, signed } = result;
@@ -382,14 +388,69 @@ describe('when the card does not give a usable signature', () => {
         const card = mockTangemCard('expected');
         const other = mockTangemCard('held-to-the-phone');
         const account = cardAccount(card);
-        jest.mocked(RNTangemSdk.sign).mockImplementation((async (options: any) =>
-            other.sign({ ...options, cardId: other.cardId, walletPublicKey: other.card.wallets[0].publicKey })) as any);
+        // the answer has the right card id, but the signature is of another key
+        jest.mocked(RNTangemSdk.sign).mockImplementation((async (options: any) => ({
+            ...(await other.sign({ ...options, walletPublicKey: other.card.wallets[0].publicKey })),
+            cardId: card.cardId,
+        })) as any);
         const { signed, json } = await signWithCard({
             account, accounts: [account], cards: [card], transaction: accountSet(card.address),
         });
 
         expect(json).toBeUndefined();
         expect(signed).toMatchObject({ signedTransaction: '', id: '', signatureVerifies: false });
+    });
+
+    // issue 564: another card ends the card session. The app says which card it must be, with its own alert
+    it('another card is held to the phone: no signature, the overlay closes, the right card is named', async () => {
+        const card = mockTangemCard('expected-card');
+        const other = mockTangemCard('another-card');
+        const account = cardAccount(card);
+        jest.mocked(RNTangemSdk.sign).mockImplementation(mockTangemSdkSign([card, other], other) as any);
+        const { onSign, onDismissed } = await signWithCard({
+            account, accounts: [account], cards: [card, other], transaction: accountSet(card.address),
+        });
+
+        // the SDK got no card id, so it did not start its own "wrong card" wait
+        expect(other.signCalls).toHaveLength(1);
+        expect(other.signCalls[0]).not.toHaveProperty('cardId');
+        expect(other.signedHashes).toHaveLength(0);
+        expect(onSign).not.toHaveBeenCalled();
+        expect(onDismissed).toHaveBeenCalledTimes(1);
+        expect(showTangemWrongCard).toHaveBeenCalledTimes(1);
+        expect(showTangemWrongCard).toHaveBeenCalledWith(card.name);
+        expect(LoggerService.recordError).not.toHaveBeenCalled();
+    });
+
+    it('a card with the same wallet key but another card id: its signature is not used', async () => {
+        const card = mockTangemCard('expected-twin');
+        const account = cardAccount(card);
+        jest.mocked(RNTangemSdk.sign).mockImplementation((async (options: any) => ({
+            ...(await card.sign(options)),
+            cardId: 'CB0000000000000000',
+        })) as any);
+        const { onSign, onDismissed } = await signWithCard({
+            account, accounts: [account], cards: [card], transaction: accountSet(card.address),
+        });
+
+        expect(onSign).not.toHaveBeenCalled();
+        expect(onDismissed).toHaveBeenCalledTimes(1);
+        expect(showTangemWrongCard).toHaveBeenCalledWith(card.name);
+    });
+
+    it('the native check of the card id answers "wrong card number": the same alert', async () => {
+        const card = mockTangemCard('expected-native');
+        const account = cardAccount(card);
+        jest.mocked(RNTangemSdk.sign).mockRejectedValue(
+            mockTangemSdkError(TANGEM_WRONG_CARD_NUMBER, 'wrong card'),
+        );
+        const { onSign } = await signWithCard({
+            account, accounts: [account], cards: [card], transaction: accountSet(card.address),
+        });
+
+        expect(onSign).not.toHaveBeenCalled();
+        expect(showTangemWrongCard).toHaveBeenCalledWith(card.name);
+        expect(LoggerService.recordError).not.toHaveBeenCalled();
     });
 
     it('the user cancels at the card: the overlay closes without a result and without an error report', async () => {
@@ -417,5 +478,320 @@ describe('when the card does not give a usable signature', () => {
         expect(LoggerService.recordError).toHaveBeenCalledWith(
             'Unexpected error in sign process [TANGEM]', expect.any(Error),
         );
+    });
+});
+
+/* eslint-disable max-len */
+describe('the checks of the vault before a signature is made (issue 627)', () => {
+    const { createNetworkDefinitions, normalizeDefinitions } = require('@common/libs/ledger/utils/normalizeDefinitions');
+    const realXrpl = require('@common/libs/ledger/utils/__tests__/fixtures/definitions/real-2026-12-04/xrpl-mainnet-2.json');
+    const Vault = require('@common/libs/vault').default;
+    const HASH = 'AB'.repeat(32);
+    // the definitions of a node without one field of the request
+    const without = (name: string) => {
+        const data = normalizeDefinitions(realXrpl);
+        data.FIELDS = data.FIELDS.filter(([field]: [string]) => field !== name);
+        return createNetworkDefinitions(data);
+    };
+    // a JSON for signing that the signing library signs as a claim of a payment channel, in a transaction whose
+    // own check is out: the check of the vault itself is what stops the signature
+    const asClaim = (transaction: any) => {
+        Object.defineProperty(transaction, 'JsonForSigning', { get: () => ({ channel: HASH, amount: '10' }) });
+        transaction.assertSigningFields = jest.fn();
+        return transaction;
+    };
+    const keyAccount = (signer: any): Model => ({
+        address: String(signer.address), publicKey: String(signer.keypair.publicKey), label: 'key',
+        accessLevel: AccessLevels.Full, encryptionLevel: EncryptionLevels.Passcode, flags: { disableMasterKey: false },
+    });
+    // a JSON for signing with a signature at its top, in a transaction whose own check is out: the check of
+    // the vault itself is what stops the signature
+    const withSignature = (transaction: any, name: 'TxnSignature' | 'Signers') => {
+        const json = { ...transaction.JsonForSigning };
+        const value = name === 'TxnSignature' ? 'ABCD'
+            : [{ Signer: { Account: OTHER, SigningPubKey: '', TxnSignature: 'ABCD' } }];
+        Object.defineProperty(transaction, 'JsonForSigning', { get: () => ({ ...json, [name]: value }) });
+        transaction.assertSigningFields = jest.fn();
+        return transaction;
+    };
+    const signedAsShown = () => require('@common/libs/ledger/utils/signedAsShown');
+    const signWithKey = async (transaction: any, signer: any, multiSign = false) => {
+        const account = keyAccount(signer);
+        jest.mocked(AccountRepository.findOne).mockImplementation((() => account) as any);
+        Vault.open.mockResolvedValue(signer.keypair.privateKey);
+        const onSign = jest.fn();
+        const overlay = new VaultOverlay({ account, transaction, multiSign, onSign, onDismissed: jest.fn() } as any);
+        jest.spyOn(overlay, 'setState').mockImplementation((value: any, done?: any) => {
+            Object.assign(overlay.state, value);
+            if (typeof done === 'function') done();
+        });
+        overlay.setSigners();
+        await (overlay as any).signWithPrivateKey(AuthMethods.PASSCODE, { encryptionKey: 'key' });
+        await jest.advanceTimersByTimeAsync(3000);
+        return onSign;
+    };
+
+    it('a card: a transaction that the bytes would not carry as shown is not given to the card', async () => {
+        const card = mockTangemCard('secp');
+        const account = cardAccount(card);
+        jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(without('TickSize'));
+        const lost = await signWithCard({
+            account, accounts: [account], cards: [card], transaction: accountSet(card.address, { TickSize: 5 }),
+        });
+        expect(card.signCalls).toStrictEqual([]);
+        expect(lost.onSign).not.toHaveBeenCalled();
+        // with the full definitions the same transaction is signed
+        jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(createNetworkDefinitions(realXrpl));
+        const signed = await signWithCard({
+            account, accounts: [account], cards: [card], transaction: accountSet(card.address, { TickSize: 5 }),
+        });
+        expect(card.signCalls).toHaveLength(1);
+        expect(signed.onSign).toHaveBeenCalledTimes(1);
+    });
+
+    it('a card: a JSON that the library prepares as a claim is not given to the card when a transaction was reviewed', async () => {
+        const card = mockTangemCard('secp');
+        const account = cardAccount(card);
+        const result = await signWithCard({
+            account, accounts: [account], cards: [card], transaction: asClaim(accountSet(card.address)),
+        });
+        expect(card.signCalls).toStrictEqual([]);
+        expect(result.onSign).not.toHaveBeenCalled();
+    });
+
+    it('a key: a transaction that the bytes would not carry as shown is not signed', async () => {
+        const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+        jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(without('TickSize'));
+        expect(await signWithKey(accountSet(String(signer.address), { TickSize: 5 }), signer)).not.toHaveBeenCalled();
+        jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(createNetworkDefinitions(realXrpl));
+        const onSign = await signWithKey(accountSet(String(signer.address), { TickSize: 5 }), signer);
+        expect(onSign).toHaveBeenCalledTimes(1);
+        expect(AccountLib.binary.decode(onSign.mock.calls[0][0].signedTransaction)).toMatchObject({ TickSize: 5 });
+    });
+
+    it('a key: a signature that the library made as a claim is not given out when a transaction was reviewed', async () => {
+        const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+        const kind = jest.spyOn(require('@common/libs/ledger/utils/signedAsShown'), 'assertSignedKind');
+        expect(await signWithKey(asClaim(accountSet(String(signer.address))), signer)).not.toHaveBeenCalled();
+        // the library signed a claim, and the vault saw that
+        expect(kind).toHaveBeenCalledWith(false, 'SignedPayChanAuth');
+        expect(kind.mock.results[0].type).toBe('throw');
+    });
+
+    it.each(['TxnSignature', 'Signers'] as const)(
+        'a card: bytes that do not start with the mark of a transaction are not given to the card (a JSON with %s)', async (name) => {
+            const card = mockTangemCard('secp');
+            const account = cardAccount(card);
+            const bytes = jest.spyOn(signedAsShown(), 'assertSigningBytes');
+            const result = await signWithCard({
+                account, accounts: [account], cards: [card], transaction: withSignature(accountSet(card.address), name),
+            });
+            expect(card.signCalls).toStrictEqual([]);
+            expect(result.onSign).not.toHaveBeenCalled();
+            expect(bytes).toHaveBeenCalledTimes(1);
+            expect(bytes.mock.calls[0][0]).toBe('transaction');
+            expect(bytes.mock.results[0].type).toBe('throw');
+        },
+    );
+
+    it('a card: each kind of thing that is signed has its own mark, and the vault looks at it', async () => {
+        const card = mockTangemCard('secp');
+        const account = cardAccount(card);
+        const bytes = jest.spyOn(signedAsShown(), 'assertSigningBytes');
+        const kindOf = async (request: Partial<Request>) => {
+            bytes.mockClear();
+            jest.mocked(RNTangemSdk.sign).mockReset();
+            const result = await signWithCard({
+                account, accounts: [account], cards: [card], transaction: accountSet(card.address), ...request,
+            });
+            expect(result.onSign).toHaveBeenCalledTimes(1);
+            return bytes.mock.calls.map(([kind, message]) => [kind, String(message).slice(0, 8)]);
+        };
+        expect(await kindOf({})).toEqual([['transaction', '53545800']]);
+        expect(await kindOf({ transaction: accountSet(OTHER), multiSign: true })).toEqual([['multiSign', '534D5400']]);
+    });
+
+    it('a key: multi sign: the signature that is given out is the signature of this signer over the bytes for this signer', async () => {
+        const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+        const bytes = jest.spyOn(signedAsShown(), 'assertSigningBytes');
+        const onSign = await signWithKey(accountSet(OTHER), signer, true);
+        expect(onSign).toHaveBeenCalledTimes(1);
+        const json: any = AccountLib.binary.decode(onSign.mock.calls[0][0].signedTransaction);
+        const data = AccountLib.binary.encodeForMultisigning(json, String(signer.address));
+        expect(bytes).toHaveBeenCalledWith('multiSign', data);
+        expect(verify(data, json.Signers[0].Signer.TxnSignature, json.Signers[0].Signer.SigningPubKey)).toBe(true);
+        // single sign: the bytes of the transaction with their mark
+        bytes.mockClear();
+        const single = await signWithKey(accountSet(String(signer.address)), signer);
+        const signed: any = AccountLib.binary.decode(single.mock.calls[0][0].signedTransaction);
+        expect(bytes).toHaveBeenCalledWith('transaction', AccountLib.binary.encodeForSigning(signed));
+    });
+
+    it('multi sign: a request that has the signature of another signer is signed as before, with a key and with a card', async () => {
+        const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+        const other = AccountLib.derive.passphrase('xaman-test-vault-other-signer');
+        const Signers = [{ Signer: { Account: String(other.address), SigningPubKey: String(other.keypair.publicKey), TxnSignature: 'ABCD' } }];
+        const bytes = jest.spyOn(signedAsShown(), 'assertSigningBytes');
+        // a key: the library puts the signature of this signer next to the other one, and that signature is checked
+        const onSign = await signWithKey(accountSet(OTHER, { SigningPubKey: '', Signers }), signer, true);
+        expect(onSign).toHaveBeenCalledTimes(1);
+        const json: any = AccountLib.binary.decode(onSign.mock.calls[0][0].signedTransaction);
+        expect(json.Signers.map((item: any) => item.Signer.Account).sort()).toEqual([String(signer.address), String(other.address)].sort());
+        const own = json.Signers.find((item: any) => item.Signer.Account === signer.address).Signer;
+        const data = AccountLib.binary.encodeForMultisigning(json, String(signer.address));
+        expect(bytes).toHaveBeenCalledWith('multiSign', data);
+        expect(verify(data, own.TxnSignature, own.SigningPubKey)).toBe(true);
+        // a card: the card signs the bytes for this signer
+        const card = mockTangemCard('secp');
+        const account = cardAccount(card);
+        const result = await signWithCard({
+            account, accounts: [account], cards: [card], multiSign: true, transaction: accountSet(OTHER, { SigningPubKey: '', Signers }),
+        });
+        expect(result.onSign).toHaveBeenCalledTimes(1);
+        const signed = result.json.Signers.find((item: any) => item.Signer.Account === card.address).Signer;
+        expect(verify(AccountLib.binary.encodeForMultisigning(result.json, card.address), signed.TxnSignature, signed.SigningPubKey)).toBe(true);
+    });
+
+    it.each([false, true])('a key: a signature that is not a signature over those bytes is not given out (multi sign: %s)', async (multiSign) => {
+        const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+        const real = AccountLib.sign;
+        // the library gives a transaction back that is not the one that its signature is over
+        const sign = jest.spyOn(AccountLib, 'sign').mockImplementation(((...args: any[]) => {
+            const result: any = (real as any)(...args);
+            const json: any = AccountLib.binary.decode(result.signedTransaction);
+            return { ...result, signedTransaction: AccountLib.binary.encode({ ...json, Sequence: json.Sequence + 1 }) };
+        }) as any);
+        const address = multiSign ? OTHER : String(signer.address);
+        expect(await signWithKey(accountSet(address), signer, multiSign)).not.toHaveBeenCalled();
+        expect(sign).toHaveBeenCalledTimes(1);
+        sign.mockRestore();
+        expect(await signWithKey(accountSet(address), signer, multiSign)).toHaveBeenCalledTimes(1);
+    });
+
+    describe('a name for which the node gives other details than the app has', () => {
+        const { withBuiltInFlagNames } = require('@common/libs/ledger/utils/checkDefinitions');
+        // the definitions as the app prepares them, with one known field in another place
+        const moved = (name: string) => {
+            const data = normalizeDefinitions(realXrpl);
+            data.FIELDS.find(([field]: [string]) => field === name)[1].nth = 250;
+            return createNetworkDefinitions(withBuiltInFlagNames(data, 'xrpl'));
+        };
+        // two known transaction types with the code of the other one
+        const swapped = () => {
+            const data = normalizeDefinitions(realXrpl);
+            const types = data.TRANSACTION_TYPES;
+            [types.AccountSet, types.TrustSet] = [types.TrustSet, types.AccountSet];
+            return createNetworkDefinitions(withBuiltInFlagNames(data, 'xrpl'));
+        };
+        // the user said yes to the question for the names of that moment
+        const confirmed = (transaction: any) => {
+            transaction.confirmOtherNodeDetails(transaction.namesWithOtherNodeDetails());
+            return transaction;
+        };
+
+        it('a key: signed only after the user confirmed the names (single and multi sign)', async () => {
+            jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(moved('TickSize'));
+            const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+            const own = String(signer.address);
+            expect(accountSet(own, { TickSize: 5 }).namesWithOtherNodeDetails()).toEqual(['TickSize']);
+            expect(await signWithKey(accountSet(own, { TickSize: 5 }), signer)).not.toHaveBeenCalled();
+            expect(await signWithKey(confirmed(accountSet(own, { TickSize: 5 })), signer)).toHaveBeenCalledTimes(1);
+            expect(await signWithKey(accountSet(OTHER, { TickSize: 5 }), signer, true)).not.toHaveBeenCalled();
+            expect(await signWithKey(confirmed(accountSet(OTHER, { TickSize: 5 })), signer, true)).toHaveBeenCalledTimes(1);
+            // a transaction that does not use the name is signed without a question
+            expect(await signWithKey(accountSet(own), signer)).toHaveBeenCalledTimes(1);
+        });
+
+        it('a card: nothing is given to the card before the user confirmed the names (single and multi sign)', async () => {
+            jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(swapped());
+            const card = mockTangemCard('secp');
+            const account = cardAccount(card);
+            expect(accountSet(card.address).namesWithOtherNodeDetails()).toEqual(['AccountSet']);
+            for (const multiSign of [false, true]) {
+                card.signCalls.length = 0;
+                jest.mocked(RNTangemSdk.sign).mockReset();
+                const address = multiSign ? OTHER : card.address;
+                const open = await signWithCard({
+                    account, accounts: [account], cards: [card], multiSign, transaction: accountSet(address, { TickSize: 5 }),
+                });
+                expect([multiSign, card.signCalls]).toStrictEqual([multiSign, []]);
+                expect(open.onSign).not.toHaveBeenCalled();
+                jest.mocked(RNTangemSdk.sign).mockReset();
+                const done = await signWithCard({
+                    account, accounts: [account], cards: [card], multiSign,
+                    transaction: confirmed(accountSet(address, { TickSize: 5 })),
+                });
+                expect(card.signCalls).toHaveLength(1);
+                expect(done.onSign).toHaveBeenCalledTimes(1);
+            }
+        });
+
+        it('a key: the fields that are added before the signature are in the list that the user confirms', async () => {
+            // the request has no LastLedgerSequence: the vault adds it before the signature
+            jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(moved('LastLedgerSequence'));
+            const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+            const make = () => accountSet(String(signer.address));
+            expect(make().JsonForSigning).not.toHaveProperty('LastLedgerSequence');
+            expect(make().namesWithOtherNodeDetails()).toEqual(['LastLedgerSequence']);
+            expect(await signWithKey(make(), signer)).not.toHaveBeenCalled();
+            const onSign = await signWithKey(confirmed(make()), signer);
+            expect(onSign).toHaveBeenCalledTimes(1);
+            const json: any = AccountLib.binary.decode(onSign.mock.calls[0][0].signedTransaction, moved('LastLedgerSequence'));
+            expect(json.LastLedgerSequence).toBeGreaterThan(1000);
+        });
+
+        it('the payment of the service fee: a name that only that payment uses is in the list, and must be confirmed too', async () => {
+            // the fee payment has an InvoiceID, the transaction does not
+            jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(moved('InvoiceID'));
+            const card = mockTangemCard('service-fee');
+            const account = cardAccount(card);
+            const make = () => { const transaction = accountSet(card.address); transaction.ServiceFee = 8; return transaction; };
+            expect(accountSet(card.address).namesWithOtherNodeDetails()).toEqual([]);
+            expect(make().namesWithOtherNodeDetails()).toEqual(['InvoiceID']);
+            const open = await signWithCard({ account, accounts: [account], cards: [card], transaction: make() });
+            expect(card.signCalls).toStrictEqual([]);
+            expect(open.onSign).not.toHaveBeenCalled();
+            // confirmed before the fee was known: the fee payment is not signed, and so nothing is
+            const early = confirmed(accountSet(card.address));
+            early.ServiceFee = 8;
+            jest.mocked(RNTangemSdk.sign).mockReset();
+            const half = await signWithCard({ account, accounts: [account], cards: [card], transaction: early });
+            expect(card.signCalls).toStrictEqual([]);
+            expect(half.onSign).not.toHaveBeenCalled();
+            // confirmed with the fee: the transaction and the fee payment are signed
+            jest.mocked(RNTangemSdk.sign).mockReset();
+            const done = await signWithCard({ account, accounts: [account], cards: [card], transaction: confirmed(make()) });
+            expect(card.signCalls).toHaveLength(1);
+            expect(card.signCalls[0].hashes).toHaveLength(2);
+            expect(done.onSign).toHaveBeenCalledTimes(1);
+            // with a key
+            const preSubmit = (NetworkService as any).preSubmitTx;
+            (NetworkService as any).preSubmitTx = jest.fn();
+            const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+            const keyTx = (ok: boolean) => {
+                const transaction = accountSet(String(signer.address));
+                transaction.ServiceFee = 8;
+                return ok ? confirmed(transaction) : transaction;
+            };
+            expect(await signWithKey(keyTx(false), signer)).not.toHaveBeenCalled();
+            expect((NetworkService as any).preSubmitTx).not.toHaveBeenCalled();
+            expect(await signWithKey(keyTx(true), signer)).toHaveBeenCalledTimes(1);
+            expect((NetworkService as any).preSubmitTx).toHaveBeenCalledTimes(1);
+            (NetworkService as any).preSubmitTx = preSubmit;
+        });
+    });
+
+    it('a key: a signature of another key is not given out as the signature of this key', async () => {
+        const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+        const other = AccountLib.derive.passphrase('xaman-test-vault-other-signer');
+        const real = AccountLib.sign;
+        // the library gives a transaction back with a good signature of another key
+        const sign = jest.spyOn(AccountLib, 'sign').mockImplementation(((json: any, _key: any, ...rest: any[]) =>
+            (real as any)(json, other, ...rest)) as any);
+        expect(await signWithKey(accountSet(String(signer.address)), signer)).not.toHaveBeenCalled();
+        expect(sign).toHaveBeenCalledTimes(1);
+        const made: any = AccountLib.binary.decode((sign.mock.results[0].value as any).signedTransaction);
+        expect(verify(AccountLib.binary.encodeForSigning(made), made.TxnSignature, made.SigningPubKey)).toBe(true);
+        expect(made.SigningPubKey).toBe(other.keypair.publicKey);
     });
 });

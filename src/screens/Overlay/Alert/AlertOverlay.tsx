@@ -3,9 +3,11 @@
  */
 
 import React, { Component } from 'react';
+import { AnimatedAndroidPaneCard } from '@components/General/AndroidPaneCard/AndroidPaneCard';
 import { View, Animated, Text, StyleSheet, BackHandler, NativeEventSubscription } from 'react-native';
 
 import { Navigator } from '@common/helpers/navigator';
+import { SideSafeAreaFill } from '@common/helpers/sideSafeArea';
 import { AppScreens } from '@common/constants';
 
 // components
@@ -27,6 +29,7 @@ class AlertOverlay extends Component<Props, State> {
     private animateScale: Animated.Value;
     private animatedColor: Animated.Value;
     private animatedOpacity: Animated.Value;
+    private dismissed = false;
 
     static options() {
         return {
@@ -73,6 +76,9 @@ class AlertOverlay extends Component<Props, State> {
 
     dismiss = (callback?: () => void) => {
         const { onDismissed } = this.props;
+        // one time: a second tap while the alert goes away must not close what comes after it
+        if (this.dismissed) return;
+        this.dismissed = true;
 
         Animated.parallel([
             Animated.timing(this.animatedOpacity, {
@@ -86,7 +92,7 @@ class AlertOverlay extends Component<Props, State> {
                 useNativeDriver: false,
             }),
         ]).start(() => {
-            Navigator.dismissOverlay();
+            Navigator.dismissOverlay(AppScreens.Overlay.Alert);
 
             if (typeof onDismissed === 'function') {
                 onDismissed();
@@ -154,7 +160,7 @@ class AlertOverlay extends Component<Props, State> {
             return (
                 <>
                     <Spacer size={30} />
-                    <Button testID="back-button" onPress={this.dismiss} light label={Localize.t('global.back')} />;
+                    <Button testID="back-button" onPress={this.dismiss} light label={Localize.t('global.back')} />
                 </>
             );
         }
@@ -224,7 +230,8 @@ class AlertOverlay extends Component<Props, State> {
                 onStartShouldSetResponder={() => true}
                 style={[styles.container, { backgroundColor: interpolateColor }]}
             >
-                <Animated.View style={[styles.visibleContent, { transform, opacity: this.animatedOpacity }]}>
+                <SideSafeAreaFill style={{ backgroundColor: interpolateColor }} />
+                <AnimatedAndroidPaneCard style={[styles.visibleContent, { transform, opacity: this.animatedOpacity }]}>
                     {this.renderIcon()}
                     {this.renderTitle()}
                     <Spacer size={20} />
@@ -238,7 +245,7 @@ class AlertOverlay extends Component<Props, State> {
                     ]}>
                         {this.renderButtons()}
                     </View>
-                </Animated.View>
+                </AnimatedAndroidPaneCard>
             </Animated.View>
         );
     }

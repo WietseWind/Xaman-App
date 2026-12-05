@@ -11,19 +11,27 @@ import DataStorage from '@store/storage';
 import {
     AMMClawback,
     Batch,
+    Clawback,
     EscrowCreate,
     FallbackTransaction,
     LedgerStateFix,
+    OracleSet,
 } from '@common/libs/ledger/transactions';
+import { withBuiltInFlagNames } from '@common/libs/ledger/utils/checkDefinitions';
+import { createNetworkDefinitions } from '@common/libs/ledger/utils/normalizeDefinitions';
+import realXrpl from '@common/libs/ledger/utils/__tests__/fixtures/definitions/real-2026-12-04/xrpl-mainnet-2.json';
+import realXahau from '@common/libs/ledger/utils/__tests__/fixtures/definitions/real-2026-12-04/xahau-mainnet.json';
 
 import { AmountText, JsonTree } from '@components/General';
 import { AccountElement, CurrencyElement, FeePicker } from '@components/Modules';
 import UniversalTransactionWarning from '@components/Modules/TransactionData/UniversalTransactionWarning';
 
 import AMMClawbackTemplate from '../AMMClawback';
+import ClawbackTemplate from '../Clawback';
 import EscrowCreateTemplate from '../EscrowCreate';
 import LedgerStateFixTemplate from '../LedgerStateFix';
 import BatchTemplate from '../Batch';
+import OracleSetTemplate, { signedNumber } from '../OracleSet';
 import { FallbackTemplate } from '../../fallback';
 
 jest.mock('@services/NetworkService');
@@ -142,7 +150,11 @@ describe('Review templates', () => {
 
             expect(Object.keys(AMMClawback.Fields).sort()).toEqual(['Amount', 'Asset', 'Asset2', 'Holder']);
             expect(texts(tree)).toEqual(expect.arrayContaining(['Holder', 'Asset', 'Asset 2', 'Amount']));
-            expect(tree.root.findAllByType(AccountElement).map((node) => node.props.address)).toEqual([Holder]);
+            // the holder, and the issuer of the amount under the amount (issue 638)
+            expect(tree.root.findAllByType(AccountElement).map((node) => node.props.address)).toEqual([
+                Holder,
+                Issuer,
+            ]);
             expect(
                 tree.root
                     .findAllByType(CurrencyElement)
@@ -232,6 +244,162 @@ describe('Review templates', () => {
             expect(texts(tree)).toEqual(expect.arrayContaining(['Finish After', 'Cancel After']));
             expect(texts(tree)).not.toContain('Condition');
             expect(texts(tree)).not.toContain(condition);
+        });
+    });
+
+    // Issue 638, with the real components: the issuer row and the account block are not replaced by a mock
+    describe('The issuer of an amount', () => {
+        const Other = 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh';
+        const escrowOf = (Amount: unknown) =>
+            new EscrowCreate({
+                TransactionType: 'EscrowCreate',
+                Account: Holder,
+                Destination: Other,
+                Amount,
+                FinishAfter: 847321303,
+                Fee: '12',
+                Sequence: 5,
+            } as any);
+        const accounts = (tree: ReactTestRenderer) =>
+            tree.root.findAllByType(AccountElement).map((node) => node.props.address);
+        const has = (tree: ReactTestRenderer, testID: string) => tree.root.findAllByProps({ testID }).length > 0;
+
+        it('EscrowCreate: the account block of the issuer under an issued amount', () => {
+            const tree = render(EscrowCreateTemplate, escrowOf({ currency: 'USD', issuer: Issuer, value: '5' }));
+
+            expect(accounts(tree)).toEqual([Other, Issuer]);
+            expect(has(tree, `amount-issuer-amount-${Issuer}`)).toBe(true);
+            expect(texts(tree)).toContain('Issuer');
+        });
+
+        it('EscrowCreate: no issuer row for a native amount', () => {
+            const tree = render(EscrowCreateTemplate, escrowOf('10000'));
+
+            expect(accounts(tree)).toEqual([Other]);
+            expect(texts(tree)).not.toContain('Issuer');
+        });
+
+        it('EscrowCreate: an MPT amount shows the id of its issuance and the issuer of it', () => {
+            // the issuer of an issuance is the account in the last 40 characters of its id
+            const id = '0000002AB5F762798A53D543A014CAF8B297CFF8F2F937E8';
+            const tree = render(EscrowCreateTemplate, escrowOf({ mpt_issuance_id: id, value: '100' }));
+
+            expect(has(tree, 'amount-mpt-amount')).toBe(true);
+            expect(texts(tree)).toEqual(expect.arrayContaining(['MP Token Issuance ID', id, 'Issuer']));
+            expect(accounts(tree)).toEqual([Other, 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh']);
+        });
+
+        it.each([
+            ['an empty issuer', ''],
+            ['an issuer that is no text', { a: 1 }],
+        ])('EscrowCreate: %s gives a row that says so, and the review does not stop', (_name, issuer) => {
+            let tree: ReactTestRenderer;
+            expect(() => {
+                tree = render(EscrowCreateTemplate, escrowOf({ currency: 'USD', issuer, value: '5' }));
+            }).not.toThrow();
+
+            expect(has(tree!, 'amount-issuer-invalid-amount')).toBe(true);
+            expect(texts(tree!)).toContain('Invalid account address');
+            expect(accounts(tree!)).toEqual([Other]);
+        });
+
+        it('Clawback of an issued token: the holder block and the issuer block', () => {
+            const tree = render(
+                ClawbackTemplate,
+                new Clawback({
+                    TransactionType: 'Clawback',
+                    Account: Issuer,
+                    Amount: { currency: 'USD', issuer: Holder, value: '10' },
+                    Fee: '12',
+                    Sequence: 5,
+                } as any),
+            );
+
+            expect(texts(tree)).toEqual(expect.arrayContaining(['Holder', 'Amount', 'Issuer']));
+            // the holder (the `issuer` field of the amount), then the issuer (the account of the transaction)
+            expect(accounts(tree)).toEqual([Holder, Issuer]);
+        });
+
+        it('a transaction type without a screen: the account block under each issuer, and the warning', () => {
+            const inner = {
+                ...xChainCommit,
+                Amount: { currency: 'USD', issuer: Issuer, value: '4' },
+                XChainBridge: {
+                    ...xChainCommit.XChainBridge,
+                    LockingChainIssue: { currency: 'USD', issuer: Issuer },
+                    IssuingChainIssue: { currency: 'USD', issuer: Other },
+                },
+            };
+            const tree = render(BatchTemplate, batchOf(inner));
+
+            const [template] = tree.root.findAllByType(FallbackTemplate);
+            expect(template.findAllByType(AccountElement).map((node) => node.props.address)).toEqual(
+                expect.arrayContaining([Issuer, Other]),
+            );
+            expect(template.findAllByProps({ testID: 'amount-same-code-warning' }).length).toBeGreaterThan(0);
+            // each value stays on screen as text too
+            expect(texts(tree)).toEqual(expect.arrayContaining(['Amount.issuer', Issuer, 'Amount.value', '4']));
+        });
+    });
+
+    describe('A transaction type without a screen: its flags', () => {
+        const definitions = (source: any, family: 'xrpl' | 'xahau', asset: string) =>
+            createNetworkDefinitions(
+                withBuiltInFlagNames(createNetworkDefinitions(source, asset).rawDefinitions, family),
+            );
+        const flagsOf = (json: Record<string, any>) => {
+            const tree = render(FallbackTemplate, new FallbackTransaction(json as any));
+            const boxes = tree.root.findAllByProps({ testID: 'universal-transaction-flags' });
+            return boxes.length ? [...new Set(boxes.flatMap((box) => box.findAllByType(Text))
+                .map((node) => ([] as any[]).concat(node.props.children).join('')))] : undefined;
+        };
+        const future = { TransactionType: 'FutureType', Account: Holder, Fee: '12', Sequence: 5 };
+
+        it('each set flag is shown, by its name or by its value; the JSON view has them only as one number', () => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(definitions(realXrpl, 'xrpl', 'XRP'));
+            // a type that no table knows: bits without a name
+            expect(flagsOf({ ...future, Flags: 0x00010008 }))
+                .toEqual(['Unknown flag 0x00000008', 'Unknown flag 0x00010000']);
+            // a type with a flag group: the names, and a bit without a name
+            expect(flagsOf({ ...future, TransactionType: 'Payment', Flags: 0x00020008 }))
+                .toEqual(['tfPartialPayment', 'Unknown flag 0x00000008']);
+            // a name that only the network gives, with its mark before the name
+            const group = (realXrpl as any).result.TRANSACTION_FLAGS.SponsorshipSet as Record<string, number>;
+            const [name, value] = Object.entries(group)[0];
+            expect(flagsOf({ ...future, TransactionType: 'SponsorshipSet', Flags: value }))
+                .toEqual([`(name from the network) ${name}`]);
+            // no flags, and only the flags of every transaction: no block
+            expect(flagsOf({ ...future })).toBeUndefined();
+            expect(flagsOf({ ...future, Flags: 0 })).toBeUndefined();
+            expect(flagsOf({ ...future, Flags: 0x80000000 })).toBeUndefined();
+            expect(flagsOf({ ...future, Flags: 0x40000000 })).toBeUndefined();
+        });
+
+        it('a bit that is a flag of every transaction on one network is a bit without a name on another', () => {
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(definitions(realXahau, 'xahau', 'XAH'));
+            expect(flagsOf({ ...future, Flags: 0x40000000 })).toEqual(['Unknown flag 0x40000000']);
+        });
+    });
+
+    describe('OracleSet: the price that is shown is the number that is signed', () => {
+        it.each([['64', '100'], ['1f', '31'], ['2E4', '740'], ['00000000000002e4', '740'], [740, '740'], [0, '0'],
+            ['ffffffffffffffff', '18446744073709551615']] as [any, string][])('%p is shown as %s', (value, shown) => {
+            expect(signedNumber(value)).toBe(shown);
+            // what the codec makes of the value
+            const tx = {
+                TransactionType: 'OracleSet', Account: Holder, Fee: '12', Sequence: 5, OracleDocumentID: 1,
+                LastUpdateTime: 800000000,
+                PriceDataSeries: [{ PriceData: { BaseAsset: 'XRP', QuoteAsset: 'USD', AssetPrice: value, Scale: 3 } }],
+            };
+            const signed = binary.decode(binary.encode(tx)).PriceDataSeries as any[];
+            expect(BigInt(`0x${signed[0].PriceData.AssetPrice}`).toString()).toBe(shown);
+            const tree = render(OracleSetTemplate, new OracleSet(tx as any));
+            expect(texts(tree)).toContain(shown);
+            if (String(value) !== shown) expect(texts(tree)).not.toContain(String(value));
+        });
+
+        it('a value that is not a number of the codec stays the text of the request', () => {
+            expect(signedNumber('not hex')).toBe('not hex');
         });
     });
 

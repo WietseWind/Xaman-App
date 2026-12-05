@@ -182,6 +182,8 @@
     "jsonView": "json காண்க",
     "normalView": "இயல்பான பார்வை",
     "flags": "கொடிகள்",
+    "unknownFlag": "அறியப்படாத flag %{value}",
+    "flagNameFromNetwork": "(நெட்வொர்க் தந்த பெயர்) %{name}",
     "setFlag": "குறியை அமைக்கவும்",
     "clearFlag": "கொடியை அழி",
     "messageKey": "செய்தி கே",
@@ -350,6 +352,7 @@
     "whatsNew": "புதியது என்ன?",
     "pushErrorPermissionMessage": "புஷ் அறிவிப்புகளை பதிவு செய்ய முடியவில்லை. தேவையான அறிவிப்பு அனுமதியை வழங்க, தயவுசெய்து உங்கள் கணினி அமைப்புகளுக்குச் சென்று Xaman> அறிவிப்புகள் இயக்கப்பட்டிருப்பதை உறுதிசெய்க.",
     "UnableToRegisterPushNotifications": "புஷ் அறிவிப்புகளை பதிவு செய்ய முடியவில்லை",
+    "pushNotAvailableNoPlayServices": "இந்தச் சாதனத்தில் புஷ் அறிவிப்புகள் கிடைக்காது, ஏனெனில் இதில் Google Play சேவைகள் இல்லை. புஷ் அறிவிப்புகள் இல்லாமல் Xaman-ஐப் பயன்படுத்தலாம்.",
     "readMore": "மேலும் வாசிக்க",
     "readLess": "குறைவாகப் படியுங்கள்",
     "enterPasscode": "கடவுக்குறியீட்டை உள்ளிடவும்",
@@ -450,7 +453,15 @@
     "showAll": "அனைத்து சொத்துக்களையும் காட்டு",
     "deviceIsRootedWarning": "இந்தச் சாதனம் ரூட் செய்யப்பட்டுள்ளதாகத் தெரிகிறது. ரூட் செய்யப்பட்ட சாதனத்தில், உங்கள் கணக்கு ரகசியங்கள் உட்பட Xaman பாதுகாக்கும் தரவை பிற செயலிகள் படிக்க முடியலாம். இந்தச் சாதனத்தில் Xaman பயன்படுத்துவது உங்கள் சொந்தப் பொறுப்பு.",
     "deviceIsJailBrokenWarning": "இந்தச் சாதனம் ஜெயில்பிரேக் செய்யப்பட்டுள்ளதாகத் தெரிகிறது. ஜெயில்பிரேக் செய்யப்பட்ட சாதனத்தில், உங்கள் கணக்கு ரகசியங்கள் உட்பட Xaman பாதுகாக்கும் தரவை பிற செயலிகள் படிக்க முடியலாம். இந்தச் சாதனத்தில் Xaman பயன்படுத்துவது உங்கள் சொந்தப் பொறுப்பு.",
-    "hiddenWhileScreenIsCaptured": "திரை பதிவு செய்யப்படும்போது அல்லது பகிரப்படும்போது மறைக்கப்படும்."
+    "hiddenWhileScreenIsCaptured": "திரை பதிவு செய்யப்படும்போது அல்லது பகிரப்படும்போது மறைக்கப்படும்.",
+    "updateNeededTitle": "புதுப்பிப்பு தேவை",
+    "updateNeededExplain": "இந்தச் சாதனத்தில் உள்ள Xaman தரவு, செயலியின் புதிய பதிப்பால் சேமிக்கப்பட்டது. இந்தப் பதிப்பால் அதைத் திறக்க முடியாது. உங்கள் கணக்குகள் பாதுகாப்பாக உள்ளன: எதுவும் மாற்றப்படவில்லை, நீக்கப்படவில்லை.",
+    "updateNeededChecking": "புதுப்பிப்பைத் தேடுகிறது…",
+    "updateNeededRestarting": "புதுப்பிப்பு கிடைத்தது. Xaman இப்போது மீண்டும் தொடங்குகிறது.",
+    "updateNeededNotAvailable": "இன்னும் புதுப்பிப்பு எதுவும் கிடைக்கவில்லை. பின்னர் மீண்டும் முயற்சி செய்யவும், அல்லது Xaman இன் சமீபத்திய பதிப்பை நிறுவவும்.",
+    "updateNeededCheckFailed": "Xaman ஆல் புதுப்பிப்பைத் தேட முடியவில்லை. உங்கள் இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சி செய்யவும்.",
+    "updateNeededInstallNewest": "தொடர, Xaman இன் சமீபத்திய பதிப்பை நிறுவவும்.",
+    "updateNeededCloseAndOpen": "புதுப்பிப்பு இந்தச் சாதனத்தில் உள்ளது. Xaman ஐ மூடி மீண்டும் திறக்கவும்."
   },
   "onboarding": {
     "slideOne_title": "கொடுப்பனவுகள் மற்றும்\r\nகட்டண கோரிக்கைகள்\r\nXRP லெட்ஜரில்",
@@ -485,7 +496,7 @@
   "setupPermissions": {
     "enableNotifications": "புஷ் அறிவிப்புகளை இயக்கவா?",
     "permissionDescription": "அடையாளம் கோரிக்கைகளை உங்களுக்கு எச்சரிக்க புஷ் அறிவிப்புகளைப் பயன்படுத்துகிறோம்",
-    "pushRegisterError": "இந்த நேரத்தில் புஷ் அறிவிப்புகளை இயக்க முடியவில்லை. நீங்கள் பின்னர் Settings -> Advance இல் அமைப்புகளில் அவற்றைச் செயல்படுத்தலாம். கவலையில்லை, தற்போதைக்கு அமைவை தொடரலாம்!",
+    "pushRegisterError": "இந்த நேரத்தில் புஷ் அறிவிப்புகளை இயக்க முடியவில்லை. நீங்கள் பின்னர் Settings -> Advanced இல் அமைப்புகளில் அவற்றைச் செயல்படுத்தலாம். கவலையில்லை, தற்போதைக்கு அமைவை தொடரலாம்!",
     "continueSetup": "அமைவை தொடரவும்"
   },
   "setupTermOfService": {
@@ -886,6 +897,8 @@
     "releaseInformation": "வெளியீட்டு தகவல்",
     "termsAndConditions": "விதிமுறைகளும் நிபந்தனைகளும்",
     "credits": "வரவு",
+    "openSourceLicenses": "Open Source Licenses",
+    "openSourceLicensesExplain": "The open source software in Xaman. Tap an entry to see its copyright notice and its licence text.",
     "nodeChangeWarning": "நீங்கள் மாறுகிறீர்கள் %{from} க்கு %{to}. உங்கள் கணக்கைப் பயன்படுத்தவோ அல்லது உங்கள் கணக்கு வரலாற்றைக் காணவோ முடியாமல் போகலாம்!\r\n",
     "networkChangeAccountDetailsWarning": "குறிப்பு: %{from} இலிருந்து %{to} க்கு மாறுவதன் மூலம். உங்கள் கணக்கைப் பயன்படுத்த அல்லது உங்கள் கணக்கு வரலாற்றைப் பார்க்க முடியாமல் போகலாம்!",
     "nodeList": "முனை பட்டியல்",
@@ -1148,6 +1161,9 @@
     "identifyTangemExplain": "இந்தக் கணக்கிற்காகச் சேமித்த அட்டையா என அறிய Xaman Tangem அட்டையை ஸ்கேன் செய்யவும்.",
     "tangemRightCard": "அட்டை பொருந்துகிறது",
     "tangemDifferentCard": "வேறு அட்டை",
+    "tangemDifferentCardExplain": "இந்தக் கணக்கின் அட்டை இதுவல்ல. “%{name}” என்ற பெயருள்ள அட்டையை ஸ்கேன் செய்யுங்கள்.",
+    "tangemCardNotRead": "அட்டை படிக்கப்படவில்லை",
+    "tangemCardNotReadExplain": "அட்டையைத் தொலைபேசியின் பின்புறத்தில் தட்டையாக வைத்து, ஸ்கேன் முடியும் வரை அங்கேயே வைத்திருங்கள். பிறகு மீண்டும் முயற்சிக்கவும்.",
     "tangemCardKnownAs": "வேறொரு கணக்காகச் சேமிக்கப்பட்டது",
     "tangemCardNotImported": "இது தெரியாத அட்டை. இது இன்னும் Xaman-இல் இறக்குமதி செய்யப்படவில்லை.",
     "accountMaxLabelLengthError": "கணக்கு விளைவு 16 எழுத்துகளுக்கு குறைவாக இருக்க வேண்டும்!",
@@ -1341,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman எந்த டோக்கனையும் அல்லது டோக்கன் வழங்குபவரையும் ஆதரிக்கவில்லை. டோக்கன் வழங்குபவரை நீங்கள் நம்பினால் மட்டுமே தொடர வேண்டும்.\r\nகேள்விகள் அல்லது சிக்கல்கள் ஏற்பட்டால்...",
     "trustLineIsAlreadyExist": "இந்த டோக்கன் ஏற்கனவே உள்ளது. நீங்கள் அதே டோக்கனை மீண்டும் சேர்க்க முடியாது.",
     "issuerAddressCopiedToClipboard": "வழங்குபவர் முகவரி கிளிப்போர்டுக்கு நகலெடுக்கப்பட்டது",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "டோக்கன்களின் பட்டியலை ஏற்ற முடியவில்லை!",
     "selectCurrency": "முதலில் ஒரு டோக்கனைத் தேர்ந்தெடுக்கவும்",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nநீங்கள் வழங்குபவர் முகவரியை நகலெடுக்க உள்ளீர்கள். வழங்குபவர் முகவரிக்கு சொத்துக்களை அனுப்புவது டோக்கன்களை நிரந்தரமாக பர்ன் செய்யும் என்பதை நினைவில் கொள்ளவும்..."
@@ -1384,6 +1402,9 @@
   "payload": {
     "extraFields": "கூடுதல் புலங்கள்",
     "extraFieldsWarning": "Xaman இந்தப் புலங்களை முழுமையாகப் புரிந்துகொள்ள முடியாது. இவற்றைப் புரிந்து, இந்தக் கோரிக்கையை எதிர்பார்த்திருந்தால் மட்டுமே கையொப்பமிடவும். யாராவது வெகுமதி அல்லது பலன் உறுதியளித்தால் நிறுத்தவும்.",
+    "fieldNotCoveredBySignature": "உங்கள் கையொப்பம் %{field} புலத்தை உள்ளடக்கவில்லை. நீங்கள் கையொப்பமிட்ட பிறகு மற்றொரு தரப்பு இந்தப் புலத்தைச் சேர்க்கலாம் அல்லது மாற்றலாம்.",
+    "nodeDetailsWarning": "இந்த நோட், Xaman அறிந்ததிலிருந்து வேறுபட்ட நெட்வொர்க் விவரங்களை இவற்றுக்குத் தருகிறது: %{names}. கையொப்பமிடப்பட்ட பரிவர்த்தனை நீங்கள் இங்கே பார்ப்பதிலிருந்து வேறுபடலாம். காரணம் தெரிந்தால் மட்டுமே கையொப்பமிடுங்கள்.",
+    "nodeDetailsConfirm": "இதில் கையொப்பமிட விரும்புகிறீர்கள் என்பது உறுதியா?",
     "remitPaysReserves": "எச்சரிக்கை: இலக்கில் உள்ள இருப்புகளுக்காக கூடுதலாக %{amount} %{asset} அனுப்பப்படும்:",
     "remitPaysReservesUpTo": "எச்சரிக்கை: இலக்கில் உள்ள இருப்புகளுக்காக அதிகபட்சம் %{amount} %{asset} கூடுதலாக அனுப்பப்படும்:",
     "remitPaysActivation": "கணக்கு செயல்படுத்தல்",
@@ -1392,6 +1413,11 @@
     "universalTransactionWarning": "இந்தப் பரிவர்த்தனை வகைக்கு Xaman-இல் தனித் திரை இல்லை. எல்லாப் புலங்களையும் சரிபார்க்கவும். இந்தக் கோரிக்கையைப் புரிந்துகொண்டு எதிர்பார்த்திருந்தால் மட்டுமே கையொப்பமிடவும். யாராவது வெகுமதிகளை உறுதியளித்தால் நிறுத்தவும்.",
     "universalTransactionUnavailable": "தேர்ந்தெடுத்த பிணையம் இந்தப் பரிவர்த்தனை வகையை ஆதரிக்கவில்லை.",
     "definitionsChanged": "நெட்வொர்க் விவரங்கள் மாறிவிட்டன. கோரிக்கையை மூடி மீண்டும் சரிபார்க்கவும்.",
+    "nodeDefinitionsRejected": "இந்த node தரும் நெட்வொர்க் விவரங்கள் பொருந்தவில்லை. Xaman இந்த node-இல் கையொப்பமிடாது. பின்னர் மீண்டும் முயலவும், அல்லது இந்த நெட்வொர்க்கில் வேறு node இருந்தால் அதற்கு மாறவும்.",
+    "notSignedAsShown": "Xaman இந்தக் கோரிக்கையைக் காட்டப்பட்டபடி கையொப்பமிட முடியாது. காட்டப்பட்டபடி கையொப்பமிடப்படாது: %{fields}",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
+    "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "பேலோட் மற்றொரு வாடிக்கையாளரால் கையாளப்படுகிறது",
     "payloadNotFound": "பேலோட் கிடைக்கவில்லை",
     "invalidPayloadResult": "தவறான பேலோட் முடிவு",
@@ -1430,6 +1456,7 @@
     "escrowIrrevocableConditionWarning": "இந்த எஸ்க்ரோவை ரத்து செய்ய முடியாது. பின்னர் வெளியிட நிபந்தனை நிறைவேற வேண்டும். நிபந்தனை நிறைவேறும் என்று நம்பினால், அல்லது மறுதரப்பு தேவையானதை சரியான நேரத்தில் தரும் என்று நம்பினால் மட்டுமே தொடரவும்.",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "இந்த கோரிக்கையை கையொப்பமிட முடியும் \n\n%{accounts}\n\nஇந்த கணக்குகள் கையொப்ப அணுகலுடன் இல்லை.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "இது இந்தக் கணக்கிற்கான பல கையொப்ப கோரிக்கை \n\n%{account}\n\nஇந்தக் கணக்கின் கையொப்பமிடுபவர்கள் மட்டுமே இதில் கையொப்பமிட முடியும், அவர்களில் யாரும் கையொப்ப அணுகலுடன் இல்லை.",
     "tradeEntireTokenWorthWarning": "எச்சரிக்கை: %{currency} அளவு உங்கள் %{currency} இருப்புக்குச் சமமாகவோ அதிகமாகவோ உள்ளது. இந்தச் சலுகை நிறைவேற்றப்பட்டால், உங்கள் %{currency} இருப்பு முழுவதும் விற்கப்படும்.",
     "paymentToDisallowedNativeAssetWarning": "இலக்குக் கணக்கு உள்வரும் %{nativeAsset} கட்டணங்களை (டோக்கன் கட்டணங்கள் அல்ல) மறுக்கும்படி அமைக்கப்பட்டுள்ளது. தொடர்ந்தால், இலக்குக் கணக்கின் உரிமையாளரின் உதவி தேவைப்படலாம்.",
@@ -1471,6 +1498,7 @@
     "errorRestorePurchase": "உங்கள் வாங்குதல் வரலாற்றைச் சரிபார்க்கும்போது எதிர்பாராத பிழை ஏற்பட்டது.\n\nமீண்டும் முயற்சிக்கவும்...",
     "couldNotFetchProductDetails": "தயாரிப்பு விவரங்களை எடுப்பதில் பிழை. பின்னர் மீண்டும் முயற்சிக்கவும் அல்லது சிக்கல் தொடர்ந்தால் ஆதரவைத் தொடர்பு கொள்ளவும்...",
     "purchaseFailed": "வாங்குதல் தோல்வியடைந்தது!",
+    "purchaseNotAvailableNoPlayServices": "இந்தச் சாதனத்தில் ஆப்ஸில் வாங்குதல்கள் கிடைக்காது, ஏனெனில் இதில் Google Play சேவைகள் இல்லை.",
     "termsAndConditions": "விதிமுறைகள் மற்றும் நிபந்தனைகள்",
     "privacyPolicy": "தனியுரிமை கொள்கை",
     "benefitsTextOne": "Sign payloads",
@@ -2067,6 +2095,7 @@
   "tangemBackup": {
     "title": "காப்பு அட்டை",
     "warningTitle": "காப்பு அட்டை அமைக்கப்படவில்லை",
+    "warningTitleNetwork": "காப்பு அட்டை அமைக்கப்படவில்லை (இந்த நெட்வொர்க்கில்)",
     "warningBody": "வேறொரு Xaman Tangem அட்டையை இணைக்கத் தட்டவும்",
     "secretsTitle": "ரகசிய எண்கள் காப்பெடுக்கப்படவில்லை",
     "secretsBody": "இப்போது எழுதிவைக்கத் தட்டவும்",
@@ -2120,7 +2149,9 @@
     "removeDoneBody": "உங்கள் அசல் அட்டை இன்னும் செயல்படுகிறது. உங்கள் கணக்கிற்கு இனி காப்பு அட்டை இல்லை.",
     "identifyBody": "சரியான அட்டைதானா எனச் சரிபார்க்க இந்தக் கணக்குடன் இணைக்கப்பட்ட காப்பு அட்டையை ஸ்கேன் செய்யவும்.",
     "notYourBackup": "இது உங்கள் காப்பு அட்டை அல்ல.",
-    "yourBackup": "இதுவே உங்கள் காப்பு அட்டை."
+    "yourBackup": "இதுவே உங்கள் காப்பு அட்டை.",
+    "backupFor": "இது இந்த அட்டையின் காப்பு அட்டை",
+    "hasBackup": "காப்பு அட்டை உள்ளது"
   },
   "accessibility": {
     "moreOptions": "மேலும் விருப்பங்கள்",

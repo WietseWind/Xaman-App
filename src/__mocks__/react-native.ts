@@ -54,6 +54,10 @@ ReactNative.NativeModules.DeviceUtilsModule = {
     model: 'iPhone13,4',
     osVersion: '15,5',
     getElapsedRealtime: jest.fn(() => Promise.resolve(0)),
+    getBootId: jest.fn(() => Promise.resolve('boot-of-the-tests')),
+    getFrontRecord: jest.fn(() =>
+        Promise.resolve({ leaves: 0, lastLeaveAt: -1, now: 1000, asleep: 0, lastLeaveAsleep: -1 }),
+    ),
     isJailBroken: jest.fn(() => Promise.resolve(false)),
     isRooted: jest.fn(() => Promise.resolve(false)),
     getTimeZone: jest.fn(() => Promise.resolve('Europe/Amsterdam')),
@@ -61,6 +65,20 @@ ReactNative.NativeModules.DeviceUtilsModule = {
         Promise.resolve({ delimiter: ',', languageCode: 'en', locale: 'en_US', separator: '.' }),
     ),
     hideLaunchSplash: jest.fn(),
+};
+
+// passkeys (src/common/libs/passkey.ts): a device without them, until a test says otherwise
+ReactNative.NativeModules.PasskeyModule = {
+    isSupported: jest.fn(() => Promise.resolve(false)),
+    isPrfSupported: jest.fn(() => Promise.resolve(false)),
+    isLargeBlobSupported: jest.fn(() => Promise.resolve(false)),
+    cancel: jest.fn(() => Promise.resolve('NOTHING_OPEN')),
+    create: jest.fn((requestJson: string, settings: any) =>
+        Promise.reject(Object.assign(new Error('NOT_SUPPORTED'), { code: 'NOT_SUPPORTED' })),
+    ),
+    get: jest.fn((requestJson: string, settings: any) =>
+        Promise.reject(Object.assign(new Error('NOT_SUPPORTED'), { code: 'NOT_SUPPORTED' })),
+    ),
 };
 
 // over-the-air update safety net (XamanOta): nothing blocked or reverted
@@ -90,6 +108,8 @@ ReactNative.NativeModules.AppUtilsModule = {
     restartBundle: jest.fn(() => {}),
     exitApp: jest.fn(() => {}),
     timeoutEvent: jest.fn((key, delay) => {}),
+    closeOpenDialogs: jest.fn(() => Promise.resolve(0)),
+    refuseWebDialogs: jest.fn((refuse) => {}),
 };
 
 ReactNative.NativeModules.UniqueIdProviderModule = {

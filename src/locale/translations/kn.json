@@ -182,6 +182,8 @@
     "jsonView": "ಜೆಸನ್ ವ್ಯೂ",
     "normalView": "ಸಾಮಾನ್ಯ ನೋಟ",
     "flags": "ಧ್ವಜಗಳು",
+    "unknownFlag": "ಅಪರಿಚಿತ ಫ್ಲ್ಯಾಗ್ %{value}",
+    "flagNameFromNetwork": "(ನೆಟ್‌ವರ್ಕ್ ನೀಡಿದ ಹೆಸರು) %{name}",
     "setFlag": "ಧ್ವಜವನ್ನು ಹೊಂದಿಸಿ",
     "clearFlag": "ಧ್ವಜವನ್ನು ತೆರವುಗೊಳಿಸಿ",
     "messageKey": "ಸಂದೇಶ ಕೇ",
@@ -350,6 +352,7 @@
     "whatsNew": "ಹೊಸತೇನಿದೆ",
     "pushErrorPermissionMessage": "ಪುಶ್ ಅಧಿಸೂಚನೆಗಳನ್ನು ನೋಂದಾಯಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ, ಅಗತ್ಯವಾದ ಅಧಿಸೂಚನೆ ಅನುಮತಿಯನ್ನು ನೀಡಲು, ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸಿಸ್ಟಮ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳಿಗೆ ಹೋಗಿ ಮತ್ತು Xaman> ಅಧಿಸೂಚನೆಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ ಎಂದು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.",
     "UnableToRegisterPushNotifications": "ಪುಶ್ ಅಧಿಸೂಚನೆಗಳನ್ನು ನೋಂದಾಯಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ",
+    "pushNotAvailableNoPlayServices": "ಈ ಸಾಧನದಲ್ಲಿ ಪುಶ್ ಅಧಿಸೂಚನೆಗಳು ಲಭ್ಯವಿಲ್ಲ, ಏಕೆಂದರೆ ಇದರಲ್ಲಿ Google Play ಸೇವೆಗಳಿಲ್ಲ. ಪುಶ್ ಅಧಿಸೂಚನೆಗಳಿಲ್ಲದೆ ನೀವು Xaman ಅನ್ನು ಬಳಸಬಹುದು.",
     "readMore": "ಮತ್ತಷ್ಟು ಓದು",
     "readLess": "ಕಡಿಮೆ ಓದಿ",
     "enterPasscode": "ಪಾಸ್ಕೋಡ್ ಅನ್ನು ನಮೂದಿಸಿ",
@@ -450,7 +453,15 @@
     "showAll": "Showing all assets",
     "deviceIsRootedWarning": "ಈ ಸಾಧನವನ್ನು ರೂಟ್ ಮಾಡಲಾಗಿದೆ ಎಂದು ತೋರುತ್ತದೆ. ರೂಟ್ ಮಾಡಿದ ಸಾಧನದಲ್ಲಿ, ನಿಮ್ಮ ಖಾತೆಯ ರಹಸ್ಯಗಳು ಸೇರಿದಂತೆ Xaman ರಕ್ಷಿಸುವ ಡೇಟಾವನ್ನು ಇತರ ಅಪ್ಲಿಕೇಶನ್‌ಗಳು ಓದಲು ಸಾಧ್ಯವಾಗಬಹುದು. ಈ ಸಾಧನದಲ್ಲಿ Xaman ಅನ್ನು ನಿಮ್ಮ ಸ್ವಂತ ಜವಾಬ್ದಾರಿಯಲ್ಲಿ ಬಳಸಿ.",
     "deviceIsJailBrokenWarning": "ಈ ಸಾಧನವನ್ನು ಜೈಲ್‌ಬ್ರೇಕ್ ಮಾಡಲಾಗಿದೆ ಎಂದು ತೋರುತ್ತದೆ. ಜೈಲ್‌ಬ್ರೇಕ್ ಮಾಡಿದ ಸಾಧನದಲ್ಲಿ, ನಿಮ್ಮ ಖಾತೆಯ ರಹಸ್ಯಗಳು ಸೇರಿದಂತೆ Xaman ರಕ್ಷಿಸುವ ಡೇಟಾವನ್ನು ಇತರ ಅಪ್ಲಿಕೇಶನ್‌ಗಳು ಓದಲು ಸಾಧ್ಯವಾಗಬಹುದು. ಈ ಸಾಧನದಲ್ಲಿ Xaman ಅನ್ನು ನಿಮ್ಮ ಸ್ವಂತ ಜವಾಬ್ದಾರಿಯಲ್ಲಿ ಬಳಸಿ.",
-    "hiddenWhileScreenIsCaptured": "ಪರದೆಯನ್ನು ರೆಕಾರ್ಡ್ ಮಾಡುವಾಗ ಅಥವಾ ಹಂಚಿಕೊಳ್ಳುವಾಗ ಮರೆಮಾಡಲಾಗುತ್ತದೆ."
+    "hiddenWhileScreenIsCaptured": "ಪರದೆಯನ್ನು ರೆಕಾರ್ಡ್ ಮಾಡುವಾಗ ಅಥವಾ ಹಂಚಿಕೊಳ್ಳುವಾಗ ಮರೆಮಾಡಲಾಗುತ್ತದೆ.",
+    "updateNeededTitle": "ನವೀಕರಣ ಅಗತ್ಯವಿದೆ",
+    "updateNeededExplain": "ಈ ಸಾಧನದಲ್ಲಿರುವ Xaman ಡೇಟಾವನ್ನು ಆ್ಯಪ್‌ನ ಹೊಸ ಆವೃತ್ತಿಯು ಉಳಿಸಿದೆ. ಈ ಆವೃತ್ತಿಯು ಅದನ್ನು ತೆರೆಯಲು ಸಾಧ್ಯವಿಲ್ಲ. ನಿಮ್ಮ ಖಾತೆಗಳು ಸುರಕ್ಷಿತವಾಗಿವೆ: ಯಾವುದನ್ನೂ ಬದಲಾಯಿಸಿಲ್ಲ ಅಥವಾ ತೆಗೆದುಹಾಕಿಲ್ಲ.",
+    "updateNeededChecking": "ನವೀಕರಣವನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ…",
+    "updateNeededRestarting": "ನವೀಕರಣ ಸಿಕ್ಕಿದೆ. Xaman ಈಗ ಮರುಪ್ರಾರಂಭವಾಗುತ್ತದೆ.",
+    "updateNeededNotAvailable": "ಇನ್ನೂ ಯಾವುದೇ ನವೀಕರಣ ಲಭ್ಯವಿಲ್ಲ. ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ, ಅಥವಾ Xaman ನ ಇತ್ತೀಚಿನ ಆವೃತ್ತಿಯನ್ನು ಸ್ಥಾಪಿಸಿ.",
+    "updateNeededCheckFailed": "Xaman ಗೆ ನವೀಕರಣವನ್ನು ಹುಡುಕಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ನಿಮ್ಮ ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "updateNeededInstallNewest": "ಮುಂದುವರಿಯಲು Xaman ನ ಇತ್ತೀಚಿನ ಆವೃತ್ತಿಯನ್ನು ಸ್ಥಾಪಿಸಿ.",
+    "updateNeededCloseAndOpen": "ನವೀಕರಣ ಈ ಸಾಧನದಲ್ಲಿದೆ. Xaman ಅನ್ನು ಮುಚ್ಚಿ ಮತ್ತು ಮತ್ತೆ ತೆರೆಯಿರಿ."
   },
   "onboarding": {
     "slideOne_title": "ಪಾವತಿಗಳು ಮತ್ತು\r\nಪಾವತಿ ವಿನಂತಿಗಳು\r\nXRP ಲೆಡ್ಜರ್‌ನಲ್ಲಿ",
@@ -485,7 +496,7 @@
   "setupPermissions": {
     "enableNotifications": "ಪುಶ್ ಅಧಿಸೂಚನೆಗಳನ್ನು ಸಕ್ರಿಯಗೊಳಿಸುವುದೇ?",
     "permissionDescription": "ಚಿಹ್ನೆ ವಿನಂತಿಗಳನ್ನು ಕಳುಹಿಸಲು ನಾವು ಪುಶ್ ಅಧಿಸೂಚನೆಯನ್ನು ಬಳಸುತ್ತೇವೆ",
-    "pushRegisterError": "It seems we couldn't enable push notifications at this moment. You can activate them later in the app settings under Settings -> Advance. No worries, you can continue with the setup for now!",
+    "pushRegisterError": "It seems we couldn't enable push notifications at this moment. You can activate them later in the app settings under Settings -> Advanced. No worries, you can continue with the setup for now!",
     "continueSetup": "Continue Setup"
   },
   "setupTermOfService": {
@@ -886,6 +897,8 @@
     "releaseInformation": "ಮಾಹಿತಿಯನ್ನು ಬಿಡುಗಡೆ ಮಾಡಿ",
     "termsAndConditions": "ನಿಯಮ ಮತ್ತು ಶರತ್ತುಗಳು",
     "credits": "ಸಾಲಗಳು",
+    "openSourceLicenses": "Open Source Licenses",
+    "openSourceLicensesExplain": "The open source software in Xaman. Tap an entry to see its copyright notice and its licence text.",
     "nodeChangeWarning": "ನೀವು ಬದಲಾಯಿಸುತ್ತಿದ್ದೀರಿ %{from} ಗೆ %{to}. ನಿಮ್ಮ ಖಾತೆಯನ್ನು ಬಳಸಲು ಅಥವಾ ನಿಮ್ಮ ಖಾತೆಯ ಇತಿಹಾಸವನ್ನು ವೀಕ್ಷಿಸಲು ನಿಮಗೆ ಸಾಧ್ಯವಾಗದಿರಬಹುದು!",
     "networkChangeAccountDetailsWarning": "Note: by switching from %{from} to %{to}. You may be unable to use your account or view your account history!",
     "nodeList": "ನೋಡ್ ಪಟ್ಟಿ",
@@ -1148,6 +1161,9 @@
     "identifyTangemExplain": "ಇದು ಈ ಖಾತೆಗೆ ಉಳಿಸಲಾದ ಕಾರ್ಡೇ ಎಂದು ತಿಳಿಯಲು Xaman Tangem ಕಾರ್ಡನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.",
     "tangemRightCard": "ಕಾರ್ಡ್ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ",
     "tangemDifferentCard": "ಬೇರೆ ಕಾರ್ಡ್",
+    "tangemDifferentCardExplain": "ಇದು ಈ ಖಾತೆಯ ಕಾರ್ಡ್ ಅಲ್ಲ. ದಯವಿಟ್ಟು “%{name}” ಹೆಸರಿನ ಕಾರ್ಡ್ ಅನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.",
+    "tangemCardNotRead": "ಕಾರ್ಡ್ ಓದಲಾಗಲಿಲ್ಲ",
+    "tangemCardNotReadExplain": "ಕಾರ್ಡನ್ನು ಫೋನಿನ ಹಿಂಭಾಗಕ್ಕೆ ಸಮತಟ್ಟಾಗಿ ಹಿಡಿದು, ಸ್ಕ್ಯಾನ್ ಮುಗಿಯುವವರೆಗೆ ಅಲ್ಲೇ ಇರಿಸಿ. ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     "tangemCardKnownAs": "ಬೇರೆ ಖಾತೆಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ",
     "tangemCardNotImported": "ಇದು ಅಪರಿಚಿತ ಕಾರ್ಡ್. ಇದನ್ನು ಇನ್ನೂ Xaman ಗೆ ಆಮದು ಮಾಡಿಲ್ಲ.",
     "accountMaxLabelLengthError": "ಖಾತೆ ಲೇಬಲ್ 16 ಅಕ್ಷರಗಳಿಗಿಂತ ಕಡಿಮೆಯಿರಬೇಕು!",
@@ -1341,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman does not endorse any token or token issuer. You should only proceed if you trust the token issuer.\r\nIn case of questions or problems regarding the token (TrustLine) you will need to contact the token issuer.\r\n\r\nContinue at your own risk.",
     "trustLineIsAlreadyExist": "This token already exists. You cannot add the same token again.",
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Unable to load the list of tokens!",
     "selectCurrency": "Please select a token first",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nYou are about to copy the Issuer Address. Please note that sending assets to the issuer address will PERMANENTLY BURN THE TOKENS. The Issuer Address for an asset should only be used to verify the legitimacy of the asset. "
@@ -1384,6 +1402,9 @@
   "payload": {
     "extraFields": "ಹೆಚ್ಚುವರಿ ಕ್ಷೇತ್ರಗಳು",
     "extraFieldsWarning": "Xaman ಈ ಕ್ಷೇತ್ರಗಳನ್ನು ಸಂಪೂರ್ಣವಾಗಿ ಡಿಕೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ. ಅವು ಅರ್ಥವಾಗಿ, ಈ ವಿನಂತಿಯನ್ನು ನಿರೀಕ್ಷಿಸಿದ್ದರೆ ಮಾತ್ರ ಸಹಿ ಮಾಡಿ. ಯಾರಾದರೂ ಬಹುಮಾನ ಅಥವಾ ಲಾಭದ ಭರವಸೆ ನೀಡಿದರೆ ನಿಲ್ಲಿಸಿ.",
+    "fieldNotCoveredBySignature": "ನಿಮ್ಮ ಸಹಿ %{field} ಕ್ಷೇತ್ರವನ್ನು ಒಳಗೊಂಡಿಲ್ಲ. ನೀವು ಸಹಿ ಮಾಡಿದ ನಂತರ ಮತ್ತೊಂದು ಪಕ್ಷವು ಈ ಕ್ಷೇತ್ರವನ್ನು ಸೇರಿಸಬಹುದು ಅಥವಾ ಬದಲಾಯಿಸಬಹುದು.",
+    "nodeDetailsWarning": "ಈ ನೋಡ್ Xaman ಗೆ ತಿಳಿದಿರುವುದಕ್ಕಿಂತ ಬೇರೆ ನೆಟ್‌ವರ್ಕ್ ವಿವರಗಳನ್ನು ನೀಡುತ್ತಿದೆ: %{names}. ಸಹಿ ಮಾಡಿದ ವಹಿವಾಟು ನೀವು ಇಲ್ಲಿ ನೋಡುವುದಕ್ಕಿಂತ ಭಿನ್ನವಾಗಿರಬಹುದು. ಕಾರಣ ತಿಳಿದಿದ್ದರೆ ಮಾತ್ರ ಸಹಿ ಮಾಡಿ.",
+    "nodeDetailsConfirm": "ನೀವು ಖಚಿತವಾಗಿ ಇದಕ್ಕೆ ಸಹಿ ಮಾಡಲು ಬಯಸುವಿರಾ?",
     "remitPaysReserves": "ಎಚ್ಚರಿಕೆ: ಗಮ್ಯಸ್ಥಾನದ ಮೀಸಲುಗಳಿಗಾಗಿ ಹೆಚ್ಚುವರಿ %{amount} %{asset} ಕಳುಹಿಸಲಾಗುತ್ತದೆ:",
     "remitPaysReservesUpTo": "ಎಚ್ಚರಿಕೆ: ಗಮ್ಯಸ್ಥಾನದ ಮೀಸಲುಗಳಿಗಾಗಿ ಗರಿಷ್ಠ %{amount} %{asset} ಹೆಚ್ಚುವರಿಯಾಗಿ ಕಳುಹಿಸಲಾಗುತ್ತದೆ:",
     "remitPaysActivation": "ಖಾತೆ ಸಕ್ರಿಯಗೊಳಿಸುವಿಕೆ",
@@ -1392,6 +1413,11 @@
     "universalTransactionWarning": "ಈ ವಹಿವಾಟಿನ ಪ್ರಕಾರಕ್ಕೆ Xaman ನಲ್ಲಿ ನಿರ್ದಿಷ್ಟ ಪರದೆ ಇಲ್ಲ. ಎಲ್ಲಾ ಕ್ಷೇತ್ರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ. ಈ ವಿನಂತಿಯನ್ನು ಅರ್ಥಮಾಡಿಕೊಂಡಿದ್ದು, ನಿರೀಕ್ಷಿಸಿದ್ದರೆ ಮಾತ್ರ ಸಹಿ ಮಾಡಿ. ಯಾರಾದರೂ ಬಹುಮಾನ ನೀಡುವುದಾಗಿ ಹೇಳಿದರೆ ನಿಲ್ಲಿಸಿ.",
     "universalTransactionUnavailable": "ಆಯ್ಕೆ ಮಾಡಿದ ನೆಟ್‌ವರ್ಕ್ ಈ ವಹಿವಾಟಿನ ಪ್ರಕಾರವನ್ನು ಬೆಂಬಲಿಸುವುದಿಲ್ಲ.",
     "definitionsChanged": "ನೆಟ್‌ವರ್ಕ್ ವಿವರಗಳು ಬದಲಾಗಿವೆ. ವಿನಂತಿಯನ್ನು ಮುಚ್ಚಿ ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ.",
+    "nodeDefinitionsRejected": "ಈ ನೋಡ್ ನೀಡುವ ನೆಟ್‌ವರ್ಕ್ ವಿವರಗಳು ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ. Xaman ಈ ನೋಡ್‌ನಲ್ಲಿ ಸಹಿ ಮಾಡುವುದಿಲ್ಲ. ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ, ಅಥವಾ ಈ ನೆಟ್‌ವರ್ಕ್‌ನಲ್ಲಿ ಬೇರೆ ನೋಡ್ ಇದ್ದರೆ ಅದಕ್ಕೆ ಬದಲಿಸಿ.",
+    "notSignedAsShown": "Xaman ಈ ವಿನಂತಿಯನ್ನು ತೋರಿಸಿದಂತೆ ಸಹಿ ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ. ತೋರಿಸಿದಂತೆ ಸಹಿ ಆಗುವುದಿಲ್ಲ: %{fields}",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
+    "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "ಪೇಲೋಡ್ ಅನ್ನು ಮತ್ತೊಂದು ಕ್ಲೈಂಟ್ ನಿರ್ವಹಿಸುತ್ತದೆ",
     "payloadNotFound": "ಪೇಲೋಡ್ ಕಂಡುಬಂದಿಲ್ಲ",
     "invalidPayloadResult": "ಪೇಲೋಡ್ ಫಲಿತಾಂಶ ಅಮಾನ್ಯವಾಗಿದೆ",
@@ -1430,6 +1456,7 @@
     "escrowIrrevocableConditionWarning": "ಈ ಎಸ್ಕ್ರೋವನ್ನು ರದ್ದುಗೊಳಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ನಂತರ ಬಿಡುಗಡೆ ಮಾಡಲು ಷರತ್ತು ಪೂರೈಸಬೇಕು. ಷರತ್ತು ಪೂರೈಸಬಹುದು ಅಥವಾ ಇನ್ನೊಂದು ಪಕ್ಷ ಅಗತ್ಯವನ್ನು ಸಮಯಕ್ಕೆ ನೀಡುತ್ತದೆ ಎಂದು ನಂಬಿದರೆ ಮಾತ್ರ ಮುಂದುವರಿಯಿರಿ.",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "This request can only be signed by \n\n%{accounts}\n\nThis accounts are not present with signing access.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "ಇದು ಈ ಖಾತೆಗಾಗಿ ಮಲ್ಟಿ-ಸೈನ್ ವಿನಂತಿಯಾಗಿದೆ \n\n%{account}\n\nಈ ಖಾತೆಯ ಸಹಿದಾರರು ಮಾತ್ರ ಇದಕ್ಕೆ ಸಹಿ ಮಾಡಬಹುದು, ಮತ್ತು ಅವರಲ್ಲಿ ಯಾರೂ ಸಹಿ ಪ್ರವೇಶದೊಂದಿಗೆ ಲಭ್ಯವಿಲ್ಲ.",
     "tradeEntireTokenWorthWarning": "Warning: the amount of %{currency} is equal to or higher than your %{currency} balance of this asset. If this offer is executed, you will fully liquidate your %{currency} position.",
     "paymentToDisallowedNativeAssetWarning": "The destination account configured their account to disallow incoming %{nativeAsset} (non-token) payments. If you proceed, you will most likely need support from the destination account owner.",
@@ -1471,6 +1498,7 @@
     "errorRestorePurchase": "An unexpected error occurred while checking your purchase history.\n\nPlease try again later or contact our support team if the issue persists.",
     "couldNotFetchProductDetails": "Error fetching product details. Please try again later or contact support if the issue persists.",
     "purchaseFailed": "Purchase failed!",
+    "purchaseNotAvailableNoPlayServices": "ಈ ಸಾಧನದಲ್ಲಿ ಆ್ಯಪ್‌ನಲ್ಲಿನ ಖರೀದಿಗಳು ಲಭ್ಯವಿಲ್ಲ, ಏಕೆಂದರೆ ಇದರಲ್ಲಿ Google Play ಸೇವೆಗಳಿಲ್ಲ.",
     "termsAndConditions": "Terms and conditions",
     "privacyPolicy": "Privacy policy",
     "benefitsTextOne": "Sign payloads",
@@ -1970,6 +1998,7 @@
   "tangemBackup": {
     "title": "ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್",
     "warningTitle": "ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್ ಹೊಂದಿಸಿಲ್ಲ",
+    "warningTitleNetwork": "ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್ ಹೊಂದಿಸಿಲ್ಲ (ಈ ನೆಟ್‌ವರ್ಕ್‌ನಲ್ಲಿ)",
     "warningBody": "ಬೇರೆ Xaman Tangem ಕಾರ್ಡ್ ಲಿಂಕ್ ಮಾಡಲು ಟ್ಯಾಪ್ ಮಾಡಿ",
     "secretsTitle": "ರಹಸ್ಯ ಸಂಖ್ಯೆಗಳನ್ನು ಬ್ಯಾಕಪ್ ಮಾಡಿಲ್ಲ",
     "secretsBody": "ಅವುಗಳನ್ನು ಈಗ ಬರೆದಿಡಲು ಟ್ಯಾಪ್ ಮಾಡಿ",
@@ -2023,7 +2052,9 @@
     "removeDoneBody": "ನಿಮ್ಮ ಮೂಲ ಕಾರ್ಡ್ ಇನ್ನೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ. ನಿಮ್ಮ ಖಾತೆಗೆ ಇನ್ನು ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್ ಇಲ್ಲ.",
     "identifyBody": "ಸರಿಯಾದ ಕಾರ್ಡ್ ಎಂಬುದನ್ನು ಪರಿಶೀಲಿಸಲು ಈ ಖಾತೆಗೆ ಜೋಡಿಸಿರುವ ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.",
     "notYourBackup": "ಇದು ನಿಮ್ಮ ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್ ಅಲ್ಲ.",
-    "yourBackup": "ಇದು ನಿಮ್ಮ ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್."
+    "yourBackup": "ಇದು ನಿಮ್ಮ ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್.",
+    "backupFor": "ಇದು ಈ ಕಾರ್ಡ್‌ನ ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್ ಆಗಿದೆ",
+    "hasBackup": "ಬ್ಯಾಕಪ್ ಕಾರ್ಡ್ ಇದೆ"
   },
   "accessibility": {
     "moreOptions": "ಇನ್ನಷ್ಟು ಆಯ್ಕೆಗಳು",

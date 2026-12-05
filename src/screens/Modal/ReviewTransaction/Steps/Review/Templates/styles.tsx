@@ -198,6 +198,45 @@ const styles = StyleService.create({
         fontSize: AppFonts.subtext.size,
         color: '$grey',
     },
+    // the issuer of an amount, under the amount (AmountIssuer)
+    amountIssuer: {
+        alignSelf: 'stretch',
+        marginTop: AppSizes.paddingExtraSml,
+    },
+    amountIssuerLabel: {
+        fontFamily: AppFonts.subtext.family,
+        fontSize: AppFonts.subtext.size,
+        color: '$grey',
+        marginBottom: AppSizes.paddingExtraSml / 2,
+    },
+    // the regular account block, inside the box of the amount
+    amountIssuerAccount: {
+        borderRadius: 15,
+        paddingHorizontal: 0,
+        paddingVertical: 0,
+        marginBottom: 0,
+    },
+    // an issuer value that is no address
+    amountIssuerNoAddress: {
+        fontFamily: AppFonts.subtext.family,
+        fontSize: AppFonts.subtext.size,
+        fontWeight: 'bold',
+        color: '$red',
+    },
+    // a value as the sign request has it: the id of an MPT issuance, a value that is no address
+    amountIssuerRaw: {
+        fontFamily: AppFonts.base.familyMonoBold,
+        fontWeight: '600',
+        fontSize: AppFonts.small.size,
+        color: '$textPrimary',
+        marginBottom: AppSizes.paddingExtraSml / 2,
+    },
+    amountIssuerAny: {
+        fontFamily: AppFonts.subtext.family,
+        fontSize: AppFonts.subtext.size,
+        fontWeight: 'bold',
+        color: '$textPrimary',
+    },
     logo: {
         width: AppSizes.screen.width * 0.2,
         height: AppSizes.screen.height * 0.1,

@@ -182,6 +182,8 @@
     "jsonView": "জেসন ভিউ",
     "normalView": "সাধারণ দৃশ্য",
     "flags": "পতাকা",
+    "unknownFlag": "অজানা ফ্ল্যাগ %{value}",
+    "flagNameFromNetwork": "(নেটওয়ার্কের দেওয়া নাম) %{name}",
     "setFlag": "পতাকা লাগানো",
     "clearFlag": "সাফ পতাকা",
     "messageKey": "ম্যাসেজকি",
@@ -350,6 +352,7 @@
     "whatsNew": "নতুন কী?",
     "pushErrorPermissionMessage": "পুশ বিজ্ঞপ্তিগুলি নিবন্ধন করতে অক্ষম। প্রয়োজনীয় বিজ্ঞপ্তির অনুমতি দেওয়ার জন্য, দয়া করে আপনার সিস্টেম সেটিংসে যান এবং Xaman> বিজ্ঞপ্তিগুলি সক্ষম হয়েছে তা নিশ্চিত করুন।",
     "UnableToRegisterPushNotifications": "পুশ বিজ্ঞপ্তিগুলি নিবন্ধন করতে অক্ষম",
+    "pushNotAvailableNoPlayServices": "এই ডিভাইসে পুশ বিজ্ঞপ্তি উপলব্ধ নয়, কারণ এতে Google Play পরিষেবা নেই। আপনি পুশ বিজ্ঞপ্তি ছাড়াই Xaman ব্যবহার করতে পারেন।",
     "readMore": "আরও পড়ুন",
     "readLess": "কম পড়ুন",
     "enterPasscode": "পাসকোড দিন",
@@ -450,7 +453,15 @@
     "showAll": "সমস্ত সম্পদ দেখানো হচ্ছে",
     "deviceIsRootedWarning": "এই ডিভাইসটি রুট করা বলে মনে হচ্ছে। রুট করা ডিভাইসে অন্যান্য অ্যাপ Xaman-এর সুরক্ষিত ডেটা পড়তে পারে, যার মধ্যে আপনার অ্যাকাউন্ট সিক্রেটও রয়েছে। এই ডিভাইসে নিজ দায়িত্বে Xaman ব্যবহার করুন।",
     "deviceIsJailBrokenWarning": "এই ডিভাইসটি জেলব্রেক করা বলে মনে হচ্ছে। জেলব্রেক করা ডিভাইসে অন্যান্য অ্যাপ Xaman-এর সুরক্ষিত ডেটা পড়তে পারে, যার মধ্যে আপনার অ্যাকাউন্ট সিক্রেটও রয়েছে। এই ডিভাইসে নিজ দায়িত্বে Xaman ব্যবহার করুন।",
-    "hiddenWhileScreenIsCaptured": "স্ক্রিন রেকর্ড বা শেয়ার করার সময় লুকানো থাকে।"
+    "hiddenWhileScreenIsCaptured": "স্ক্রিন রেকর্ড বা শেয়ার করার সময় লুকানো থাকে।",
+    "updateNeededTitle": "আপডেট প্রয়োজন",
+    "updateNeededExplain": "এই ডিভাইসে Xaman-এর ডেটা অ্যাপের একটি নতুন সংস্করণ দিয়ে সংরক্ষিত হয়েছে। এই সংস্করণ তা খুলতে পারে না। আপনার অ্যাকাউন্টগুলো নিরাপদ: কিছুই পরিবর্তন বা মুছে ফেলা হয়নি।",
+    "updateNeededChecking": "আপডেট খোঁজা হচ্ছে…",
+    "updateNeededRestarting": "আপডেট পাওয়া গেছে। Xaman এখন পুনরায় চালু হচ্ছে।",
+    "updateNeededNotAvailable": "এখনও কোনো আপডেট পাওয়া যায়নি। পরে আবার চেষ্টা করুন, অথবা Xaman-এর সর্বশেষ সংস্করণ ইনস্টল করুন।",
+    "updateNeededCheckFailed": "Xaman আপডেট খুঁজতে পারেনি। আপনার ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।",
+    "updateNeededInstallNewest": "চালিয়ে যেতে Xaman-এর সর্বশেষ সংস্করণ ইনস্টল করুন।",
+    "updateNeededCloseAndOpen": "আপডেটটি এই ডিভাইসে আছে। Xaman বন্ধ করে আবার খুলুন।"
   },
   "onboarding": {
     "slideOne_title": "অর্থ প্রদান এবং\r\nপেমেন্ট অনুরোধ\r\nএক্সআরপি লেজারে",
@@ -485,7 +496,7 @@
   "setupPermissions": {
     "enableNotifications": "পুশ বিজ্ঞপ্তি সক্রিয় করুন?",
     "permissionDescription": "সাইন অনুরোধ সম্পর্কে আপনাকে সতর্ক করতে আমরা পুশ বিজ্ঞপ্তিগুলি ব্যবহার করি",
-    "pushRegisterError": "মনে হচ্ছে আমরা এই মুহূর্তে পুশ বিজ্ঞপ্তি সক্ষম করতে পারিনি। আপনি পরে Settings -> Advance এর অধীনে অ্যাপ সেটিংসে সেগুলি সক্রিয় করতে পারেন। চিন্তা করবেন না, আপনি এখনই সেটআপ চালিয়ে যেতে পারেন!",
+    "pushRegisterError": "মনে হচ্ছে আমরা এই মুহূর্তে পুশ বিজ্ঞপ্তি সক্ষম করতে পারিনি। আপনি পরে Settings -> Advanced এর অধীনে অ্যাপ সেটিংসে সেগুলি সক্রিয় করতে পারেন। চিন্তা করবেন না, আপনি এখনই সেটআপ চালিয়ে যেতে পারেন!",
     "continueSetup": "সেটআপ চালিয়ে যান"
   },
   "setupTermOfService": {
@@ -886,6 +897,8 @@
     "releaseInformation": "তথ্য প্রকাশ",
     "termsAndConditions": "শর্তাবলী",
     "credits": "ক্রেডিট",
+    "openSourceLicenses": "Open Source Licenses",
+    "openSourceLicensesExplain": "The open source software in Xaman. Tap an entry to see its copyright notice and its licence text.",
     "nodeChangeWarning": "আপনি থেকে স্যুইচ করছেন %{from} প্রতি %{to}. আপনি আপনার অ্যাকাউন্ট ব্যবহার করতে বা আপনার অ্যাকাউন্টের ইতিহাস দেখতে অক্ষম হতে পারেন!\r\n",
     "networkChangeAccountDetailsWarning": "দ্রষ্টব্য: %{from} থেকে %{to}-এ পরিবর্তন করলে আপনি আপনার অ্যাকাউন্ট ব্যবহার করতে বা এর ইতিহাস দেখতে নাও পারেন!",
     "nodeList": "নোড তালিকা",
@@ -1148,6 +1161,9 @@
     "identifyTangemExplain": "এই অ্যাকাউন্টের জন্য সংরক্ষিত কার্ড কি না দেখতে একটি Xaman Tangem কার্ড স্ক্যান করুন।",
     "tangemRightCard": "কার্ড মিলে গেছে",
     "tangemDifferentCard": "অন্য কার্ড",
+    "tangemDifferentCardExplain": "এটি এই অ্যাকাউন্টের কার্ড নয়। অনুগ্রহ করে “%{name}” নামের কার্ডটি স্ক্যান করুন।",
+    "tangemCardNotRead": "কার্ড পড়া যায়নি",
+    "tangemCardNotReadExplain": "কার্ডটি ফোনের পেছনের দিকে সমানভাবে ধরে রাখুন এবং স্ক্যান শেষ না হওয়া পর্যন্ত সেখানেই রাখুন। তারপর আবার চেষ্টা করুন।",
     "tangemCardKnownAs": "অন্য অ্যাকাউন্ট হিসেবে সংরক্ষিত",
     "tangemCardNotImported": "এটি একটি অজানা কার্ড। এটি এখনও Xaman-এ আমদানি করা হয়নি।",
     "accountMaxLabelLengthError": "অ্যাকাউন্টের লেবেলটি 16 টি অক্ষরের চেয়ে কম হওয়া উচিত!",
@@ -1341,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman কোনো টোকেন বা টোকেন ইস্যুকারীকে সমর্থন করে না। আপনার শুধুমাত্র এগিয়ে যাওয়া উচিত যদি আপনি ইস্যুকারীকে বিশ্বাস করেন।",
     "trustLineIsAlreadyExist": "এই টোকেন ইতিমধ্যে বিদ্যমান। আপনি একই টোকেন আবার যোগ করতে পারবেন না।",
     "issuerAddressCopiedToClipboard": "ইস্যুকারী ঠিকানা ক্লিপবোর্ডে কপি করা হয়েছে",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "টোকেনের তালিকা লোড করতে অক্ষম!",
     "selectCurrency": "অনুগ্রহ করে প্রথমে একটি টোকেন নির্বাচন করুন",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nআপনি ইস্যুকারী ঠিকানা কপি করতে যাচ্ছেন। দয়া করে লক্ষ্য করুন যে ইস্যুকারী ঠিকানায় সম্পদ পাঠানো একটি স্থায়ী ক্ষতি হতে পারে।"
@@ -1384,6 +1402,9 @@
   "payload": {
     "extraFields": "অতিরিক্ত ক্ষেত্র",
     "extraFieldsWarning": "Xaman এই অতিরিক্ত ক্ষেত্রগুলো পুরোপুরি ডিকোড করতে পারে না। এগুলো বুঝলে এবং এই অনুরোধ প্রত্যাশিত হলেই স্বাক্ষর করুন। কেউ পুরস্কার বা সুবিধার প্রতিশ্রুতি দিলে থামুন।",
+    "fieldNotCoveredBySignature": "আপনার স্বাক্ষর %{field} ফিল্ডটিকে অন্তর্ভুক্ত করে না। আপনি স্বাক্ষর করার পরে অন্য পক্ষ এই ফিল্ডটি যোগ বা পরিবর্তন করতে পারে।",
+    "nodeDetailsWarning": "এই নোডটি Xaman যা জানে তার থেকে ভিন্ন নেটওয়ার্ক বিবরণ দিচ্ছে: %{names}। স্বাক্ষরিত লেনদেন আপনি এখানে যা দেখছেন তার থেকে ভিন্ন হতে পারে। কারণ জানলে তবেই স্বাক্ষর করুন।",
+    "nodeDetailsConfirm": "আপনি কি নিশ্চিত যে আপনি এটি স্বাক্ষর করতে চান?",
     "remitPaysReserves": "সতর্কতা: গন্তব্যের রিজার্ভ মেটাতে অতিরিক্ত %{amount} %{asset} পাঠানো হবে:",
     "remitPaysReservesUpTo": "সতর্কতা: গন্তব্যের রিজার্ভ মেটাতে সর্বোচ্চ %{amount} %{asset} অতিরিক্ত পাঠানো হবে:",
     "remitPaysActivation": "অ্যাকাউন্ট সক্রিয়করণ",
@@ -1392,6 +1413,11 @@
     "universalTransactionWarning": "এই ধরনের লেনদেনের জন্য Xaman-এ নির্দিষ্ট স্ক্রিন নেই। সব ফিল্ড পরীক্ষা করুন। অনুরোধটি বুঝলে এবং প্রত্যাশিত হলেই স্বাক্ষর করুন। কেউ পুরস্কারের প্রতিশ্রুতি দিলে থামুন।",
     "universalTransactionUnavailable": "নির্বাচিত নেটওয়ার্ক এই ধরনের লেনদেন সমর্থন করে না।",
     "definitionsChanged": "নেটওয়ার্কের তথ্য বদলেছে। অনুরোধটি বন্ধ করে আবার পর্যালোচনা করুন।",
+    "nodeDefinitionsRejected": "এই নোডের দেওয়া নেটওয়ার্কের তথ্য মিলছে না। Xaman এই নোডে স্বাক্ষর করে না। পরে আবার চেষ্টা করুন, অথবা এই নেটওয়ার্কে অন্য নোড থাকলে সেটিতে যান।",
+    "notSignedAsShown": "Xaman এই অনুরোধটি যেভাবে দেখানো হয়েছে সেভাবে স্বাক্ষর করতে পারছে না। যেভাবে দেখানো হয়েছে সেভাবে স্বাক্ষর হবে না: %{fields}",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
+    "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "অন্য ক্লায়েন্ট দ্বারা পরিচালিত পে লোড",
     "payloadNotFound": "পে-লোড পাওয়া যায় নি",
     "invalidPayloadResult": "অবৈধ পেডলোডের ফলাফল",
@@ -1430,6 +1456,7 @@
     "escrowIrrevocableConditionWarning": "এই এস্ক্রো বাতিল করা যাবে না। পরে ছাড়তে হলে শর্ত পূরণ করতে হবে। শুধু তখনই এগোন যখন আপনি বিশ্বাস করেন শর্ত পূরণ হতে পারে, অথবা অন্য পক্ষ সময়মতো প্রয়োজনীয়টা দেবে।",
     "notVettedTokenTradeWarning": "Trade at your own risk! The token you are about to trade **has not been vetted**.\r\n\r\nAnyone can create a token, including creating fake versions of existing tokens that claim to represent projects. If you trade this token, you may not be able to sell it back. You are potentially putting your assets/savings at risk!",
     "forcedSignersAccountsDoesNotExist": "এই অনুরোধ শুধুমাত্র স্বাক্ষর করা যেতে পারে\n\n%{accounts}\n\nএই অ্যাকাউন্টগুলি স্বাক্ষর অ্যাক্সেস সহ উপস্থিত নেই।",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "এটি এই অ্যাকাউন্টের জন্য একটি মাল্টি-সাইন অনুরোধ \n\n%{account}\n\nশুধুমাত্র এই অ্যাকাউন্টের স্বাক্ষরকারীরাই এতে স্বাক্ষর করতে পারে, এবং তাদের কেউই স্বাক্ষর অ্যাক্সেস সহ উপস্থিত নেই।",
     "tradeEntireTokenWorthWarning": "সতর্কতা: %{currency} এর পরিমাণ আপনার এই সম্পদের %{currency} ব্যালেন্সের সমান বা বেশি",
     "paymentToDisallowedNativeAssetWarning": "গন্তব্য অ্যাকাউন্ট তাদের অ্যাকাউন্ট ইনকামিং %{nativeAsset} (নন-টোকেন) পেমেন্ট নিষিদ্ধ করতে কনফিগার করেছে।",
@@ -1471,6 +1498,7 @@
     "errorRestorePurchase": "ক্রয় পুনরুদ্ধার ত্রুটি",
     "couldNotFetchProductDetails": "পণ্য বিবরণ আনতে পারেনি",
     "purchaseFailed": "ক্রয় ব্যর্থ",
+    "purchaseNotAvailableNoPlayServices": "এই ডিভাইসে ইন-অ্যাপ ক্রয় উপলব্ধ নয়, কারণ এতে Google Play পরিষেবা নেই।",
     "termsAndConditions": "শর্তাবলী",
     "privacyPolicy": "গোপনীয়তা নীতি",
     "benefitsTextOne": "সুবিধা টেক্সট এক",
@@ -2068,6 +2096,7 @@
   "tangemBackup": {
     "title": "ব্যাকআপ কার্ড",
     "warningTitle": "ব্যাকআপ কার্ড সেট করা নেই",
+    "warningTitleNetwork": "ব্যাকআপ কার্ড সেট করা নেই (এই নেটওয়ার্কে)",
     "warningBody": "অন্য Xaman Tangem কার্ড যুক্ত করতে ট্যাপ করুন",
     "secretsTitle": "গোপন সংখ্যাগুলোর ব্যাকআপ নেওয়া হয়নি",
     "secretsBody": "এখনই লিখে রাখতে ট্যাপ করুন",
@@ -2121,7 +2150,9 @@
     "removeDoneBody": "আপনার মূল কার্ড এখনও কাজ করে। আপনার অ্যাকাউন্টে আর ব্যাকআপ কার্ড নেই।",
     "identifyBody": "সঠিক কার্ড কি না যাচাই করতে এই অ্যাকাউন্টের সঙ্গে যুক্ত ব্যাকআপ কার্ড স্ক্যান করুন।",
     "notYourBackup": "এটি আপনার ব্যাকআপ কার্ড নয়।",
-    "yourBackup": "এটি আপনার ব্যাকআপ কার্ড।"
+    "yourBackup": "এটি আপনার ব্যাকআপ কার্ড।",
+    "backupFor": "এটি এই কার্ডের ব্যাকআপ কার্ড",
+    "hasBackup": "ব্যাকআপ কার্ড আছে"
   },
   "accessibility": {
     "moreOptions": "আরও বিকল্প",

@@ -182,6 +182,8 @@
     "jsonView": "Vista JSON",
     "normalView": "Vista normal",
     "flags": "Bandeiras",
+    "unknownFlag": "Indicador descoñecido %{value}",
+    "flagNameFromNetwork": "(nome da rede) %{name}",
     "setFlag": "Establecer indicadores de transaccións",
     "clearFlag": "Eliminar indicador",
     "messageKey": "Clave da mensaxe",
@@ -350,6 +352,7 @@
     "whatsNew": "Novas",
     "pushErrorPermissionMessage": "Imposible de rexistrar notificacións push, Para garanti-lo permiso de notificación requerido, por favor vaia ó axustes do seu sistema e asegúrese de que Xaman > Notificacións está activado.",
     "UnableToRegisterPushNotifications": "Non se puideron rexistra-las notificacións push",
+    "pushNotAvailableNoPlayServices": "As notificacións push non están dispoñibles neste dispositivo, porque non ten os servizos de Google Play. Podes usar Xaman sen notificacións push.",
     "readMore": "Ler máis",
     "readLess": "Ler menos",
     "enterPasscode": "Introducir PIN",
@@ -450,7 +453,15 @@
     "showAll": "Mostrando todos os activos",
     "deviceIsRootedWarning": "Este dispositivo parece estar rooteado. Nun dispositivo rooteado, outras aplicacións poderían ler os datos que Xaman protexe, incluídos os segredos da súa conta. Use Xaman neste dispositivo baixo a súa propia responsabilidade.",
     "deviceIsJailBrokenWarning": "Este dispositivo parece ter jailbreak. Nun dispositivo con jailbreak, outras aplicacións poderían ler os datos que Xaman protexe, incluídos os segredos da súa conta. Use Xaman neste dispositivo baixo a súa propia responsabilidade.",
-    "hiddenWhileScreenIsCaptured": "Oculto mentres se grava ou se comparte a pantalla."
+    "hiddenWhileScreenIsCaptured": "Oculto mentres se grava ou se comparte a pantalla.",
+    "updateNeededTitle": "Cómpre unha actualización",
+    "updateNeededExplain": "Os datos de Xaman neste dispositivo gardounos unha versión máis recente da aplicación. Esta versión non pode abrilos. As túas contas están a salvo: non se cambiou nin se eliminou nada.",
+    "updateNeededChecking": "Buscando a actualización…",
+    "updateNeededRestarting": "Actualización atopada. Xaman reiníciase agora.",
+    "updateNeededNotAvailable": "Aínda non hai ningunha actualización dispoñible. Téntao máis tarde ou instala a versión máis recente de Xaman.",
+    "updateNeededCheckFailed": "Xaman non puido buscar a actualización. Comproba a túa conexión a Internet e téntao de novo.",
+    "updateNeededInstallNewest": "Instala a versión máis recente de Xaman para continuar.",
+    "updateNeededCloseAndOpen": "A actualización está neste dispositivo. Pecha Xaman e ábreo de novo."
   },
   "onboarding": {
     "slideOne_title": "Pagos e solicitudes de pago no XRP ledger",
@@ -485,7 +496,7 @@
   "setupPermissions": {
     "enableNotifications": "Activa-las notificacións push?",
     "permissionDescription": "Usamos notificacións push para enviar solicitudes de sinatura",
-    "pushRegisterError": "It seems we couldn't enable push notifications at this moment. You can activate them later in the app settings under Settings -> Advance. No worries, you can continue with the setup for now!",
+    "pushRegisterError": "It seems we couldn't enable push notifications at this moment. You can activate them later in the app settings under Settings -> Advanced. No worries, you can continue with the setup for now!",
     "continueSetup": "Continue Setup"
   },
   "setupTermOfService": {
@@ -886,6 +897,8 @@
     "releaseInformation": "Información do lanzamento.",
     "termsAndConditions": "Termos e condicións",
     "credits": "Créditos",
+    "openSourceLicenses": "Open Source Licenses",
+    "openSourceLicensesExplain": "The open source software in Xaman. Tap an entry to see its copyright notice and its licence text.",
     "nodeChangeWarning": "Está cambiando desde %{from} a %{to} . ¡Podería ser incapaz de usar a súa conta ou de ver a historia da súa conta!",
     "networkChangeAccountDetailsWarning": "Note: by switching from %{from} to %{to}. You may be unable to use your account or view your account history!",
     "nodeList": "Lista de Nodos",
@@ -1148,6 +1161,9 @@
     "identifyTangemExplain": "Escanea unha tarxeta Xaman Tangem para comprobar se é a gardada para esta conta.",
     "tangemRightCard": "A tarxeta coincide",
     "tangemDifferentCard": "Outra tarxeta",
+    "tangemDifferentCardExplain": "Esta non é a tarxeta desta conta. Escanea a tarxeta chamada «%{name}».",
+    "tangemCardNotRead": "Non se leu a tarxeta",
+    "tangemCardNotReadExplain": "Mantén a tarxeta plana contra a parte traseira do teléfono ata que remate o escaneo. Despois, téntao de novo.",
     "tangemCardKnownAs": "Gardada como outra conta",
     "tangemCardNotImported": "Esta é unha tarxeta descoñecida. Aínda non se importou en Xaman.",
     "accountMaxLabelLengthError": "¡A etiqueta da conta debe ter menos de 16 caracteres!",
@@ -1341,6 +1357,8 @@
     "addingTrustLineWarning": "XRPL Labs / Xaman non apoia ningún token nin emisor de token. Só debería proceder se confía no emisor de tokens.\r\nEn caso de preguntas ou problemas relacionados co token (TrustLine), deberá contactar co emisor do token.\r\n\r\nContinúe baixo o seu propio risco.",
     "trustLineIsAlreadyExist": "Este token xa existe. Non pode engadir o mesmo token de novo.",
     "issuerAddressCopiedToClipboard": "Enderezo do emisor copiado ó portapapeis",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Non se puido cargar a lista de tokens!",
     "selectCurrency": "Por favor, seleccione un token primeiro",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nEstá a piques de copiar o Enderezo do Emisor. Teña en conta que enviar activos ao enderezo do emisor QUEMARÁ PERMANENTEMENTE OS TOKENS. O Enderezo do Emisor dun activo só debe usarse para verificar a lexitimidade do activo. "
@@ -1384,6 +1402,9 @@
   "payload": {
     "extraFields": "Campos adicionais",
     "extraFieldsWarning": "Xaman non pode descodificar por completo estes campos. Asina só se os entendes e esperabas esta solicitude. Detente se alguén che promete recompensas ou beneficios.",
+    "fieldNotCoveredBySignature": "A túa sinatura non cobre o campo %{field}. Outra parte pode engadir ou cambiar este campo despois de que asines.",
+    "nodeDetailsWarning": "Este nodo dá detalles de rede distintos dos que Xaman coñece para: %{names}. A transacción asinada pode ser distinta do que ves aquí. Asina só se sabes por que.",
+    "nodeDetailsConfirm": "Seguro que queres asinala?",
     "remitPaysReserves": "Atención: enviaranse %{amount} %{asset} adicionais para cubrir as reservas no destino:",
     "remitPaysReservesUpTo": "Atención: enviaranse ata %{amount} %{asset} adicionais para cubrir as reservas no destino:",
     "remitPaysActivation": "Activación da conta",
@@ -1392,6 +1413,11 @@
     "universalTransactionWarning": "Xaman non ten unha pantalla específica para este tipo de transacción. Revisa todos os campos. Asina só se entendes e esperabas esta solicitude. Detente se alguén promete recompensas.",
     "universalTransactionUnavailable": "A rede seleccionada non admite este tipo de transacción.",
     "definitionsChanged": "Os datos da rede cambiaron. Pecha a solicitude e revísaa de novo.",
+    "nodeDefinitionsRejected": "Este nodo dá datos de rede que non coinciden. Xaman non asina neste nodo. Téntao máis tarde ou cambia a outro nodo se esta rede ten un.",
+    "notSignedAsShown": "Xaman non pode asinar esta solicitude tal como se mostra. Non se asinaría como se mostra: %{fields}",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
+    "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Carga manexada por outro cliente",
     "payloadNotFound": "Carga non atopada",
     "invalidPayloadResult": "Resultado da carga non válido",
@@ -1430,6 +1456,7 @@
     "escrowIrrevocableConditionWarning": "Este escrow non se pode cancelar. Liberalo máis adiante esixe que se cumpra a condición. Continúa só se confías en que a condición se pode cumprir, ou en que a outra parte achegará o necesario a tempo.",
     "notVettedTokenTradeWarning": "Comercie baixo o seu propio risco. O token que está a piques de negociar ** non foi verificado **.\r\n\r\nCalquera pode crear un token, incluíndo a creación de versións falsas de tokens existentes que afirman representar proxectos. Se cambias este token, é posible que non poidas volver vendelo. Estás a poñer en risco os teus activos / aforro.",
     "forcedSignersAccountsDoesNotExist": "Esta solicitude só pode ser asinada por \n\n%{accounts}\n\nEstas contas non están presentes con acceso de firma.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Esta é unha solicitude de sinatura múltiple para \n\n%{account}\n\nSó os asinantes desta conta poden asinala, e ningún deles está presente con acceso de sinatura.",
     "tradeEntireTokenWorthWarning": "Aviso: a cantidade de %{currency} é igual ou superior ao seu saldo de %{currency} deste activo. Se esta oferta se executa, liquidará completamente a súa posición de %{currency}.",
     "paymentToDisallowedNativeAssetWarning": "A conta de destino configurou a súa conta para non permitir pagos entrantes de %{nativeAsset} (non token). Se continúa, probablemente necesitará soporte do propietario da conta de destino.",
@@ -1471,6 +1498,7 @@
     "errorRestorePurchase": "Ocorreu un erro inesperado ao comprobar o seu historial de compras.\n\nPor favor, ténteo de novo máis tarde ou póñase en contacto co noso equipo de soporte se o problema persiste.",
     "couldNotFetchProductDetails": "Erro ao obter os detalles do produto. Por favor, ténteo de novo máis tarde ou póñase en contacto co soporte se o problema persiste.",
     "purchaseFailed": "Compra fallida!",
+    "purchaseNotAvailableNoPlayServices": "As compras dentro da aplicación non están dispoñibles neste dispositivo, porque non ten os servizos de Google Play.",
     "termsAndConditions": "Terms and conditions",
     "privacyPolicy": "Política de privacidade",
     "benefitsTextOne": "Asinar cargas útiles",
@@ -1970,6 +1998,7 @@
   "tangemBackup": {
     "title": "Tarxeta de reserva",
     "warningTitle": "Non hai tarxeta de reserva configurada",
+    "warningTitleNetwork": "Non hai tarxeta de reserva configurada (nesta rede)",
     "warningBody": "Toca para vincular outra tarxeta Xaman Tangem",
     "secretsTitle": "Números secretos sen copia de seguridade",
     "secretsBody": "Toca para anotalos agora",
@@ -2023,7 +2052,9 @@
     "removeDoneBody": "A tarxeta orixinal segue funcionando. A túa conta xa non ten unha tarxeta de respaldo.",
     "identifyBody": "Escanea a tarxeta de respaldo vinculada a esta conta para comprobar que é a correcta.",
     "notYourBackup": "Esta non é a túa tarxeta de respaldo.",
-    "yourBackup": "Esta é a túa tarxeta de respaldo."
+    "yourBackup": "Esta é a túa tarxeta de respaldo.",
+    "backupFor": "É tarxeta de reserva de",
+    "hasBackup": "Ten tarxeta de reserva"
   },
   "accessibility": {
     "moreOptions": "Máis opcións",

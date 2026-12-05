@@ -7,7 +7,7 @@ import React, { Component } from 'react';
 import { Alert, BackHandler, InteractionManager, Linking, NativeEventSubscription } from 'react-native';
 
 import * as AccountLib from 'xrpl-accountlib';
-import RNTangemSdk, { OptionsSign } from 'tangem-sdk-react-native';
+import { OptionsSign } from 'tangem-sdk-react-native';
 
 import NetworkService from '@services/NetworkService';
 import LoggerService, { LogEvents } from '@services/LoggerService';
@@ -23,7 +23,15 @@ import Vault from '@common/libs/vault';
 import CrashReporter from '@common/libs/crash';
 
 import { GetSignOptions, GetWalletDerivedPublicKey } from '@common/utils/tangem';
-import { startTangemOfflineSession, TangemCard } from '@common/utils/tangemSession';
+import {
+    isTangemCardNotRead,
+    isTangemWrongCard,
+    startTangemOfflineSession,
+    stopTangemSessionLater,
+    TangemCard,
+} from '@common/utils/tangemSession';
+import { showTangemWrongCard } from '@common/helpers/tangemWrongCard';
+import { showTangemCardNotRead } from '@common/helpers/tangemCardNotRead';
 
 import Keyboard from '@common/helpers/keyboard';
 import { Navigator } from '@common/helpers/navigator';
@@ -50,6 +58,10 @@ import { AuthMethods, Props, SignOptions, State, Steps } from './types';
 import { computeBinaryTransactionHash } from 'xrpl-accountlib/dist/utils';
 import { batchJsonForSigning } from '@common/libs/ledger/utils/batchSigners';
 import { completeRawMultiSign, prepareRawMultiSign } from '@common/libs/ledger/utils/rawMultiSign';
+import { assertSignedKind, assertSigningBytes, signingKind } from '@common/libs/ledger/utils/signedAsShown';
+
+// the review of a claim of a payment channel: the one thing that the signing library signs as a claim
+const reviewedClaim = (transaction: { Type?: string }) => transaction?.Type === 'PaymentChannelAuthorize';
 
 /* Component ==================================================================== */
 class VaultOverlay extends Component<Props, State> {
@@ -184,7 +196,7 @@ class VaultOverlay extends Component<Props, State> {
 
     close = () => {
         Keyboard.dismiss();
-        Navigator.dismissOverlay();
+        Navigator.dismissOverlay(AppScreens.Overlay.Vault);
     };
 
     dismiss = () => {
@@ -253,6 +265,23 @@ class VaultOverlay extends Component<Props, State> {
         // ignore showing error when auth tangem and user just cancels dialog
         if (method === AuthMethods.TANGEM && error?.message === 'The user cancelled the operation') {
             this.dismiss();
+            return;
+        }
+
+        // another card than the card of the signer: the card session is over. Say which card it must be;
+        // the user signs again from the review screen, and that is a new card session
+        if (method === AuthMethods.TANGEM && isTangemWrongCard(error)) {
+            const { preferredSigner } = this.state;
+            const name = preferredSigner?.label;
+            this.dismiss();
+            showTangemWrongCard(name);
+            return;
+        }
+
+        // the card was not read (no answer, or no card in time): the user signs again from the review screen
+        if (method === AuthMethods.TANGEM && isTangemCardNotRead(error)) {
+            this.dismiss();
+            showTangemCardNotRead();
             return;
         }
 
@@ -331,14 +360,16 @@ class VaultOverlay extends Component<Props, State> {
 
             // get signer instance from private key
             let signerInstance = AccountLib.derive.privatekey(privateKey);
+            const signingKey = String(signerInstance.keypair?.publicKey).toUpperCase();
+            // multi sign: the account that the signature is for
+            let signAs: string | undefined;
             // check if multi sign then add sign as
             if (multiSign) {
                 // Sign as the selected account, also when its regular key (signerDelegate) signs.
                 // Except when the selected account is the transaction Account: it can not multi sign for
                 // itself (the ledger refuses it), so its regular key account then signs as itself.
-                signerInstance = signerInstance.signAs(
-                    account.address === transaction.Account ? preferredSigner.address : account.address,
-                );
+                signAs = account.address === transaction.Account ? preferredSigner.address : account.address;
+                signerInstance = signerInstance.signAs(signAs);
             }
 
             // get current network definitions
@@ -347,6 +378,8 @@ class VaultOverlay extends Component<Props, State> {
 
             // IGNORE if multi signing or pseudo transaction
             if (!multiSign && transaction.InstanceType !== InstanceTypes.PseudoTransaction) {
+                // the time at the passcode can be long: the ledger data has to be fresh now (issue 571)
+                await NetworkService.whenLedgerFresh();
                 // populate transaction LastLedgerSequence before signing
                 transaction.populateFields();
             }
@@ -377,12 +410,39 @@ class VaultOverlay extends Component<Props, State> {
                     : undefined,
             );
 
-            transaction.assertSigningFields();
+            transaction.assertSigningFields(false, multiSign);
+            // and the user confirmed the names for which the node gives other details, when there are such
+            transaction.assertOtherNodeDetailsConfirmed();
             let signedObject = AccountLib.sign(
                 txJson,
                 signerInstance,
                 definitions,
             ) as SignedObjectType;
+            // what the library signed is the kind of thing that was reviewed, or the signature is not given out
+            assertSignedKind(reviewedClaim(transaction), (signedObject as any)?.type);
+            // a single signature of a transaction: it is a signature over the bytes of that transaction with
+            // their mark in front
+            if (!isBatchCoSign && !reviewedClaim(transaction)) {
+                const decoded = AccountLib.binary.decode(signedObject.signedTransaction, definitions);
+                // Multi sign: the signature of this signer, over the bytes for this signer. (The request can
+                // have the signatures of other signers: they stay next to it.)
+                const signatures: any[] = (multiSign
+                    ? ((decoded.Signers as any[]) ?? []).map((item) => item?.Signer)
+                        .filter((item) => item?.Account === signAs)
+                    : [decoded]).filter((item) => String(item?.SigningPubKey).toUpperCase() === signingKey);
+                const message = multiSign
+                    ? AccountLib.binary.encodeForMultisigning(decoded, String(signAs), definitions)
+                    : AccountLib.binary.encodeForSigning(decoded, definitions);
+                assertSigningBytes(multiSign ? 'multiSign' : 'transaction', message);
+                const valid = signatures.some((item) => {
+                    try {
+                        return AccountLib.utils.verifySignature(message, String(item.TxnSignature), signingKey);
+                    } catch {
+                        return false;
+                    }
+                });
+                if (!valid) assertSigningBytes('transaction', undefined);
+            }
 
             if (isBatchCoSign) {
                 if (signedObject?.txJson && (signedObject?.txJson as any)?.BatchSigners) {
@@ -443,6 +503,8 @@ class VaultOverlay extends Component<Props, State> {
 
             // IGNORE if multi signing or pseudo transaction
             if (!multiSign && transaction.InstanceType !== InstanceTypes.PseudoTransaction) {
+                // the ledger data has to be fresh at this moment (issue 571)
+                await NetworkService.whenLedgerFresh();
                 // populate transaction LastLedgerSequence before signing
                 transaction.populateFields({ lastLedgerOffset: 150 });
             }
@@ -475,12 +537,19 @@ class VaultOverlay extends Component<Props, State> {
             );
 
             // prepare the transaction for signing
-            transaction.assertSigningFields();
+            transaction.assertSigningFields(false, multiSign);
+            // and the user confirmed the names for which the node gives other details, when there are such
+            transaction.assertOtherNodeDetailsConfirmed();
             const preparedTx = AccountLib.rawSigning.prepare(
                 txJson,
                 publicKey,
                 multiSign,
                 definitions,
+            );
+            // before the card signs: the library prepared the kind of thing that was reviewed
+            assertSignedKind(
+                reviewedClaim(transaction),
+                signingKind(preparedTx?.transaction as any) === 'claim' ? 'SignedPayChanAuth' : 'SignedTx',
             );
 
             // Multi sign: sign as the selected account, also when the card is its regular key (the same rule
@@ -519,6 +588,14 @@ class VaultOverlay extends Component<Props, State> {
                 preparedTx.hashToSign = hashToSign;
             }
 
+            // the bytes that the card signs (or signs the hash of) start with the mark of what was reviewed
+            if (isBatchCoSign) {
+                assertSigningBytes('batchSigner', AccountLib.utils.batchSignerSigningData(
+                    transaction.JsonForSigning as any, account.address, definitions,
+                ));
+            } else if (preparedMultiSign) assertSigningBytes('multiSign', preparedMultiSign.message);
+            else assertSigningBytes(reviewedClaim(transaction) ? 'claim' : 'transaction', preparedTx.message);
+
             // get sign options base on HD wallet support
             const tangemSignOptions = GetSignOptions(tangemCard, preparedTx.hashToSign);
 
@@ -548,6 +625,7 @@ class VaultOverlay extends Component<Props, State> {
                     definitions,
                 );
 
+                assertSigningBytes('transaction', preparedFeeTx.message);
                 // console.log('tangem servicefee?', preparedFeeTx);
                 if (preparedFeeTx.hashToSign) {
                     if (tangemSignOptions.hashes.length === 1) {
@@ -571,6 +649,7 @@ class VaultOverlay extends Component<Props, State> {
                         signedObject = completeRawMultiSign(preparedMultiSign, sig, definitions);
                     } else {
                         signedObject = AccountLib.rawSigning.complete(preparedTx, sig, definitions);
+                        assertSignedKind(reviewedClaim(transaction), (signedObject as any)?.type);
                         // console.log('a')
  
                         if (preparedFeeTx) {
@@ -621,11 +700,8 @@ class VaultOverlay extends Component<Props, State> {
                     this.onSignError(AuthMethods.TANGEM, error);
                 })
                 .finally(() => {
-                    setTimeout(() => {
-                        RNTangemSdk.stopSession().catch(() => {
-                            // ignore
-                        });
-                    }, 10000);
+                    // not a plain timer: a stop that arrives during the next try would end that scan
+                    stopTangemSessionLater(10000);
                 });
         } catch (error: any) {
             this.onSignError(AuthMethods.TANGEM, error);

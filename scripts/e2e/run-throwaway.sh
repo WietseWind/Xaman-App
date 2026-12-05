@@ -21,6 +21,9 @@
 #                       on the phone afterwards. The steps go through WebDriverAgent (e2e/iosDevice),
 #                       built once for the phone in $E2E_WDA_DIR (default: $E2E_WORK/wda). Only on a
 #                       phone that was named for this on purpose.
+#                       iOS 17 or later goes through Xcode (devicectl). An older iPhone (iOS 16) goes
+#                       through ios-deploy and iproxy, and WebDriverAgent needs an Xcode that knows
+#                       that iOS: $E2E_WDA_DEVELOPER_DIR (see e2e/iosDevice/README.md).
 #   --app FILE          iOS with --device: the signed .ipa or .app to install (its provisioning
 #                       profile has to include the phone). Nothing is built for a phone.
 #   --device-type TYPE  iOS simulator type for the new simulator (default: "iPhone 17 Pro")
@@ -45,6 +48,8 @@
 # runs next to each other make both slow and their timing different (E2E_PARALLEL=yes: do not wait).
 
 set -eo pipefail # no -u: bash 3.2 (macOS) rejects empty arrays under it
+# Under pipefail a pipe never ends in `grep -q`: it stops at the first match, the command before it can then
+# die on its next line (SIGPIPE), and the match counts as no match. `grep ... >/dev/null` reads to the end.
 
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit "${1:-0}"; }
 
@@ -117,7 +122,27 @@ EMULATOR="$SDK/emulator/emulator"
 # emulator stops), so an emulator that another run started on a reused port is never taken as ours.
 owner_of() { "$ADB" -s "$1" shell getprop debug.xaman.e2e.owner 2>/dev/null | tr -d '\r'; }
 
+# ios-deploy and iproxy (an iPhone with iOS 16): Homebrew's folder is not on the PATH of every shell.
+usb_tool() {
+    local dir
+    command -v "$1" 2>/dev/null && return 0
+    for dir in /opt/homebrew/bin /usr/local/bin; do
+        if [ -x "$dir/$1" ]; then echo "$dir/$1"; return 0; fi
+    done
+    return 0
+}
+IPHONE_ROUTE=devicectl
+
 # ---------------------------------------------------------------- checks (before anything is made)
+# The features of this run must be able to pass: a feature needs the ones before it that it builds on
+# (e2e/support/featureOrder.js has the rules; the same check runs again at the start of the tests).
+ORDER_ERROR="$(node -e '
+    const { featureOrderError } = require(process.argv[1]);
+    const error = featureOrderError(process.argv.slice(2));
+    if (error) console.log(error);
+' "$ROOT/e2e/support/featureOrder.js" "${FEATURES[@]}" 2>/dev/null || true)"
+[ -z "$ORDER_ERROR" ] || die "$ORDER_ERROR"
+
 if [ "$PLATFORM" = android ]; then
     [ -x "$ADB" ] && [ -x "$EMULATOR" ] || die "Android SDK not found at $SDK"
     if [ -n "$PORT" ]; then
@@ -125,26 +150,46 @@ if [ "$PLATFORM" = android ]; then
         if [ "$PORT" -lt 5556 ] || [ "$PORT" -gt 5584 ] || [ $((PORT % 2)) -ne 0 ]; then
             die "--port must be even and within 5556-5584 (5554 is the developer emulator; adb ignores ports above 5584)"
         fi
-        if "$ADB" devices | grep -q "^emulator-$PORT[[:space:]]" && [ "$(owner_of "emulator-$PORT")" != "$NAME" ]; then
+        if "$ADB" devices | grep "^emulator-$PORT[[:space:]]" >/dev/null && [ "$(owner_of "emulator-$PORT")" != "$NAME" ]; then
             die "emulator-$PORT is already running; it is not this run's device"
         fi
     fi
     [ "$AVD" = Xaman_API36 ] && die "AVD Xaman_API36 is the developer emulator; pass another --avd"
     if [ -n "$USB_SERIAL" ]; then
         case "$USB_SERIAL" in emulator-*) die "--usb takes the serial of a USB phone, not an emulator" ;; esac
-        "$ADB" devices | grep -q "^$USB_SERIAL[[:space:]]*device" || die "no USB phone $USB_SERIAL in adb devices (connected, unlocked, USB debugging allowed?)"
+        "$ADB" devices | grep "^$USB_SERIAL[[:space:]]*device" >/dev/null || die "no USB phone $USB_SERIAL in adb devices (connected, unlocked, USB debugging allowed?)"
         [ -z "$PORT" ] || die "--port and --usb do not go together"
     fi
 else
     [ -z "$USB_SERIAL" ] || die "--usb is for Android"
     if [ -n "$IOS_DEVICE" ]; then
-        xcrun devicectl list devices 2>/dev/null | grep -q "$IOS_DEVICE" ||
-            die "no iPhone $IOS_DEVICE in 'xcrun devicectl list devices' (on USB, unlocked, trusted, Developer Mode on?)"
+        # An iPhone with iOS 16 or older: Xcode's device services (devicectl) are for iOS 17 and later.
+        # Such a phone is reached over USB with ios-deploy (install) and iproxy (WebDriverAgent).
+        IOS_DEPLOY="$(usb_tool ios-deploy)"
+        if [ -n "$IOS_DEPLOY" ]; then
+            # "Found <UDID> (D201AP, iPhone 8, iphoneos, arm64, 16.7.1, 20H30) a.k.a. '...' connected through USB."
+            USB_IPHONE="$({ "$IOS_DEPLOY" -c --no-wifi -t 2 2>/dev/null || true; } | { grep -i -F "Found $IOS_DEVICE " || true; } | sed -n 's/^[^(]*(\([^)]*\)).*/\1/p' | head -1)"
+            USB_IPHONE_OS="$(printf '%s' "$USB_IPHONE" | awk -F', ' 'NF >= 5 { print $(NF - 1) }')"
+            case "${USB_IPHONE_OS%%.*}" in
+                '' | *[!0-9]*) ;;
+                *) [ "${USB_IPHONE_OS%%.*}" -ge 17 ] || IPHONE_ROUTE=usb ;;
+            esac
+        fi
+        if [ "$IPHONE_ROUTE" = usb ]; then
+            IPROXY="$(usb_tool iproxy)"
+            [ -n "$IPROXY" ] || die "the iPhone has iOS $USB_IPHONE_OS: iproxy (libimobiledevice) is needed to reach WebDriverAgent on it"
+        else
+            # (with `grep -q` and a UTF-8 locale the phone that is there counted as not there)
+            xcrun devicectl list devices 2>/dev/null | grep "$IOS_DEVICE" >/dev/null ||
+                die "no iPhone $IOS_DEVICE in 'xcrun devicectl list devices' (on USB, unlocked, trusted, Developer Mode on? An iPhone with iOS 16 needs ios-deploy and iproxy)"
+        fi
         [ -n "$IOS_APP" ] && [ -e "$IOS_APP" ] || die "--device needs --app FILE: the signed .ipa or .app to install on the phone"
         [ -n "$(ls "$WDA_DIR"/dd/Build/Products/*.xctestrun 2>/dev/null | head -1)" ] ||
             die "no WebDriverAgent build for a phone in $WDA_DIR (see e2e/iosDevice/README.md)"
+        [ -z "${E2E_WDA_DEVELOPER_DIR:-}" ] || [ -x "$E2E_WDA_DEVELOPER_DIR/usr/bin/xcodebuild" ] ||
+            die "E2E_WDA_DEVELOPER_DIR ($E2E_WDA_DEVELOPER_DIR) is not the Contents/Developer folder of an Xcode"
     else
-        xcrun simctl list devicetypes | grep -q "^$DEVICE_TYPE (" || die "no simulator type \"$DEVICE_TYPE\""
+        xcrun simctl list devicetypes | grep "^$DEVICE_TYPE (" >/dev/null || die "no simulator type \"$DEVICE_TYPE\""
     fi
 fi
 [ -z "$IOS_DEVICE" ] || [ "$PLATFORM" = ios ] || die "--device is for iOS"
@@ -233,19 +278,48 @@ boot_simulator() {
 if [ "$PLATFORM" = ios ] && [ -n "$IOS_DEVICE" ]; then
     # A physical iPhone. Its keychain outlives the app (there is no "erase" as for a simulator); the
     # app starts its set-up again on a fresh install all the same.
-    install_iphone_app() {
-        xcrun devicectl device uninstall app --device "$IOS_DEVICE" com.xrpllabs.xumm >/dev/null 2>&1 || true
-        xcrun devicectl device install app --device "$IOS_DEVICE" "$IOS_APP" >"$ART/install.log" 2>&1 ||
-            die "the app could not be installed on the iPhone; see $ART/install.log"
-    }
-    iphone_info() { xcrun devicectl device info details --device "$IOS_DEVICE" 2>/dev/null | sed -n "s/.*$1: //p" | head -1; }
-    PHONE="$(iphone_info 'Marketing Name'), iOS $(iphone_info 'OS Version')"
+    if [ "$IPHONE_ROUTE" = usb ]; then
+        # iOS 16 or older: no devicectl. ios-deploy takes an .app folder only.
+        IOS_APP_DIR="$IOS_APP"
+        if [ ! -d "$IOS_APP" ]; then
+            rm -rf "$CLONE/.e2e-device-app"
+            unzip -q "$IOS_APP" -d "$CLONE/.e2e-device-app" || die "$IOS_APP could not be unzipped"
+            IOS_APP_DIR="$(ls -d "$CLONE"/.e2e-device-app/Payload/*.app 2>/dev/null | head -1)"
+            [ -n "$IOS_APP_DIR" ] || die "$IOS_APP has no Payload/<name>.app"
+        fi
+        install_iphone_app() {
+            "$IOS_DEPLOY" --id "$IOS_DEVICE" --no-wifi --uninstall_only --bundle_id com.xrpllabs.xumm >"$ART/install.log" 2>&1 || true
+            "$IOS_DEPLOY" --id "$IOS_DEVICE" --no-wifi --bundle "$IOS_APP_DIR" >>"$ART/install.log" 2>&1 ||
+                die "the app could not be installed on the iPhone; see $ART/install.log"
+        }
+        PHONE="$(printf '%s' "$USB_IPHONE" | awk -F', ' '{ print $2 }'), iOS $USB_IPHONE_OS"
+    else
+        install_iphone_app() {
+            xcrun devicectl device uninstall app --device "$IOS_DEVICE" com.xrpllabs.xumm >/dev/null 2>&1 || true
+            xcrun devicectl device install app --device "$IOS_DEVICE" "$IOS_APP" >"$ART/install.log" 2>&1 ||
+                die "the app could not be installed on the iPhone; see $ART/install.log"
+        }
+        iphone_info() { xcrun devicectl device info details --device "$IOS_DEVICE" 2>/dev/null | sed -n "s/.*$1: //p" | head -1; }
+        PHONE="$(iphone_info 'Marketing Name'), iOS $(iphone_info 'OS Version')"
+    fi
     log "using the iPhone $IOS_DEVICE ($PHONE): Xaman on it is replaced by $IOS_APP and its data is deleted"
     install_iphone_app
-    TUNNEL="$(iphone_info 'Tunnel IP Address')"
-    [ -n "$TUNNEL" ] || die "the iPhone has no tunnel address (on USB and unlocked?)"
-    export E2E_IOS_DEVICE="$IOS_DEVICE" E2E_WDA_URL="http://[$TUNNEL]:8100"
-    wda_ready() { curl -s -g -m 5 "$E2E_WDA_URL/status" 2>/dev/null | grep -q '"ready" *: *true'; }
+    if [ "$IPHONE_ROUTE" = usb ]; then
+        # WebDriverAgent listens on port 8100 of the phone: iproxy brings it to a free port of this Mac
+        WDA_PORT=8100
+        while lsof -nP -iTCP:"$WDA_PORT" -sTCP:LISTEN >/dev/null 2>&1; do WDA_PORT=$((WDA_PORT + 1)); done
+        "$IPROXY" -u "$IOS_DEVICE" "$WDA_PORT:8100" >"$ART/iproxy.log" 2>&1 &
+        IPROXY_PID=$!
+        CLEANUP+=("kill $IPROXY_PID 2>/dev/null; wait $IPROXY_PID 2>/dev/null")
+        sleep 1
+        kill -0 "$IPROXY_PID" 2>/dev/null || die "iproxy did not start; see $ART/iproxy.log"
+        export E2E_IOS_DEVICE="$IOS_DEVICE" E2E_WDA_URL="http://127.0.0.1:$WDA_PORT"
+    else
+        TUNNEL="$(iphone_info 'Tunnel IP Address')"
+        [ -n "$TUNNEL" ] || die "the iPhone has no tunnel address (on USB and unlocked?)"
+        export E2E_IOS_DEVICE="$IOS_DEVICE" E2E_WDA_URL="http://[$TUNNEL]:8100"
+    fi
+    wda_ready() { curl -s -g -m 5 "$E2E_WDA_URL/status" 2>/dev/null | grep '"ready" *: *true' >/dev/null; }
     if wda_ready; then
         log "WebDriverAgent is already running on the iPhone"
     else
@@ -253,8 +327,11 @@ if [ "$PLATFORM" = ios ] && [ -n "$IOS_DEVICE" ]; then
         # the first start after a while can end in "Timed out while enabling automation mode"; the
         # next one works
         for _ in 1 2 3; do
-            (cd "$WDA_DIR" && exec xcodebuild test-without-building -project package/WebDriverAgent.xcodeproj \
-                -scheme WebDriverAgentRunner -destination "id=$IOS_DEVICE" -derivedDataPath dd) >"$ART/wda.log" 2>&1 &
+            # E2E_WDA_DEVELOPER_DIR: the Xcode for this call only (an iPhone with iOS 16 needs an Xcode
+            # with device support for that iOS; the Xcode that builds the app does not have it)
+            (cd "$WDA_DIR" && { [ -z "${E2E_WDA_DEVELOPER_DIR:-}" ] || export DEVELOPER_DIR="$E2E_WDA_DEVELOPER_DIR"; } &&
+                exec xcodebuild test-without-building -project package/WebDriverAgent.xcodeproj \
+                    -scheme WebDriverAgentRunner -destination "id=$IOS_DEVICE" -derivedDataPath dd) >"$ART/wda.log" 2>&1 &
             WDA_PID=$!
             for _ in $(seq 1 40); do
                 if wda_ready || ! kill -0 "$WDA_PID" 2>/dev/null; then break; fi
@@ -296,7 +373,7 @@ else
         "$ADB" -s "$SERIAL" shell svc power stayon usb </dev/null >/dev/null 2>&1 || true
         "$ADB" -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP </dev/null >/dev/null 2>&1 || true
         CLEANUP+=("'$ADB' -s $SERIAL shell settings put global stay_on_while_plugged_in ${STAY_ON:-0} </dev/null >/dev/null 2>&1")
-    elif [ -n "$KEPT" ] && "$ADB" devices | grep -q "^$KEPT[[:space:]]*device" && [ "$(owner_of "$KEPT")" = "$NAME" ] &&
+    elif [ -n "$KEPT" ] && "$ADB" devices | grep "^$KEPT[[:space:]]*device" >/dev/null && [ "$(owner_of "$KEPT")" = "$NAME" ] &&
         { [ -z "$PORT" ] || [ "$KEPT" = "emulator-$PORT" ]; }; then
         SERIAL="$KEPT"
         log "reusing this clone's emulator $SERIAL"
@@ -304,7 +381,7 @@ else
     else
         if [ -z "$PORT" ]; then
             for p in $(seq 5584 -2 5556); do
-                if ! "$ADB" devices | grep -q "^emulator-$p[[:space:]]" && ! nc -z localhost "$p" 2>/dev/null; then
+                if ! "$ADB" devices | grep "^emulator-$p[[:space:]]" >/dev/null && ! nc -z localhost "$p" 2>/dev/null; then
                     PORT=$p
                     break
                 fi
@@ -315,7 +392,7 @@ else
             die "--port must be even and within 5556-5584 (5554 is the developer emulator; adb ignores ports above 5584)"
         fi
         SERIAL="emulator-$PORT"
-        "$ADB" devices | grep -q "^$SERIAL[[:space:]]" && die "$SERIAL is already running; it is not this run's device"
+        "$ADB" devices | grep "^$SERIAL[[:space:]]" >/dev/null && die "$SERIAL is already running; it is not this run's device"
         if [ -z "$AVD" ]; then
             AVD="$("$EMULATOR" -list-avds | grep -v -x 'Xaman_API36' | head -1)"
         fi
@@ -510,6 +587,15 @@ failed_count() {
     { grep -o ':[0-9][0-9]*' "$1/rerun.txt" || true; } | wc -l | tr -d ' '
 }
 
+# More than one scenario failed: the first of them can be the cause of the ones after it (a later
+# scenario signs with the passphrase that an earlier one did not set). Said in the outcome, so that one
+# fault is not counted as several; the error.txt of each later failure names the first one.
+one_story_note() {
+    [ "${1:-0}" -gt 1 ] || return 0
+    echo "  (the suite is one story: the first of these can be the cause of the ones after it;"
+    echo "   look at the first one first, the error.txt of each later failure names it)"
+}
+
 # The feature files of this run, in order, up to and including the last one with a failed scenario.
 # The suite is one story: a feature needs the state the features before it left behind.
 story_until_last_failure() {
@@ -596,7 +682,9 @@ fi
     if [ "$FAILED" -gt 0 ]; then
         echo
         echo "failed every attempt in the first run:"
-        sed 's/^/  /' "$ART/rerun.txt"
+        # awk, not sed: cucumber's rerun file has no line end after its last line
+        awk '{ print "  " $0 }' "$ART/rerun.txt"
+        one_story_note "$FAILED"
         echo
     fi
     if [ -f "$ART/rerun/summary.txt" ]; then
@@ -608,7 +696,8 @@ fi
         fi
         if [ -s "$ART/rerun/rerun.txt" ]; then
             echo "failed every attempt in the rerun:"
-            sed 's/^/  /' "$ART/rerun/rerun.txt"
+            awk '{ print "  " $0 }' "$ART/rerun/rerun.txt"
+            one_story_note "$(failed_count "$ART/rerun")"
             echo
         fi
     fi

@@ -10,7 +10,9 @@ import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.WritableMap;
+import com.facebook.react.bridge.UiThreadUtil;
 import com.facebook.react.module.annotations.ReactModule;
+import com.facebook.react.modules.core.DeviceEventManagerModule;
 import com.facebook.react.uimanager.PixelUtil;
 
 import java.io.BufferedReader;
@@ -25,15 +27,21 @@ import java.util.TimeZone;
 
 import com.xrpllabs.xumm.LaunchActivity;
 import com.xrpllabs.xumm.SafeAreaInsets;
+import com.xrpllabs.xumm.AndroidWindowLayout;
+import com.xrpllabs.xumm.AndroidWindowLayoutMath;
 
 @ReactModule(name = DeviceUtilsModule.NAME)
 public class DeviceUtilsModule extends ReactContextBaseJavaModule {
 
     protected final ReactApplicationContext reactContext;
+    private volatile boolean windowStateInvalidated;
+    private final AndroidWindowLayout.WindowStateListener windowStateListener = this::emitAndroidWindowState;
 
     public DeviceUtilsModule(ReactApplicationContext reactContext) {
         super(reactContext);
         this.reactContext = reactContext;
+        // the native record of the leaves of the front (getFrontRecord)
+        FrontWatch.start(reactContext);
     }
 
     static final String NAME = "DeviceUtilsModule";
@@ -42,6 +50,50 @@ public class DeviceUtilsModule extends ReactContextBaseJavaModule {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public void initialize() {
+        super.initialize();
+        UiThreadUtil.runOnUiThread(() -> {
+            if (!windowStateInvalidated) {
+                AndroidWindowLayout.addWindowStateListener(windowStateListener);
+            }
+        });
+    }
+
+    @Override
+    public void invalidate() {
+        windowStateInvalidated = true;
+        UiThreadUtil.runOnUiThread(() -> AndroidWindowLayout.removeWindowStateListener(windowStateListener));
+        super.invalidate();
+    }
+
+    @ReactMethod
+    public void addListener(String eventName) {
+        // NativeEventEmitter subscription bookkeeping is owned by JS.
+    }
+
+    @ReactMethod
+    public void removeListeners(double count) {
+        // NativeEventEmitter subscription bookkeeping is owned by JS.
+    }
+
+    @ReactMethod
+    public void getAndroidWindowState(Promise promise) {
+        UiThreadUtil.runOnUiThread(() -> {
+            AndroidWindowLayout.WindowState state = windowStateInvalidated
+                    ? null : AndroidWindowLayout.refreshWindowState(getCurrentActivity());
+            promise.resolve(state == null ? null : Arguments.makeNativeMap(state.toMap()));
+        });
+    }
+
+    private void emitAndroidWindowState(AndroidWindowLayout.WindowState state) {
+        if (!windowStateInvalidated && reactContext.hasActiveReactInstance()
+                && AndroidWindowLayout.currentWindowState() == state) {
+            reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+                    .emit("androidWindowStateChanged", Arguments.makeNativeMap(state.toMap()));
+        }
     }
 
     /**
@@ -71,12 +123,46 @@ public class DeviceUtilsModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
+    public void setAndroidWindowColumnWidth(double widthDp) {
+        if (!AndroidWindowLayoutMath.validColumnWidth(widthDp)) {
+            return;
+        }
+        UiThreadUtil.runOnUiThread(() -> LaunchActivity.setAndroidWindowColumnWidth(widthDp));
+    }
+
+    @ReactMethod
     public void getElapsedRealtime(Promise promise) {
         // System time in milliseconds
         long time = android.os.SystemClock.elapsedRealtime();
 
         // React Native bridge complains if we try to pass back a long directly
         promise.resolve(Long.toString(time / 1000));
+    }
+
+    /**
+     * The identity of this run of the phone (see BootIdentity): the elapsed real time of two runs
+     * can not be compared. Resolves null when the system gives none.
+     */
+    @ReactMethod
+    public void getBootId(Promise promise) {
+        promise.resolve(BootIdentity.read(getReactApplicationContext()));
+    }
+
+    /**
+     * The leaves of the front that the native side saw (see FrontRecord), the elapsed real time now
+     * (whole seconds) and the time the device was asleep so far (ms; also the value at the last leave).
+     */
+    @ReactMethod
+    public void getFrontRecord(Promise promise) {
+        long[] record = FrontRecord.read();
+        WritableMap map = Arguments.createMap();
+        long elapsed = android.os.SystemClock.elapsedRealtime();
+        map.putDouble("leaves", record[0]);
+        map.putDouble("lastLeaveAt", record[1]);
+        map.putDouble("lastLeaveAsleep", record[2]);
+        map.putDouble("now", elapsed / 1000);
+        map.putDouble("asleep", FrontRecord.asleep(elapsed, android.os.SystemClock.uptimeMillis()));
+        promise.resolve(map);
     }
 
 
@@ -133,6 +219,27 @@ public class DeviceUtilsModule extends ReactContextBaseJavaModule {
         constants.put("model", Build.MODEL);
         constants.put("layoutInsets", layoutInsets);
         constants.put("tabBarMetrics", tabBarMetrics);
+        constants.put("supportsAndroidWindowLayout", true);
+        constants.put("supportsAndroidMultiWindowLayout", true);
+        AndroidWindowLayout.WindowState windowState = AndroidWindowLayout.currentWindowState();
+        if (windowState != null) {
+            constants.put("androidWindowState", windowState.toMap());
+        }
+
+        AndroidWindowLayoutMath.PhoneBox phoneBox = AndroidWindowLayout.phoneBox(reactContext);
+        if (phoneBox != null) {
+            final Map<String, Object> foldLayout = new HashMap<>();
+            foldLayout.put("width", phoneBox.widthDp);
+            foldLayout.put("height", phoneBox.heightDp);
+            constants.put("androidFoldLayout", foldLayout);
+        }
+        AndroidWindowLayoutMath.PhoneBox windowBox = AndroidWindowLayout.windowBox(reactContext);
+        if (windowBox != null) {
+            Map<String, Object> windowLayout = new HashMap<>();
+            windowLayout.put("width", windowBox.widthDp);
+            windowLayout.put("height", windowBox.heightDp);
+            constants.put("androidWindowLayout", windowLayout);
+        }
 
         return constants;
     }

@@ -182,6 +182,8 @@
     "jsonView": "Προβολή Json",
     "normalView": "Κανονική προβολή",
     "flags": "Σημαίες",
+    "unknownFlag": "Άγνωστη σημαία %{value}",
+    "flagNameFromNetwork": "(όνομα από το δίκτυο) %{name}",
     "setFlag": "Ορισμός συναλλαγής",
     "clearFlag": "Διαγραφή σημαίας",
     "messageKey": "MessageKey",
@@ -350,6 +352,7 @@
     "whatsNew": "Τι νέο υπάρχει",
     "pushErrorPermissionMessage": "Δεν είναι δυνατή η εγγραφή ειδοποιήσεων push, Για να εκχωρήσετε το απαιτούμενο δικαίωμα ειδοποίησης, μεταβείτε στις ρυθμίσεις του συστήματός σας και βεβαιωθείτε ότι έχει ενεργοποιηθεί η επιλογή Xaman > Ειδοποιήσεις ενεργές.",
     "UnableToRegisterPushNotifications": "Δεν είναι δυνατή η εγγραφή ειδοποιήσεων push",
+    "pushNotAvailableNoPlayServices": "Οι ειδοποιήσεις push δεν είναι διαθέσιμες σε αυτήν τη συσκευή, επειδή δεν διαθέτει υπηρεσίες Google Play. Μπορείτε να χρησιμοποιείτε το Xaman χωρίς ειδοποιήσεις push.",
     "readMore": "Διαβάστε περισσότερα",
     "readLess": "Διαβάστε λιγότερα",
     "enterPasscode": "Εισάγετε κωδικό πρόσβασης",
@@ -450,7 +453,15 @@
     "showAll": "Εμφάνιση όλων των περιουσιακών στοιχείων",
     "deviceIsRootedWarning": "Αυτή η συσκευή φαίνεται να είναι rooted. Σε μια rooted συσκευή, άλλες εφαρμογές ενδέχεται να μπορούν να διαβάσουν τα δεδομένα που προστατεύει το Xaman, συμπεριλαμβανομένων των μυστικών του λογαριασμού σας. Χρησιμοποιήστε το Xaman σε αυτή τη συσκευή με δική σας ευθύνη.",
     "deviceIsJailBrokenWarning": "Αυτή η συσκευή φαίνεται να έχει υποστεί jailbreak. Σε μια συσκευή με jailbreak, άλλες εφαρμογές ενδέχεται να μπορούν να διαβάσουν τα δεδομένα που προστατεύει το Xaman, συμπεριλαμβανομένων των μυστικών του λογαριασμού σας. Χρησιμοποιήστε το Xaman σε αυτή τη συσκευή με δική σας ευθύνη.",
-    "hiddenWhileScreenIsCaptured": "Κρυφό κατά την εγγραφή ή την κοινή χρήση της οθόνης."
+    "hiddenWhileScreenIsCaptured": "Κρυφό κατά την εγγραφή ή την κοινή χρήση της οθόνης.",
+    "updateNeededTitle": "Απαιτείται ενημέρωση",
+    "updateNeededExplain": "Τα δεδομένα του Xaman σε αυτή τη συσκευή αποθηκεύτηκαν από νεότερη έκδοση της εφαρμογής. Αυτή η έκδοση δεν μπορεί να τα ανοίξει. Οι λογαριασμοί σας είναι ασφαλείς: τίποτα δεν άλλαξε ούτε αφαιρέθηκε.",
+    "updateNeededChecking": "Αναζήτηση ενημέρωσης…",
+    "updateNeededRestarting": "Η ενημέρωση βρέθηκε. Το Xaman επανεκκινείται τώρα.",
+    "updateNeededNotAvailable": "Δεν υπάρχει ακόμη διαθέσιμη ενημέρωση. Δοκιμάστε ξανά αργότερα ή εγκαταστήστε την πιο πρόσφατη έκδοση του Xaman.",
+    "updateNeededCheckFailed": "Το Xaman δεν μπόρεσε να αναζητήσει την ενημέρωση. Ελέγξτε τη σύνδεσή σας στο διαδίκτυο και δοκιμάστε πάλι.",
+    "updateNeededInstallNewest": "Εγκαταστήστε την πιο πρόσφατη έκδοση του Xaman για να συνεχίσετε.",
+    "updateNeededCloseAndOpen": "Η ενημέρωση βρίσκεται σε αυτή τη συσκευή. Κλείστε το Xaman και ανοίξτε το ξανά."
   },
   "onboarding": {
     "slideOne_title": "Αποστολές και αιτήσεις συναλλαγών στο σύστημα του XRP",
@@ -485,7 +496,7 @@
   "setupPermissions": {
     "enableNotifications": "Ενεργοποίηση ειδοποιήσεων push;",
     "permissionDescription": "Χρησιμοποιούμε ειδοποίηση push για την επιβεβαίωση συναλλαγών",
-    "pushRegisterError": "It seems we couldn't enable push notifications at this moment. You can activate them later in the app settings under Settings -> Advance. No worries, you can continue with the setup for now!",
+    "pushRegisterError": "It seems we couldn't enable push notifications at this moment. You can activate them later in the app settings under Settings -> Advanced. No worries, you can continue with the setup for now!",
     "continueSetup": "Continue Setup"
   },
   "setupTermOfService": {
@@ -886,6 +897,8 @@
     "releaseInformation": "Πληροφορίες έκδοσης",
     "termsAndConditions": "Όροι & Προϋποθέσεις",
     "credits": "Πιστώσεις",
+    "openSourceLicenses": "Open Source Licenses",
+    "openSourceLicensesExplain": "The open source software in Xaman. Tap an entry to see its copyright notice and its licence text.",
     "nodeChangeWarning": "Αλλάζετε από %{from} σε %{to}. Μπορεί να μην είναι δυνατή η χρήση του λογαριασμού σας ή η προβολή του ιστορικού του λογαριασμού σας!",
     "networkChangeAccountDetailsWarning": "Σημείωση: αλλάζοντας από %{from} σε %{to}. Μπορεί να μην μπορείτε να χρησιμοποιήσετε το λογαριασμό σας ή να δείτε τον λογαριασμό σας",
     "nodeList": "Λίστα Node",
@@ -1148,6 +1161,9 @@
     "identifyTangemExplain": "Σαρώστε μια κάρτα Xaman Tangem για να δείτε αν είναι η αποθηκευμένη για αυτόν τον λογαριασμό.",
     "tangemRightCard": "Η κάρτα ταιριάζει",
     "tangemDifferentCard": "Διαφορετική κάρτα",
+    "tangemDifferentCardExplain": "Αυτή δεν είναι η κάρτα αυτού του λογαριασμού. Σαρώστε την κάρτα με το όνομα «%{name}».",
+    "tangemCardNotRead": "Η κάρτα δεν διαβάστηκε",
+    "tangemCardNotReadExplain": "Κρατήστε την κάρτα επίπεδη στο πίσω μέρος του τηλεφώνου σας και αφήστε την εκεί μέχρι να ολοκληρωθεί η σάρωση. Έπειτα δοκιμάστε ξανά.",
     "tangemCardKnownAs": "Αποθηκεύτηκε ως άλλος λογαριασμός",
     "tangemCardNotImported": "Αυτή είναι μια άγνωστη κάρτα. Δεν έχει εισαχθεί ακόμη στο Xaman.",
     "accountMaxLabelLengthError": "Η ετικέτα λογαριασμού θα πρέπει να είναι μικρότερη από 16 χαρακτήρες!",
@@ -1341,6 +1357,8 @@
     "addingTrustLineWarning": "Το XRPL Labs/Xaman δεν υποστηρίζει κανένα διακριτικό ή εκδότη διακριτικών. Θα πρέπει να προχωρήσετε μόνο αν εμπιστεύεστε τον εκδότη του διακριτικού.\nΣε περίπτωση ερωτήσεων ή προβλημάτων σχετικά με το διακριτικό (Trust Line) θα πρέπει να επικοινωνήσετε με τον εκδότη του διακριτικού.\n\nΣυνεχίστε με δικό σας ρίσκο.",
     "trustLineIsAlreadyExist": "Αυτό το token υπάρχει ήδη. Δεν μπορείτε να προσθέσετε το ίδιο token ξανά.",
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
+    "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
+    "holderLabel": "Holder: %{holder}",
     "unableToLoadListOfTokens": "Unable to load the list of tokens!",
     "selectCurrency": "Please select a token first",
     "copyIssuerAddressWarning": "%{issuerAddress}\n\nYou are about to copy the Issuer Address. Please note that sending assets to the issuer address will PERMANENTLY BURN THE TOKENS. The Issuer Address for an asset should only be used to verify the legitimacy of the asset. "
@@ -1384,6 +1402,9 @@
   "payload": {
     "extraFields": "Πρόσθετα πεδία",
     "extraFieldsWarning": "Το Xaman δεν μπορεί να αποκωδικοποιήσει πλήρως αυτά τα πεδία. Υπογράψτε μόνο αν τα κατανοείτε και περιμένατε το αίτημα. Σταματήστε αν κάποιος σας υπόσχεται ανταμοιβές ή οφέλη.",
+    "fieldNotCoveredBySignature": "Η υπογραφή σας δεν καλύπτει το πεδίο %{field}. Ένα άλλο μέρος μπορεί να προσθέσει ή να αλλάξει αυτό το πεδίο αφού υπογράψετε.",
+    "nodeDetailsWarning": "Αυτός ο κόμβος δίνει διαφορετικά στοιχεία δικτύου από όσα γνωρίζει το Xaman για: %{names}. Η υπογεγραμμένη συναλλαγή μπορεί να διαφέρει από αυτό που βλέπετε εδώ. Υπογράψτε μόνο αν γνωρίζετε γιατί.",
+    "nodeDetailsConfirm": "Είστε βέβαιοι ότι θέλετε να την υπογράψετε;",
     "remitPaysReserves": "Προσοχή: θα σταλούν επιπλέον %{amount} %{asset} για την κάλυψη των αποθεματικών στον προορισμό:",
     "remitPaysReservesUpTo": "Προσοχή: θα σταλούν επιπλέον έως %{amount} %{asset} για την κάλυψη των αποθεματικών στον προορισμό:",
     "remitPaysActivation": "Ενεργοποίηση λογαριασμού",
@@ -1392,6 +1413,11 @@
     "universalTransactionWarning": "Το Xaman δεν διαθέτει ειδική οθόνη για αυτόν τον τύπο συναλλαγής. Ελέγξτε όλα τα πεδία. Υπογράψτε μόνο αν κατανοείτε και περιμένατε αυτό το αίτημα. Σταματήστε αν κάποιος υπόσχεται ανταμοιβές.",
     "universalTransactionUnavailable": "Το επιλεγμένο δίκτυο δεν υποστηρίζει αυτόν τον τύπο συναλλαγής.",
     "definitionsChanged": "Τα στοιχεία δικτύου άλλαξαν. Κλείστε το αίτημα και ελέγξτε το ξανά.",
+    "nodeDefinitionsRejected": "Αυτός ο κόμβος δίνει στοιχεία δικτύου που δεν ταιριάζουν. Το Xaman δεν υπογράφει σε αυτόν τον κόμβο. Δοκιμάστε ξανά αργότερα ή αλλάξτε σε άλλον κόμβο, αν το δίκτυο έχει.",
+    "notSignedAsShown": "Το Xaman δεν μπορεί να υπογράψει το αίτημα όπως εμφανίζεται. Δεν θα υπογραφεί όπως εμφανίζεται: %{fields}",
+    "sameCurrencyCodeDifferentIssuers": "This request has amounts with the same currency code (%{currency}) from different issuers. They are different tokens. Check the issuer of each amount.",
+    "amountIssuerAnySender": "Any issuer: %{currency} of any issuer that the sending account holds or issues can be spent, up to this amount.",
+    "amountIssuerAnyDestination": "Any issuer: %{currency} of any issuer that the destination accepts can be delivered.",
     "payloadHandledByAnotherClient": "Το φορτίο χειρίστηκε από άλλο πελάτη",
     "payloadNotFound": "Το φορτίο δεν βρέθηκε",
     "invalidPayloadResult": "Μη έγκυρο αποτέλεσμα φορτίου",
@@ -1430,6 +1456,7 @@
     "escrowIrrevocableConditionWarning": "Αυτό το escrow δεν μπορεί να ακυρωθεί. Η μεταγενέστερη αποδέσμευση απαιτεί να εκπληρωθεί η προϋπόθεση. Συνεχίστε μόνο αν εμπιστεύεστε ότι η προϋπόθεση μπορεί να εκπληρωθεί ή ότι ο αντισυμβαλλόμενος θα δώσει εγκαίρως ό,τι χρειάζεται.",
     "notVettedTokenTradeWarning": "Εμπόριο με δικό σας κίνδυνο! Το διακριτικό που πρόκειται να εμπορεύεται ** δεν έχει ελεγχθεί * *.\n\nΟποιοσδήποτε μπορεί να δημιουργήσει ένα διακριτικό, συμπεριλαμβανομένης της δημιουργίας πλαστών εκδοχών υφιστάμενων μονάδων εργασίας που δηλώνουν ότι αντιπροσωπεύουν έργα. Αν το ανταλλάξεις αυτό, ίσως να μην μπορείς να το πουλήσεις πίσω. Μπορείτε δυνητικά βάζοντας τα περιουσιακά σας στοιχεία/αποταμιεύσεις σε κίνδυνο!",
     "forcedSignersAccountsDoesNotExist": "Αυτό το αίτημα μπορεί να υπογραφεί μόνο από\n\n%{accounts}\n\nΑυτοί οι λογαριασμοί δεν είναι παρόντες με πρόσβαση υπογραφής.",
+    "accountsCount": "%{count} accounts",
     "multiSignNoSignerAccountPresent": "Αυτό είναι ένα αίτημα πολλαπλής υπογραφής για \n\n%{account}\n\nΜόνο οι υπογράφοντες αυτού του λογαριασμού μπορούν να το υπογράψουν, και κανένας από αυτούς δεν είναι παρών με πρόσβαση υπογραφής.",
     "tradeEntireTokenWorthWarning": "Προειδοποίηση: το ποσό του %{currency} είναι ίσο ή μεγαλύτερο από το υπόλοιπό σας %{currency} αυτού του περιουσιακού στοιχείου",
     "paymentToDisallowedNativeAssetWarning": "Ο λογαριασμός προορισμού ρύθμισε το λογαριασμό του να μην επιτρέπει εισερχόμενες πληρωμές %{nativeAsset} (μη-token)",
@@ -1471,6 +1498,7 @@
     "errorRestorePurchase": "An unexpected error occurred while checking your purchase history.\n\nPlease try again later or contact our support team if the issue persists.",
     "couldNotFetchProductDetails": "Error fetching product details. Please try again later or contact support if the issue persists.",
     "purchaseFailed": "Η αγορά απέτυχε",
+    "purchaseNotAvailableNoPlayServices": "Οι αγορές εντός εφαρμογής δεν είναι διαθέσιμες σε αυτήν τη συσκευή, επειδή δεν διαθέτει υπηρεσίες Google Play.",
     "termsAndConditions": "Terms and conditions",
     "privacyPolicy": "Privacy policy",
     "benefitsTextOne": "Sign payloads",
@@ -1970,6 +1998,7 @@
   "tangemBackup": {
     "title": "Εφεδρική κάρτα",
     "warningTitle": "Δεν έχει ρυθμιστεί εφεδρική κάρτα",
+    "warningTitleNetwork": "Δεν έχει ρυθμιστεί εφεδρική κάρτα (σε αυτό το δίκτυο)",
     "warningBody": "Πατήστε για σύνδεση άλλης κάρτας Xaman Tangem",
     "secretsTitle": "Οι μυστικοί αριθμοί δεν έχουν αποθηκευτεί",
     "secretsBody": "Πατήστε για να τους γράψετε τώρα",
@@ -2023,7 +2052,9 @@
     "removeDoneBody": "Η αρχική κάρτα εξακολουθεί να λειτουργεί. Ο λογαριασμός σας δεν έχει πλέον εφεδρική κάρτα.",
     "identifyBody": "Σαρώστε την εφεδρική κάρτα που είναι συνδεδεμένη με αυτόν τον λογαριασμό για να ελέγξετε ότι είναι η σωστή.",
     "notYourBackup": "Αυτή δεν είναι η εφεδρική σας κάρτα.",
-    "yourBackup": "Αυτή είναι η εφεδρική σας κάρτα."
+    "yourBackup": "Αυτή είναι η εφεδρική σας κάρτα.",
+    "backupFor": "Είναι εφεδρική κάρτα για",
+    "hasBackup": "Έχει εφεδρική κάρτα"
   },
   "accessibility": {
     "moreOptions": "Περισσότερες επιλογές",
