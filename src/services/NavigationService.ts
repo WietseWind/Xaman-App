@@ -58,6 +58,8 @@ declare interface NavigationService {
 /* Service  ==================================================================== */
 class NavigationService extends EventEmitter {
     private currentRoot?: RootType;
+    // a screen of the root of now is on the screen (not only: the root was asked for)
+    private rootShown = false;
     private currentScreen?: AppScreenKeys;
     private modals: Array<AppScreenKeys>;
     private overlays: Array<AppScreenKeys>;
@@ -284,10 +286,12 @@ class NavigationService extends EventEmitter {
                 } else {
                     // Also set beforehand by componentWillAppear
                     this.setCurrentScreen(componentName as AppScreenKeys);
+                    this.rootShown = true;
                 }
                 break;
             case ComponentTypes.TabBar:
                 this.setCurrentScreen(componentName as AppScreenKeys);
+                this.rootShown = true;
                 break;
             default:
                 break;
@@ -486,13 +490,18 @@ class NavigationService extends EventEmitter {
             this.currentRoot = root;
             CrashReporter.breadcrumb(`nav root ${root}`);
         }
+        // the screens of this root come later (componentDidAppear)
+        this.rootShown = false;
 
         this.emit('setRoot', root);
     };
 
-    /** The main screens (the tabs) are the root: at the start of the app they are not there yet. */
+    /**
+     * The main screens (the tabs) are the root and one of them is on the screen. At the start of the
+     * app they are not there yet, also for some time after the root was asked for.
+     */
     hasMainScreens = (): boolean => {
-        return this.currentRoot === RootType.DefaultRoot;
+        return this.currentRoot === RootType.DefaultRoot && this.rootShown;
     };
 
     getCurrentRoot = (): RootType | undefined => {

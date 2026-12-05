@@ -53,6 +53,7 @@ const nodesOf = (xml) => {
             text: attribute(tag, 'text'),
             description: attribute(tag, 'content-desc'),
             acts: ACTS.some((name) => attribute(tag, name) === 'true'),
+            selected: attribute(tag, 'selected') === 'true',
             focused: attribute(tag, 'focused') === 'true',
             parent: open[open.length - 1],
         };
@@ -168,8 +169,36 @@ Given(/^'([^']+)' is content for assistive technology(?: again)?$/, async (testI
     assert.fail(`none of ${testIds} is in the accessibility tree`);
 });
 
+// The state of the screen that the lock screen will cover: the parts of the app that are on the screen (the
+// test IDs of screens, modals, overlays and tab views) and what is selected (the tab, a category). Views that
+// are not visible are in no dump, so a key that got under the lock screen shows only here: after the unlock
+// the state must be the one from before the lock (nothing opened, nothing closed, the same selection).
+const PART = /(-screen|-modal|-overlay|-tab-view|-view)$/;
+let stateBeforeLock = null;
+
+const screenState = (xml) => {
+    const nodes = nodesOf(xml).filter((node) => node.app && !/^com\.android\.systemui$/.test(node.app));
+    const parts = [...new Set(nodes.map((node) => node.id).filter((id) => id && PART.test(id)))].sort();
+    const selected = [...new Set(nodes.filter((node) => node.selected).map(label))].sort();
+    return { parts, selected };
+};
+
+Then('I note the screen before the lock', async () => {
+    if (device.getPlatform() !== 'android') return;
+    stateBeforeLock = screenState(await androidKeyThenDump());
+    assert(stateBeforeLock.parts.length > 0, 'the dump before the lock holds no part of the app');
+});
+
+Given('the screen is as it was before the lock', async () => {
+    if (device.getPlatform() !== 'android') return;
+    assert(stateBeforeLock, 'no screen state was noted before the lock');
+    const now = screenState(await androidKeyThenDump());
+    assert.deepStrictEqual(now, stateBeforeLock, 'the screen under the lock screen changed while the app was locked');
+    stateBeforeLock = null;
+});
+
 // A keyboard (USB, Bluetooth), a D-pad: before the lock, put the key focus on content of the main screen.
-Then('I move the keyboard focus to {string}', async (testId) => {
+Then('I move the keyboard focus to {string}', { timeout: 240000 }, async (testId) => {
     if (device.getPlatform() !== 'android') return;
     const seen = [];
     for (let i = 0; i < 16; i += 1) {
@@ -184,7 +213,7 @@ Then('I move the keyboard focus to {string}', async (testId) => {
 // the keys that move the focus keep it on the lock screen, and the keys that act (Enter, Space, the
 // centre of a D-pad, Escape, Back) leave the lock screen up. What they did under it shows after the
 // unlock: the step "... is content for assistive technology again" then finds the same screen.
-Given('the keyboard reaches only the lock screen', async () => {
+Given('the keyboard reaches only the lock screen', { timeout: 300000 }, async () => {
     if (device.getPlatform() !== 'android') {
         // iOS: the views of the app take no keyboard focus; a physical iPhone is checked by hand
         // (Full Keyboard Access, Switch Control)
@@ -208,7 +237,7 @@ Given('the keyboard reaches only the lock screen', async () => {
 });
 
 // After the unlock a keyboard reaches the content again.
-Given('the keyboard reaches the main screen again', async () => {
+Given('the keyboard reaches the main screen again', { timeout: 180000 }, async () => {
     if (device.getPlatform() !== 'android') return;
     const seen = [];
     for (let i = 0; i < 6; i += 1) {

@@ -24,6 +24,7 @@ Feature: Lock
     Scenario: With lock timeout zero a pause of 8 seconds locks
         Given the main screen is content for assistive technology
         Then I move the keyboard focus to 'account-switch-button'
+        Then I note the screen before the lock
         Then I send the app to the background
         Then I wait 8 sec and then bring the app to foreground
         Given I should have 'lock-overlay'
@@ -32,12 +33,14 @@ Feature: Lock
         Then I enter my passcode
         Given I should see 'home-tab-view'
         Given the main screen is content for assistive technology again
+        Given the screen is as it was before the lock
         Given the keyboard reaches the main screen again
 
     Scenario: The lock screen is the only content also with an overlay under it
         Given I should have 'home-tab-view'
         Then I long press the tab 'tab-Home'
         Given the account switcher is open
+        Then I note the screen before the lock
         Then I send the app to the background
         Then I wait 8 sec and then bring the app to foreground
         Given I should have 'lock-overlay'
@@ -45,6 +48,7 @@ Feature: Lock
         Given the keyboard reaches only the lock screen
         Then I enter my passcode
         Given the account switcher is open
+        Given the screen is as it was before the lock
         Then I close the account switcher
         Given I should have 'home-tab-view'
         Given the main screen is content for assistive technology again
@@ -53,6 +57,8 @@ Feature: Lock
         Given I should have 'home-tab-view'
         Then I long press the tab 'tab-Actions'
         Given the scanner is open, not the actions sheet
+        Given the scanner is not paused
+        Then I note the screen before the lock
         Then I send the app to the background
         Then I wait 8 sec and then bring the app to foreground
         Given I should have 'lock-overlay'
@@ -60,6 +66,8 @@ Feature: Lock
         Given the keyboard reaches only the lock screen
         Then I enter my passcode
         Given 'scan-modal' is content for assistive technology again
+        Given the scanner is not paused
+        Given the screen is as it was before the lock
         Then I close the scanner
         Given I should have 'home-tab-view'
         Given the main screen is content for assistive technology again
@@ -150,11 +158,11 @@ Feature: Lock
 
     # Here the lock comes at the return to the app (not while the app is away, as with "0 seconds"): what is
     # under the lock screen goes on after the unlock.
-    Scenario: The scanner works after a lock that came at the return to the app
+    Scenario: The scanner is in use again after a lock that came at the return to the app
         Given I should have 'home-tab-view'
         Then I long press the tab 'tab-Actions'
         Given the scanner is open, not the actions sheet
-        Given the scanner camera is on
+        Given the scanner is not paused
         Then I send the app to the background
         Then I wait 70 sec and then bring the app to foreground
         Given I should have 'lock-overlay'
@@ -162,11 +170,12 @@ Feature: Lock
         Given the keyboard reaches only the lock screen
         Then I enter my passcode
         Given 'scan-modal' is content for assistive technology again
-        Given the scanner camera is on
+        Given the scanner is not paused
         Then I close the scanner
         Given I should have 'home-tab-view'
 
-    Scenario: The Events tab is back after a lock that came at the return to the app
+    # (This scenario proves that the tab is in the tree again. It does not prove that the list loads again.)
+    Scenario: The Events tab is content again after a lock that came at the return to the app
         Then I tap 'tab-Events'
         Given 'events-tab-view|events-tab-empty-view' is content for assistive technology
         Then I send the app to the background

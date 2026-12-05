@@ -82,6 +82,20 @@ const ensureUncompressedDump = async () => {
     compressedOff = true;
 };
 
+const deleteDumpFile = (spec) => {
+    const command = spec.external
+        ? ['shell', 'rm', '-f', spec.abs]
+        : ['shell', 'run-as', spec.pkg, 'rm', '-f', spec.rel];
+    try {
+        adbOut(command);
+    } catch (e) {
+        // no file, or no right to delete it: the read after the dump decides
+    }
+    if (readDumpFile(spec)) {
+        throw new Error('the file of an earlier UI dump can not be deleted');
+    }
+};
+
 const readDumpFile = (spec) => {
     const attempts = spec.external
         ? [
@@ -494,6 +508,8 @@ const androidStrictDumpXml = async (forReaders) => {
     }
     const ui = device.getUiDevice();
     const spec = DUMP_SPECS[dumpSpecIndex];
+    // the file of an earlier dump goes first: a dump that fails with no error then gives no file
+    deleteDumpFile(spec);
     await ui.setCompressedLayoutHeirarchy(!!forReaders);
     try {
         let xml = '';

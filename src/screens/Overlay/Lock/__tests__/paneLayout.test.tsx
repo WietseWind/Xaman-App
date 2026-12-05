@@ -9,10 +9,8 @@ import styles from '../styles';
 let mockCapable = true;
 jest.mock('@common/helpers/androidMultiWindow', () => ({ supportsAndroidMultiWindowLayout: () => mockCapable }));
 jest.mock('@store/repositories', () => ({ CoreRepository: { getSettings: () => ({ hapticFeedback: false }) } }));
-let mockMainScreens = true;
 jest.mock('@services', () => ({
     AppService: {}, AuthenticationService: {},
-    NavigationService: { hasMainScreens: () => mockMainScreens },
     StyleService: { getImage: () => 1, isDarkMode: () => false, value: (name: string) => `colour of ${name}` },
 }));
 const mockDismissOverlay = jest.fn();
@@ -42,7 +40,7 @@ const paddingEdges = (style: any) => {
     };
 };
 
-afterEach(() => { Platform.OS = originalOS; mockCapable = true; mockMainScreens = true; });
+afterEach(() => { Platform.OS = originalOS; mockCapable = true; });
 
 it('uses the real pane inset and compact header while preserving PIN callbacks and the full error text', () => {
     Platform.OS = 'android';
@@ -98,14 +96,13 @@ it('closes the lock overlay by its own id at the unlock', () => {
 });
 
 it.each([
-    ['android', false, 'colour of $background'],
-    ['android', true, undefined],
-    ['ios', false, undefined],
-])('%s, main screens %s: the lock screen backdrop is plain only with nothing behind it', (os, main, colour) => {
-    Platform.OS = os as typeof Platform.OS;
+    [true, 'colour of $background'],
+    [false, undefined],
+    [undefined, undefined],
+])('plainBackdrop %s: the lock screen backdrop is the theme background only when asked', (plain, colour) => {
+    Platform.OS = 'android';
     mockCapable = false;
-    mockMainScreens = main as boolean;
-    const overlay: any = new LockOverlay({});
+    const overlay: any = new LockOverlay({ plainBackdrop: plain });
     const tree = renderer.create(overlay.render());
     expect(tree.root.findByType('BlurView' as any).props.plainColor).toBe(colour);
     tree.unmount();

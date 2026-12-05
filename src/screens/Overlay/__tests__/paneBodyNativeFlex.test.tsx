@@ -13,7 +13,6 @@ jest.mock('@store/repositories', () => ({ CoreRepository: { getSettings: () => (
 jest.mock('@store/types', () => ({ BiometryType: { None: 'none' } }));
 jest.mock('@services', () => ({
     AppService: {}, AuthenticationService: {}, PushNotificationsService: {},
-    NavigationService: { hasMainScreens: () => true },
     StyleService: { getImage: () => 1, isDarkMode: () => false },
 }));
 jest.mock('@services/StyleService', () => ({
