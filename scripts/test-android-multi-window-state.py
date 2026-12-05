@@ -116,6 +116,7 @@ stubs.update({
     'com/facebook/react/bridge/WritableMap.java': '''package com.facebook.react.bridge;
       public class WritableMap extends java.util.HashMap<String,Object> {
         public void putString(String k,String v){put(k,v);}
+        public void putDouble(String k,double v){put(k,v);}
       }''',
     'com/facebook/react/bridge/Arguments.java': '''package com.facebook.react.bridge; public class Arguments {
       public static WritableMap createMap(){return new WritableMap();}

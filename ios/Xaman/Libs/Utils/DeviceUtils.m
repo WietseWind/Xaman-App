@@ -443,6 +443,41 @@ static BOOL RunMarkerHasItsSize(int fd)
   }
 }
 
+static _Atomic(uint64_t) sFrontLeaves = 0;
+static _Atomic(int64_t) sFrontLastLeaveAt = -1;
+
+// At the load of the app's code, before any bridge: every leave of the process is counted, also one
+// while the JavaScript is not there yet or is loaded again.
+__attribute__((constructor)) static void XamanWatchTheFront(void)
+{
+  [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification *note) {
+    [DeviceUtilsModule noteTheAppLeftTheFront];
+  }];
+}
+
++ (void)noteTheAppLeftTheFront
+{
+  NSNumber *seconds = [DeviceUtilsModule elapsedRealtimeSeconds];
+  // the time first: a reader that sees the new count sees its time too
+  atomic_store(&sFrontLastLeaveAt, seconds != nil ? (int64_t)seconds.unsignedLongLongValue : -1);
+  atomic_fetch_add(&sFrontLeaves, 1);
+}
+
++ (NSDictionary<NSString *, NSNumber *> *)frontRecord
+{
+  uint64_t leaves = atomic_load(&sFrontLeaves);
+  int64_t lastLeaveAt = atomic_load(&sFrontLastLeaveAt);
+  NSNumber *now = [DeviceUtilsModule elapsedRealtimeSeconds];
+  return @{
+    @"leaves" : @(leaves),
+    @"lastLeaveAt" : @(lastLeaveAt),
+    @"now" : now != nil ? now : @(-1),
+  };
+}
+
 RCT_EXPORT_METHOD(getElapsedRealtime: (RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 {
   NSNumber *seconds = [DeviceUtilsModule elapsedRealtimeSeconds];
@@ -455,6 +490,12 @@ RCT_EXPORT_METHOD(getBootId: (RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
 {
   NSString *identity = [DeviceUtilsModule bootSessionId];
   resolve(identity != nil ? identity : [NSNull null]);
+}
+
+// The leaves of the front that the native side saw (see the header).
+RCT_EXPORT_METHOD(getFrontRecord: (RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+{
+  resolve([DeviceUtilsModule frontRecord]);
 }
 
 

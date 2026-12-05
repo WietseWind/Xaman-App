@@ -40,6 +40,8 @@ public class DeviceUtilsModule extends ReactContextBaseJavaModule {
     public DeviceUtilsModule(ReactApplicationContext reactContext) {
         super(reactContext);
         this.reactContext = reactContext;
+        // the native record of the leaves of the front (getFrontRecord)
+        FrontWatch.start(reactContext);
     }
 
     static final String NAME = "DeviceUtilsModule";
@@ -144,6 +146,20 @@ public class DeviceUtilsModule extends ReactContextBaseJavaModule {
     @ReactMethod
     public void getBootId(Promise promise) {
         promise.resolve(BootIdentity.read(getReactApplicationContext()));
+    }
+
+    /**
+     * The leaves of the front that the native side saw (see FrontRecord), and the elapsed real time
+     * now, whole seconds.
+     */
+    @ReactMethod
+    public void getFrontRecord(Promise promise) {
+        long[] record = FrontRecord.read();
+        WritableMap map = Arguments.createMap();
+        map.putDouble("leaves", record[0]);
+        map.putDouble("lastLeaveAt", record[1]);
+        map.putDouble("now", android.os.SystemClock.elapsedRealtime() / 1000);
+        promise.resolve(map);
     }
 
 
