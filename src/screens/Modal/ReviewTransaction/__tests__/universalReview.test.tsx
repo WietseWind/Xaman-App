@@ -76,6 +76,11 @@ describe('the warning for names with other details of the node', () => {
         const first = [].concat(scroll.props.children).filter(Boolean)[0] as any;
         expect(first.type).toBe(NodeDetailsWarning);
         expect(first.props.transaction).toBe(transaction);
+        expect(first.props.serviceFee).toBe(false);
+        // the fee of the review goes to the block
+        step.context.serviceFee = 5;
+        const withFee = elements(step.render()).find((element) => element.type === NodeDetailsWarning);
+        expect(withFee.props.serviceFee).toBe(true);
         // a warning, not a danger: the accept control keeps its regular colour (red is for a danger)
         expect(step.getSwipeButtonColor()).toBeUndefined();
     });

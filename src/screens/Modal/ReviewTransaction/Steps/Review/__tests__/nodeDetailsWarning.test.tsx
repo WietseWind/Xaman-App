@@ -26,6 +26,22 @@ describe('the warning at the top of the review for names with other details of t
         expect(tree.root.findByType(InfoMessage).props.label).toContain('One, Two, Three, Four, Five (+2).');
     });
 
+    it('counts the names of the payment of a service fee when the review has a fee', () => {
+        const transaction = { namesWithOtherNodeDetails: jest.fn(() => ['InvoiceID']) } as any;
+        renderer.create(<NodeDetailsWarning transaction={transaction} serviceFee />);
+        expect(transaction.namesWithOtherNodeDetails).toHaveBeenLastCalledWith(true);
+        // without a fee in the review: what the transaction itself knows
+        renderer.create(<NodeDetailsWarning transaction={transaction} serviceFee={false} />);
+        expect(transaction.namesWithOtherNodeDetails).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it('shows a name only when it has the form of a name, and the names of the built-in table first', () => {
+        const names = ['Zzz Not\u202Ea name', 'FutureField', 'x'.repeat(80), 'Payment', 'DestinationTag'];
+        const tree = renderer.create(<NodeDetailsWarning transaction={transactionWith(names)} />);
+        expect(tree.root.findByType(InfoMessage).props.label)
+            .toContain(' for: Payment, DestinationTag, Unknown, FutureField. ');
+    });
+
     it('is not there for a request without such a name, or for a transaction that has no such list', () => {
         expect(renderer.create(<NodeDetailsWarning transaction={transactionWith([])} />).toJSON()).toBeNull();
         expect(renderer.create(<NodeDetailsWarning transaction={{} as any} />).toJSON()).toBeNull();

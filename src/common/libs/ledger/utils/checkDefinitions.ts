@@ -71,11 +71,19 @@ type Reference = {
 export const DefinitionsCheck: { mode: 'log' | 'warn' | 'enforce' } = { mode: 'warn' };
 
 /**
- * The names of the built-in table for which a node gives other details: a type name or a transaction type
- * name with another code, a field with another type, nth or serialisation flag. A name that the built-in
- * table does not know (a new name of the network) is never one of these.
+ * The names for which a node gives other details than the built-in table:
+ *   - a name of the built-in table: a type name or a transaction type name with another code, a field with
+ *     another type, nth or serialisation flag;
+ *   - a name that the table does not know and that has a code of the table (a type name, a transaction type
+ *     name) or the place of a field of the table: in the bytes it is the built-in name.
+ * A name that the built-in table does not know, with a code or a place of its own (a new name of the
+ * network), is never one of these.
+ * `codes`: the transaction type codes for which the node has another name than the built-in table, with
+ * the built-in name (a permission value can be given as a number: the code + 1).
  */
-export type ChangedNames = { types: string[]; transactionTypes: string[]; fields: string[] };
+export type ChangedNames = {
+    types: string[]; transactionTypes: string[]; fields: string[]; codes: Record<string, string>;
+};
 
 // The networks of the app configuration (`NetworkConfig.networks`), by the key and the network id of the
 // network record of the app. The real definitions of each of these were held against the table of its
@@ -373,16 +381,47 @@ export function compareDefinitions(
 export function changedKnownNames(node: NetworkDefinitionsData, family: DefinitionFamily): ChangedNames {
     const builtIn = reference(family);
     const notCompared = NOT_COMPARED_FIELDS[family];
-    const codes = (table: CodeTable) => Object.entries(node[table] ?? {})
-        .filter(([name, code]) => builtIn.codes[table].has(name) && builtIn.codes[table].get(name) !== code)
-        .map(([name]) => name);
+    const renamed = RENAMED[family];
+    const isRenamed = (table: CodeTable | 'FIELDS', name: string, owner: string) =>
+        own(renamed[table], name) && (renamed[table] as Record<string, string>)[name] === owner;
+    // the bytes hold 16 bits of a transaction type code
+    const kept = (table: CodeTable, code: number) =>
+        (table === 'TRANSACTION_TYPES' && Number.isInteger(code) ? code & CODE_MAX : code);
+    const owners = (table: CodeTable) =>
+        new Map([...builtIn.codes[table]].map(([name, code]) => [kept(table, code), name] as [number, string]));
+    const names = (table: CodeTable) => {
+        const ownerOf = owners(table);
+        return Object.entries(node[table] ?? {}).filter(([name, code]) => {
+            const expected = builtIn.codes[table].get(name);
+            // a name of the table with another code
+            if (expected !== undefined) return expected !== code;
+            // a name that the table does not know, with a code of the table
+            const owner = ownerOf.get(kept(table, code));
+            return owner !== undefined && !isRenamed(table, name, owner);
+        }).map(([name]) => name);
+    };
     const fields = (node.FIELDS ?? []).filter(([fieldName, info]) => {
         const name = String(fieldName);
-        if (own(notCompared, name)) return !notCompared[name].some((known) => sameField(known, info as FieldInfo));
+        const given = info as FieldInfo;
+        if (own(notCompared, name)) return !notCompared[name].some((known) => sameField(known, given));
         const expected = builtIn.fields.get(name);
-        return !!expected && !sameField(expected, info as FieldInfo);
+        // a field of the table in another form
+        if (expected) return !sameField(expected, given);
+        // a name that the table does not know, in the place of a field of the table
+        const owner = given.isSerialized ? builtIn.fieldNames.get(place(node.TYPES, given)) : undefined;
+        return owner !== undefined && !isRenamed('FIELDS', name, owner);
     }).map(([name]) => String(name));
-    return { types: codes('TYPES'), transactionTypes: codes('TRANSACTION_TYPES'), fields: [...new Set(fields)] };
+    // the transaction type codes that the node names in another way than the table
+    const codes: Record<string, string> = {};
+    const nodeNames = new Map(Object.entries(node.TRANSACTION_TYPES ?? {})
+        .map(([name, code]) => [kept('TRANSACTION_TYPES', code), name] as [number, string]));
+    for (const [code, name] of owners('TRANSACTION_TYPES')) {
+        const given = nodeNames.get(code);
+        if (given !== undefined && given !== name && !isRenamed('TRANSACTION_TYPES', given, name)) {
+            codes[String(code)] = name;
+        }
+    }
+    return { types: names('TYPES'), transactionTypes: names('TRANSACTION_TYPES'), fields: [...new Set(fields)], codes };
 }
 
 /**

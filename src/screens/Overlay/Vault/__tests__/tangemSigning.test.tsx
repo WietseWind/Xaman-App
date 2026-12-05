@@ -683,7 +683,11 @@ describe('the checks of the vault before a signature is made (issue 627)', () =>
             [types.AccountSet, types.TrustSet] = [types.TrustSet, types.AccountSet];
             return createNetworkDefinitions(withBuiltInFlagNames(data, 'xrpl'));
         };
-        const confirmed = (transaction: any) => { transaction.confirmOtherNodeDetails(); return transaction; };
+        // the user said yes to the question for the names of that moment
+        const confirmed = (transaction: any) => {
+            transaction.confirmOtherNodeDetails(transaction.namesWithOtherNodeDetails());
+            return transaction;
+        };
 
         it('a key: signed only after the user confirmed the names (single and multi sign)', async () => {
             jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(moved('TickSize'));
@@ -722,6 +726,20 @@ describe('the checks of the vault before a signature is made (issue 627)', () =>
             }
         });
 
+        it('a key: the fields that are added before the signature are in the list that the user confirms', async () => {
+            // the request has no LastLedgerSequence: the vault adds it before the signature
+            jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(moved('LastLedgerSequence'));
+            const signer = AccountLib.derive.passphrase('xaman-test-vault-key-path');
+            const make = () => accountSet(String(signer.address));
+            expect(make().JsonForSigning).not.toHaveProperty('LastLedgerSequence');
+            expect(make().namesWithOtherNodeDetails()).toEqual(['LastLedgerSequence']);
+            expect(await signWithKey(make(), signer)).not.toHaveBeenCalled();
+            const onSign = await signWithKey(confirmed(make()), signer);
+            expect(onSign).toHaveBeenCalledTimes(1);
+            const json: any = AccountLib.binary.decode(onSign.mock.calls[0][0].signedTransaction, moved('LastLedgerSequence'));
+            expect(json.LastLedgerSequence).toBeGreaterThan(1000);
+        });
+
         it('the payment of the service fee: a name that only that payment uses is in the list, and must be confirmed too', async () => {
             // the fee payment has an InvoiceID, the transaction does not
             jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(moved('InvoiceID'));
@@ -734,8 +752,7 @@ describe('the checks of the vault before a signature is made (issue 627)', () =>
             expect(card.signCalls).toStrictEqual([]);
             expect(open.onSign).not.toHaveBeenCalled();
             // confirmed before the fee was known: the fee payment is not signed, and so nothing is
-            const early = accountSet(card.address);
-            early.confirmOtherNodeDetails();
+            const early = confirmed(accountSet(card.address));
             early.ServiceFee = 8;
             jest.mocked(RNTangemSdk.sign).mockReset();
             const half = await signWithCard({ account, accounts: [account], cards: [card], transaction: early });

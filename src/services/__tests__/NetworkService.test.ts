@@ -786,7 +786,7 @@ describe('NetworkService', () => {
                 DefinitionsCheck.mode = 'warn';
                 jest.spyOn((networkService as any).logger, 'warn').mockImplementation(() => undefined);
                 const listOf = () => (networkService.getRawNetworkDefinitions() as any).__xamanChangedNames;
-                const none = { types: [], transactionTypes: [], fields: [] };
+                const none = { types: [], transactionTypes: [], fields: [], codes: {} };
                 jest.replaceProperty(networkService, 'network', network(mainnet) as any);
                 const reply = remapped(realXrpl);
                 // the node gives a list of its own: not taken
@@ -795,7 +795,10 @@ describe('NetworkService', () => {
                 await networkService.updateNetworkDefinitions();
                 expect(update).toHaveBeenCalledTimes(1);
                 expect(networkService.hasRejectedDefinitions()).toBe(false);
-                expect(listOf()).toEqual({ ...none, transactionTypes: ['Payment', 'TrustSet'] });
+                const changed = {
+                    ...none, transactionTypes: ['Payment', 'TrustSet'], codes: { 0: 'Payment', 20: 'TrustSet' },
+                };
+                expect(listOf()).toEqual(changed);
                 // the flag names of the table are there too, as for definitions that agree
                 expect(networkService.getRawNetworkDefinitions().__xamanFlagNamesOfNetwork).toBeDefined();
                 // from the stored definitions: made again at load, whatever the stored text says
@@ -803,7 +806,7 @@ describe('NetworkService', () => {
                 stored.__xamanChangedNames = none;
                 networkService.network!.definitionsString = JSON.stringify(stored);
                 (networkService as any).definitionsCache.clear();
-                expect(listOf()).toEqual({ ...none, transactionTypes: ['Payment', 'TrustSet'] });
+                expect(listOf()).toEqual(changed);
                 // definitions that agree: an empty list
                 send.mockResolvedValue(realXrpl);
                 await networkService.updateNetworkDefinitions(true);

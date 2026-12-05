@@ -6,6 +6,7 @@ import { Amount, Issue } from '@common/libs/ledger/parser/fields';
 import { InfoMessage } from '@components/General/InfoMessage';
 import Localize from '@locale';
 import { AppStyles } from '@theme';
+import { nameForText } from '@common/libs/ledger/utils/signedAsShown';
 import { readableHexText } from './extraFieldText';
 import AmountIssuer, { anyIssuerOfPayment, IssuedAmount, SameCodeWarning } from './Templates/genuine/AmountIssuer';
 import styles from './Templates/styles';
@@ -149,7 +150,7 @@ const ExtraFields = ({ transaction, omitIntro = false }: { transaction: BaseTran
                             <InfoMessage
                                 type="warning"
                                 label={Localize.t('payload.fieldNotCoveredBySignature', {
-                                    field: warningOf(field.name),
+                                    field: nameForText(warningOf(field.name)),
                                 })}
                             />
                         </View>

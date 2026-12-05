@@ -3,7 +3,7 @@ import { binary, libraries, nativeAsset, XrplDefinitions } from 'xrpl-accountlib
 
 import Localize from '@locale';
 
-import { builtInDefinitions } from './checkDefinitions';
+import { builtInDefinitions, NAME_FORM } from './checkDefinitions';
 
 /*
  * The transaction that is shown is the transaction that is signed (issue 627).
@@ -223,7 +223,13 @@ export function namesWithOtherDetails(json: Record<string, any>, definitions?: X
         (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []);
     const [types, transactionTypes, fields] =
         [strings(list?.types), strings(list?.transactionTypes), strings(list?.fields)];
-    if (!definitions || (!types.length && !transactionTypes.length && !fields.length)) return [];
+    // the transaction type codes that the node names in another way, with the built-in name
+    const codes: Record<string, string> = Object.fromEntries(
+        Object.entries(isObject(list?.codes) ? list.codes : {}).filter(([, name]) => typeof name === 'string'),
+    ) as Record<string, string>;
+    if (!definitions || (!types.length && !transactionTypes.length && !fields.length && !Object.keys(codes).length)) {
+        return [];
+    }
     const found = new Set<string>();
     const visit = (value: unknown) => {
         if (Array.isArray(value)) value.forEach(visit);
@@ -237,6 +243,10 @@ export function namesWithOtherDetails(json: Record<string, any>, definitions?: X
                     transactionTypes.includes(item)) {
                     found.add(item);
                 }
+                // a permission for a transaction type as a number: the code of that type + 1
+                if (name === 'PermissionValue' && typeof item === 'number' && own(codes, String(item - 1))) {
+                    found.add(codes[String(item - 1)]);
+                }
                 visit(item);
             }
         }
@@ -245,9 +255,34 @@ export function namesWithOtherDetails(json: Record<string, any>, definitions?: X
     return [...found];
 }
 
-/** The text of the warning for those names: the names only, and a short list of them */
-export const otherNodeDetailsText = (names: string[]) =>
-    Localize.t('payload.nodeDetailsWarning', { names: shortList(names) });
+let builtInNames: Set<string> | undefined;
+// a name of a built-in table: a field, a type, a transaction type
+const isBuiltInName = (name: string) => {
+    if (!builtInNames) {
+        const tables = [builtInDefinitions('xrpl'), builtInDefinitions('xahau')];
+        builtInNames = new Set(tables.flatMap((table) => [
+            ...table.FIELDS.map(([field]) => String(field)), ...Object.keys(table.TRANSACTION_TYPES),
+            ...Object.keys(table.TYPES),
+        ]));
+    }
+    return builtInNames.has(name);
+};
+
+/**
+ * A name of a request or of a node, for a text that the user reads: only a name in the form of a name
+ * (letters, digits, underscore, not long). Other text is not shown.
+ */
+export const nameForText = (name: unknown): string =>
+    (typeof name === 'string' && NAME_FORM.test(name) ? name : Localize.t('global.unknown'));
+
+/**
+ * The text of the warning for those names: the names only, the names of the built-in table first, and a
+ * short list of them.
+ */
+export const otherNodeDetailsText = (names: string[]) => {
+    const order = [...names.filter(isBuiltInName), ...names.filter((name) => !isBuiltInName(name))];
+    return Localize.t('payload.nodeDetailsWarning', { names: shortList([...new Set(order.map(nameForText))]) });
+};
 
 /**
  * The fields at the top of a JSON that are in the bytes of the transaction and not in the bytes that are

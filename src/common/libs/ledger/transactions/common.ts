@@ -26,10 +26,19 @@ import {
 } from '@common/libs/ledger/utils/signedAsShown';
 import { DefinitionsCheck } from '@common/libs/ledger/utils/checkDefinitions';
 
-// The names of the fields of the payment of the service fee, which is signed with a transaction that has one
+// The names that are signed with a request and that the request itself does not have to have. The warning
+// for names with other details of the node is for these names too, so that what the user confirms is all
+// that can be signed.
+// The fields that the app and the signing library add before the signature:
+const ADDED_BEFORE_SIGNATURE = {
+    Account: '', Fee: '', Sequence: 0, LastLedgerSequence: 0, NetworkID: 0, SigningPubKey: '', TxnSignature: '',
+    Signers: [{ Signer: { Account: '', SigningPubKey: '', TxnSignature: '' } }],
+    BatchSigners: [{ BatchSigner: { Account: '', SigningPubKey: '', TxnSignature: '' } }],
+};
+// The payment of the service fee, which is signed with a transaction that has one:
 const SERVICE_FEE_PAYMENT = {
-    TransactionType: 'Payment', Account: '', Destination: '', Amount: '', Fee: '', Sequence: 0, NetworkID: 0,
-    LastLedgerSequence: 0, InvoiceID: '', Memos: [{ Memo: { MemoData: '' } }], SigningPubKey: '', TxnSignature: '',
+    ...ADDED_BEFORE_SIGNATURE, TransactionType: 'Payment', Destination: '', Amount: '', InvoiceID: '',
+    Memos: [{ Memo: { MemoData: '' } }],
 };
 
 export abstract class BaseTransaction {
@@ -169,23 +178,27 @@ export abstract class BaseTransaction {
     }
 
     /**
-     * The names that this request uses (and the payment of its service fee, when it has one) for which the
-     * node gives other details than the built-in table of the network. The review shows them in a warning,
-     * and the user confirms them before the signature. Empty in the modes without that warning.
+     * The names that this request uses, and the names that are signed with it (the fields that are added
+     * before the signature, the payment of a service fee), for which the node gives other details than the
+     * built-in table of the network. The review shows them in a warning, and the user confirms them before
+     * the signature. Empty in the modes without that warning.
+     * @param withServiceFee the request has a service fee (the review knows it before the transaction does)
      */
-    namesWithOtherNodeDetails(): string[] {
+    namesWithOtherNodeDetails(withServiceFee = Number((this as any).ServiceFee || 0) > 0): string[] {
         if (DefinitionsCheck.mode !== 'warn') return [];
         const definitions = this.SigningDefinitions;
-        const names = namesWithOtherDetails(this.JsonAsShown, definitions);
-        if (Number((this as any).ServiceFee || 0) > 0) {
-            names.push(...namesWithOtherDetails(SERVICE_FEE_PAYMENT, definitions));
-        }
-        return [...new Set(names)];
+        return [...new Set([
+            ...namesWithOtherDetails(this.JsonAsShown, definitions),
+            ...namesWithOtherDetails(withServiceFee ? SERVICE_FEE_PAYMENT : ADDED_BEFORE_SIGNATURE, definitions),
+        ])];
     }
 
-    /** The user confirmed the warning for the names that this request uses now. */
-    confirmOtherNodeDetails(): void {
-        this.confirmedNodeDetails = this.namesWithOtherNodeDetails();
+    /**
+     * The user confirmed the warning.
+     * @param names the list that the question showed (not a list that is made again after the answer)
+     */
+    confirmOtherNodeDetails(names: string[]): void {
+        this.confirmedNodeDetails = [...names];
     }
 
     /**

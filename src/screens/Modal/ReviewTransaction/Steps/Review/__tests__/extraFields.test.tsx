@@ -97,6 +97,20 @@ describe('Extra fields review', () => {
             expect(names).not.toContain('extra-field-not-covered-HookName');
         });
 
+        it('a field name that has not the form of a name is not shown in the text of the block', () => {
+            const odd = 'Future Note\u202E';
+            jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(new XrplDefinitions({
+                ...binary.DEFAULT_DEFINITIONS,
+                FIELDS: [...binary.DEFAULT_DEFINITIONS.FIELDS,
+                    [odd, { nth: 99, type: 'Blob', isSerialized: true, isSigningField: false, isVLEncoded: true }]],
+            } as any));
+            const transaction = TransactionFactory.fromJson({ ...payment, [odd]: 'ABCD' } as any);
+            expect(transaction.fieldsNotCoveredBySignature()).toEqual([odd]);
+            const tree = renderer.create(<ExtraFields transaction={transaction} omitIntro />);
+            const warnings = blocks(tree).filter((label) => label.includes(NOT_COVERED));
+            expect(warnings).toEqual([`${NOT_COVERED} Unknown. Another party can add or change this field after you sign.`]);
+        });
+
         it('no block when no field of the request is of that kind', () => {
             const transaction = TransactionFactory.fromJson({ ...payment, HookName: '6177616B656E' } as any);
             const tree = renderer.create(<ExtraFields transaction={transaction} />);

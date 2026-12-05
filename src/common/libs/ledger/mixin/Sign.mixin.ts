@@ -310,7 +310,8 @@ export function SignMixin<TBase extends Constructor>(Base: TBase) {
                     const otherDetails = this.namesWithOtherNodeDetails();
                     if (otherDetails.length) {
                         const confirmed = await new Promise<boolean>((answer) => {
-                            Navigator.showAlertModal({
+                            // An alert that does not come (another one is open, or it fails) is not a yes.
+                            Promise.resolve().then(() => Navigator.showAlertModal({
                                 testID: 'node-details-confirm',
                                 type: 'warning',
                                 title: Localize.t('global.alertDanger'),
@@ -331,14 +332,15 @@ export function SignMixin<TBase extends Constructor>(Base: TBase) {
                                 ],
                                 // closed without the continue button: not confirmed
                                 onDismissed: () => { Promise.resolve().then(() => answer(false)); },
-                            });
+                            })).then((shown) => { if (shown === false) answer(false); }, () => answer(false));
                         });
                         if (!confirmed) {
                             // as when the user closes the signing step
                             reject();
                             return;
                         }
-                        this.confirmOtherNodeDetails();
+                        // what the user confirmed is the list that the question showed
+                        this.confirmOtherNodeDetails(otherDetails);
                     }
 
                     // if transaction aborted then don't continue

@@ -11,8 +11,14 @@ import { AppStyles } from '@theme';
  * that this request uses (issue 627). The names only. The user confirms the same text before the signature.
  * A warning (the orange block), not the red block: red is for a danger that is there now.
  */
-const NodeDetailsWarning = ({ transaction }: { transaction?: BaseTransaction }) => {
-    const names = transaction?.namesWithOtherNodeDetails?.() ?? [];
+type Props = {
+    transaction?: BaseTransaction;
+    // the request has a service fee: the names of the payment of that fee count too
+    serviceFee?: boolean;
+};
+
+const NodeDetailsWarning = ({ transaction, serviceFee }: Props) => {
+    const names = transaction?.namesWithOtherNodeDetails?.(serviceFee || undefined) ?? [];
     if (!names.length) return null;
     return (
         <View testID="node-details-warning" style={[AppStyles.paddingHorizontalSml, AppStyles.marginTopSml]}>

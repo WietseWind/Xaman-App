@@ -395,6 +395,7 @@ class ReviewStep extends Component<Props, State> {
             onAccept,
             onClose,
             coreSettings,
+            serviceFee,
         } = this.context;
 
         const {
@@ -431,7 +432,7 @@ class ReviewStep extends Component<Props, State> {
                     scrollEnabled={canScroll}
                 >
                     {/* the node gives other details for a name of this request: a warning at the top */}
-                    <NodeDetailsWarning transaction={transaction} />
+                    <NodeDetailsWarning transaction={transaction} serviceFee={Number(serviceFee || 0) > 0} />
                     {mustStillWarn && (
                         <View style={[
                             AppStyles.paddingHorizontalSml,

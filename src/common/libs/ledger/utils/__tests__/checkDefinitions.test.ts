@@ -809,7 +809,7 @@ describe('node definitions against the built-in table', () => {
     });
 
     describe('the known names for which a node gives other details', () => {
-        const none = { types: [], transactionTypes: [], fields: [] };
+        const none = { types: [], transactionTypes: [], fields: [], codes: {} };
 
         it('no real network of today has one: not the 8 nodes, not the older answers, not the built-in tables', () => {
             for (const [, reply, , , family, asset] of REAL) {
@@ -827,7 +827,12 @@ describe('node definitions against the built-in table', () => {
                 const types = real();
                 [types.TRANSACTION_TYPES.Payment, types.TRANSACTION_TYPES.TrustSet] =
                     [types.TRANSACTION_TYPES.TrustSet, types.TRANSACTION_TYPES.Payment];
-                expect(changedKnownNames(types, family)).toEqual({ ...none, transactionTypes: ['Payment', 'TrustSet'] });
+                const { Payment, TrustSet } = real().TRANSACTION_TYPES;
+                expect(changedKnownNames(types, family)).toEqual({
+                    ...none, transactionTypes: ['Payment', 'TrustSet'],
+                    // the codes that the node names in another way, with the built-in name of each
+                    codes: { [Payment]: 'Payment', [TrustSet]: 'TrustSet' },
+                });
                 const kind = real();
                 kind.TYPES.UInt8 = 77;
                 expect(changedKnownNames(kind, family)).toEqual({ ...none, types: ['UInt8'] });
@@ -843,13 +848,13 @@ describe('node definitions against the built-in table', () => {
             },
         );
 
-        it('a name that only the node knows is never one, whatever its code', () => {
+        it('a name that only the node knows, with a code and a place of its own, is never one', () => {
             const data = xrpl();
-            // new names: with a code of their own, with the code of a known name, in the place of a known field
-            Object.assign(data.TRANSACTION_TYPES, { FutureTransaction: 4094, FutureGift: data.TRANSACTION_TYPES.Payment });
-            data.TYPES.FutureType = data.TYPES.AccountID;
-            data.FIELDS.push(newField('FutureField', 'UInt32', 250), newField('Reward', 'Amount', 1));
-            expect(compareDefinitions(data, 'xrpl').length).toBeGreaterThan(0);
+            Object.assign(data.TRANSACTION_TYPES, { FutureTransaction: 4094 });
+            data.TYPES.FutureType = 99;
+            data.FIELDS.push(newField('FutureField', 'UInt32', 250), newField('FutureValue', 'FutureType', 1),
+                newField('FutureMark', 'UInt32', 260, false));
+            expect(compareDefinitions(data, 'xrpl')).toEqual([]);
             expect(changedKnownNames(data, 'xrpl')).toEqual(none);
             // a known name that the node does not have
             const less = xrpl();
@@ -857,6 +862,41 @@ describe('node definitions against the built-in table', () => {
             less.FIELDS = less.FIELDS.filter(([name]) => name !== 'DestinationTag');
             expect(changedKnownNames(less, 'xrpl')).toEqual(none);
         });
+
+        it.each([['XRPL', xrpl, 'xrpl'], ['Xahau', xahau, 'xahau']] as const)(
+            'a name that the table does not know with a code or a place of the table is one: in the bytes it is the built-in name (%s)',
+            (_name, real, family) => {
+                // a transaction type name with the code of a known type, also when the node does not have that type
+                for (const without of [false, true]) {
+                    const data = real();
+                    data.TRANSACTION_TYPES.FutureGift = data.TRANSACTION_TYPES.OfferCancel;
+                    if (without) delete data.TRANSACTION_TYPES.OfferCancel;
+                    const list = changedKnownNames(data, family);
+                    expect([without, list.transactionTypes]).toEqual([without, ['FutureGift']]);
+                    expect(list.codes).toEqual({ [real().TRANSACTION_TYPES.OfferCancel]: 'OfferCancel' });
+                }
+                // the code that the bytes keep: 16 bits
+                const high = real();
+                high.TRANSACTION_TYPES.FutureGift = 65536 + high.TRANSACTION_TYPES.OfferCancel;
+                expect(changedKnownNames(high, family).transactionTypes).toEqual(['FutureGift']);
+                // a field name in the place of a known field: before it, after it, and without it
+                for (const form of ['before', 'after', 'without']) {
+                    const data = real();
+                    const note = ['Note', { ...fieldOf(data, 'OfferSequence') }] as any;
+                    if (form === 'before') data.FIELDS.unshift(note); else data.FIELDS.push(note);
+                    if (form === 'without') data.FIELDS = data.FIELDS.filter(([name]) => name !== 'OfferSequence');
+                    expect([form, changedKnownNames(data, family)]).toEqual([form, { ...none, fields: ['Note'] }]);
+                }
+                // not a name outside the bytes
+                const quiet = real();
+                quiet.FIELDS.push(['Note', { ...fieldOf(quiet, 'OfferSequence'), isSerialized: false }] as any);
+                expect(changedKnownNames(quiet, family)).toEqual(none);
+                // a type name with the code of a known type
+                const kind = real();
+                kind.TYPES.FutureType = kind.TYPES.AccountID;
+                expect(changedKnownNames(kind, family)).toEqual({ ...none, types: ['FutureType'] });
+            },
+        );
 
         it('the names that are not compared and the renamed names of the real networks are not such names', () => {
             // the real XRP Ledger: `Generic` in its real form, `ImmutableFlags` in the place of `MutableFlags`
