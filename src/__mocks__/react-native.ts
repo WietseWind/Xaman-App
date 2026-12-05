@@ -54,6 +54,7 @@ ReactNative.NativeModules.DeviceUtilsModule = {
     model: 'iPhone13,4',
     osVersion: '15,5',
     getElapsedRealtime: jest.fn(() => Promise.resolve(0)),
+    getBootId: jest.fn(() => Promise.resolve('boot-of-the-tests')),
     isJailBroken: jest.fn(() => Promise.resolve(false)),
     isRooted: jest.fn(() => Promise.resolve(false)),
     getTimeZone: jest.fn(() => Promise.resolve('Europe/Amsterdam')),
@@ -104,6 +105,8 @@ ReactNative.NativeModules.AppUtilsModule = {
     restartBundle: jest.fn(() => {}),
     exitApp: jest.fn(() => {}),
     timeoutEvent: jest.fn((key, delay) => {}),
+    closeOpenDialogs: jest.fn(() => Promise.resolve(0)),
+    refuseWebDialogs: jest.fn((refuse) => {}),
 };
 
 ReactNative.NativeModules.UniqueIdProviderModule = {

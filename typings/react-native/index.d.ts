@@ -80,6 +80,9 @@ export interface AppUtilsModuleInterface extends NativeModule {
      * Exits the app.
      */
     exitApp: () => void;
+    /** Closes the dialogs of the system that are on the screen; gives the number that were closed. */
+    closeOpenDialogs?(): Promise<number>;
+    refuseWebDialogs?(refuse: boolean): void;
 
     /**
      * Sets a timeout event with the specified key and delay.
@@ -266,6 +269,8 @@ export interface DeviceUtilsModuleInterface extends NativeModule {
      * @returns A Promise that resolves with the elapsed real-time value (e.g., '1337').
      */
     getElapsedRealtime: () => Promise<string>;
+    // not in a native build from before issue 660 (the JavaScript can be newer than the native code)
+    getBootId?: () => Promise<string | null>;
 
     /**
      * Checks if the device is jailBroken.
