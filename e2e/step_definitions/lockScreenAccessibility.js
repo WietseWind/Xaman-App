@@ -146,8 +146,26 @@ Given(/^the main screen is content for assistive technology(?: again)?$/, async 
     await contentIsThere(MAIN, MAIN_IPHONE);
 });
 
-Given(/^'([^']+)' is content for assistive technology(?: again)?$/, async (testId) => {
-    await contentIsThere([testId], [testId]);
+// 'a|b': one of these test IDs (a screen that has more than one form).
+Given(/^'([^']+)' is content for assistive technology(?: again)?$/, async (testIds) => {
+    const ids = testIds.split('|');
+    if (ids.length === 1) {
+        await contentIsThere(ids, ids);
+        return;
+    }
+    if (device.getPlatform() === 'android') {
+        for (const [name, xml] of await androidDumps()) {
+            const found = ids.some((id) => xml.indexOf(id) !== -1);
+            assert(found, `none of ${testIds} is in the accessibility tree (${name})`);
+            assert.strictEqual(xml.indexOf('lock-overlay'), -1, `the lock screen is still in the tree (${name})`);
+        }
+        return;
+    }
+    if (!process.env.E2E_IOS_DEVICE) return;
+    for (const id of ids) {
+        if (await exists(id)) return;
+    }
+    assert.fail(`none of ${testIds} is in the accessibility tree`);
 });
 
 // A keyboard (USB, Bluetooth), a D-pad: before the lock, put the key focus on content of the main screen.

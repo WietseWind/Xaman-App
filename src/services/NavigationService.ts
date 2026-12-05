@@ -470,6 +470,11 @@ class NavigationService extends EventEmitter {
         return last(this.overlays);
     };
 
+    /** The newest overlay that is not the lock overlay (the lock overlay can come after another overlay). */
+    getCurrentOverlayUnderLock = (): string | undefined => {
+        return last(this.overlays.filter((overlay) => overlay !== AppScreens.Overlay.Lock));
+    };
+
     pullCurrentOverlay = (): string | undefined => {
         const lastOverlay = last(this.overlays);
         this.overlays = take(this.overlays, this.overlays.length - 1);
@@ -483,6 +488,11 @@ class NavigationService extends EventEmitter {
         }
 
         this.emit('setRoot', root);
+    };
+
+    /** The main screens (the tabs) are the root: at the start of the app they are not there yet. */
+    hasMainScreens = (): boolean => {
+        return this.currentRoot === RootType.DefaultRoot;
     };
 
     getCurrentRoot = (): RootType | undefined => {

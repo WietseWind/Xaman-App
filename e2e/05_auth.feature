@@ -75,8 +75,12 @@ Feature: Lock
         Then I close the app
         Then I launch the app
         Given I should have 'lock-overlay'
+        Given the lock screen is the only content for assistive technology
+        Given the keyboard reaches only the lock screen
         Then I enter my passcode
         Given I should see 'home-tab-view'
+        Given the main screen is content for assistive technology again
+        Given the keyboard reaches the main screen again
 
 
     Scenario: Change passcode
@@ -143,6 +147,36 @@ Feature: Lock
         Given I should have 'lock-overlay'
         Then I enter my passcode
         Given I should see 'home-tab-view'
+
+    # Here the lock comes at the return to the app (not while the app is away, as with "0 seconds"): what is
+    # under the lock screen goes on after the unlock.
+    Scenario: The scanner works after a lock that came at the return to the app
+        Given I should have 'home-tab-view'
+        Then I long press the tab 'tab-Actions'
+        Given the scanner is open, not the actions sheet
+        Given the scanner camera is on
+        Then I send the app to the background
+        Then I wait 70 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Given the lock screen is the only content for assistive technology
+        Given the keyboard reaches only the lock screen
+        Then I enter my passcode
+        Given 'scan-modal' is content for assistive technology again
+        Given the scanner camera is on
+        Then I close the scanner
+        Given I should have 'home-tab-view'
+
+    Scenario: The Events tab is back after a lock that came at the return to the app
+        Then I tap 'tab-Events'
+        Given 'events-tab-view|events-tab-empty-view' is content for assistive technology
+        Then I send the app to the background
+        Then I wait 70 sec and then bring the app to foreground
+        Given I should have 'lock-overlay'
+        Given the lock screen is the only content for assistive technology
+        Then I enter my passcode
+        Given 'events-tab-view|events-tab-empty-view' is content for assistive technology again
+        Then I tap 'tab-Home'
+        Given I should have 'home-tab-view'
 
     Scenario: Change Lock Timeout To 1 Week
         Then I tap 'tab-Settings'

@@ -148,6 +148,19 @@ Given('the scanner is open, not the actions sheet', async () => {
     await takeNamedScreenshot('tab-long-press-centre-scanner');
 });
 
+// The scanner uses its camera: the paused view (the scanner is not on the screen, or the app is locked) is
+// not there, and the camera part is: the preview, or on a machine with no camera the "no camera" view.
+Given('the scanner camera is on', async () => {
+    const parts = ['scan-camera-preview', 'scan-camera-retry-button', 'scan-camera-unavailable-view'];
+    const on = await firstOf(parts, 15000);
+    if (!on) {
+        throw new Error('the scanner shows no camera part');
+    }
+    if (await has('scan-camera-paused-view')) {
+        throw new Error('the scanner camera is paused');
+    }
+});
+
 Then('I close the scanner', async () => {
     const button = await firstOf(SCANNER_CLOSE_BUTTONS, 15000);
     if (!button) {

@@ -9,13 +9,19 @@ import styles from '../styles';
 let mockCapable = true;
 jest.mock('@common/helpers/androidMultiWindow', () => ({ supportsAndroidMultiWindowLayout: () => mockCapable }));
 jest.mock('@store/repositories', () => ({ CoreRepository: { getSettings: () => ({ hapticFeedback: false }) } }));
+let mockMainScreens = true;
 jest.mock('@services', () => ({
     AppService: {}, AuthenticationService: {},
-    StyleService: { getImage: () => 1, isDarkMode: () => false },
+    NavigationService: { hasMainScreens: () => mockMainScreens },
+    StyleService: { getImage: () => 1, isDarkMode: () => false, value: (name: string) => `colour of ${name}` },
 }));
 const mockDismissOverlay = jest.fn();
+const mockDismissAny = jest.fn();
 jest.mock('@common/helpers/navigator', () => ({
-    Navigator: { dismissOverlay: (...args: any[]) => mockDismissOverlay(...args) },
+    Navigator: {
+        dismissLockOverlay: (...args: any[]) => mockDismissOverlay(...args),
+        dismissOverlay: (...args: any[]) => mockDismissAny(...args),
+    },
 }));
 jest.mock('@common/helpers/interface', () => ({ Prompt: jest.fn(), VibrateHapticFeedback: jest.fn() }));
 jest.mock('@common/libs/biometric', () => ({ BiometricErrors: {} }));
@@ -36,7 +42,7 @@ const paddingEdges = (style: any) => {
     };
 };
 
-afterEach(() => { Platform.OS = originalOS; mockCapable = true; });
+afterEach(() => { Platform.OS = originalOS; mockCapable = true; mockMainScreens = true; });
 
 it('uses the real pane inset and compact header while preserving PIN callbacks and the full error text', () => {
     Platform.OS = 'android';
@@ -85,8 +91,24 @@ it('closes the lock overlay by its own id at the unlock', () => {
     const overlay: any = new LockOverlay({ onUnlock });
     overlay.onUnlock();
     expect(mockDismissOverlay).toHaveBeenCalledTimes(1);
-    expect(mockDismissOverlay).toHaveBeenCalledWith('overlay.lock');
+    expect(mockDismissOverlay).toHaveBeenCalledWith();
+    // not with the helper for the other overlays: that one never closes the lock overlay
+    expect(mockDismissAny).not.toHaveBeenCalled();
     expect(onUnlock).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+    ['android', false, 'colour of $background'],
+    ['android', true, undefined],
+    ['ios', false, undefined],
+])('%s, main screens %s: the lock screen backdrop is plain only with nothing behind it', (os, main, colour) => {
+    Platform.OS = os as typeof Platform.OS;
+    mockCapable = false;
+    mockMainScreens = main as boolean;
+    const overlay: any = new LockOverlay({});
+    const tree = renderer.create(overlay.render());
+    expect(tree.root.findByType('BlurView' as any).props.plainColor).toBe(colour);
+    tree.unmount();
 });
 
 it('takes Back while it is shown and does nothing with it', () => {

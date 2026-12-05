@@ -1113,6 +1113,19 @@ diff --git a/node_modules/react-native-navigation/lib/ios/RNNBottomTabOptions.m 
  }
  
  @end
+diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/NavigationActivity.java b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/NavigationActivity.java
+--- a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/NavigationActivity.java
++++ b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/NavigationActivity.java
+@@ -159,6 +159,9 @@ public class NavigationActivity extends AppCompatActivity implements DefaultHard
+         callback = new OnBackPressedCallback(true) {
+             @Override
+             public void handleOnBackPressed() {
++                // An overlay with overlay.accessibilityModal is the only content that takes input:
++                // Back is not given to JavaScript, so no Back listener of a screen gets it.
++                if (navigator != null && navigator.isAccessibilityModalShown()) return;
+                 getReactGateway().onBackPressed();
+             }
+         };
 diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/options/OverlayOptions.java b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/options/OverlayOptions.java
 --- a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/options/OverlayOptions.java
 +++ b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/options/OverlayOptions.java
@@ -1131,11 +1144,49 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
          return options;
      }
  }
+diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/react/modal/ModalLayoutController.kt b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/react/modal/ModalLayoutController.kt
+--- a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/react/modal/ModalLayoutController.kt
++++ b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/react/modal/ModalLayoutController.kt
+@@ -7,6 +7,7 @@ import com.reactnativenavigation.options.Options
+ import com.reactnativenavigation.react.Constants
+ import com.reactnativenavigation.viewcontrollers.viewcontroller.ViewController
+ import com.reactnativenavigation.viewcontrollers.viewcontroller.YellowBoxDelegate
++import com.reactnativenavigation.viewcontrollers.overlay.OverlayManager
+ import com.reactnativenavigation.viewcontrollers.viewcontroller.overlay.ViewControllerOverlay
+ 
+ class ModalLayoutController(
+@@ -19,7 +20,7 @@ class ModalLayoutController(
+     val getHostId: () -> Int
+ ) : ViewController<ModalFrameLayout>(activity, id, yellowBoxDelegate, initialOptions, overlay) {
+     override fun isViewShown(): Boolean {
+-        return !isDestroyed && view != null && view!!.isShown
++        return !isDestroyed && view != null && OverlayManager.isShownUnderModalOverlay(view)
+     }
+ 
+     override fun isRendered(): Boolean {
 diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/navigator/Navigator.java b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/navigator/Navigator.java
 --- a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/navigator/Navigator.java
 +++ b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/navigator/Navigator.java
-@@ -106,6 +106,9 @@ public class Navigator extends ParentController<ViewGroup> {
+@@ -67,6 +67,11 @@ public class Navigator extends ParentController<ViewGroup> {
  
+     public void setContentLayout(ViewGroup contentLayout) {
+         this.contentLayout = contentLayout;
++        // what the activity has in its content before the navigation (the launch splash) is not
++        // content of the navigation: a modal overlay does not hide it
++        for (int i = 0; i < contentLayout.getChildCount(); i++) {
++            overlayManager.leaveVisible(contentLayout.getChildAt(i));
++        }
+         contentLayout.addView(rootLayout);
+         modalsLayout.setVisibility(View.GONE);
+         contentLayout.addView(modalsLayout);
+@@ -104,8 +109,15 @@ public class Navigator extends ParentController<ViewGroup> {
+         return root == null ? Collections.emptyList() : Collections.singletonList(root);
+     }
+ 
++    public boolean isAccessibilityModalShown() {
++        return overlayManager.isAccessibilityModalShown();
++    }
++
      @Override
      public boolean handleBack(CommandListener listener) {
 +        // an overlay with overlay.accessibilityModal is the only content that takes input: Back
@@ -1147,7 +1198,7 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/overlay/OverlayManager.kt b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/overlay/OverlayManager.kt
 --- a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/overlay/OverlayManager.kt
 +++ b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/overlay/OverlayManager.kt
-@@ -1,8 +1,13 @@
+@@ -1,15 +1,55 @@
  package com.reactnativenavigation.viewcontrollers.overlay
  
  import android.content.res.Configuration
@@ -1157,25 +1208,53 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
  import android.view.ViewGroup
 +import android.view.ViewTreeObserver
 +import android.widget.ImageView
++import java.util.Collections
++import java.util.WeakHashMap
 +import androidx.coordinatorlayout.widget.CoordinatorLayout
  import com.reactnativenavigation.react.CommandListener
  import com.reactnativenavigation.utils.CoordinatorLayoutUtils
  import com.reactnativenavigation.viewcontrollers.viewcontroller.ViewController
-@@ -10,6 +15,13 @@ import com.reactnativenavigation.views.BehaviourDelegate
+ import com.reactnativenavigation.views.BehaviourDelegate
  
  class OverlayManager {
++    companion object {
++        // views that are not visible only because a modal overlay is over them
++        private val hiddenByModal = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
++
++        /**
++         * "Shown" for the life of the screens: a view is visible, or only a modal overlay hides it.
++         * What is under a modal overlay keeps its place: no "disappear" when the overlay comes and
++         * no "appear" when it goes, a first render goes on, options and configuration changes are
++         * applied. (View.isShown() with that one difference.)
++         */
++        @JvmStatic
++        fun isShownUnderModalOverlay(view: View?): Boolean {
++            var current: View = view ?: return false
++            while (true) {
++                if (current.visibility != View.VISIBLE && current !in hiddenByModal) return false
++                val parent = current.parent ?: return false
++                if (parent !is View) return true
++                current = parent
++            }
++        }
++    }
++
      private val overlayRegistry = mutableMapOf<String, ViewController<*>>()
++    // views of the activity that are not content of the navigation (the launch splash): never hidden
++    private val leftVisible = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 +    private val accessibilityModalViews = mutableSetOf<View>()
 +    // what is under a modal overlay, each view with its values from before
 +    private class Under(val importantForAccessibility: Int, val descendantFocusability: Int?, var visibility: Int)
 +    private val under = LinkedHashMap<View, Under>()
 +    private var picture: ImageView? = null
++    private var pictureWidth = 0
++    private var pictureHeight = 0
 +    private var guard: ViewTreeObserver.OnPreDrawListener? = null
 +    private var guardedContainer: ViewGroup? = null
      fun show(overlaysContainer: ViewGroup, overlay: ViewController<*>, listener: CommandListener) {
          overlaysContainer.visibility = View.VISIBLE
          overlayRegistry[overlay.id] = overlay
-@@ -21,6 +33,184 @@ class OverlayManager {
+@@ -21,6 +61,204 @@ class OverlayManager {
              overlay.view,
              CoordinatorLayoutUtils.matchParentWithBehaviour(BehaviourDelegate(overlay))
          )
@@ -1217,6 +1296,10 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +
 +    fun isAccessibilityModalShown() = accessibilityModalViews.any { it.parent != null }
 +
++    fun leaveVisible(view: View) {
++        leftVisible.add(view)
++    }
++
 +    private fun topModalIndex(overlaysContainer: ViewGroup): Int {
 +        var top = -1
 +        for (i in 0 until overlaysContainer.childCount) {
@@ -1233,7 +1316,7 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +        if (content != null) {
 +            for (i in 0 until content.childCount) {
 +                val child = content.getChildAt(i)
-+                if (child !== overlaysContainer) views.add(child)
++                if (child !== overlaysContainer && child !in leftVisible) views.add(child)
 +            }
 +        }
 +        for (i in 0 until top) {
@@ -1248,7 +1331,10 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +        if (view is ViewGroup) view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
 +        // the key focus does not stay under the overlay
 +        view.findFocus()?.clearFocus()
-+        if (view.visibility == View.VISIBLE) view.visibility = View.INVISIBLE
++        if (view.visibility == View.VISIBLE) {
++            hiddenByModal.add(view)
++            view.visibility = View.INVISIBLE
++        }
 +    }
 +
 +    private fun restore(view: View) {
@@ -1256,6 +1342,7 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +        view.importantForAccessibility = was.importantForAccessibility
 +        if (view is ViewGroup && was.descendantFocusability != null) view.descendantFocusability = was.descendantFocusability
 +        if (was.visibility == View.VISIBLE && view.visibility == View.INVISIBLE) view.visibility = View.VISIBLE
++        hiddenByModal.remove(view)
 +    }
 +
 +    /**
@@ -1276,11 +1363,19 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +                    hide(view)
 +                } else if (view.visibility == View.VISIBLE) {
 +                    was.visibility = View.VISIBLE
++                    hiddenByModal.add(view)
 +                    view.visibility = View.INVISIBLE
 +                    draw = false
 +                } else if (view.visibility == View.GONE) {
 +                    was.visibility = View.GONE
++                    hiddenByModal.remove(view)
 +                }
++            }
++            val content = overlaysContainer.parent as? ViewGroup
++            if (picture != null && content != null && pictureWidth > 0 &&
++                (content.width != pictureWidth || content.height != pictureHeight)) {
++                // the size of the window changed (a fold, a rotation): the picture is taken again
++                takePicture(overlaysContainer)
 +            }
 +            draw
 +        }
@@ -1325,8 +1420,12 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +     */
 +    private fun takePicture(overlaysContainer: ViewGroup) {
 +        var bitmap: Bitmap? = null
-+        val width = overlaysContainer.width
-+        val height = overlaysContainer.height
++        // the size of the content view: the overlays container has no size before its first layout
++        val content = overlaysContainer.parent as? ViewGroup
++        val width = content?.width ?: overlaysContainer.width
++        val height = content?.height ?: overlaysContainer.height
++        pictureWidth = width
++        pictureHeight = height
 +        if (width > 0 && height > 0) {
 +            try {
 +                val made = Bitmap.createBitmap(maxOf(1, width / 8), maxOf(1, height / 8), Bitmap.Config.ARGB_8888)
@@ -1337,8 +1436,8 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +                        val inOverlays = view.parent === overlaysContainer
 +                        canvas.save()
 +                        canvas.translate(
-+                            (view.left - if (inOverlays) 0 else overlaysContainer.left).toFloat(),
-+                            (view.top - if (inOverlays) 0 else overlaysContainer.top).toFloat()
++                            (view.left + if (inOverlays) overlaysContainer.left else 0).toFloat(),
++                            (view.top + if (inOverlays) overlaysContainer.top else 0).toFloat()
 +                        )
 +                        view.draw(canvas)
 +                        canvas.restore()
@@ -1360,7 +1459,7 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
      }
  
      fun onConfigurationChanged(configuration: Configuration?) {
-@@ -61,6 +251,7 @@ class OverlayManager {
+@@ -61,6 +299,7 @@ class OverlayManager {
      private fun destroyOverlay(overlaysContainer: ViewGroup, overlay: ViewController<*>) {
          overlay.destroy()
          if (isEmpty) overlaysContainer.visibility = View.GONE
@@ -1368,6 +1467,29 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
      }
  
      private val isEmpty: Boolean
+diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/viewcontroller/ViewController.java b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/viewcontroller/ViewController.java
+--- a/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/viewcontroller/ViewController.java
++++ b/node_modules/react-native-navigation/lib/android/app/src/main/java/com/reactnativenavigation/viewcontrollers/viewcontroller/ViewController.java
+@@ -25,6 +25,7 @@ import com.reactnativenavigation.utils.Functions.Func1;
+ import com.reactnativenavigation.utils.StringUtils;
+ import com.reactnativenavigation.utils.UiThread;
+ import com.reactnativenavigation.utils.UiUtils;
++import com.reactnativenavigation.viewcontrollers.overlay.OverlayManager;
+ import com.reactnativenavigation.viewcontrollers.parent.ParentController;
+ import com.reactnativenavigation.viewcontrollers.stack.StackController;
+ import com.reactnativenavigation.viewcontrollers.viewcontroller.overlay.ViewControllerOverlay;
+@@ -359,9 +360,10 @@ public abstract class ViewController<T extends ViewGroup> implements ViewTreeObs
+     public abstract void sendOnNavigationButtonPressed(String buttonId);
+ 
+     public boolean isViewShown() {
++        // (shown, or hidden only by a modal overlay: see OverlayManager)
+         return !isDestroyed &&
+                 view != null &&
+-                view.isShown() &&
++                OverlayManager.isShownUnderModalOverlay(view) &&
+                 isRendered();
+     }
+ 
 diff --git a/node_modules/react-native-navigation/lib/ios/RNNOverlayOptions.h b/node_modules/react-native-navigation/lib/ios/RNNOverlayOptions.h
 --- a/node_modules/react-native-navigation/lib/ios/RNNOverlayOptions.h
 +++ b/node_modules/react-native-navigation/lib/ios/RNNOverlayOptions.h

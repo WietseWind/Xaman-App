@@ -483,21 +483,35 @@ const pickNodeForTestId = (xml, testId) => {
     });
 };
 
-// The hierarchy as an accessibility service such as a screen reader gets it: without the views that are not
-// important for accessibility. (The dumps of the steps ask for every view, see ensureUncompressedDump.)
-const androidAccessibilityDumpXml = async () => {
-    const ui = device.getUiDevice();
+// A UI dump for a check that must not pass on old data: the dump is made now, and a dump that fails, an old
+// file or the file of the other kind of dump fails the step. `forReaders` = the compressed hierarchy (what a
+// screen reader gets: only the views that are important for accessibility); else every view.
+const androidStrictDumpXml = async (forReaders) => {
     // the dump set-up of the steps first (timeouts, the place of the dump file)
     await androidDumpXml();
-    await ui.setCompressedLayoutHeirarchy(true);
+    if (dumpBroken) {
+        throw new Error('the UI dump session is broken: no new dump');
+    }
+    const ui = device.getUiDevice();
+    const spec = DUMP_SPECS[dumpSpecIndex];
+    await ui.setCompressedLayoutHeirarchy(!!forReaders);
     try {
         let xml = '';
-        // twice: the first read can still be the file of the dump before
+        // twice: the file of the first dump can still be the one of the dump before
         for (let i = 0; i < 2; i += 1) {
-            cachedXml = '';
-            cachedAt = 0;
-            xml = await androidDumpXml();
+            await ui.dumpWindowHierarchy(spec.abs);
             await sleep(300);
+            xml = readDumpFile(spec) || '';
+        }
+        if (!xml) {
+            throw new Error('the UI dump gave no file');
+        }
+        // The container of the activity is not important for accessibility: it is in the dump with every
+        // view and not in the dump for screen readers. So the kind of the dump shows in the dump.
+        const everyView = xml.indexOf(':id/action_bar_root') !== -1;
+        if (everyView === !!forReaders) {
+            const kind = forReaders ? 'for screen readers' : 'every view';
+            throw new Error(`the UI dump is not of the kind that was asked for (${kind})`);
         }
         return xml;
     } finally {
@@ -507,15 +521,15 @@ const androidAccessibilityDumpXml = async () => {
     }
 };
 
-// One key of a keyboard (a key code of Android; no key = only look), then a new UI dump.
+const androidAccessibilityDumpXml = () => androidStrictDumpXml(true);
+
+// One key of a keyboard (a key code of Android; no key = only look), then a new UI dump with every view.
 const androidKeyThenDump = async (keyCode) => {
     if (keyCode !== undefined) {
         await device.getUiDevice().pressKeyCode(keyCode);
         await sleep(400);
     }
-    cachedXml = '';
-    cachedAt = 0;
-    return androidDumpXml();
+    return androidStrictDumpXml(false);
 };
 
 const androidBoundsByTestId = async (testId) => {

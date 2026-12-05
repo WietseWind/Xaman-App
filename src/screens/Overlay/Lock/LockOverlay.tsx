@@ -18,7 +18,7 @@ import {
 
 import { CoreRepository } from '@store/repositories';
 
-import { AppService, AuthenticationService, StyleService } from '@services';
+import { AppService, AuthenticationService, NavigationService, StyleService } from '@services';
 import { AppStateStatus } from '@services/AppService';
 
 import { BiometricErrors } from '@common/libs/biometric';
@@ -54,6 +54,9 @@ class LockOverlay extends Component<Props, State> {
 
     private pendingBiometricAuthentication?: boolean;
     private backHandler?: NativeEventSubscription;
+    // Android, at the start of the app: the main screens are not there yet, so nothing of the app is
+    // behind the lock screen. Its backdrop is the background of the theme, not a blur.
+    private nothingBehind: boolean;
     private securePinInputRef: React.RefObject<SecurePinInput>;
 
     static options() {
@@ -77,6 +80,8 @@ class LockOverlay extends Component<Props, State> {
 
         // keep track of pending biometric authentications
         this.pendingBiometricAuthentication = false;
+
+        this.nothingBehind = Platform.OS === 'android' && !NavigationService.hasMainScreens();
     }
 
     componentDidMount() {
@@ -147,7 +152,7 @@ class LockOverlay extends Component<Props, State> {
 
         // Close the lock overlay, by its own id: an overlay that came after it (it is over the lock
         // screen) must not go in its place.
-        Navigator.dismissOverlay(AppScreens.Overlay.Lock);
+        Navigator.dismissLockOverlay();
 
         // run any callback
         if (typeof onUnlock === 'function') {
@@ -216,6 +221,7 @@ class LockOverlay extends Component<Props, State> {
                 contentStyle={styles.blurView}
                 blurAmount={Platform.OS === 'ios' ? 15 : 20}
                 blurType={StyleService.isDarkMode() ? 'dark' : 'light'}
+                plainColor={this.nothingBehind ? StyleService.value('$background') : undefined}
             >
                 <SafeAreaView
                     testID="lock-overlay"
