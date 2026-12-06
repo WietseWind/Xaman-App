@@ -1,0 +1,172 @@
+/**
+ * Issue 728. A tap on the notification of a sign request starts the app (a cold start, or a start for
+ * a task that the system kept after it ended the process). The native side gives that notification
+ * to the JavaScript as "the notification that started the app". The app is locked then: the review
+ * of THAT request opens after the unlock, one time. A request that is resolved in the meantime gives
+ * the message of the backend and no review.
+ */
+import { Alert } from 'react-native';
+import messaging from '@react-native-firebase/messaging';
+
+import { AppScreens } from '@common/constants';
+import { setUserInApp } from '@common/helpers/lockGate';
+import { Navigator } from '@common/helpers/navigator';
+import { Payload, PayloadOrigin } from '@common/libs/payload';
+
+import PushNotificationsService from '../PushNotificationsService';
+
+jest.mock('@react-native-firebase/messaging', () => {
+    const api = {
+        hasPermission: jest.fn(() => Promise.resolve(1)),
+        requestPermission: jest.fn(() => Promise.resolve(1)),
+        getToken: jest.fn(() => Promise.resolve('token')),
+        onMessage: jest.fn(),
+        onNotificationOpenedApp: jest.fn(),
+        getInitialNotification: jest.fn(() => Promise.resolve(null)),
+    };
+    const module: any = () => api;
+    module.AuthorizationStatus = { NOT_DETERMINED: -1, DENIED: 0, AUTHORIZED: 1, PROVISIONAL: 2 };
+    return { __esModule: true, default: module };
+});
+
+const REQUEST_A = 'c2625db5-cb34-4831-86d4-bf9f2d9285b7';
+const REQUEST_B = '0f6d7c1e-52a4-4d3b-9a57-6f0e7c1b2a44';
+
+const signRequestPush = (messageId: string, payload: string): any => ({
+    messageId,
+    data: { category: 'SIGNTX', payload },
+    notification: { title: 'Sign request', body: 'Sign In' },
+});
+
+const startedBy = (message: any) => {
+    (messaging().getInitialNotification as jest.Mock).mockImplementation(() => Promise.resolve(message));
+};
+
+const settle = (ms = 120) =>
+    new Promise((resolve) => {
+        setTimeout(resolve, ms);
+    });
+
+describe('the notification that started the app (issue 728)', () => {
+    let payloadFrom: jest.SpyInstance;
+    let showModal: jest.SpyInstance;
+    let alert: jest.SpyInstance;
+
+    beforeEach(() => {
+        payloadFrom = jest.spyOn(Payload, 'from').mockImplementation(async (uuid: any) => {
+            const payload = new Payload();
+            // @ts-ignore (the test reads back which request the review got)
+            payload.testUUID = uuid;
+            return payload;
+        });
+        showModal = jest.spyOn(Navigator, 'showModal').mockImplementation((() => Promise.resolve()) as any);
+        alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        // @ts-ignore
+        PushNotificationsService.lastOpenedMessageId = undefined;
+        // @ts-ignore
+        PushNotificationsService.initialNotification = undefined;
+    });
+
+    afterEach(() => {
+        setUserInApp(true);
+        startedBy(null);
+        payloadFrom.mockRestore();
+        showModal.mockRestore();
+        alert.mockRestore();
+    });
+
+    const reviews = () =>
+        showModal.mock.calls
+            .filter((call) => call[0] === AppScreens.Modal.ReviewTransaction)
+            .map((call) => call[1].payload.testUUID);
+
+    it('waits at the lock, then opens the review of that request', async () => {
+        // the start of the app: locked, the lock screen is up
+        setUserInApp(false);
+        startedBy(signRequestPush('message-a', REQUEST_A));
+
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        // nothing is asked from the backend and nothing shows over the lock screen
+        expect(payloadFrom).not.toHaveBeenCalled();
+        expect(showModal).not.toHaveBeenCalled();
+
+        // the user unlocks the app
+        setUserInApp(true);
+        await settle();
+        expect(payloadFrom).toHaveBeenCalledTimes(1);
+        expect(payloadFrom).toHaveBeenCalledWith(REQUEST_A, PayloadOrigin.PUSH_NOTIFICATION);
+        expect(reviews()).toEqual([REQUEST_A]);
+        expect(alert).not.toHaveBeenCalled();
+    });
+
+    it('opens at once when the app is unlocked at the start (no lock needed)', async () => {
+        setUserInApp(true);
+        startedBy(signRequestPush('message-a', REQUEST_A));
+
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        expect(reviews()).toEqual([REQUEST_A]);
+    });
+
+    it('is handled one time when the native side also sends it as an event', async () => {
+        setUserInApp(false);
+        const message = signRequestPush('message-a', REQUEST_A);
+        startedBy(message);
+
+        PushNotificationsService.handleNotificationOpen({ ...message });
+        PushNotificationsService.checkInitialNotification();
+        // (a second check, as after a second authentication)
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        setUserInApp(true);
+        await settle();
+        expect(payloadFrom).toHaveBeenCalledTimes(1);
+        expect(reviews()).toEqual([REQUEST_A]);
+    });
+
+    it('each notification opens its own request', async () => {
+        // the first tap started the app; the review of request A opens after the unlock
+        setUserInApp(false);
+        startedBy(signRequestPush('message-a', REQUEST_A));
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        setUserInApp(true);
+        await settle();
+        expect(reviews()).toEqual([REQUEST_A]);
+
+        // later a tap on the next notification, with the app alive
+        PushNotificationsService.handleNotificationOpen(signRequestPush('message-b', REQUEST_B));
+        await settle();
+        expect(payloadFrom).toHaveBeenLastCalledWith(REQUEST_B, PayloadOrigin.PUSH_NOTIFICATION);
+        expect(reviews()).toEqual([REQUEST_A, REQUEST_B]);
+    });
+
+    it('a request that is resolved or expired gives the message of the backend, and no review', async () => {
+        payloadFrom.mockImplementation(async () => {
+            throw new Error('Payload handled by another client');
+        });
+        setUserInApp(false);
+        startedBy(signRequestPush('message-a', REQUEST_A));
+
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        expect(alert).not.toHaveBeenCalled();
+
+        setUserInApp(true);
+        await settle();
+        expect(alert).toHaveBeenCalledTimes(1);
+        expect(alert.mock.calls[0][1]).toBe('Payload handled by another client');
+        expect(showModal).not.toHaveBeenCalled();
+    });
+
+    it('a notification with no usable request id opens nothing', async () => {
+        setUserInApp(true);
+        startedBy(signRequestPush('message-a', 'not-a-uuid'));
+
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        expect(payloadFrom).not.toHaveBeenCalled();
+        expect(showModal).not.toHaveBeenCalled();
+    });
+});

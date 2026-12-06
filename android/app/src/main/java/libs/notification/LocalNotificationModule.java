@@ -6,7 +6,6 @@ import android.content.Context;
 import android.os.SystemClock;
 
 import android.app.Notification;
-import android.content.Intent;
 import android.content.SharedPreferences;
 
 import android.app.PendingIntent;
@@ -63,19 +62,14 @@ public class LocalNotificationModule extends ReactContextBaseJavaModule {
             if (show && notification != null) {
                 int notificationId = (int) SystemClock.uptimeMillis();
 
-                Intent intent = new Intent(this.context, NotificationActionReceiver.class);
-                intent.setAction(this.context.getPackageName() + ".ACTION_NOTIFICATION_OPENED");
-                intent.setPackage(this.context.getPackageName());
-                intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-
-
-                intent.putExtras(remoteMessage.toIntent());
-                intent.putExtra("notificationId", notificationId);
-
-
-                PendingIntent pendingActionIntent = PendingIntent.getBroadcast(this.context, notificationId, intent,
+                // The tap starts the launch activity, with the id of the message: the same as a tap on a
+                // notification that the system showed for a push. The app comes to the front in every state
+                // (in front, in the background, process ended) and the JavaScript gets "notification opened"
+                // for this message. A broadcast can not do that: it can not bring the app to the front
+                // (issue 728).
+                PendingIntent pendingActionIntent = PendingIntent.getActivity(this.context, notificationId,
+                        NotificationOpen.launchIntent(this.context, remoteMessage.getMessageId()),
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-
 
                 NotificationCompat.Builder builder = new NotificationCompat.Builder(
                         this.context,

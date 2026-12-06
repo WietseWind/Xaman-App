@@ -4,6 +4,7 @@ import com.reactnativenavigation.NavigationActivity;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.os.Bundle;
@@ -13,6 +14,8 @@ import android.view.ViewParent;
 import android.view.Gravity;
 
 import androidx.annotation.Nullable;
+import com.facebook.react.ReactApplication;
+import com.facebook.react.ReactNativeHost;
 import com.reactnativenavigation.react.CommandListenerAdapter;
 import com.reactnativenavigation.views.bottomtabs.BottomTabsContainer;
 
@@ -111,6 +114,33 @@ public class LaunchActivity extends NavigationActivity {
             currentLaunch.clear();
         }
         super.onDestroy();
+    }
+
+    /**
+     * An intent that comes while React Native has no context yet is not delivered: React Native drops it.
+     * This happens when the system ended the process and kept the task. A tap on a notification (or a link)
+     * then starts the process again, the activity is made again with its OLD intent, and the tap comes as a
+     * new intent directly after onCreate. Keep that intent as the intent of the activity: the start reads
+     * it as the intent that started the app (the opened notification, the link), the same as after a cold
+     * start. With a context, React Native delivers the intent itself and the activity keeps its intent
+     * (issue 728).
+     */
+    @Override
+    public void onNewIntent(Intent intent) {
+        if (StartIntent.keepForStart(intent != null, reactContextUp())) {
+            setIntent(intent);
+        }
+        super.onNewIntent(intent);
+    }
+
+    private boolean reactContextUp() {
+        try {
+            ReactNativeHost host = ((ReactApplication) getApplication()).getReactNativeHost();
+            return host.hasInstance() && host.getReactInstanceManager().getCurrentReactContext() != null;
+        } catch (RuntimeException ignored) {
+            // not known: the intent goes the way it went before
+            return true;
+        }
     }
 
     @Override

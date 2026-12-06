@@ -1,0 +1,50 @@
+/**
+ * Issue 728, the native side on Android (checked from the source; the behaviour is checked on a phone).
+ *
+ * - A notification that the app shows itself must start the launch activity when it is tapped. A
+ *   broadcast can not bring the app to the front (and Android 12 and later refuse an activity start
+ *   from a receiver of a notification tap).
+ * - That tap must have the form of a tap on a notification that the system showed for a push: the
+ *   launch intent with the id of the message, so the messaging library gives the message to the
+ *   JavaScript in every state of the app.
+ * - An intent that comes before React Native has a context must be kept as the intent of the
+ *   activity (React Native drops it), before the library gets it.
+ */
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+const java = join(__dirname, '../..', '..');
+const read = (path: string) => readFileSync(join(java, path), 'utf8');
+// without comments: the checks are on the code
+const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+
+describe('a tap on a notification of the app (Android)', () => {
+    it('the notification that the app shows itself starts the launch activity', () => {
+        const module = code(read('libs/notification/LocalNotificationModule.java'));
+        expect(module).toContain('PendingIntent.getActivity(');
+        expect(module).toContain('NotificationOpen.launchIntent(');
+        expect(module).not.toContain('PendingIntent.getBroadcast(');
+        expect(module).toContain('PendingIntent.FLAG_IMMUTABLE');
+        expect(module).toContain('.setAutoCancel(true)');
+    });
+
+    it('the intent of that tap is the launch intent with the id of the message', () => {
+        const open = code(read('libs/notification/NotificationOpen.java'));
+        expect(open).toContain('KEY_MESSAGE_ID = "google.message_id"');
+        expect(open).toContain('getLaunchIntentForPackage(context.getPackageName())');
+        expect(open).toContain('Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP');
+        expect(open).toContain('intent.putExtra(KEY_MESSAGE_ID, messageId)');
+    });
+
+    it('the launch activity keeps an intent that React Native can not deliver, before the library gets it', () => {
+        const activity = code(read('com/xrpllabs/xumm/LaunchActivity.java'));
+        const start = activity.indexOf('public void onNewIntent(Intent intent)');
+        expect(start).toBeGreaterThan(-1);
+        const body = activity.slice(start, activity.indexOf('super.onNewIntent(intent);', start));
+        expect(body).toContain('StartIntent.keepForStart(intent != null, reactContextUp())');
+        expect(body).toContain('setIntent(intent);');
+
+        const manifest = readFileSync(join(java, '..', 'AndroidManifest.xml'), 'utf8');
+        expect(manifest).toMatch(/android:name="\.LaunchActivity"[\s\S]*?android:launchMode="singleTask"/);
+    });
+});
