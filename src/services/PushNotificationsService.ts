@@ -65,6 +65,8 @@ class PushNotificationsService extends EventEmitter {
     private initialized: boolean;
     private initialNotification: FirebaseMessagingTypes.RemoteMessage | undefined;
     private lastOpenedMessageId: string | undefined;
+    // sign requests of notifications between "asked from the backend" and "review asked for on the screen"
+    private signRequestsOnTheirWay = 0;
     private logger: LoggerInstance;
 
     constructor() {
@@ -334,8 +336,10 @@ class PushNotificationsService extends EventEmitter {
         passProps: any,
         options: any,
         screenType?: ComponentTypes,
-        presentationDelay = 10,
+        presentationDelayMs?: number,
+        onRouteEnd?: () => void,
     ) => {
+        const presentationDelay = presentationDelayMs ?? 10;
         // The work before this route (a request to the backend) took time: the app can be locked or
         // away now. The route closes and shows nothing then: it waits for the user in the unlocked app.
         if (!isUserInApp()) await whenUserInApp();
@@ -350,6 +354,8 @@ class PushNotificationsService extends EventEmitter {
         const releaseGuard = () => {
             if (interruptedAddToken) NavigationService.off('setRoot', onRootChange);
             identify?.release();
+            // (every path of this route ends here: the screen was asked for, or the route gave up)
+            onRouteEnd?.();
         };
         const canRoute = () => !interruptedAddToken || (!rootChanged &&
             NavigationService.getCurrentRoot() === routeRoot &&
@@ -421,6 +427,24 @@ class PushNotificationsService extends EventEmitter {
             return;
         }
 
+        // A request is asked from the backend only when its review can be shown: the backend takes
+        // the question as "opened in the app". With a review on the screen, or another request of a
+        // notification on its way to the screen, this one is not asked for: it stays in the Events
+        // list, not opened.
+        if (this.signRequestsOnTheirWay > 0 || !Navigator.canShowReview()) {
+            this.logger.warn('a review is open or on its way: the sign request of this notification stays in the list');
+            return;
+        }
+
+        this.signRequestsOnTheirWay += 1;
+        let over = false;
+        // from here until the review is asked for on the screen (or the route gave up, or the backend said no)
+        const routeEnded = () => {
+            if (over) return;
+            over = true;
+            this.signRequestsOnTheirWay -= 1;
+        };
+
         await Payload.from(payloadUUID, PayloadOrigin.PUSH_NOTIFICATION)
             .then((payload) => {
                 // show review transaction screen
@@ -431,9 +455,12 @@ class PushNotificationsService extends EventEmitter {
                     },
                     { modalPresentationStyle: 'fullScreen' },
                     ComponentTypes.Modal,
+                    undefined,
+                    routeEnded,
                 );
             })
             .catch((error) => {
+                routeEnded();
                 Alert.alert(Localize.t('global.error'), error?.message);
                 this.logger.error('Cannot fetch payload from backend', payloadUUID);
             });

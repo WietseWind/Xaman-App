@@ -142,7 +142,7 @@ describe('the notification that started the app (issue 728)', () => {
         expect(reviews()).toEqual([REQUEST_A, REQUEST_B]);
     });
 
-    it('a second notification that was tapped before the unlock opens too, each one time', async () => {
+    it('a second notification that was tapped before the unlock: the start reads both, one is asked for', async () => {
         // Tap on A started the app (locked). The user did not unlock, left, and tapped B: B came as an
         // event. The native side then gives B at the first question and A at the second one.
         setUserInApp(false);
@@ -156,12 +156,15 @@ describe('the notification that started the app (issue 728)', () => {
         await settle();
         expect(payloadFrom).not.toHaveBeenCalled();
 
-        // the unlock: the notification that waited is handled, then the start asks the native side
+        // The unlock: the notification that waited is handled, then the start asks the native side.
+        // B is on its way to the screen when A is read: A is not asked from the backend (a request is
+        // asked for only when its review can be shown: pushSignRequestOnlyWhenShown.test.ts).
         setUserInApp(true);
         PushNotificationsService.checkInitialNotification();
         await settle();
-        expect(payloadFrom.mock.calls.map((call) => call[0])).toEqual([REQUEST_B, REQUEST_A]);
-        expect(reviews()).toEqual([REQUEST_B, REQUEST_A]);
+        expect(answers).toEqual([null]);
+        expect(payloadFrom.mock.calls.map((call) => call[0])).toEqual([REQUEST_B]);
+        expect(reviews()).toEqual([REQUEST_B]);
     });
 
     it('asks the native side a limited number of times, and handles a repeated answer one time', async () => {
