@@ -57,10 +57,16 @@ describe('a tap on a notification of the app (Android)', () => {
             activity.indexOf('protected void onCreate('),
             activity.indexOf('super.onCreate(savedInstanceState);'),
         );
-        expect(create).toContain('savedInstanceState.getBoolean(STATE_START_INTENT_READ, false)');
-        expect(create).toContain('StartIntent.startOfActivity(startIntentReadBefore);');
-        expect(create).toContain('StartIntent.oldOnRestore(savedInstanceState != null, startIntentReadBefore)');
-        expect(create).toContain('forgetStartIntent();');
+        expect(create).toContain('prepareStartIntent(savedInstanceState);');
+
+        const prepare = activity.slice(
+            activity.indexOf('private void prepareStartIntent('),
+            activity.indexOf('private void forgetStartIntent()'),
+        );
+        expect(prepare).toContain('savedInstanceState.getBoolean(STATE_START_INTENT_READ, false)');
+        expect(prepare).toContain('StartIntent.startOfActivity(startIntentReadBefore);');
+        expect(prepare).toContain('StartIntent.oldOnRestore(savedInstanceState != null, startIntentReadBefore)');
+        expect(prepare).toContain('forgetStartIntent();');
 
         const forget = activity.slice(activity.indexOf('private void forgetStartIntent()'));
         expect(forget).toContain('intent.removeExtra(NotificationOpen.KEY_MESSAGE_ID);');

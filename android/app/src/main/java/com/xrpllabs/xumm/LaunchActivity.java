@@ -75,12 +75,7 @@ public class LaunchActivity extends NavigationActivity {
         AndroidWindowLayout.initialize(this);
         seedInsetsFromResources();
         // before React Native starts: what the JavaScript reads as "the intent that started the app"
-        boolean startIntentReadBefore =
-                savedInstanceState != null && savedInstanceState.getBoolean(STATE_START_INTENT_READ, false);
-        StartIntent.startOfActivity(startIntentReadBefore);
-        if (StartIntent.oldOnRestore(savedInstanceState != null, startIntentReadBefore)) {
-            forgetStartIntent();
-        }
+        prepareStartIntent(savedInstanceState);
         super.onCreate(savedInstanceState);
 
         System.setProperty("java.net.preferIPv4Stack", "true");
@@ -147,6 +142,19 @@ public class LaunchActivity extends NavigationActivity {
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean(STATE_START_INTENT_READ, StartIntent.wasRead());
+    }
+
+    /**
+     * An activity that the system makes again gets the intent that first started its task. When the JavaScript
+     * read that intent in an earlier process, its notification and link are old (StartIntent.oldOnRestore).
+     */
+    private void prepareStartIntent(@Nullable Bundle savedInstanceState) {
+        boolean startIntentReadBefore =
+                savedInstanceState != null && savedInstanceState.getBoolean(STATE_START_INTENT_READ, false);
+        StartIntent.startOfActivity(startIntentReadBefore);
+        if (StartIntent.oldOnRestore(savedInstanceState != null, startIntentReadBefore)) {
+            forgetStartIntent();
+        }
     }
 
     /**
