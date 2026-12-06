@@ -128,14 +128,29 @@ public class LaunchActivity extends NavigationActivity {
      * new intent directly after onCreate. Keep that intent as the intent of the activity: the start reads
      * it as the intent that started the app (the opened notification, the link), the same as after a cold
      * start. With a context, React Native delivers the intent itself and the activity keeps its intent
-     * (issue 728).
+     * (issue 728). A plain start (the launcher) carries nothing to open and is not kept.
      */
     @Override
     public void onNewIntent(Intent intent) {
-        if (StartIntent.keepForStart(intent != null, reactContextUp())) {
+        if (StartIntent.keepForStart(carriesSomethingToOpen(intent), reactContextUp())) {
             setIntent(intent);
         }
         super.onNewIntent(intent);
+    }
+
+    /** The id of a notification, or a link: what the JavaScript reads from the intent that started the app. */
+    private static boolean carriesSomethingToOpen(@Nullable Intent intent) {
+        if (intent == null) {
+            return false;
+        }
+        try {
+            return intent.getData() != null
+                    || intent.hasExtra(NotificationOpen.KEY_MESSAGE_ID)
+                    || intent.hasExtra(NotificationOpen.KEY_MESSAGE_ID_OLD);
+        } catch (RuntimeException ignored) {
+            // an intent that can not be read carries nothing for the start
+            return false;
+        }
     }
 
     @Override

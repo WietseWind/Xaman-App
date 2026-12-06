@@ -7,12 +7,16 @@ package com.xrpllabs.xumm;
  * the intent. The activity then keeps it: the JavaScript reads the intent of the activity at its start (the
  * opened notification, the link). With a context nothing is kept: the intent was delivered, and a kept copy
  * would be read a second time at the next start of the JavaScript.
+ *
+ * Only an intent that carries something to open is kept: the id of a notification, or a link. A plain start
+ * (the launcher, the recents list) carries nothing, and it must not take the place of an intent of the
+ * activity that is still to be read (a tap on a notification that the user did not unlock for yet).
  */
 public final class StartIntent {
     private StartIntent() {}
 
-    public static boolean keepForStart(boolean hasIntent, boolean reactContextUp) {
-        return hasIntent && !reactContextUp;
+    public static boolean keepForStart(boolean carriesSomethingToOpen, boolean reactContextUp) {
+        return carriesSomethingToOpen && !reactContextUp;
     }
 
     // The JavaScript read the intent that started this task (after an unlock): its notification or link was

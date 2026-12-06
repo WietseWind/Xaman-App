@@ -24,7 +24,9 @@ public class StartIntentTest {
     }
 
     @Test
-    public void noIntentIsNeverKept() {
+    public void aPlainStartIsNeverKept() {
+        // the launcher or the recents list: nothing to open, and the activity can hold an intent that the
+        // JavaScript did not read yet (a tap on a notification, the app not unlocked after it)
         assertFalse(StartIntent.keepForStart(false, false));
         assertFalse(StartIntent.keepForStart(false, true));
     }

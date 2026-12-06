@@ -44,8 +44,15 @@ describe('a tap on a notification of the app (Android)', () => {
         const start = activity.indexOf('public void onNewIntent(Intent intent)');
         expect(start).toBeGreaterThan(-1);
         const body = activity.slice(start, activity.indexOf('super.onNewIntent(intent);', start));
-        expect(body).toContain('StartIntent.keepForStart(intent != null, reactContextUp())');
+        expect(body).toContain('StartIntent.keepForStart(carriesSomethingToOpen(intent), reactContextUp())');
         expect(body).toContain('setIntent(intent);');
+        // only a notification id or a link counts: a plain start from the launcher is not kept
+        const carries = activity.slice(activity.indexOf('private static boolean carriesSomethingToOpen('));
+        const rule = carries.slice(0, carries.indexOf('\n    }\n')).replace(/\s+/g, ' ');
+        expect(rule).toContain(
+            'return intent.getData() != null || intent.hasExtra(NotificationOpen.KEY_MESSAGE_ID) ' +
+                '|| intent.hasExtra(NotificationOpen.KEY_MESSAGE_ID_OLD);',
+        );
 
         const manifest = readFileSync(join(java, '..', 'AndroidManifest.xml'), 'utf8');
         expect(manifest).toMatch(/android:name="\.LaunchActivity"[\s\S]*?android:launchMode="singleTask"/);
