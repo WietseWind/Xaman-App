@@ -495,24 +495,32 @@ describe('multi sign: the signers that the request has already', () => {
 
             for (const Signers of [undefined, [entryOf(lower[0])], [entryOf(lower[0]), entryOf(higher[0])]]) {
                 for (const change of [{ Sequence: 99 }, { Fee: '201' }, { Account: S }, { Flags: 1 }, { SetFlag: 4 }]) {
+                    const json = request(Signers);
                     const sign = changed(change);
-                    expect(() => withKey(request(Signers), card.keyAccount)).toThrow('is not the transaction that');
-                    expect(sign).toHaveBeenCalledTimes(1);
-                    sign.mockRestore();
+                    try {
+                        expect(() => withKey(json, card.keyAccount)).toThrow('is not the transaction that');
+                        expect(sign).toHaveBeenCalledTimes(1);
+                    } finally {
+                        sign.mockRestore();
+                    }
                 }
                 // the same request with the library as it is
                 expect(signersOf(withKey(request(Signers), card.keyAccount).signedTransaction))
                     .toHaveLength((Signers?.length ?? 0) + 1);
             }
             // other signers in the result change nothing of what this signer signed: no refusal for them
+            const extra = entryOf(higher[1]);
             const sign = jest.spyOn(AccountLib, 'sign').mockImplementation(((...args: any[]) => {
                 const result: any = (real as any)(...args);
                 const json: any = AccountLib.binary.decode(result.signedTransaction);
-                const blob = AccountLib.binary.encode({ ...json, Signers: [...json.Signers, entryOf(higher[1])] });
+                const blob = AccountLib.binary.encode({ ...json, Signers: [...json.Signers, extra] });
                 return { ...result, signedTransaction: blob };
             }) as any);
-            expect(() => withKey(request(), card.keyAccount)).not.toThrow();
-            sign.mockRestore();
+            try {
+                expect(() => withKey(request(), card.keyAccount)).not.toThrow();
+            } finally {
+                sign.mockRestore();
+            }
         });
 
         it('a key without an account to sign as: nothing comes out', () => {

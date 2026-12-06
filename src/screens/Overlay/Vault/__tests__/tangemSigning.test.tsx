@@ -946,14 +946,10 @@ describe('the checks of the vault before a signature is made (issue 627)', () =>
                 const [below] = signersOf(plain, [lower[0]]);
                 const { withCard, key } = await both([{ Signer: { ...below.Signer, WalletLocator: 'AB'.repeat(32) } }]);
 
-                // (the review refuses such a request when the bytes would not carry it as shown; when it signs,
-                // the entry has the three names only)
-                if (withCard.onSign.mock.calls.length) {
-                    expect(withCard.json.Signers).toContainEqual(below);
-                    expect(key.signedTransaction).toBe(withCard.signed.signedTransaction);
-                } else {
-                    expect(key).toBeUndefined();
-                }
+                expect(withCard.onSign).toHaveBeenCalledTimes(1);
+                expect(withCard.json.Signers).toHaveLength(2);
+                expect(withCard.json.Signers).toContainEqual(below);
+                expect(key.signedTransaction).toBe(withCard.signed.signedTransaction);
             });
         });
 
