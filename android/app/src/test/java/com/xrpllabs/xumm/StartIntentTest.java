@@ -28,4 +28,36 @@ public class StartIntentTest {
         assertFalse(StartIntent.keepForStart(false, false));
         assertFalse(StartIntent.keepForStart(false, true));
     }
+
+    @Test
+    public void aRestoredActivityForgetsAStartIntentThatWasReadBefore() {
+        // the JavaScript read it in an earlier process: the same notification must not open a second time
+        assertTrue(StartIntent.oldOnRestore(true, true));
+    }
+
+    @Test
+    public void aRestoredActivityKeepsAStartIntentThatWasNotReadYet() {
+        // the app was never unlocked after the tap: the request is still to be opened
+        assertFalse(StartIntent.oldOnRestore(true, false));
+    }
+
+    @Test
+    public void aNewActivityKeepsItsStartIntent() {
+        assertFalse(StartIntent.oldOnRestore(false, false));
+        assertFalse(StartIntent.oldOnRestore(false, true));
+    }
+
+    @Test
+    public void theReadMarkIsForOneActivityAndComesBackFromItsSavedState() {
+        StartIntent.startOfActivity(false);
+        assertFalse(StartIntent.wasRead());
+        StartIntent.markRead();
+        assertTrue(StartIntent.wasRead());
+        // the activity is made again after the end of the process: its saved state has the mark
+        StartIntent.startOfActivity(true);
+        assertTrue(StartIntent.wasRead());
+        // a new task: nothing was read
+        StartIntent.startOfActivity(false);
+        assertFalse(StartIntent.wasRead());
+    }
 }

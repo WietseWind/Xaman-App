@@ -13,6 +13,8 @@ import com.xrpllabs.xumm.LaunchActivity;
 public final class NotificationOpen {
     /** The key the messaging library reads the id of the message from. */
     public static final String KEY_MESSAGE_ID = "google.message_id";
+    /** The older key for the same id (the messaging library reads it when the first one is not there). */
+    public static final String KEY_MESSAGE_ID_OLD = "message_id";
 
     private NotificationOpen() {}
 

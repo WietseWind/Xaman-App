@@ -5,7 +5,7 @@
  * of THAT request opens after the unlock, one time. A request that is resolved in the meantime gives
  * the message of the backend and no review.
  */
-import { Alert } from 'react-native';
+import { Alert, NativeModules } from 'react-native';
 import messaging from '@react-native-firebase/messaging';
 
 import { AppScreens } from '@common/constants';
@@ -175,6 +175,42 @@ describe('the notification that started the app (issue 728)', () => {
         await settle();
         expect((messaging().getInitialNotification as jest.Mock).mock.calls.length - asked).toBe(3);
         expect(reviews()).toEqual([REQUEST_A]);
+    });
+
+    it('tells the native side that the start was read, after the last read (not before)', async () => {
+        const mark = NativeModules.LocalNotificationModule.startIntentRead as jest.Mock;
+        mark.mockClear();
+        setUserInApp(true);
+        const a = signRequestPush('message-a', REQUEST_A);
+        let release: (value: any) => void = () => undefined;
+        const answers: Array<Promise<any>> = [
+            Promise.resolve(a),
+            new Promise((resolve) => {
+                release = resolve;
+            }),
+        ];
+        (messaging().getInitialNotification as jest.Mock).mockImplementation(
+            () => answers.shift() ?? Promise.resolve(null),
+        );
+
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        // the second question has no answer yet
+        expect(mark).not.toHaveBeenCalled();
+        release(null);
+        await settle();
+        expect(mark).toHaveBeenCalledTimes(1);
+        expect(reviews()).toEqual([REQUEST_A]);
+    });
+
+    it('tells it also when no notification started the app', async () => {
+        const mark = NativeModules.LocalNotificationModule.startIntentRead as jest.Mock;
+        mark.mockClear();
+        startedBy(null);
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        expect(mark).toHaveBeenCalledTimes(1);
+        expect(showModal).not.toHaveBeenCalled();
     });
 
     it('a request that is resolved or expired gives the message of the backend, and no review', async () => {

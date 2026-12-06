@@ -275,12 +275,18 @@ class PushNotificationsService extends EventEmitter {
         messaging()
             .getInitialNotification()
             .then((initialNotification) => {
-                if (!initialNotification) return;
-                if (!isEqual(this.initialNotification, initialNotification)) {
+                if (initialNotification && !isEqual(this.initialNotification, initialNotification)) {
                     this.initialNotification = initialNotification;
                     this.handleNotificationOpen(initialNotification);
                 }
-                if (readsLeft > 1) this.readInitialNotification(readsLeft - 1);
+                if (initialNotification && readsLeft > 1) {
+                    this.readInitialNotification(readsLeft - 1);
+                    return;
+                }
+                // What started the app is read now. Android: the launch activity is told, so that a start
+                // of the same task after the system ended the process does not give the same notification
+                // (or link) a second time.
+                LocalNotificationModule.startIntentRead?.();
             })
             .catch((error) => {
                 this.logger.error('getInitialNotification', error);

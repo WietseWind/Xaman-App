@@ -14,4 +14,32 @@ public final class StartIntent {
     public static boolean keepForStart(boolean hasIntent, boolean reactContextUp) {
         return hasIntent && !reactContextUp;
     }
+
+    // The JavaScript read the intent that started this task (after an unlock): its notification or link was
+    // handled, or will be in this process. For the process; the activity keeps it in its saved state.
+    private static volatile boolean read = false;
+
+    /** A new activity: `readBefore` is the value of its saved state (false for a new task). */
+    public static void startOfActivity(boolean readBefore) {
+        read = readBefore;
+    }
+
+    /** The JavaScript read what started the app (LocalNotificationModule.startIntentRead). */
+    public static void markRead() {
+        read = true;
+    }
+
+    public static boolean wasRead() {
+        return read;
+    }
+
+    /**
+     * The system ended the process and makes the activity again: the activity gets the intent that FIRST started
+     * its task, with the notification or the link of that moment. When the JavaScript read that intent in an
+     * earlier process, it is old: it must not be handled a second time (the user would see an old request again).
+     * When it was not read yet (the app was never unlocked after that start), it stays: it is still to be handled.
+     */
+    public static boolean oldOnRestore(boolean restored, boolean readBefore) {
+        return restored && readBefore;
+    }
 }

@@ -1,6 +1,7 @@
 package libs.notification;
 
 import com.xrpllabs.xumm.R;
+import com.xrpllabs.xumm.StartIntent;
 
 import android.content.Context;
 import android.os.SystemClock;
@@ -105,6 +106,16 @@ public class LocalNotificationModule extends ReactContextBaseJavaModule {
             // remove the notification
             NotificationMessageReceiver.notifications.remove(handlerKey);
         }
+    }
+
+    /**
+     * The JavaScript read what started the app (the opened notification, the link), after an unlock. The launch
+     * activity keeps this in its saved state: when the system ends the process and makes the activity again
+     * with the same intent, that notification or link is not handled a second time (StartIntent.oldOnRestore).
+     */
+    @ReactMethod
+    public void startIntentRead() {
+        StartIntent.markRead();
     }
 
     @ReactMethod

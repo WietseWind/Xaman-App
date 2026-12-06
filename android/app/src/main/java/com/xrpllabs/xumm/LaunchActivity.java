@@ -13,12 +13,14 @@ import android.view.View;
 import android.view.ViewParent;
 import android.view.Gravity;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.facebook.react.ReactApplication;
 import com.facebook.react.ReactNativeHost;
 import com.reactnativenavigation.react.CommandListenerAdapter;
 import com.reactnativenavigation.views.bottomtabs.BottomTabsContainer;
 
+import libs.notification.NotificationOpen;
 import libs.security.authentication.Biometric.BiometricModule;
 
 import java.util.Locale;
@@ -44,6 +46,7 @@ import java.lang.ref.WeakReference;
 
 public class LaunchActivity extends NavigationActivity {
 
+    private static final String STATE_START_INTENT_READ = "xaman.startIntentRead";
     private static WeakReference<LaunchActivity> currentLaunch;
     private static double desiredWindowColumnWidthDp = Double.NaN;
 
@@ -71,6 +74,13 @@ public class LaunchActivity extends NavigationActivity {
         // before that or some phones keep a 0 top inset for the whole session.
         AndroidWindowLayout.initialize(this);
         seedInsetsFromResources();
+        // before React Native starts: what the JavaScript reads as "the intent that started the app"
+        boolean startIntentReadBefore =
+                savedInstanceState != null && savedInstanceState.getBoolean(STATE_START_INTENT_READ, false);
+        StartIntent.startOfActivity(startIntentReadBefore);
+        if (StartIntent.oldOnRestore(savedInstanceState != null, startIntentReadBefore)) {
+            forgetStartIntent();
+        }
         super.onCreate(savedInstanceState);
 
         System.setProperty("java.net.preferIPv4Stack", "true");
@@ -131,6 +141,32 @@ public class LaunchActivity extends NavigationActivity {
             setIntent(intent);
         }
         super.onNewIntent(intent);
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_START_INTENT_READ, StartIntent.wasRead());
+    }
+
+    /**
+     * Takes the notification and the link off the intent of this activity (see StartIntent.oldOnRestore). The
+     * rest of the intent stays.
+     */
+    private void forgetStartIntent() {
+        try {
+            Intent intent = getIntent();
+            if (intent == null) {
+                return;
+            }
+            intent.removeExtra(NotificationOpen.KEY_MESSAGE_ID);
+            intent.removeExtra(NotificationOpen.KEY_MESSAGE_ID_OLD);
+            if (intent.getData() != null) {
+                intent.setData(null);
+            }
+        } catch (RuntimeException ignored) {
+            // an intent that can not be read: nothing to forget
+        }
     }
 
     private boolean reactContextUp() {

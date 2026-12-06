@@ -9,6 +9,9 @@
  *   JavaScript in every state of the app.
  * - An intent that comes before React Native has a context must be kept as the intent of the
  *   activity (React Native drops it), before the library gets it.
+ * - An activity that the system makes again gets the intent that first started its task. When the
+ *   JavaScript read that intent before, its notification and link are taken off before React Native
+ *   starts, so the same request does not open a second time.
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -46,5 +49,27 @@ describe('a tap on a notification of the app (Android)', () => {
 
         const manifest = readFileSync(join(java, '..', 'AndroidManifest.xml'), 'utf8');
         expect(manifest).toMatch(/android:name="\.LaunchActivity"[\s\S]*?android:launchMode="singleTask"/);
+    });
+
+    it('a restored activity forgets a start intent that the JavaScript read before, before React Native starts', () => {
+        const activity = code(read('com/xrpllabs/xumm/LaunchActivity.java'));
+        const create = activity.slice(
+            activity.indexOf('protected void onCreate('),
+            activity.indexOf('super.onCreate(savedInstanceState);'),
+        );
+        expect(create).toContain('savedInstanceState.getBoolean(STATE_START_INTENT_READ, false)');
+        expect(create).toContain('StartIntent.startOfActivity(startIntentReadBefore);');
+        expect(create).toContain('StartIntent.oldOnRestore(savedInstanceState != null, startIntentReadBefore)');
+        expect(create).toContain('forgetStartIntent();');
+
+        const forget = activity.slice(activity.indexOf('private void forgetStartIntent()'));
+        expect(forget).toContain('intent.removeExtra(NotificationOpen.KEY_MESSAGE_ID);');
+        expect(forget).toContain('intent.removeExtra(NotificationOpen.KEY_MESSAGE_ID_OLD);');
+        expect(forget).toContain('intent.setData(null);');
+
+        // the mark lives in the saved state of the activity, and the JavaScript sets it
+        expect(activity).toContain('outState.putBoolean(STATE_START_INTENT_READ, StartIntent.wasRead());');
+        const module = code(read('libs/notification/LocalNotificationModule.java'));
+        expect(module).toMatch(/@ReactMethod\s+public void startIntentRead\(\) \{\s+StartIntent\.markRead\(\);/);
     });
 });
