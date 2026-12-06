@@ -46,13 +46,19 @@ describe('a tap on a notification of the app (Android)', () => {
         const body = activity.slice(start, activity.indexOf('super.onNewIntent(intent);', start));
         expect(body).toContain('StartIntent.keepForStart(carriesSomethingToOpen(intent), reactContextUp())');
         expect(body).toContain('setIntent(intent);');
-        // only a notification id or a link counts: a plain start from the launcher is not kept
+        // What counts is decided in StartIntent (JUnit: StartIntentTest). The activity reads the extras first,
+        // inside the try, and gives the action, "has data" and the two message id extras as they are.
         const carries = activity.slice(activity.indexOf('private static boolean carriesSomethingToOpen('));
         const rule = carries.slice(0, carries.indexOf('\n    }\n')).replace(/\s+/g, ' ');
+        expect(rule.indexOf('intent.getExtras()')).toBeGreaterThan(rule.indexOf('try {'));
+        expect(rule.indexOf('intent.getExtras()')).toBeLessThan(rule.indexOf('intent.getData()'));
+        expect(rule).toContain('extras.get(NotificationOpen.KEY_MESSAGE_ID)');
+        expect(rule).toContain('extras.get(NotificationOpen.KEY_MESSAGE_ID_OLD)');
         expect(rule).toContain(
-            'return intent.getData() != null || intent.hasExtra(NotificationOpen.KEY_MESSAGE_ID) ' +
-                '|| intent.hasExtra(NotificationOpen.KEY_MESSAGE_ID_OLD);',
+            'StartIntent.carriesSomethingToOpen( ' +
+                'intent.getAction(), intent.getData() != null, messageId, messageIdOld);',
         );
+        expect(rule).toContain('catch (RuntimeException ignored) { return false; }');
 
         const manifest = readFileSync(join(java, '..', 'AndroidManifest.xml'), 'utf8');
         expect(manifest).toMatch(/android:name="\.LaunchActivity"[\s\S]*?android:launchMode="singleTask"/);

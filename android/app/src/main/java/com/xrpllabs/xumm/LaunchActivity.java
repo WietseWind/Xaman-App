@@ -138,17 +138,22 @@ public class LaunchActivity extends NavigationActivity {
         super.onNewIntent(intent);
     }
 
-    /** The id of a notification, or a link: what the JavaScript reads from the intent that started the app. */
+    /**
+     * The id of a notification, or a link: what the JavaScript reads from the intent that started the app
+     * (the rule is StartIntent.carriesSomethingToOpen).
+     */
     private static boolean carriesSomethingToOpen(@Nullable Intent intent) {
         if (intent == null) {
             return false;
         }
         try {
-            return intent.getData() != null
-                    || intent.hasExtra(NotificationOpen.KEY_MESSAGE_ID)
-                    || intent.hasExtra(NotificationOpen.KEY_MESSAGE_ID_OLD);
+            // the extras first: an intent whose extras can not be read carries nothing for the start
+            Bundle extras = intent.getExtras();
+            Object messageId = extras != null ? extras.get(NotificationOpen.KEY_MESSAGE_ID) : null;
+            Object messageIdOld = extras != null ? extras.get(NotificationOpen.KEY_MESSAGE_ID_OLD) : null;
+            return StartIntent.carriesSomethingToOpen(
+                    intent.getAction(), intent.getData() != null, messageId, messageIdOld);
         } catch (RuntimeException ignored) {
-            // an intent that can not be read carries nothing for the start
             return false;
         }
     }
