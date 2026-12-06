@@ -53,9 +53,48 @@ const prepareRawMultiSign = (
     };
 };
 
+type SignerEntry = { Signer: { Account: string; [name: string]: any } };
+
+// the account id of a signer (20 bytes) as hex: the ledger wants the signers in the order of this number
+const accountIdOf = (entry: any): string | undefined => {
+    const account = entry?.Signer?.Account;
+    if (typeof account !== 'string' || !AccountLib.utils.isValidClassicAddress(account)) return undefined;
+    try {
+        // (not the bytesToHex of the library: it takes a list of numbers, and this is a byte array)
+        return Array.from(AccountLib.libraries.rippleAddressCodec.decodeAccountID(account), (byte: number) =>
+            byte.toString(16).padStart(2, '0'),
+        ).join('');
+    } catch {
+        return undefined;
+    }
+};
+
 /**
- * Put the raw signature of the card in the transaction, as the one Signer.
- * Throws when the signature is not a signature of the prepared data by the prepared key.
+ * The signers of a multi signed transaction: the signers that the request has already (the signatures of
+ * the signers before this one) and this signer, in the order that the ledger needs (the number of the
+ * account id, low to high).
+ *
+ * As the signing library does it for a key: every entry of the request stays as it is, this signer is put
+ * next to them, also when the request has an entry of the same account already. An entry of the request
+ * without a valid account has no place in that order and can not be a signature: it is left out.
+ *
+ * @param requestSigners `Signers` of the request (can be absent)
+ * @param signer the entry of this signer
+ */
+const mergeSigners = (requestSigners: unknown, signer: SignerEntry): SignerEntry[] => {
+    const entries = (Array.isArray(requestSigners) ? requestSigners : [])
+        .filter((entry) => accountIdOf(entry) !== undefined);
+    return [...entries, signer]
+        .map((entry, index) => ({ entry, index, id: String(accountIdOf(entry)) }))
+        // same length hex: the order of the text is the order of the number; the same account: as they came
+        .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : left.index - right.index))
+        .map(({ entry }) => entry);
+};
+
+/**
+ * Put the raw signature of the card in the transaction, next to the signers that the request has already.
+ * Throws when the signature is not a signature of the prepared data by the prepared key, and when the
+ * transaction that comes out is not the transaction that the signature is over.
  */
 const completeRawMultiSign = (
     prepared: PreparedRawMultiSign,
@@ -79,27 +118,40 @@ const completeRawMultiSign = (
     const signedTransaction = AccountLib.utils.encodeTransaction(
         {
             ...prepared.transaction,
-            Signers: [
-                {
-                    Signer: {
-                        Account: prepared.signAs,
-                        SigningPubKey: prepared.signingPubKey,
-                        TxnSignature: txnSignature,
-                    },
+            // the signers that the request has stay, this signer is put next to them (as with a key)
+            Signers: mergeSigners(prepared.transaction.Signers, {
+                Signer: {
+                    Account: prepared.signAs,
+                    SigningPubKey: prepared.signingPubKey,
+                    TxnSignature: txnSignature,
                 },
-            ],
+            }),
         },
         undefined,
         definitions,
     );
 
+    // What goes out is the transaction that the card signed: its bytes for this signer are the prepared
+    // bytes, and the signature of this signer is in it. The signers next to it changed nothing of that.
+    const txJson = AccountLib.binary.decode(signedTransaction, definitions) as Record<string, any>;
+    const sameHex = (left: unknown, right: string) => String(left).toUpperCase() === right.toUpperCase();
+    const signed = (Array.isArray(txJson.Signers) ? txJson.Signers : []).some(
+        (entry: any) =>
+            entry?.Signer?.Account === prepared.signAs &&
+            sameHex(entry?.Signer?.SigningPubKey, prepared.signingPubKey) &&
+            sameHex(entry?.Signer?.TxnSignature, txnSignature),
+    );
+    if (!signed || AccountLib.utils.encodeTransaction(txJson, prepared.signAs, definitions) !== prepared.message) {
+        throw new Error(`Multi sign: the signed transaction is not the transaction that ${prepared.signAs} signed`);
+    }
+
     return {
         type: 'MultiSignedTx',
         id: AccountLib.utils.computeBinaryTransactionHash(signedTransaction),
         signedTransaction,
-        txJson: AccountLib.binary.decode(signedTransaction, definitions),
+        txJson,
         signers: [prepared.signAs],
     };
 };
 
-export { prepareRawMultiSign, completeRawMultiSign };
+export { prepareRawMultiSign, completeRawMultiSign, mergeSigners };

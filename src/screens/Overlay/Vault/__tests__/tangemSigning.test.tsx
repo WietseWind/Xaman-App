@@ -650,6 +650,229 @@ describe('the checks of the vault before a signature is made (issue 627)', () =>
         expect(result.onSign).toHaveBeenCalledTimes(1);
         const signed = result.json.Signers.find((item: any) => item.Signer.Account === card.address).Signer;
         expect(verify(AccountLib.binary.encodeForMultisigning(result.json, card.address), signed.TxnSignature, signed.SigningPubKey)).toBe(true);
+        // issue 704: the signer of the request stays next to it, as with a key
+        expect(result.json.Signers).toHaveLength(2);
+        expect(result.json.Signers.map((item: any) => item.Signer)).toContainEqual(Signers[0].Signer);
+    });
+
+    // Issue 704: a card is a full multi signer. The request can have the signatures of the signers before
+    // this one; the result has them and the signature of this signer, in the order of the ledger.
+    describe('multi sign with the signatures of other signers in the request (issue 704)', () => {
+        const idOf = (address: string) =>
+            Buffer.from(AccountLib.libraries.rippleAddressCodec.decodeAccountID(address)).toString('hex');
+        const byId = (left: string, right: string) => (idOf(left) < idOf(right) ? -1 : idOf(left) > idOf(right) ? 1 : 0);
+        const others = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+            .map((name) => AccountLib.derive.passphrase(`xaman-test-vault-signer-${name}`))
+            .sort((left, right) => byId(String(left.address), String(right.address)));
+        // the Signers that these signers made for a transaction, each a real signature
+        const signersOf = (json: Record<string, any>, signers: any[]) =>
+            signers.map((signer) => (AccountLib.binary.decode(AccountLib.sign(
+                { ...json, SigningPubKey: '' },
+                AccountLib.derive.privatekey(String(signer.keypair.privateKey)).signAs(String(signer.address)),
+            ).signedTransaction) as any).Signers[0]);
+        const inLedgerOrder = (json: any) => json.Signers.every((item: any, index: number) =>
+            index === 0 || byId(json.Signers[index - 1].Signer.Account, item.Signer.Account) < 0);
+        const allValid = (json: any) => json.Signers.every(({ Signer }: any) =>
+            verify(AccountLib.binary.encodeForMultisigning(json, Signer.Account), Signer.TxnSignature, Signer.SigningPubKey));
+        const plain = { TransactionType: 'AccountSet', Account: OTHER, Sequence: 7, Fee: '12' };
+
+        describe.each(['secp256k1', 'ed25519'] as const)('%s card', (curve) => {
+            const card = mockTangemCard(`multi-signers-${curve}`, { curve });
+            const lower = others.filter((signer) => byId(String(signer.address), card.address) < 0);
+            const higher = others.filter((signer) => byId(String(signer.address), card.address) > 0);
+
+            it('the test signers are on both sides of the card account', () => {
+                expect(lower.length).toBeGreaterThan(0);
+                expect(higher.length).toBeGreaterThan(0);
+            });
+
+            it.each([
+                ['no signers', () => []],
+                ['one signer with a lower account', () => lower.slice(0, 1)],
+                ['one signer with a higher account', () => higher.slice(0, 1)],
+                ['all signers with a lower account', () => lower],
+                ['all signers with a higher account', () => higher],
+            ])('%s: the result of the card is, byte for byte, the result of a key with the same key pair', async (_label, before) => {
+                const Signers = signersOf(plain, before());
+                const extra = Signers.length ? { SigningPubKey: '', Signers } : {};
+                const account = cardAccount(card);
+                const withCard = await signWithCard({
+                    account, accounts: [account], cards: [card], multiSign: true, transaction: accountSet(OTHER, extra),
+                });
+                const withKey = await signWithKey(accountSet(OTHER, extra), card.keyAccount, true);
+
+                expect(withCard.onSign).toHaveBeenCalledTimes(1);
+                expect(withKey).toHaveBeenCalledTimes(1);
+                const key = withKey.mock.calls[0][0];
+                expect(withCard.signed.signedTransaction).toBe(key.signedTransaction);
+                expect(withCard.signed.id).toBe(key.id);
+                expect(withCard.signed.id).toBe(AccountLib.utils.computeBinaryTransactionHash(withCard.signed.signedTransaction));
+                expect(withCard.signed.signers).toStrictEqual(key.signers);
+
+                const { json } = withCard;
+                expect(json.SigningPubKey).toBe('');
+                expect(json.TxnSignature).toBeUndefined();
+                expect(json.Signers).toHaveLength(before().length + 1);
+                Signers.forEach((item: any) => expect(json.Signers).toContainEqual(item));
+                expect(json.Signers.filter((item: any) => item.Signer.Account === card.address)).toHaveLength(1);
+                expect(inLedgerOrder(json)).toBe(true);
+                expect(allValid(json)).toBe(true);
+                // the card signed the bytes for this signer, and nothing of the other signers
+                const data = AccountLib.binary.encodeForMultisigning(json, card.address);
+                expect(card.signedHashes.slice(-1)).toStrictEqual([curve === 'ed25519' ? data : sha512Half(data)]);
+                expect(data).toBe(AccountLib.binary.encodeForMultisigning({ ...plain, SigningPubKey: '' }, card.address));
+            });
+
+            it('signers on both sides of the card account: the card signer goes between them', async () => {
+                const Signers = signersOf(plain, [lower[0], higher[0]]);
+                const account = cardAccount(card);
+                const { json, onSign } = await signWithCard({
+                    account, accounts: [account], cards: [card], multiSign: true,
+                    transaction: accountSet(OTHER, { SigningPubKey: '', Signers }),
+                });
+
+                expect(onSign).toHaveBeenCalledTimes(1);
+                expect(json.Signers.map((item: any) => item.Signer.Account)).toStrictEqual(
+                    [String(lower[0].address), card.address, String(higher[0].address)],
+                );
+                expect(allValid(json)).toBe(true);
+                // a key with the same key pair: the same signers, with this signer at the end (the signing
+                // library; not the order of the ledger)
+                const withKey = await signWithKey(accountSet(OTHER, { SigningPubKey: '', Signers }), card.keyAccount, true);
+                const key: any = AccountLib.binary.decode(withKey.mock.calls[0][0].signedTransaction);
+                expect(inLedgerOrder(key)).toBe(false);
+                expect(json.Signers).toStrictEqual([...key.Signers].sort((left: any, right: any) =>
+                    byId(left.Signer.Account, right.Signer.Account)));
+            });
+
+            it('the card is the regular key of the signer: the signers stay, the signer is that account', async () => {
+                const member = String(AccountLib.derive.passphrase('xaman-test-vault-signer-member').address);
+                const Signers = signersOf(plain, [others[0]]);
+                const account = readonlyAccount(member, card);
+                const { json, onSign, signed } = await signWithCard({
+                    account, accounts: [account, cardAccount(card)], cards: [card], multiSign: true,
+                    transaction: accountSet(OTHER, { SigningPubKey: '', Signers }),
+                });
+
+                expect(onSign).toHaveBeenCalledTimes(1);
+                expect(json.Signers.map((item: any) => item.Signer.Account)).toStrictEqual(
+                    [String(others[0].address), member].sort(byId),
+                );
+                expect(json.Signers.find((item: any) => item.Signer.Account === member).Signer.SigningPubKey).toBe(card.publicKey);
+                expect(allValid(json)).toBe(true);
+                expect(signed.signers).toStrictEqual([member]);
+                // the same bytes as a key that is the regular key of that signer
+                jest.mocked(AccountRepository.findOne).mockReset();
+                Vault.open.mockResolvedValue(card.keyAccount.keypair.privateKey);
+                const keyOfCard = keyAccount(card.keyAccount);
+                jest.mocked(AccountRepository.findOne).mockImplementation(
+                    ((query: any) => [account, keyOfCard].find((item) => item.address === query.address)) as any,
+                );
+                const keySign = jest.fn();
+                const overlay = new VaultOverlay({
+                    account, transaction: accountSet(OTHER, { SigningPubKey: '', Signers }), multiSign: true,
+                    onSign: keySign, onDismissed: jest.fn(),
+                } as any);
+                jest.spyOn(overlay, 'setState').mockImplementation((value: any, done?: any) => {
+                    Object.assign(overlay.state, value);
+                    if (typeof done === 'function') done();
+                });
+                overlay.setSigners();
+                await (overlay as any).signWithPrivateKey(AuthMethods.PASSCODE, { encryptionKey: 'key' });
+                await jest.advanceTimersByTimeAsync(3000);
+                expect(keySign).toHaveBeenCalledTimes(1);
+                expect(signed.signedTransaction).toBe(keySign.mock.calls[0][0].signedTransaction);
+            });
+
+            it('the request has an entry of this signer already: a second entry, as with a key', async () => {
+                const Signers = [{ Signer: { Account: card.address, SigningPubKey: '', TxnSignature: '' } }];
+                const account = cardAccount(card);
+                const { json, onSign } = await signWithCard({
+                    account, accounts: [account], cards: [card], multiSign: true,
+                    transaction: accountSet(OTHER, { SigningPubKey: '', Signers }),
+                });
+                const withKey = await signWithKey(accountSet(OTHER, { SigningPubKey: '', Signers }), card.keyAccount, true);
+                const key: any = AccountLib.binary.decode(withKey.mock.calls[0][0].signedTransaction);
+
+                expect(onSign).toHaveBeenCalledTimes(1);
+                expect(key.Signers).toHaveLength(2);
+                expect(json.Signers).toHaveLength(2);
+                const sorted = (list: any[]) => list.map((item) => JSON.stringify(item)).sort();
+                expect(sorted(json.Signers)).toStrictEqual(sorted(key.Signers));
+            });
+
+            it('a Batch for one of several signers: the signers and the inner signatures of the request stay', async () => {
+                const inner = (Account: string, Sequence: number) => ({
+                    RawTransaction: { TransactionType: 'AccountSet', Account, Fee: '0', Flags: 1073741824, SigningPubKey: '', Sequence },
+                });
+                const innerSigner = AccountLib.derive.passphrase('xaman-test-vault-batch-inner');
+                const batchJson = {
+                    TransactionType: 'Batch', Account: OTHER, Sequence: 7, Flags: 65536, Fee: '40',
+                    RawTransactions: [inner(OTHER, 8), inner(String(innerSigner.address), 3)],
+                };
+                const BatchSigners = [AccountLib.signInnerBatch(batchJson as any, innerSigner as any)];
+                const Signers = signersOf({ ...batchJson, BatchSigners }, lower.slice(0, 1));
+                const batch = () => new MixedBatch({ ...batchJson, BatchSigners, SigningPubKey: '', Signers } as any);
+                const account = cardAccount(card);
+                const { json, onSign, signed } = await signWithCard({
+                    account, accounts: [account], cards: [card], multiSign: true, transaction: batch(),
+                });
+                const withKey = await signWithKey(batch(), card.keyAccount, true);
+
+                expect(onSign).toHaveBeenCalledTimes(1);
+                expect(withKey).toHaveBeenCalledTimes(1);
+                expect(signed.signedTransaction).toBe(withKey.mock.calls[0][0].signedTransaction);
+                expect(json.Signers).toHaveLength(2);
+                expect(json.BatchSigners).toStrictEqual(BatchSigners);
+                expect(json.SigningPubKey).toBe('');
+                expect(inLedgerOrder(json)).toBe(true);
+                expect(allValid(json)).toBe(true);
+            });
+        });
+
+        it('a card: a transaction that is not the one that the card signed is not given out', async () => {
+            const card = mockTangemCard('multi-signers-changed');
+            const account = cardAccount(card);
+            const Signers = signersOf(plain, [others[0]]);
+            const real = AccountLib.utils.encodeTransaction;
+            // the bytes of the result are made of another transaction than the bytes that the card signed
+            const encode = jest.spyOn(AccountLib.utils, 'encodeTransaction').mockImplementation(((json: any, signAs: any, ...rest: any[]) =>
+                (real as any)(signAs === undefined && json?.Signers?.length === 2 ? { ...json, Sequence: json.Sequence + 1 } : json, signAs, ...rest)) as any);
+            const changed = await signWithCard({
+                account, accounts: [account], cards: [card], multiSign: true,
+                transaction: accountSet(OTHER, { SigningPubKey: '', Signers }),
+            });
+            expect(card.signCalls).toHaveLength(1);
+            expect(changed.signed?.signedTransaction).toBeFalsy();
+            encode.mockRestore();
+            jest.mocked(RNTangemSdk.sign).mockReset();
+            const good = await signWithCard({
+                account, accounts: [account], cards: [card], multiSign: true,
+                transaction: accountSet(OTHER, { SigningPubKey: '', Signers }),
+            });
+            expect(good.json.Signers).toHaveLength(2);
+        });
+
+        it('a card: a request with signers is still refused when a field would not be signed as shown', async () => {
+            const card = mockTangemCard('multi-signers-refused');
+            const account = cardAccount(card);
+            const Signers = signersOf(plain, [others[0]]);
+            jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(without('TickSize'));
+            const lost = await signWithCard({
+                account, accounts: [account], cards: [card], multiSign: true,
+                transaction: accountSet(OTHER, { TickSize: 5, SigningPubKey: '', Signers }),
+            });
+            expect(card.signCalls).toStrictEqual([]);
+            expect(lost.onSign).not.toHaveBeenCalled();
+            // and a single signature request with signers stays refused
+            jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(createNetworkDefinitions(realXrpl));
+            const single = await signWithCard({
+                account, accounts: [account], cards: [card],
+                transaction: accountSet(card.address, { Signers }),
+            });
+            expect(card.signCalls).toStrictEqual([]);
+            expect(single.onSign).not.toHaveBeenCalled();
+        });
     });
 
     it.each([false, true])('a key: a signature that is not a signature over those bytes is not given out (multi sign: %s)', async (multiSign) => {

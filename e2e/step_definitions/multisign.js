@@ -3,6 +3,7 @@
 const assert = require('assert');
 const { execFileSync } = require('child_process');
 const { Given, Then } = require('@cucumber/cucumber');
+const AccountLib = require('xrpl-accountlib');
 const { element, by, waitFor, device } = require('detox');
 
 const { androidSerial } = require('../helpers/androidSerial');
@@ -183,6 +184,24 @@ Then(
     'I create a multi sign request for account {string} without forced signers',
     { timeout: 60 * 1000 },
     async (name) => createMultiSignRequest(name, undefined),
+);
+
+// The same transaction for the next signer: the request has the signatures of the signers before (issue 704).
+Then(
+    'I create a multi sign request for the signed transaction with forced signers {string}',
+    { timeout: 60 * 1000 },
+    async (signers) => {
+        const { json } = state.signed;
+        assert.ok((json.Signers || []).length > 0, 'the signed transaction has no signature of a signer');
+        state.signed = undefined;
+        state.request = {
+            multisign: true,
+            ...(await createSignRequest(
+                { ...json, SigningPubKey: '' },
+                { multisign: true, submit: false, signers: accountsOf(signers).map((signer) => signer.address) },
+            )),
+        };
+    },
 );
 
 // A normal request: the app sets the Sequence, signs and submits.
@@ -376,6 +395,38 @@ Given(
         assert.equal(nameOf(Signer.SigningPubKey), key, 'Signer.SigningPubKey');
         // what the app told the backend about the signer
         assert.equal(nameOf(state.signed.multisignAccount), signer, 'the signer account the app reported');
+    },
+);
+
+// The request had the signatures of the signers before: the result has them and the signature of this signer,
+// in the order that the ledger needs (the number of the account id), each one valid.
+Given(
+    'the sign request should have the signatures of accounts {string}, the last one of account {string}',
+    { timeout: 90 * 1000 },
+    async (signers, last) => {
+        state.signed = await readSignedRequest(state.request.uuid);
+        const { json } = state.signed;
+        const idOf = (address) =>
+            Buffer.from(AccountLib.libraries.rippleAddressCodec.decodeAccountID(address)).toString('hex');
+        const expected = accountsOf(signers)
+            .map((signer) => signer.address)
+            .sort((left, right) => (idOf(left) < idOf(right) ? -1 : 1));
+
+        assert.equal(json.SigningPubKey, '', 'a multi signed transaction has no SigningPubKey of its own');
+        assert.deepEqual(
+            (json.Signers || []).map(({ Signer }) => nameOf(Signer.Account)),
+            expected.map(nameOf),
+            'the signers, in the order of the ledger',
+        );
+        json.Signers.forEach(({ Signer }) => {
+            const data = AccountLib.binary.encodeForMultisigning(json, Signer.Account);
+            assert.equal(
+                AccountLib.utils.verifySignature(data, Signer.TxnSignature, Signer.SigningPubKey),
+                true,
+                `the signature of ${nameOf(Signer.Account)}`,
+            );
+        });
+        assert.equal(nameOf(state.signed.multisignAccount), last, 'the signer account the app reported');
     },
 );
 

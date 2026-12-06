@@ -193,6 +193,35 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Given the ledger should refuse one kept signature alone, below the quorum
         Given the ledger should accept the kept signatures combined
 
+    # One transaction that goes from signer to signer: the request for the second signer has the signature of
+    # the first signer, and the result has both (issue 704)
+    Scenario: Quorum 2, the first signer signs the transaction that goes from signer to signer
+        Then I create a multi sign request for account "D" with forced signers "S"
+        Then I open the sign request
+        Given I should have 'review-transaction-modal'
+        Given the review should sign as account "S"
+        Then I scroll up 'review-content-container'
+        Given I should see 'accept-button'
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 30 sec to see 'signed-result-view'
+        Then I tap 'close-button'
+        Given the sign request should be multi signed as account "S" with the key of account "S"
+
+    Scenario: Quorum 2, the second signer gets the signature of the first and the ledger accepts the result as it is
+        Then I create a multi sign request for the signed transaction with forced signers "M"
+        Then I open the sign request
+        Given I should have 'review-transaction-modal'
+        Given the review should sign as account "M"
+        Then I scroll up 'review-content-container'
+        Given I should see 'accept-button'
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 30 sec to see 'signed-result-view'
+        Then I tap 'close-button'
+        Given the sign request should have the signatures of accounts "S,M", the last one of account "M"
+        Given the ledger should accept the signed transaction
+
     Scenario: A request that only an account outside the app can sign stops with a message
         # the signer list of M is Q, and Q is not in the app
         Then I create a multi sign request for account "M" without forced signers
