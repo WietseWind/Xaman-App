@@ -449,6 +449,59 @@ describe('multi sign: the signers that the request has already', () => {
         });
     });
 
+    it('Xahau, the definitions of the network, a payment with amounts: a key as before, a card as a key', async () => {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+        const { createNetworkDefinitions } = require('../normalizeDefinitions');
+        // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+        const definitions = createNetworkDefinitions(require('../definitions/xahau.json'), 'XAH');
+        const card = mockTangemCard('raw-multisign-xahau');
+        const keys = ['one', 'two', 'three', 'four', 'five', 'six']
+            .map((name) => AccountLib.derive.passphrase(`xaman-test-raw-multisign-signer-${name}`))
+            .sort((left, right) => byId(String(left.address), String(right.address)));
+        const lower = keys.filter((key) => byId(String(key.address), card.address) < 0);
+        const higher = keys.filter((key) => byId(String(key.address), card.address) > 0);
+        expect(lower.length && higher.length).toBeTruthy();
+        const payment = {
+            TransactionType: 'Payment', Account: A, Destination: S, NetworkID: 21338, Sequence: 12, Fee: '4000',
+            Amount: '1500000', SendMax: { currency: 'USD', issuer: A, value: '2.5' }, SigningPubKey: '',
+            Memos: [{ Memo: { MemoData: 'ABCD' } }], HookParameters: [
+                { HookParameter: { HookParameterName: 'AA', HookParameterValue: 'BB' } },
+            ],
+        };
+        const entry = (key: any) => (AccountLib.binary.decode(AccountLib.sign(
+            payment, signerOf(key), definitions,
+        ).signedTransaction, definitions) as any).Signers[0];
+        const sign = async (Signers: any[]) => {
+            const json = { ...payment, Signers };
+            const before = AccountLib.sign(json, signerOf(card.keyAccount), definitions);
+            const key = signMultiWithKey(json, signerOf(card.keyAccount), definitions);
+            const prepared = prepareRawMultiSign(json, card.cardPublicKey, card.address, definitions);
+            const signed = completeRawMultiSign(prepared, await signOnCard(card, prepared.hashToSign), definitions);
+            return { before, key, signed };
+        };
+
+        // an order that the signing library gave right: the bytes of before
+        const right = await sign(higher.slice(0, 2).map(entry));
+        expect(right.key.signedTransaction).toBe(right.before.signedTransaction);
+        expect(right.key.id).toBe(right.before.id);
+        expect(right.signed.signedTransaction).toBe(right.key.signedTransaction);
+        // this signer between two others: the ledger order now, and a card as a key
+        const between = await sign([entry(lower[0]), entry(higher[0])]);
+        const json: any = AccountLib.binary.decode(between.key.signedTransaction, definitions);
+        expect(json.Signers.map((item: any) => item.Signer.Account)).toStrictEqual(
+            [String(lower[0].address), card.address, String(higher[0].address)],
+        );
+        expect(between.signed.signedTransaction).toBe(between.key.signedTransaction);
+        expect(between.key.signedTransaction).not.toBe(between.before.signedTransaction);
+        expect(json).toMatchObject({ Amount: '1500000', NetworkID: 21338, HookParameters: payment.HookParameters });
+        json.Signers.forEach(({ Signer }: any) => {
+            AccountLib.nativeAsset.set('XAH');
+            const data = AccountLib.binary.encodeForMultisigning(json, Signer.Account, definitions);
+            expect(verify(data, Signer.TxnSignature, Signer.SigningPubKey)).toBe(true);
+        });
+        AccountLib.nativeAsset.set('XRP');
+    });
+
     it('mergeSigners: the order of the account id, one entry for this signer, the others as they are', () => {
         const accounts = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((name) =>
             String(AccountLib.derive.passphrase(`xaman-test-raw-multisign-order-${name}`).address));
