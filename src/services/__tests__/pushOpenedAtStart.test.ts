@@ -142,6 +142,41 @@ describe('the notification that started the app (issue 728)', () => {
         expect(reviews()).toEqual([REQUEST_A, REQUEST_B]);
     });
 
+    it('a second notification that was tapped before the unlock opens too, each one time', async () => {
+        // Tap on A started the app (locked). The user did not unlock, left, and tapped B: B came as an
+        // event. The native side then gives B at the first question and A at the second one.
+        setUserInApp(false);
+        const a = signRequestPush('message-a', REQUEST_A);
+        const b = signRequestPush('message-b', REQUEST_B);
+        const answers = [b, a, null, null];
+        (messaging().getInitialNotification as jest.Mock).mockImplementation(() =>
+            Promise.resolve(answers.length ? answers.shift() : null),
+        );
+        PushNotificationsService.handleNotificationOpen({ ...b });
+        await settle();
+        expect(payloadFrom).not.toHaveBeenCalled();
+
+        // the unlock: the notification that waited is handled, then the start asks the native side
+        setUserInApp(true);
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        expect(payloadFrom.mock.calls.map((call) => call[0])).toEqual([REQUEST_B, REQUEST_A]);
+        expect(reviews()).toEqual([REQUEST_B, REQUEST_A]);
+    });
+
+    it('asks the native side a limited number of times, and handles a repeated answer one time', async () => {
+        setUserInApp(true);
+        const message = signRequestPush('message-a', REQUEST_A);
+        // (a native side that gives the same notification at every question)
+        (messaging().getInitialNotification as jest.Mock).mockImplementation(() => Promise.resolve({ ...message }));
+        const asked = (messaging().getInitialNotification as jest.Mock).mock.calls.length;
+
+        PushNotificationsService.checkInitialNotification();
+        await settle();
+        expect((messaging().getInitialNotification as jest.Mock).mock.calls.length - asked).toBe(3);
+        expect(reviews()).toEqual([REQUEST_A]);
+    });
+
     it('a request that is resolved or expired gives the message of the backend, and no review', async () => {
         payloadFrom.mockImplementation(async () => {
             throw new Error('Payload handled by another client');

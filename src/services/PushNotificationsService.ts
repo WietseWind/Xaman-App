@@ -35,6 +35,9 @@ import Localize from '@locale';
 /* Constants  ==================================================================== */
 const { LocalNotificationModule } = NativeModules;
 
+// how many times the start asks the native side for an opened notification (see readInitialNotification)
+const INITIAL_NOTIFICATION_READS = 3;
+
 /* Types  ==================================================================== */
 
 export enum NotificationType {
@@ -260,13 +263,24 @@ class PushNotificationsService extends EventEmitter {
      * Check if the app was launched by a push notification and handle
      */
     checkInitialNotification = () => {
+        this.readInitialNotification(INITIAL_NOTIFICATION_READS);
+    };
+
+    /**
+     * The native side gives one opened notification for each question. Two can wait there: the one
+     * that started the app, and one that was tapped after it while the app was still locked. Ask
+     * again until there is no other one (issue 728). One message is handled one time.
+     */
+    private readInitialNotification = (readsLeft: number) => {
         messaging()
             .getInitialNotification()
             .then((initialNotification) => {
-                if (initialNotification && !isEqual(this.initialNotification, initialNotification)) {
+                if (!initialNotification) return;
+                if (!isEqual(this.initialNotification, initialNotification)) {
                     this.initialNotification = initialNotification;
                     this.handleNotificationOpen(initialNotification);
                 }
+                if (readsLeft > 1) this.readInitialNotification(readsLeft - 1);
             })
             .catch((error) => {
                 this.logger.error('getInitialNotification', error);
