@@ -200,6 +200,7 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
     # (Signers): they stay, and the signer of the app is put next to them in the order that the ledger needs
     # (the number of the account id). T needs all its three signers. T0, T1 and T2 are S, M and N in that
     # order: which is which differs per run.
+    # The review of a request with signatures in it is longer: it is scrolled to its end before the slide.
     Scenario: Three signers, quorum 3: give T its signer list
         Then I give account "T" the signers "S,M,N" with quorum 3 on the ledger
         Then I name the signers "S,M,N" in the order of the ledger "T0,T1,T2"
@@ -209,7 +210,7 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Then I open the sign request
         Given I should have 'review-transaction-modal'
         Given the review should sign as account "<signer>"
-        Then I scroll up 'review-content-container'
+        Then I scroll the review to the slide button
         Given I should see 'accept-button'
         Then I slide right 'accept-button'
         Then I type my passcode
@@ -232,7 +233,7 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Then I open the sign request
         Given I should have 'review-transaction-modal'
         Given the review should sign as account "T1"
-        Then I scroll up 'review-content-container'
+        Then I scroll the review to the slide button
         Given I should see 'accept-button'
         Then I slide right 'accept-button'
         Then I type my passcode
@@ -247,7 +248,7 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Then I open the sign request
         Given I should have 'review-transaction-modal'
         Given the review should sign as account "T0"
-        Then I scroll up 'review-content-container'
+        Then I scroll the review to the slide button
         Given I should see 'accept-button'
         Then I slide right 'accept-button'
         Then I type my passcode
@@ -260,7 +261,7 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Then I open the sign request
         Given I should have 'review-transaction-modal'
         Given the review should sign as account "T2"
-        Then I scroll up 'review-content-container'
+        Then I scroll the review to the slide button
         Given I should see 'accept-button'
         Then I slide right 'accept-button'
         Then I type my passcode
@@ -273,7 +274,7 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Then I open the sign request
         Given I should have 'review-transaction-modal'
         Given the review should sign as account "T1"
-        Then I scroll up 'review-content-container'
+        Then I scroll the review to the slide button
         Given I should see 'accept-button'
         Then I slide right 'accept-button'
         Then I type my passcode
