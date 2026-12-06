@@ -92,7 +92,9 @@ is under `age`, `undefined` in all other cases. `undefined` is not "no": the cal
   shared range.
 - The module does not store the answer and sends it nowhere. It writes no log line with the range. The caller
   gets the result and that is all.
-- One request at a time.
+- One request at a time: a second call while one is open gives `error` / `IN_PROGRESS`. The module sets no time
+  limit: the sheet of the store can stay open as long as the user wants. A reload of JS frees the request on
+  Android; on iOS the open sheet must close first.
 - The module is looked up at the first call, not at import. An older app binary (a newer JS bundle over the
   air) has no module: `isAvailable()` is false, the request gives `notAvailable` / `NOT_SUPPORTED`.
 
@@ -140,7 +142,10 @@ Nothing is necessary for the module to work.
 | --- | --- |
 | JS wrapper | `src/common/libs/__tests__/ageRange.test.ts` (a mock of the native module) |
 | Android, without Google Play | JVM tests with `FakeAgeSignalsManager` of the library: shared, not shared, verification necessary, each error code |
+| Android emulator (Google APIs image) | The request gives `notAvailable` / `STORE_OUTDATED`: the image has only a small Play Store that does not know the API. It shows the path of a device where Google Play cannot answer, in a Release build |
 | Android, live | A build with the real package name on a phone with a Google account that is a licence tester of the Play Console account (Play Console > Setup > License testing). Without that a sideloaded build gets `NOT_FROM_STORE` |
+| iOS, without the system | XCTest `AgeRangeTest`: the options, the results, the one request at a time rule, each system value and error |
+| iOS simulator | The request gives `notAvailable` / `SERVICE`, with and without the entitlement: the simulator has no age range to share. It shows that nothing crashes; it cannot show `shared` or `declined` |
 | iOS, live | A real iPhone with iOS 26.2 or later and a build that has the entitlement. Settings > Developer > Sandbox Apple Account > Manage > Age Assurance, then choose a case. Needs a Sandbox Apple Account (App Store Connect > Users and Access > Sandbox) |
 
 ## Limits
