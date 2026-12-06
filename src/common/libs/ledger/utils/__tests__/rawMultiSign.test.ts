@@ -3,7 +3,7 @@ import { verify } from 'ripple-keypairs';
 
 import mockTangemCard from '@common/utils/__tests__/helpers/mockTangemCard';
 
-import { completeRawMultiSign, mergeSigners, prepareRawMultiSign } from '../rawMultiSign';
+import { completeRawMultiSign, mergeSigners, prepareRawMultiSign, signMultiWithKey } from '../rawMultiSign';
 
 const A = String(AccountLib.derive.passphrase('xaman-test-raw-multisign-A').address); // transaction Account
 const S = String(AccountLib.derive.passphrase('xaman-test-raw-multisign-S').address); // signer list member
@@ -111,27 +111,39 @@ describe('raw multi sign (a key that only signs a hash)', () => {
 
 /**
  * Issue 704: a request for one of several signers can have the signatures of the signers before this one
- * (`Signers`). With a key the signing library keeps them and puts this signer next to them. A card does the same.
+ * (`Signers`). They stay, and this signer is put next to them in the order of the ledger: with a key in the
+ * app and with a card, through one function.
  */
-describe('raw multi sign: the signers that the request has already', () => {
+describe('multi sign: the signers that the request has already', () => {
     const { decodeAccountID } = AccountLib.libraries.rippleAddressCodec;
     const idOf = (address: string) => Buffer.from(decodeAccountID(address)).toString('hex');
     const byId = (left: string, right: string) => (idOf(left) < idOf(right) ? -1 : idOf(left) > idOf(right) ? 1 : 0);
-
-    // what the key path does (VaultOverlay.signWithPrivateKey): the signing library with "sign as"
-    const withKey = (json: Record<string, any>, signer: any, signAs = String(signer.address)) =>
-        AccountLib.sign(json, AccountLib.derive.privatekey(String(signer.keypair.privateKey)).signAs(signAs));
     type Card = ReturnType<typeof mockTangemCard>;
+    // Of the 65 requests with a part of four other signers (two below and two above this signer, in every
+    // order): the ones for which the signing library gave the ledger order before. They are the requests with
+    // only lower signers or only higher signers, in the order of the ledger or with two of them the other way.
+    const SAME_AS_BEFORE = 9;
+
+    const signerOf = (key: any, signAs = String(key.address)) =>
+        AccountLib.derive.privatekey(String(key.keypair.privateKey)).signAs(signAs);
+    // a key in the app, before issue 704: the signing library alone
+    const withKeyBefore = (json: Record<string, any>, key: any, signAs?: string) =>
+        AccountLib.sign(json, signerOf(key, signAs));
+    // a key in the app (VaultOverlay.signWithPrivateKey)
+    const withKey = (json: Record<string, any>, key: any, signAs?: string) =>
+        signMultiWithKey(json, signerOf(key, signAs));
+    // a card (VaultOverlay.signWithTangemCard)
     const withCard = async (json: Record<string, any>, card: Card, signAs = card.address) => {
         const prepared = prepareRawMultiSign(json, card.cardPublicKey, signAs);
         return completeRawMultiSign(prepared, await signOnCard(card, prepared.hashToSign));
     };
     const signersOf = (blob: string): any[] =>
         ((AccountLib.binary.decode(blob) as any).Signers ?? []).map((item: any) => item.Signer);
-    const inLedgerOrder = (blob: string) => {
-        const accounts = signersOf(blob).map((signer) => signer.Account);
-        return accounts.every((account, index) => index === 0 || byId(accounts[index - 1], account) < 0);
-    };
+    const accountsOf = (blob: string): string[] => signersOf(blob).map((signer) => signer.Account);
+    // what the ledger takes: every account one time, low to high
+    const inLedgerOrder = (blob: string) =>
+        accountsOf(blob).every((account, index, all) => index === 0 || byId(all[index - 1], account) < 0);
+    const hasAccountTwice = (blob: string) => new Set(accountsOf(blob)).size !== accountsOf(blob).length;
     // every entry is a valid signature of its key over the bytes for its account
     const allValid = (blob: string) => {
         const json = AccountLib.binary.decode(blob);
@@ -141,61 +153,77 @@ describe('raw multi sign: the signers that the request has already', () => {
     };
     const request = (Signers?: unknown) =>
         ({ ...tx(), SigningPubKey: '', ...(Signers === undefined ? {} : { Signers }) });
+    // the entry of a signer with a key, for the transaction of these tests
+    const entryOf = (key: any, signAs?: string) =>
+        (AccountLib.binary.decode(withKeyBefore(request(), key, signAs).signedTransaction) as any).Signers[0];
+    // every order of every part of a list
+    const arrangements = <T, >(items: T[]): T[][] => {
+        const out: T[][] = [[]];
+        const add = (taken: T[], rest: T[]) => rest.forEach((item, index) => {
+            const next = [...taken, item];
+            out.push(next);
+            add(next, [...rest.slice(0, index), ...rest.slice(index + 1)]);
+        });
+        add([], items);
+        return out;
+    };
 
     describe.each(['secp256k1', 'ed25519'] as const)('%s card', (curve) => {
-        // five signers with a key and the card, in the order of the ledger
-        const keys = ['one', 'two', 'three', 'four', 'five']
+        // four signers with a key and the card, in the order of the ledger
+        const keys = ['one', 'two', 'three', 'four', 'five', 'six']
             .map((name) => AccountLib.derive.passphrase(`xaman-test-raw-multisign-signer-${name}`))
             .sort((left, right) => byId(String(left.address), String(right.address)));
         const card = mockTangemCard(`raw-multisign-signers-${curve}`, { curve });
-        const ordered = [...keys.map((key) => String(key.address)), card.address].sort(byId);
-        const place = ordered.indexOf(card.address);
         const lower = keys.filter((key) => byId(String(key.address), card.address) < 0);
         const higher = keys.filter((key) => byId(String(key.address), card.address) > 0);
-        // The Signers of a request that these signers signed one after the other, each with the result before.
-        // (Low to high: a key that signs after a signer with a higher account, and not as the lowest, gives a
-        // list that is not in the ledger order; see the test of the signers on both sides.)
-        const signedBefore = (signers: any[]) =>
-            signers.reduce(
-                (Signers: any, signer) =>
-                    (AccountLib.binary.decode(withKey(request(Signers), signer).signedTransaction) as any).Signers,
-                undefined,
-            );
+        // two below and two above the account of the card
+        const others = [...lower.slice(-2), ...higher.slice(0, 2)];
 
-        it('the test accounts are on both sides of the card account', () => {
-            expect(place).toBeGreaterThan(0);
-            expect(place).toBeLessThan(ordered.length - 1);
+        it('the test signers: two with a lower and two with a higher account than the card', () => {
+            expect(lower.length).toBeGreaterThanOrEqual(2);
+            expect(higher.length).toBeGreaterThanOrEqual(2);
         });
 
         it.each([['absent', undefined], ['an empty list', []], ['null', null]])(
-            'no signers in the request (%s): one signer, the same blob as before and as a key gives',
+            'no signers in the request (%s): one signer, the same blob as before, for a key and for a card',
             async (_label, Signers) => {
                 const json = Signers === undefined ? tx() : { ...tx(), Signers };
                 const signed = await withCard(json, card);
                 const prepared = prepareRawMultiSign(json, card.cardPublicKey, card.address);
-                // the library function that the app used before it had its own (one signer, no request signers)
-                const before = AccountLib.rawSigning.completeMultiSigned(tx(), [
+                // a card before: the library function for one signer
+                const cardBefore = AccountLib.rawSigning.completeMultiSigned(tx(), [
                     { pubKey: card.cardPublicKey, signature: await signOnCard(card, prepared.hashToSign) },
                 ]);
+                const keyBefore = withKeyBefore(json, card.keyAccount);
                 const key = withKey(json, card.keyAccount);
-                expect(signed.signedTransaction).toBe(before.signedTransaction);
-                expect(signed.signedTransaction).toBe(key.signedTransaction);
+
+                expect(signed.signedTransaction).toBe(cardBefore.signedTransaction);
+                expect(signed.signedTransaction).toBe(keyBefore.signedTransaction);
+                // a key: the result of the library, as it is
+                expect(key).toStrictEqual(keyBefore);
                 expect(signed.id).toBe(key.id);
                 expect(signersOf(signed.signedTransaction)).toHaveLength(1);
             },
         );
 
         it.each([
-            ['one signer before the card account', () => [lower[0]]],
-            ['one signer after the card account', () => [higher[0]]],
-            ['two signers before the card account', () => lower.slice(0, 2)],
-            ['all signers after the card account', () => higher],
-            ['all signers before the card account', () => lower],
-        ])('%s: all signers stay, the card signer is added, the same bytes as a key', async (_label, before) => {
-            const Signers = signedBefore(before());
+            ['one signer before this signer', () => [lower[0]]],
+            ['one signer after this signer', () => [higher[0]]],
+            ['two signers before this signer', () => lower.slice(0, 2)],
+            ['two signers after this signer', () => higher.slice(0, 2)],
+        ])('%s: all stay, this signer is added, a key gives the bytes of before, a card the bytes of a key', async (
+            _label, before,
+        ) => {
+            const Signers = before().map((key) => entryOf(key));
             const signed = await withCard(request(Signers), card);
             const key = withKey(request(Signers), card.keyAccount);
+            const keyBefore = withKeyBefore(request(Signers), card.keyAccount);
 
+            expect(key.signedTransaction).toBe(keyBefore.signedTransaction);
+            expect(key.id).toBe(keyBefore.id);
+            expect(key.type).toBe(keyBefore.type);
+            expect(key.signers).toStrictEqual(keyBefore.signers);
+            expect(key.txJson).toStrictEqual(keyBefore.txJson);
             expect(signed.signedTransaction).toBe(key.signedTransaction);
             expect(signed.id).toBe(key.id);
             expect(signed.id).toBe(AccountLib.utils.computeBinaryTransactionHash(signed.signedTransaction));
@@ -212,148 +240,176 @@ describe('raw multi sign: the signers that the request has already', () => {
             expect(signed).toMatchObject({ type: 'MultiSignedTx', signers: [card.address] });
         });
 
-        it('signers on both sides of the card account: the card signer goes between them', async () => {
-            const Signers = signedBefore([lower[0], higher[0]]);
+        it('signers on both sides of this signer: this signer goes between them', async () => {
+            const Signers = [entryOf(lower[0]), entryOf(higher[0])];
+            const expected = [String(lower[0].address), card.address, String(higher[0].address)];
             const signed = await withCard(request(Signers), card);
-
-            expect(signersOf(signed.signedTransaction).map((signer) => signer.Account)).toStrictEqual(
-                [String(lower[0].address), card.address, String(higher[0].address)],
-            );
-            expect(inLedgerOrder(signed.signedTransaction)).toBe(true);
-            expect(allValid(signed.signedTransaction)).toBe(true);
-
-            // A key: the signing library puts this signer at the end here, which is not the order of the ledger
-            // (it only moves a signer to the front). The same signers, the same signatures, another order.
             const key = withKey(request(Signers), card.keyAccount);
-            expect(signersOf(key.signedTransaction).map((signer) => signer.Account)).toStrictEqual(
+
+            expect(accountsOf(signed.signedTransaction)).toStrictEqual(expected);
+            expect(accountsOf(key.signedTransaction)).toStrictEqual(expected);
+            expect(signed.signedTransaction).toBe(key.signedTransaction);
+            expect(signed.id).toBe(key.id);
+            expect(key.id).toBe(AccountLib.utils.computeBinaryTransactionHash(key.signedTransaction));
+            expect(allValid(key.signedTransaction)).toBe(true);
+            expect((key.txJson as any).Signers.map((item: any) => item.Signer.Account)).toStrictEqual(expected);
+            expect(key).toMatchObject({ type: 'SignedTx', signers: [card.address] });
+
+            // Before, with a key: the signing library put this signer at the end here (it only moves a signer
+            // to the front). The ledger takes no list that is not in its order.
+            const keyBefore = withKeyBefore(request(Signers), card.keyAccount);
+            expect(accountsOf(keyBefore.signedTransaction)).toStrictEqual(
                 [String(lower[0].address), String(higher[0].address), card.address],
             );
-            expect(inLedgerOrder(key.signedTransaction)).toBe(false);
-            expect(signersOf(signed.signedTransaction)).toStrictEqual(
-                [...signersOf(key.signedTransaction)].sort((left, right) => byId(left.Account, right.Account)),
+            expect(inLedgerOrder(keyBefore.signedTransaction)).toBe(false);
+            // the same signers with the same signatures, in another order
+            expect(signersOf(key.signedTransaction)).toStrictEqual(
+                [...signersOf(keyBefore.signedTransaction)].sort((left, right) => byId(left.Account, right.Account)),
             );
         });
 
-        it('every set of signers before the card: the ledger order, the bytes of a key where it is right', async () => {
-            const sets: any[][] = [];
-            // every not empty set of the five key signers, in the order of signing and in the reverse order
-            for (let mask = 1; mask < 2 ** keys.length; mask++) {
-                const set = keys.filter((_key, index) => mask & (2 ** index));
-                sets.push(set, [...set].reverse());
-            }
-            let same = 0;
-            let repaired = 0;
-            for (const set of sets) {
-                // a request with signers in the order of the ledger (what a chain of signers gives)
-                const Signers = [...signedBefore([set[0]]), ...set.slice(1).map((signer) => signedBefore([signer])[0])]
-                    .sort((left: any, right: any) => byId(left.Signer.Account, right.Signer.Account));
+        it('the request has an entry of this signer already: one entry for it, the new signature', async () => {
+            // an entry without a signature (a place holder), an entry of this signer for another transaction,
+            // and the same with another signer in the request
+            const placeHolder = { Signer: { Account: card.address, SigningPubKey: '', TxnSignature: '' } };
+            const old = (AccountLib.binary.decode(
+                withKeyBefore({ ...request(), Sequence: 6 }, card.keyAccount).signedTransaction) as any).Signers[0];
+            const other = entryOf(lower[0]);
+
+            for (const Signers of [[placeHolder], [old], [other, placeHolder], [old, other], [old, placeHolder]]) {
                 const signed = await withCard(request(Signers), card);
                 const key = withKey(request(Signers), card.keyAccount);
+                const keyBefore = withKeyBefore(request(Signers), card.keyAccount);
+                const withOther = Signers.includes(other);
 
-                expect(signersOf(signed.signedTransaction)).toHaveLength(set.length + 1);
-                expect(inLedgerOrder(signed.signedTransaction)).toBe(true);
-                expect(allValid(signed.signedTransaction)).toBe(true);
-                if (inLedgerOrder(key.signedTransaction)) {
-                    expect(signed.signedTransaction).toBe(key.signedTransaction);
-                    expect(signed.id).toBe(key.id);
-                    same += 1;
+                // before, with a key: this account more than one time (the ledger takes no such list)
+                expect(hasAccountTwice(keyBefore.signedTransaction)).toBe(true);
+                expect(signed.signedTransaction).toBe(key.signedTransaction);
+                expect(accountsOf(key.signedTransaction)).toStrictEqual(
+                    withOther ? [String(lower[0].address), card.address] : [card.address],
+                );
+                expect(inLedgerOrder(key.signedTransaction)).toBe(true);
+                expect(allValid(key.signedTransaction)).toBe(true);
+                expect(signersOf(key.signedTransaction)).not.toContainEqual(old.Signer);
+                // the same as a request without the entry of this signer
+                const without = withKey(request(withOther ? [other] : undefined), card.keyAccount);
+                expect(key.signedTransaction).toBe(without.signedTransaction);
+            }
+        });
+
+        // The proof that nothing changes for a result that the ledger takes today. Request: every part of
+        // these five signers (four others and this signer itself), in every order: 326 requests.
+        it('every part and order of five signers: the bytes of before where the ledger takes that result', async () => {
+            const entries = [...others.map((key) => entryOf(key)), entryOf(card.keyAccount)];
+            const count = { same: 0, notInOrder: 0, accountTwice: 0 };
+            const cases = arrangements(entries);
+            expect(cases).toHaveLength(326);
+
+            for (const Signers of cases) {
+                const json = Signers.length ? request(Signers) : request();
+                const before = withKeyBefore(json, card.keyAccount);
+                const key = withKey(json, card.keyAccount);
+                const signed = await withCard(json, card);
+                const expected = [...new Set([...Signers.map((item) => item.Signer.Account), card.address])].sort(byId);
+
+                // now: the ledger order, every account one time, all signatures valid; a card as a key
+                expect(accountsOf(key.signedTransaction)).toStrictEqual(expected);
+                expect(key.id).toBe(AccountLib.utils.computeBinaryTransactionHash(key.signedTransaction));
+                expect(allValid(key.signedTransaction)).toBe(true);
+                expect(signed.signedTransaction).toBe(key.signedTransaction);
+                expect(signed.id).toBe(key.id);
+                Signers.filter((item) => item.Signer.Account !== card.address)
+                    .forEach((item) => expect(signersOf(key.signedTransaction)).toContainEqual(item.Signer));
+
+                if (inLedgerOrder(before.signedTransaction)) {
+                    // a result that the ledger takes today: the same bytes, the same id
+                    expect(key.signedTransaction).toBe(before.signedTransaction);
+                    expect(key.id).toBe(before.id);
+                    expect(key.txJson).toStrictEqual(before.txJson);
+                    count.same += 1;
+                } else if (hasAccountTwice(before.signedTransaction)) {
+                    expect(key.signedTransaction).not.toBe(before.signedTransaction);
+                    count.accountTwice += 1;
                 } else {
-                    expect(signersOf(signed.signedTransaction)).toStrictEqual(
-                        [...signersOf(key.signedTransaction)].sort((left, right) => byId(left.Account, right.Account)),
-                    );
-                    repaired += 1;
+                    expect(key.signedTransaction).not.toBe(before.signedTransaction);
+                    // the same entries, in the order of the ledger now
+                    expect(signersOf(key.signedTransaction)).toStrictEqual([...signersOf(before.signedTransaction)]
+                        .sort((left, right) => byId(left.Account, right.Account)));
+                    count.notInOrder += 1;
                 }
             }
-            expect(same + repaired).toBe(62);
-            expect(same).toBeGreaterThan(0);
-        });
+            // 65 requests without this signer; with it (261) the result of before always had the account twice
+            expect(count.accountTwice).toBe(261);
+            expect(count.same + count.notInOrder).toBe(65);
+            expect(count).toStrictEqual({ same: SAME_AS_BEFORE, notInOrder: 65 - SAME_AS_BEFORE, accountTwice: 261 });
+        }, 300000);
 
-        it('a request with signers that are not in the ledger order: the result is in the ledger order', async () => {
-            const Signers = [...signedBefore([higher[0]]), ...signedBefore([lower[0]])];
-            expect(byId(Signers[0].Signer.Account, Signers[1].Signer.Account)).toBeGreaterThan(0);
-            const signed = await withCard(request(Signers), card);
-
-            expect(signersOf(signed.signedTransaction)).toHaveLength(3);
-            expect(inLedgerOrder(signed.signedTransaction)).toBe(true);
-            expect(allValid(signed.signedTransaction)).toBe(true);
-        });
-
-        it('the card is the regular key of the signer: the signers stay, the signer account is added', async () => {
-            const Signers = signedBefore([lower[0], higher[0]]);
+        it('the key is the regular key of the signer: the signers stay, the signer account is added', async () => {
+            const Signers = [entryOf(lower[0]), entryOf(higher[0])];
             const signed = await withCard(request(Signers), card, S);
             const key = withKey(request(Signers), card.keyAccount, S);
-            const accounts = signersOf(signed.signedTransaction).map((signer) => signer.Account);
 
-            expect(accounts).toStrictEqual([String(lower[0].address), String(higher[0].address), S].sort(byId));
+            expect(accountsOf(signed.signedTransaction)).toStrictEqual(
+                [String(lower[0].address), String(higher[0].address), S].sort(byId),
+            );
             expect(signersOf(signed.signedTransaction).find((signer) => signer.Account === S)).toMatchObject({
                 SigningPubKey: card.publicKey,
             });
             expect(allValid(signed.signedTransaction)).toBe(true);
             expect(signed.signers).toStrictEqual([S]);
-            if (inLedgerOrder(key.signedTransaction)) expect(signed.signedTransaction).toBe(key.signedTransaction);
+            expect(key.signers).toStrictEqual([S]);
+            expect(signed.signedTransaction).toBe(key.signedTransaction);
+            // an entry of the account of the key itself is the entry of another signer here: it stays
+            const withOwn = [...Signers, entryOf(card.keyAccount)];
+            const both = withKey(request(withOwn), card.keyAccount, S);
+            expect(accountsOf(both.signedTransaction)).toStrictEqual(
+                [String(lower[0].address), String(higher[0].address), S, card.address].sort(byId),
+            );
+            expect((await withCard(request(withOwn), card, S)).signedTransaction).toBe(both.signedTransaction);
         });
 
-        it('the request has an entry of this signer already: a second entry is added, as with a key', async () => {
-            // an entry without a signature (a place holder), and an entry with a signature of this signer
-            const placeHolder = [{ Signer: { Account: card.address, SigningPubKey: '', TxnSignature: '' } }];
-            const signedAlready = signedBefore([card.keyAccount]);
-
-            for (const Signers of [placeHolder, signedAlready, [...signedBefore([lower[0]]), ...placeHolder]]) {
-                const signed = await withCard(request(Signers), card);
-                const key = withKey(request(Signers), card.keyAccount);
-                const own = (blob: string) => signersOf(blob).filter((signer) => signer.Account === card.address);
-                const sorted = (list: any[]) => list.map((signer) => JSON.stringify(signer)).sort();
-
-                // a key: two entries of this account (the ledger takes no transaction with that)
-                expect(own(key.signedTransaction)).toHaveLength(2);
-                // a card: the same entries
-                expect(own(signed.signedTransaction)).toHaveLength(2);
-                expect(sorted(signersOf(signed.signedTransaction))).toStrictEqual(
-                    sorted(signersOf(key.signedTransaction)),
-                );
-                // the entry of the request stays in front of the new one
-                expect(own(signed.signedTransaction)[0]).toStrictEqual(Signers[Signers.length - 1].Signer);
-                expect(verify(
-                    AccountLib.binary.encodeForMultisigning(signed.txJson as any, card.address),
-                    own(signed.signedTransaction)[1].TxnSignature, card.publicKey,
-                )).toBe(true);
-            }
-        });
-
-        it('an entry of the request without a valid account is left out (a key signs nothing then)', async () => {
-            const good = signedBefore([lower[0]]);
+        it('an entry of the request without a valid account is left out', async () => {
+            const good = entryOf(lower[0]);
             for (const bad of [{ Signer: { Account: '', SigningPubKey: '', TxnSignature: '' } }, { Signer: {} }, {}]) {
-                const Signers = [...good, bad];
-                expect(() => withKey(request(Signers), card.keyAccount)).toThrow();
+                const Signers = [good, bad];
+                // before, a key signed nothing then
+                expect(() => withKeyBefore(request(Signers), card.keyAccount)).toThrow();
+                const key = withKey(request(Signers), card.keyAccount);
                 // prepared from the request without that entry: the codec can not make bytes of some of them
-                const prepared = prepareRawMultiSign(request(good), card.cardPublicKey, card.address);
+                const prepared = prepareRawMultiSign(request([good]), card.cardPublicKey, card.address);
                 prepared.transaction.Signers = Signers;
                 const signed = completeRawMultiSign(prepared, await signOnCard(card, prepared.hashToSign));
 
-                expect(signersOf(signed.signedTransaction).map((signer) => signer.Account)).toStrictEqual(
-                    [String(lower[0].address), card.address],
-                );
+                expect(accountsOf(signed.signedTransaction)).toStrictEqual([String(lower[0].address), card.address]);
                 expect(allValid(signed.signedTransaction)).toBe(true);
+                expect(key.signedTransaction).toBe(signed.signedTransaction);
             }
             // a value that is not a list: as no signers
             const prepared = prepareRawMultiSign(tx(), card.cardPublicKey, card.address);
-            prepared.transaction.Signers = { Signer: good[0].Signer };
+            prepared.transaction.Signers = { Signer: good.Signer };
             const signed = completeRawMultiSign(prepared, await signOnCard(card, prepared.hashToSign));
             expect(signersOf(signed.signedTransaction)).toHaveLength(1);
+            expect(withKey({ ...request(), Signers: { Signer: good.Signer } }, card.keyAccount).signedTransaction)
+                .toBe(signed.signedTransaction);
         });
 
-        it('the signers of the request are not a part of what the card signs', async () => {
-            const Signers = signedBefore([lower[0], higher[0]]);
+        it('the signers of the request are not a part of what this signer signs', async () => {
+            const Signers = [entryOf(lower[0]), entryOf(higher[0])];
             const withSigners = prepareRawMultiSign(request(Signers), card.cardPublicKey, card.address);
             const without = prepareRawMultiSign(tx(), card.cardPublicKey, card.address);
 
             expect(withSigners.message).toBe(without.message);
             expect(withSigners.hashToSign).toBe(without.hashToSign);
             expect(withSigners.message.startsWith('534D5400')).toBe(true);
+            // a key: the same signature with and without them
+            const own = (blob: string) => signersOf(blob).find((signer) => signer.Account === card.address);
+            expect(own(withKey(request(Signers), card.keyAccount).signedTransaction)).toStrictEqual(
+                own(withKey(request(), card.keyAccount).signedTransaction),
+            );
         });
 
-        it('a transaction that changed after the card got its bytes does not come out', async () => {
-            const Signers = signedBefore([lower[0]]);
+        it('a card: a transaction that changed after the card got its bytes does not come out', async () => {
+            const Signers = [entryOf(lower[0])];
             const prepared = prepareRawMultiSign(request(Signers), card.cardPublicKey, card.address);
             const signature = await signOnCard(card, prepared.hashToSign);
 
@@ -362,13 +418,38 @@ describe('raw multi sign: the signers that the request has already', () => {
                 expect(() => completeRawMultiSign(changed, signature)).toThrow('is not the transaction that');
             }
             // other signers change nothing of what this signer signed
-            const other = { ...prepared, transaction: { ...prepared.transaction, Signers: signedBefore([higher[0]]) } };
+            const other = { ...prepared, transaction: { ...prepared.transaction, Signers: [entryOf(higher[0])] } };
             expect(signersOf(completeRawMultiSign(other, signature).signedTransaction)).toHaveLength(2);
             expect(signersOf(completeRawMultiSign(prepared, signature).signedTransaction)).toHaveLength(2);
         });
+
+        it('a key: what the library signed stays what goes out (the bytes of the library, not its JSON)', () => {
+            const Signers = [entryOf(lower[0])];
+            const real = AccountLib.sign;
+            // a library that gives bytes of another transaction than its JSON says
+            const sign = jest.spyOn(AccountLib, 'sign').mockImplementation(((...args: any[]) => {
+                const result: any = (real as any)(...args);
+                const json: any = AccountLib.binary.decode(result.signedTransaction);
+                return { ...result, signedTransaction: AccountLib.binary.encode({ ...json, Sequence: 99 }) };
+            }) as any);
+            const key = withKey(request(Signers), card.keyAccount);
+            sign.mockRestore();
+            const json: any = AccountLib.binary.decode(key.signedTransaction);
+
+            // the changed bytes go on, so that the check of the vault (the signature over the bytes) sees them
+            expect(json.Sequence).toBe(99);
+            const own = json.Signers.find((item: any) => item.Signer.Account === card.address).Signer;
+            const data = AccountLib.binary.encodeForMultisigning(json, card.address);
+            expect(verify(data, own.TxnSignature, card.publicKey)).toBe(false);
+        });
+
+        it('a key: something that is not a transaction for one signer comes back as the library gave it', () => {
+            const claim = { channel: 'AB'.repeat(32), amount: '10', Signers: [entryOf(lower[0])] };
+            expect(() => withKey(claim, card.keyAccount)).toThrow('cannot Sign As');
+        });
     });
 
-    it('mergeSigners: the order of the account id, the same account stays in the order of arrival', () => {
+    it('mergeSigners: the order of the account id, one entry for this signer, the others as they are', () => {
         const accounts = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((name) =>
             String(AccountLib.derive.passphrase(`xaman-test-raw-multisign-order-${name}`).address));
         const entry = (Account: string, mark = '') => ({ Signer: { Account, SigningPubKey: mark, TxnSignature: '' } });
@@ -383,12 +464,17 @@ describe('raw multi sign: the signers that the request has already', () => {
             combined.Signers.map((item: any) => item.Signer.Account),
         );
 
+        // this signer: the new entry only; another account that is there twice stays as it came
         const twice = mergeSigners(
-            [entry(accounts[1], 'AA'), entry(accounts[0]), entry(accounts[1], 'BB')], entry(accounts[1], 'CC'),
+            [entry(accounts[1], 'AA'), entry(accounts[0], 'XX'), entry(accounts[1], 'BB'), entry(accounts[0], 'YY')],
+            entry(accounts[1], 'CC'),
         );
         expect(twice.filter((item) => item.Signer.Account === accounts[1]).map((item) => item.Signer.SigningPubKey))
-            .toStrictEqual(['AA', 'BB', 'CC']);
+            .toStrictEqual(['CC']);
+        expect(twice.filter((item) => item.Signer.Account === accounts[0]).map((item) => item.Signer.SigningPubKey))
+            .toStrictEqual(['XX', 'YY']);
         expect(mergeSigners(undefined, entry(first))).toStrictEqual([entry(first)]);
         expect(mergeSigners('Signers', entry(first))).toStrictEqual([entry(first)]);
+        expect(() => mergeSigners([], entry('rNotAnAccount'))).toThrow('not a valid address');
     });
 });
