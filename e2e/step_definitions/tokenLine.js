@@ -12,7 +12,7 @@ const {
 const { takeNamedScreenshot } = require('../helpers/artifacts');
 const {
     CURRENCY, ISSUED, prepareTokenLineAccounts, prepareZeroBalanceLine, lineOf,
-    addTokenHolders, freezeHolder, issueToHolder,
+    addTokenHolders, freezeHolder, issueToHolder, holderCount,
 } = require('../helpers/tokenLineLedger');
 
 // the account steps keep the account they work with on their module object (address, seed)
@@ -239,13 +239,15 @@ Then('the {string} token sheet should identify the holder account as the counter
 
 Then('the issuer has three holders and one frozen line', { timeout: 5 * 60000 }, async () => {
     const { issuer } = accounts();
-    const [otherHolder, frozenHolder] = await addTokenHolders(issuer, 2);
+    state.extraHolders ||= await addTokenHolders(issuer, 2);
+    const [, frozenHolder] = state.extraHolders;
+    if ((await lineOf(issuer.address, frozenHolder.address)).freeze) return;
     await issueToHolder(issuer, frozenHolder, '7');
     await freezeHolder(issuer, frozenHolder);
     const frozen = await lineOf(issuer.address, frozenHolder.address);
     assert.strictEqual(frozen.freeze, true);
     assert.strictEqual(frozen.balance, '-7');
-    state.extraHolders = [otherHolder, frozenHolder];
+    assert.strictEqual(await holderCount(issuer), 3);
 });
 
 Then('the total opens its three holders and the frozen holder opens the existing sheet', { timeout: 180000 },
@@ -255,23 +257,27 @@ Then('the total opens its three holders and the frozen holder opens the existing
         const button = `holders-button-${CURRENCY}`;
         await until(() => has(button), 90000, 'Holders on the total');
         assert(!(await has(rowOf('holder', CURRENCY))), 'holder row is still on Home');
-        takeNamedScreenshot('issuer-home-three-holders');
         await tap(button);
+        await until(() => has('holder-count-3'), 90000, 'three holders in the latest account snapshot');
         for (const peer of [holder, otherHolder, frozenHolder]) {
-            assert(await has(`${peer.address}.${CURRENCY}`), 'a holder is missing from the list');
+            await until(() => has(`${peer.address}.${CURRENCY}`), 30000, 'holder in the list');
         }
         takeNamedScreenshot('issuer-list-three-holders');
         await tap(`${frozenHolder.address}.${CURRENCY}`);
         await until(() => has('token-unfreeze-button'), 10000, 'Unfreeze on the frozen line');
         takeNamedScreenshot('issuer-frozen-holder-sheet');
         await closeSheet();
+        await until(() => has(button), 15000, 'issuer Home');
+        takeNamedScreenshot('issuer-home-three-holders');
     });
 
 Then('the token reaches one hundred holders', { timeout: 45 * 60000 }, async () => {
     const { issuer } = accounts();
-    const added = await addTokenHolders(issuer, 97);
+    const missing = 100 - await holderCount(issuer);
+    if (missing > 0) await addTokenHolders(issuer, missing);
+    assert.strictEqual(await holderCount(issuer), 100);
     // Also creates an issuer transaction so Home reads the completed ledger state.
-    await issueToHolder(issuer, added[0], '1');
+    await issueToHolder(issuer, state.extraHolders[0], '1');
 });
 
 Then('the total explains why its hundred holders are not listed', { timeout: 180000 }, async () => {

@@ -59,7 +59,7 @@ export default class TokenHolders extends Component<TokenHoldersProps> {
         return (
             <ActionPanel ref={this.panel} onSlideDown={this.dismiss} height={AppSizes.heightPercentageToDP(75)}>
                 <View style={[AppStyles.row, AppStyles.centerAligned, AppStyles.paddingBottomSml]}>
-                    <Text accessibilityRole="header" style={[AppStyles.flex1, AppStyles.h5]}>
+                    <Text testID={`holder-count-${holders.length}`} accessibilityRole="header" style={[AppStyles.flex1, AppStyles.h5]}>
                         {Localize.t('asset.holders')} · {title}
                     </Text>
                     <Button roundedSmall light onPress={this.close} label={Localize.t('global.close')} />

@@ -90,6 +90,13 @@ const lineOf = (address, peer, currency = CURRENCY) =>
         return (lines.lines || []).find((entry) => entry.currency === currency);
     });
 
+const holderCount = issuer => withLedger(async request => {
+    const { lines, marker } = await request({ command: 'account_lines', account: issuer.address,
+        ledger_index: 'validated', limit: 400 });
+    if (marker) throw new Error('Unexpected paginated test fixture');
+    return lines.filter(line => line.currency === CURRENCY).length;
+});
+
 const prepareZeroBalanceLine = async ({ issuer, holder }, currency, ownLimit) => {
     await send(holder, {
         TransactionType: 'TrustSet',
@@ -126,7 +133,7 @@ module.exports = {
     CURRENCY,
     ISSUED,
     prepareTokenLineAccounts,
-    addTokenHolders, freezeHolder, issueToHolder,
+    addTokenHolders, freezeHolder, issueToHolder, holderCount,
     prepareZeroBalanceLine,
     lineOf,
 };

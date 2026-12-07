@@ -104,7 +104,7 @@ class TokensList extends Component<Props, State> {
 
         this.state = {
             groups,
-            accountStateVersion: account.getStateVersion(),
+            accountStateVersion: groups?.size ? account.sequence : account.getStateVersion(),
             account,
             tokens,
             dataSource: tokens,
@@ -223,12 +223,12 @@ class TokensList extends Component<Props, State> {
     }
 
     static getDerivedStateFromProps(nextProps: Props, prevState: State): Partial<State> | null {
-        // calculate account state version
-        const accountStateVersion = nextProps.account.getStateVersion();
-
         // on switch account or data update replace the dataSource and account
         // check if prev account is not valid anymore
         const groups = AccountService.getIssuerHolders(nextProps.account.address, nextProps.network);
+        // The account sync publishes a new complete holder index with every line refresh.
+        // Serializing thousands of hidden Realm objects here blocks every Home render.
+        const accountStateVersion = groups?.size ? nextProps.account.sequence : nextProps.account.getStateVersion();
         if (!prevState.account.isValid() || prevState.account.address !== nextProps.account.address ||
             groups !== prevState.groups || !isEqual(accountStateVersion, prevState.accountStateVersion)) {
             // check if account switched then clear filter and reordering state
@@ -330,8 +330,9 @@ class TokensList extends Component<Props, State> {
 
     onTrustLineUpdate = (updatedToken: TrustLineModel, changes: Partial<TrustLineModel>) => {
         // update the token in the list if token favorite changed
-        if (has(changes, 'favorite')) {
-            this.forceUpdate();
+        if (has(changes, 'favorite') || has(changes, 'order')) {
+            if (this.state.groups?.size) this.setState({ groups: undefined });
+            else this.forceUpdate();
         }
     };
 
