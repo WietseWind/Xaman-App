@@ -6,7 +6,7 @@ import { LedgerEntryTypes } from '@common/libs/ledger/types/enums';
 import { ErrorMessages } from '@common/constants';
 import { AmountType } from '@common/libs/ledger/parser/types';
 import { NormalizeAmount, NormalizeCurrencyCode } from '@common/utils/monetary';
-import { isFrozenForPayment } from '@common/utils/trustLineSide';
+import { isFrozenForPayment, spendableLineBalance } from '@common/utils/trustLineSide';
 
 import Localize from '@locale';
 
@@ -285,11 +285,13 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
 
                     log.debug('PaymentValidation#10');
 
-                    if (Number(IOUAmount.value) > Number(sourceLine.balance)) {
+                    // without the amount that an escrow locks: the ledger does not let it go (issue 718)
+                    const spendable = spendableLineBalance(sourceLine);
+                    if (Number(IOUAmount.value) > Number(spendable)) {
                         reject(
                             new Error(
                                 Localize.t('send.insufficientBalanceSpendableBalance', {
-                                    spendable: Localize.formatNumber(NormalizeAmount(sourceLine.balance)),
+                                    spendable: Localize.formatNumber(NormalizeAmount(spendable)),
                                     currency: NormalizeCurrencyCode(sourceLine.currency),
                                 }),
                             ),
