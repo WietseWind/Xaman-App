@@ -282,6 +282,26 @@ describe('PaymentValidation: a token that the issuer froze', () => {
             expect(warningText()).not.toContain(ISSUER);
         });
 
+        it('does not hold the user up: no answer of the node within 5 seconds = no warning', async () => {
+            jest.useFakeTimers();
+            try {
+                jest.spyOn(LedgerService, 'getAccountInfo').mockImplementation(() => new Promise(() => {}));
+                let result: string | undefined = 'pending';
+                const check = PaymentFreezeWarning(crossPayment()).then((value) => {
+                    result = value;
+                });
+                await Promise.resolve();
+                jest.advanceTimersByTime(4_999);
+                await Promise.resolve();
+                expect(result).toBe('pending');
+                jest.advanceTimersByTime(1);
+                await check;
+                expect(result).toBeUndefined();
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
         it('is a warning, not a refusal: the text says the user can go on', () => {
             expect(warningText()).toMatch(/Continue only if/);
         });

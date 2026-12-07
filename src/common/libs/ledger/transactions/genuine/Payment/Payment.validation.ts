@@ -20,6 +20,9 @@ import { ValidationType } from '@common/libs/ledger/factory/types';
 const log: LoggerInstance = LoggerService.createLogger('PayValLogger');
 
 /* Helpers ==================================================================== */
+// how long the warning before signing waits for the account of the issuer (PaymentFreezeWarning)
+const FREEZE_WARNING_WAIT_MS = 5_000;
+
 /**
  * Does the payment spend `spent` (the Send Max, or the Amount) and deliver another asset (the Amount)? Then the
  * ledger exchanges it on the way: more than one step. A token, the native asset or an MPT that is not the same
@@ -66,7 +69,14 @@ export const PaymentFreezeWarning = async (tx: Payment): Promise<string | undefi
         return undefined;
     }
 
-    const issuer = await LedgerService.getAccountInfo(Amount.issuer).catch(() => undefined);
+    // a warning must never hold the user up: no answer within the time limit = no warning
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const issuer = await Promise.race([
+        LedgerService.getAccountInfo(Amount.issuer).catch((): undefined => undefined),
+        new Promise<undefined>((resolve) => {
+            timer = setTimeout(() => resolve(undefined), FREEZE_WARNING_WAIT_MS);
+        }),
+    ]).finally(() => clearTimeout(timer));
     const issuerFlags = issuer && !('error' in issuer) ? Number(issuer.account_data?.Flags) : NaN;
     const { lsfGlobalFreeze } = LedgerEntryFlags[LedgerEntryTypes.AccountRoot];
 
