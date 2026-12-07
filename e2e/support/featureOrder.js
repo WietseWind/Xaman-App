@@ -7,7 +7,7 @@
 // This is the one place for these rules. Only what is known for sure is here:
 // - 01 makes the wallet (passcode, set-up): every feature needs it;
 // - 02 makes the first account, puts the app on Xahau Testnet and leaves a Home screen with an account:
-//   features 03 to 19, 21 and 22 start from there;
+//   features 03 to 19 and 21 to 23 start from there;
 // - 01 also turns developer mode on: feature 24 (the developer panel) opens only with it. Feature 24 turns
 //   developer mode off and on again: with the app on a test network, the app is on the main network of that
 //   ledger after it. So 24 comes after the features that need the network of 02, and a feature after 24 that
@@ -43,6 +43,7 @@ const NEEDS = {
     '20': ['01'],
     '21': ['01', '02'],
     '22': ['01', '02'],
+    '23': ['01', '02'],
     '24': ['01'],
     '25': ['01'],
     '26': ['01'],
