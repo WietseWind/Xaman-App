@@ -4,11 +4,13 @@ import { AccountModel, TrustLineModel } from '@store/models';
 export interface Props {
     account: AccountModel;
     token: TrustLineModel;
+    holderLinesBlock?: boolean;
     holderCount?: number;
     displayOnly?: boolean;
 }
 
 export interface State {
+    reviewedWarning?: { value?: import('@common/utils/trustLineSide').TrustLineWarning };
     isFavorite: boolean;
     isRemoving: boolean;
     isLoading: boolean;

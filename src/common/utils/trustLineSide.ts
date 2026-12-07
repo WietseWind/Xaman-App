@@ -9,10 +9,6 @@
  * holder that is each token. For an issuer it is a line where its own side has a setting (No Ripple, a
  * freeze, ...): the other account of that line is then a holder, not the issuer.
  *
- * The warning on a token offers a "Fix": a TrustSet with a limit of 1,000,000,000 and tfSetNoRipple.
- *  - The ledger refuses tfSetNoRipple from an account with a balance below zero (tecNO_PERMISSION).
- *  - With a zero balance the ledger takes it, and the issuer then trusts its own holder for that limit.
- * So from the issuing side there is no warning and no Fix.
  */
 
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
@@ -35,7 +31,7 @@ export type TrustLineSide = 'holder' | 'issuer';
  * rippling: No Ripple is off on the account's side ("Suboptimal configuration detected")
  * limit:    the account's limit is zero ("Restricting configuration detected")
  */
-export type TrustLineWarning = 'rippling' | 'limit';
+export type TrustLineWarning = 'rippling' | 'limit' | 'issuerRipple';
 
 /* Functions ==================================================================== */
 /**
@@ -61,13 +57,20 @@ const trustLineSide = (line: TrustLineSideInput): TrustLineSide => {
     return 'holder';
 };
 
-/**
- * The warning for a line, or undefined when there is none. A warning always comes with the "Fix", so it shows
- * only where the Fix can work and does the right thing: on the holding side.
- */
-const trustLineWarning = (line: TrustLineSideInput): TrustLineWarning | undefined => {
+type PeerSettings = TrustLineSideInput & { freeze?: boolean; quality_in?: number; quality_out?: number };
+
+export function ambiguousPeer(line: PeerSettings, defaultRipple?: boolean): boolean {
+    if (Number(line.balance) !== 0 || !(Number(line.limit_peer) > 0)) return false;
+    const customQuality = [line.quality_in, line.quality_out].some(value => !!value && value !== 1_000_000_000);
+    return Number(line.limit) > 0 || !!line.freeze || customQuality ||
+        (defaultRipple !== undefined && !!line.no_ripple === defaultRipple);
+}
+
+const trustLineWarning = (line: PeerSettings, defaultRipple?: boolean): TrustLineWarning | undefined => {
+    if (ambiguousPeer(line, defaultRipple) ||
+        (Number(line.balance) === 0 && Number(line.limit) === 0 && Number(line.limit_peer) === 0)) return undefined;
     if (trustLineSide(line) === 'issuer') {
-        return undefined;
+        return line.no_ripple ? 'issuerRipple' : undefined;
     }
 
     if (!line.no_ripple) {
@@ -128,6 +131,18 @@ const canRemoveTrustLine = (line: TrustLineSideInput & { freeze?: boolean }): bo
 /* Flags of TrustSet */
 const tfSetNoRipple = 0x00020000;
 const tfClearNoRipple = 0x00040000;
+export function configurationFix(account: string, line: PeerSettings & { currency: string; account: string },
+    expected: TrustLineWarning, defaultRipple: boolean, holderLimit: string) {
+    if (trustLineWarning(line, defaultRipple) !== expected) return undefined;
+    const issuing = expected === 'issuerRipple';
+    return {
+        TransactionType: TransactionTypes.TrustSet as const,
+        Account: account,
+        LimitAmount: { currency: line.currency, issuer: line.account, value: issuing ? '0' : holderLimit },
+        Flags: issuing ? tfClearNoRipple : tfSetNoRipple,
+    };
+}
+
 const tfClearFreeze = 0x00200000;
 const tfClearDeepFreeze = 0x00800000;
 

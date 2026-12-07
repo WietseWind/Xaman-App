@@ -25,7 +25,7 @@
 import { RippleStateToTrustLine } from '@common/libs/ledger/parser/entry';
 
 import {
-    trustLineSide,
+    configurationFix, trustLineSide,
     trustLineWarning,
     isFrozenForPayment,
     canRemoveTrustLine,
@@ -228,7 +228,7 @@ describe('trustLineSide / trustLineWarning: each case, from both sides', () => {
             const { parsed } = lineOf(network, snapshot, label, currency, peer);
 
             expect(trustLineSide(parsed)).toBe(side);
-            expect(trustLineWarning(parsed)).toBe(warning);
+            expect(trustLineWarning(parsed)).toBe(side === 'issuer' && parsed.no_ripple ? 'issuerRipple' : warning);
         },
     );
 
@@ -254,7 +254,7 @@ describe('trustLineSide / trustLineWarning: each case, from both sides', () => {
 describe('the holding side: nothing changes', () => {
     const held = everyLine.filter(({ parsed }) => Number(parsed.balance) > 0);
     const zeroWithOwnLimit = everyLine.filter(
-        ({ parsed }) => Number(parsed.balance) === 0 && Number(parsed.limit) > 0,
+        ({ parsed }) => Number(parsed.balance) === 0 && Number(parsed.limit) > 0 && Number(parsed.limit_peer) === 0,
     );
 
     it('has holder lines with and without a warning', () => {
@@ -292,7 +292,7 @@ describe('the warning shows exactly where the Fix works', () => {
         if (fix.result === 'tecNO_PERMISSION') {
             // the ledger refuses the Fix: it must not be offered
             expect(trustLineSide(parsed)).toBe('issuer');
-            expect(warning).toBeUndefined();
+            expect(warning).toBe(parsed.no_ripple ? 'issuerRipple' : undefined);
             // ... and before issue 702 it was offered
             expect(warningBefore702(parsed)).toBe(true);
         } else if (trustLineSide(parsed) === 'holder') {
@@ -304,7 +304,7 @@ describe('the warning shows exactly where the Fix works', () => {
             // then trusts its own holder for 1,000,000,000: not a fix. No warning.
             expect(fix.result).toBe('tesSUCCESS');
             expect(Number(parsed.balance)).toBe(0);
-            expect(warning).toBeUndefined();
+            expect(warning).toBe(parsed.no_ripple ? 'issuerRipple' : undefined);
         }
     });
 
@@ -313,13 +313,15 @@ describe('the warning shows exactly where the Fix works', () => {
         expect(parsed.limit).toBe('1000000000');
     });
 
-    it('no line with a balance below zero has a warning: the ledger refuses tfSetNoRipple there', () => {
+    it('debts only warn about the issuer’s own No Ripple flag', () => {
         const owed = everyLine.filter(({ parsed }) => Number(parsed.balance) < 0);
         expect(owed.length).toBeGreaterThan(40);
-        owed.forEach(({ parsed }) => expect(trustLineWarning(parsed)).toBeUndefined());
+        owed.forEach(({ parsed }) => {
+            expect(trustLineWarning(parsed)).toBe(parsed.no_ripple ? 'issuerRipple' : undefined);
+        });
     });
 
-    it('the lines that the app shows for the issuer of issue 702 had a warning before, and have none now', () => {
+    it('the issuer receives only its own repair on the lines from issue 702', () => {
         const issuer = view('xahau', 'before', 'ISS');
         const shown = issuer.lines
             .filter((line) => isShownInTheApp(issuer, line as FixtureLine))
@@ -333,7 +335,7 @@ describe('the warning shows exactly where the Fix works', () => {
             .filter(({ line }) => line.currency !== 'YYY')
             .forEach(({ parsed }) => {
                 expect(warningBefore702(parsed)).toBe(true);
-                expect(trustLineWarning(parsed)).toBeUndefined();
+                expect(trustLineWarning(parsed)).toBe(parsed.no_ripple ? 'issuerRipple' : undefined);
             });
     });
 
@@ -360,7 +362,7 @@ describe('trustLineSide / trustLineWarning: values', () => {
         expect(trustLineSide({ balance: '0', limit: '5', limit_peer: '0' })).toBe('holder');
         // a line without limits and without a balance: as before, a line of a holder
         expect(trustLineSide({ balance: '0', limit: '0', limit_peer: '0' })).toBe('holder');
-        expect(trustLineWarning({ balance: '0', limit: '0', limit_peer: '0', no_ripple: true })).toBe('limit');
+        expect(trustLineWarning({ balance: '0', limit: '0', limit_peer: '0', no_ripple: true })).toBeUndefined();
     });
 
     it('is the holding side for a balance above zero, with any limits', () => {
@@ -631,5 +633,32 @@ describe('"Remove" (issue 718)', () => {
     it('builds nothing for a line with a balance: the gate and the TrustSet read the same line', () => {
         expect(removeOf(lineOf('xahau', 'before', 'HOLD', 'ABC', 'ISS').parsed, false)).toBeUndefined();
         expect(removeOf(lineOf('xahau', 'before', 'ISS', 'ABC', 'HOLD').parsed, true)).toBeUndefined();
+    });
+});
+
+describe('the reviewed Fix matches the latest line', () => {
+    const base = { account: 'rPeer', currency: 'ABC', balance: '-5', limit: '0',
+        limit_peer: '100', no_ripple: true, freeze: true };
+    const issuerTx = { TransactionType: 'TrustSet', Account: 'rIssuer',
+        LimitAmount: { currency: 'ABC', issuer: 'rPeer', value: '0' }, Flags: 262144 };
+    it('sets only ClearNoRipple, including for a frozen issuer line', () => {
+        expect(configurationFix('rIssuer', base, 'issuerRipple', false, '1000000000')).toEqual(issuerTx);
+        expect(configurationFix('rIssuer', { ...base, no_ripple: false }, 'issuerRipple', false, '1')).toBeUndefined();
+        expect(configurationFix('rIssuer', { ...base, balance: '0', freeze: false },
+            'issuerRipple', false, '1')).toEqual(issuerTx);
+    });
+    it('keeps the existing holder transaction and a large gateway obligation byte for byte', () => {
+        const holder = { ...base, balance: '5', no_ripple: false };
+        for (const value of ['1000000000', '1200000000.123']) {
+            expect(JSON.stringify(configurationFix('rHolder', holder, 'rippling', false, value))).toBe(
+                JSON.stringify({ TransactionType: 'TrustSet', Account: 'rHolder',
+                    LimitAmount: { currency: 'ABC', issuer: 'rPeer', value }, Flags: 131072 }));
+        }
+        expect(configurationFix('rHolder', holder, 'issuerRipple', false, '1')).toBeUndefined();
+    });
+    it('offers neither repair on a zero balance with mutual limits', () => {
+        const mutual = { ...base, balance: '0', limit: '100', freeze: false };
+        expect(trustLineWarning(mutual, false)).toBeUndefined();
+        expect(trustLineWarning({ ...mutual, no_ripple: false }, true)).toBeUndefined();
     });
 });

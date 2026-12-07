@@ -22,6 +22,7 @@ import { MutationsMixinType, SignMixinType } from '@common/libs/ledger/mixin/typ
 import { HOLDER_LIST_LIMIT } from '@common/utils/issuerHolders';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
 import {
+    configurationFix, TrustLineWarning, trustLineWarning,
     canRemoveTrustLine,
     canUnfreezeTrustLine,
     trustLineRemoveTransaction,
@@ -1024,43 +1025,44 @@ class TokenSettingsOverlay extends Component<Props, State> {
         );
     };
 
-    updateLineLimit = async () => {
+    updateLineLimit = async (expected: TrustLineWarning) => {
         const { account, token } = this.props;
-
-        this.setState({
-            isLoading: true,
-        });
-        // set the default line limit
-        let lineLimit = '1000000000';
-
+        const network = NetworkService.getNetwork()?.id?.toString();
+        const { isLoading } = this.state;
+        if (!network || isLoading) return;
+        this.setState({ isLoading: true });
+        let transaction;
         try {
-            // set the trustline limit by gateway balance if it's more than our default value
-            const resp = await LedgerService.getGatewayBalances(token.currency.issuer);
-            const gatewayBalances = get(resp, ['obligations', token.currency.currencyCode]);
-
-            if (gatewayBalances && Number(gatewayBalances) > Number(lineLimit)) {
-                lineLimit = gatewayBalances;
+            let holderLimit = '1000000000';
+            if (expected !== 'issuerRipple') {
+                const balances = await LedgerService.getGatewayBalances(token.currency.issuer).catch(() => undefined);
+                const obligation = get(balances, ['obligations', token.currency.currencyCode]);
+                if (Number(obligation) > Number(holderLimit)) holderLimit = obligation;
             }
+            const [result, info] = await Promise.all([
+                LedgerService.getFilteredAccountLineState(account.address, {
+                    issuer: token.currency.issuer, currency: token.currency.currencyCode,
+                }, false),
+                LedgerService.getAccountInfo(account.address),
+            ]);
+            if (!this.mounted || network !== NetworkService.getNetwork()?.id?.toString()) return;
+            if (result.state === 'unknown' || !info || 'error' in info || !info.account_flags) {
+                throw new Error('Ledger state unavailable');
+            }
+            const { defaultRipple } = info.account_flags;
+            const line = result.state === 'line' ? result.line : undefined;
+            this.setState({ reviewedWarning: { value: line && trustLineWarning(line, defaultRipple) } });
+            transaction = line && configurationFix(account.address, line, expected, defaultRipple, holderLimit);
         } catch {
-            // ignore
+            if (this.mounted) {
+                Alert.alert(Localize.t('global.error'),
+                    Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'));
+            }
         } finally {
-            this.setState({
-                isLoading: false,
-            });
+            if (this.mounted) this.setState({ isLoading: false });
         }
-
-        const trustSetJson = {
-            TransactionType: TransactionTypes.TrustSet,
-            Account: account.address,
-            LimitAmount: {
-                currency: token.currency.currencyCode,
-                issuer: token.currency.issuer,
-                value: lineLimit,
-            },
-            Flags: 131072, // tfSetNoRipple
-        };
-
-        const payload = Payload.build(trustSetJson);
+        if (!transaction) return;
+        const payload = Payload.build(transaction);
 
         await this.dismiss();
 
@@ -1073,28 +1075,32 @@ class TokenSettingsOverlay extends Component<Props, State> {
         );
     };
 
+    configurationWarning = () => {
+        const { reviewedWarning } = this.state;
+        const { token, account } = this.props;
+        return reviewedWarning ? reviewedWarning.value : token.getConfigurationWarning(account.flags?.defaultRipple);
+    };
+
     showConfigurationAlert = () => {
         const { token } = this.props;
 
         let explanation;
-        let fixMethod;
 
-        const warning = token.getConfigurationWarning();
 
-        // no warning for this line (the account is on its issuing side, for example): no Fix
+        const warning = this.configurationWarning();
+
         if (!warning) {
             return;
         }
 
-        if (warning === 'rippling') {
+        if (warning === 'issuerRipple') {
+            explanation = Localize.t('asset.issuerRippleWarning');
+        } else if (warning === 'rippling') {
             explanation = Localize.t('asset.ripplingMisconfigurationWarning2', {
                 token: NormalizeCurrencyCode(token.currency.currencyCode),
             });
-            // fixMethod = this.disableRippling;
-            fixMethod = this.updateLineLimit; // This both sets the limit and disables rippling
         } else {
             explanation = Localize.t('asset.lineLimitMisconfigurationWarning');
-            fixMethod = this.updateLineLimit;
         }
 
         Navigator.showAlertModal({
@@ -1110,7 +1116,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                 {
                     testID: 'token-configuration-fix-button',
                     text: 'Fix',
-                    onPress: fixMethod,
+                    onPress: () => this.updateLineLimit(warning),
                     light: false,
                 },
             ],
@@ -1156,7 +1162,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
     };
 
     render() {
-        const { token, holderCount, displayOnly } = this.props;
+        const { token, account, holderCount, holderLinesBlock, displayOnly } = this.props;
         const {
             isFavorite,
             isReviewScreenVisible,
@@ -1196,9 +1202,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
             outputRange: ['rgba(0,0,0,0)', 'rgba(0,0,0,0.8)'],
         });
 
-        // the warning comes with a Fix (a TrustSet with a limit and tfSetNoRipple): only on the holding side
-        // of a line, where the ledger takes that Fix
-        const configurationWarning = token.getConfigurationWarning();
+        const configurationWarning = this.configurationWarning();
         const needsTlFix = !!configurationWarning;
 
         const showTransferFee = issuerTransferFee && issuerTransferFee > 0;
@@ -1239,6 +1243,19 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                 <Button label={Localize.t('global.close')} roundedSmall light onPress={this.dismiss} />
                             </View>
                         </View>
+                        {token.obligation && !!holderCount && account.flags?.defaultRipple === false && (
+                            <InfoMessage testID="total-default-ripple" type="warning"
+                        labelStyle={AppStyles.colorPrimary}
+                                label={Localize.t('asset.issuerDefaultRipple')}
+                                actionButtonLabel={Localize.t('account.accountSettings')}
+                                onActionButtonPress={async () => {
+                                    await this.dismiss();
+                                    Navigator.push(AppScreens.Account.Edit.Settings, { account });
+                                }} />
+                        )}
+                        {token.obligation && !!holderCount && holderCount >= HOLDER_LIST_LIMIT && holderLinesBlock && (
+                            <Text style={AppStyles.p}>{Localize.t('asset.issuerRippleWarning')}</Text>
+                        )}
                         {token.obligation && holderCount !== undefined && holderCount >= HOLDER_LIST_LIMIT && (
                             <Text testID="holder-list-limit" style={[AppStyles.p, AppStyles.paddingHorizontalSml]}>
                                 {Localize.t('asset.holderListLimit', { count: holderCount })}
@@ -1371,7 +1388,9 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                         containerStyle={styles.infoContainer}
                                         labelStyle={styles.infoText}
                                         label={
-                                            configurationWarning === 'rippling'
+                                            configurationWarning === 'issuerRipple'
+                                                ? Localize.t('asset.issuerRippleWarning')
+                                                : configurationWarning === 'rippling'
                                                 ? Localize.t('asset.suboptimalConfigurationDetected')
                                                 // ^^ dangerousConfigurationDetected
                                                 : Localize.t('asset.restrictingConfigurationDetected')

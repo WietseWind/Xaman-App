@@ -68,6 +68,7 @@ export default class TokenHolders extends Component<TokenHoldersProps> {
                     renderItem={({ item, index }) => item.isValid() ? (
                         <TouchableDebounce onPress={() => this.select(item)}>
                             <TokenItem index={index} token={item} discreetMode={discreetMode} selfIssued={false}
+                                defaultRipple={account.flags?.defaultRipple}
                                 reorderEnabled={false} onPress={this.select} />
                         </TouchableDebounce>
                     ) : null} />

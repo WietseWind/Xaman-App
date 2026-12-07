@@ -51,7 +51,7 @@ describe('a line where the account is the issuer', () => {
         const row = line({ balance: '-1234.56', limit: '0', limit_peer: '10000', no_ripple: true });
 
         expect(row.isIssuerSide()).toBe(true);
-        expect(row.getConfigurationWarning()).toBeUndefined();
+        expect(row.getConfigurationWarning(false)).toBe('issuerRipple');
         expect(row.getFormattedIssuer(undefined, 19)).toBe(`Holder: ${Truncate(HOLDER, 19)}`);
         // the list row gives the address 12 characters: with "Holder: " as long as an issuer address there (20)
         expect(row.getFormattedIssuer(undefined, 12)).toHaveLength(20);
@@ -61,7 +61,7 @@ describe('a line where the account is the issuer', () => {
         const row = line({ balance: '0', limit: '0', limit_peer: '10000', no_ripple: true });
 
         expect(row.isIssuerSide()).toBe(true);
-        expect(row.getConfigurationWarning()).toBeUndefined();
+        expect(row.getConfigurationWarning(false)).toBe('issuerRipple');
     });
 
     it.each([

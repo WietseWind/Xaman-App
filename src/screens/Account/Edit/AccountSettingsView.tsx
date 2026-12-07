@@ -6,6 +6,9 @@ import { first, filter } from 'lodash';
 import React, { Component } from 'react';
 import { Alert, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 
+import { Payload } from '@common/libs/payload';
+import { TransactionTypes } from '@common/libs/ledger/types/enums';
+import LedgerService from '@services/LedgerService';
 import AccountService from '@services/AccountService';
 import LoggerService from '@services/LoggerService';
 import NetworkService from '@services/NetworkService';
@@ -539,6 +542,32 @@ class AccountSettingsView extends Component<Props, State> {
         return false;
     };
 
+    enableDefaultRipple = async () => {
+        const { account, accountCanSign } = this.state;
+        const network = NetworkService.getNetwork();
+        if (!accountCanSign || !network) return;
+        try {
+            const info = await LedgerService.getAccountInfo(account.address);
+            const currentNetwork = NetworkService.getNetwork()?.id?.toString();
+            if (!this.backupAlive || !account.isValid() || currentNetwork !== network.id.toString()) return;
+            if (!info || 'error' in info || !info.account_flags) throw new Error('Ledger state unavailable');
+            if (info.account_flags.defaultRipple) {
+                await AccountService.updateAccountInfo(account.address);
+                return;
+            }
+            Navigator.showModal(AppScreens.Modal.ReviewTransaction, {
+                payload: Payload.build({
+                    TransactionType: TransactionTypes.AccountSet, Account: account.address, SetFlag: 8,
+                }),
+            });
+        } catch {
+            if (this.backupAlive) {
+                Alert.alert(Localize.t('global.error'),
+                    Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'));
+            }
+        }
+    };
+
     render() {
         const { account, fetchingPushState, pushAvailable, pushEnabled, accountCanSign } = this.state;
         if (!account?.isValid()) return null;
@@ -571,6 +600,14 @@ class AccountSettingsView extends Component<Props, State> {
                             {account.address}
                         </Text>
                     </View>
+                    {account.flags?.defaultRipple === false &&
+                        !!AccountService.getIssuerHolders(account.address, NetworkService.getNetwork())?.size && (
+                            <SettingsSection title="Default Ripple" footer={Localize.t('asset.issuerDefaultRipple')}>
+                                {accountCanSign && <SettingsRow testID="enable-default-ripple"
+                                    label={Localize.t('asset.enableIssuerRipple')}
+                                    onPress={this.enableDefaultRipple} />}
+                            </SettingsSection>
+                        )}
                     <SettingsSection title={Localize.t('global.general')}>
                         <SettingsRow
                             testID="account-label-button"

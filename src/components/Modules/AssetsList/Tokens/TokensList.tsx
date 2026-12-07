@@ -12,7 +12,7 @@ import { Navigator } from '@common/helpers/navigator';
 import { CoreRepository, CurrencyRepository, TrustLineRepository } from '@store/repositories';
 import { AccountModel, NetworkModel, TrustLineModel } from '@store/models';
 
-import { SortableFlatList } from '@components/General';
+import { InfoMessage, SortableFlatList } from '@components/General';
 import { ReorderableList } from '@components/General/ReorderableList';
 
 import { AddTokenOverlayProps } from '@screens/Overlay/AddToken';
@@ -26,8 +26,9 @@ import { ListEmpty } from '@components/Modules/AssetsList/Tokens/ListEmpty';
 import { FiltersType } from '@components/Modules/AssetsList/Tokens/ListFilter';
 import {
     AppSizes,
-    // AppStyles,
+    AppStyles,
 } from '@theme/index';
+import Localize from '@locale';
 import NetworkService from '@services/NetworkService';
 import { ASSETS_CATEGORY } from '@screens/Overlay/SwitchAssetCategory/types';
 
@@ -427,6 +428,7 @@ class TokensList extends Component<Props, State> {
                 AppScreens.Overlay.TokenSettings,
                 {
                     token, account, displayOnly: isDisplayRow(token),
+                    holderLinesBlock: groups?.get(token.currency.currencyCode)?.hasNoRipple,
                     holderCount: token.obligation ? groups?.get(token.currency.currencyCode)?.count : undefined,
                 },
                 {
@@ -598,6 +600,7 @@ class TokensList extends Component<Props, State> {
                 reorderEnabled={reorderEnabled}
                 discreetMode={discreetMode}
                 subPrice={assetPricesInList ? this.getTokenPrice(tokenPrices, item) : undefined}
+                defaultRipple={account.flags?.defaultRipple}
                 subPrefix={asset}
                 saturate={experimentalUI}
                 selfIssued={item.currency.issuer === account.address}
@@ -659,11 +662,19 @@ class TokensList extends Component<Props, State> {
             dataSource,
             reorderEnabled,
             filters,
-            accWorthEnabled,
+            accWorthEnabled, groups,
         } = this.state;
 
         return (
             <View key={`tokenlist-${!!accWorthEnabled}`} testID="token-list-container" style={style}>
+                {!!groups?.size && account.flags?.defaultRipple === false && !reorderEnabled && (
+                    <InfoMessage testID="issuer-default-ripple-warning" type="warning"
+                        labelStyle={AppStyles.colorPrimary}
+                        label={Localize.t('asset.issuerDefaultRipple')}
+                        actionButtonTestID="issuer-settings-button"
+                        actionButtonLabel={Localize.t('account.accountSettings')}
+                        onActionButtonPress={() => Navigator.push(AppScreens.Account.Edit.Settings, { account })} />
+                )}
                 {!headerHidden && (
                     <ListHeader
                         reorderEnabled={reorderEnabled}
