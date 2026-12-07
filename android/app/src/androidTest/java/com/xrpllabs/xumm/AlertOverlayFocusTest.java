@@ -79,10 +79,15 @@ public class AlertOverlayFocusTest {
     }
 
     private View show(String id, boolean lock) {
+        return show(id, lock, true);
+    }
+
+    /** isolate false: an overlay as the alert was shown before this change (no focus option) */
+    private View show(String id, boolean lock, boolean isolate) {
         Activity host = activity.getActivity();
         Options options = new Options();
         if (lock) options.overlayOptions.accessibilityModal = new Bool(true);
-        else options.overlayOptions.isolateAccessibilityFocus = new Bool(true);
+        else if (isolate) options.overlayOptions.isolateAccessibilityFocus = new Bool(true);
         ViewController<FrameLayout> controller = new ViewController<FrameLayout>(host, id,
                 new NoOpYellowBoxDelegate(host), options, new ViewControllerOverlay(host)) {
             @Override public FrameLayout createView() {
@@ -165,7 +170,8 @@ public class AlertOverlayFocusTest {
     }
 
     // What an accessibility service (a screen reader) gets: with the alert open only the alert's buttons, not the
-    // controls of the step behind it; all of them again when the alert goes.
+    // controls of the step behind it; all of them again when the alert goes. First the fault of issue 729: an
+    // alert without the option lets the reader get the step's controls too.
     @Test public void screenReaderGetsOnlyTheAlert() {
         UiAutomation reader = instrumentation.getUiAutomation();
         AccessibilityServiceInfo settings = reader.getServiceInfo();
@@ -174,6 +180,11 @@ public class AlertOverlayFocusTest {
         reader.setServiceInfo(settings);
         instrumentation.runOnMainSync(this::openImportStep);
         assertTrue("the step before the alert", readerSees(reader, SCREEN, new String[0]));
+        instrumentation.runOnMainSync(() -> show("alert", false, false));
+        String[] both = {"Back", "Continue", "Address", "Scan QR code", "Next"};
+        assertTrue("without the option: the alert and the step", readerSees(reader, both, new String[0]));
+        instrumentation.runOnMainSync(() -> manager.dismiss(overlays, "alert", listener));
+        assertTrue("the step again", readerSees(reader, SCREEN, ALERT));
         instrumentation.runOnMainSync(() -> show("alert", false));
         assertTrue("only the alert", readerSees(reader, ALERT, SCREEN));
         instrumentation.runOnMainSync(() -> manager.dismiss(overlays, "alert", listener));
