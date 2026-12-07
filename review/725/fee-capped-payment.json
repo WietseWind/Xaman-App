@@ -1,0 +1,55 @@
+{
+  "rail": "xahau",
+  "results": [
+    {
+      "name": "Trust issuer",
+      "hash": "AD055CD801B0B007F6DF41124EC9DB7BA112442A76BBA591B5594D5744574136",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Issuer No Ripple",
+      "hash": "BF4E24A9F6BBC440E807C195255CF533BE4E55E021EC0678C5ABB7BF388C8797",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Trust issuer",
+      "hash": "F24175116837A90AC667A40CF4AF24AF8E1D17A0F9BE6AA6CCCF40B7569BA640",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Issuer No Ripple",
+      "hash": "FA2A49E7500C022DD0CD3A1BA95BEBBA0FB5A65C4E8CC765A7FAF59B26474573",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Issue to A",
+      "hash": "5B8804E5C34100091B08B1E2414602170CC32D4E312B644F4D1A4FBF8B1D9419",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Payment before repairs",
+      "hash": "74122A75743DCB9419C5031610E5AA5F3E38993B77669CF34DA6876DA397AD8D",
+      "result": "tecPATH_DRY"
+    },
+    {
+      "name": "Set 1% issuer transfer fee",
+      "hash": "FED33A19F2E7982961C77383007E1D5764E91F4B2A727B2FE7CC203B6292A3D6",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Fee-capped payment before repair",
+      "hash": "81F9971557815023C04F0BCB95091B37CCEACD55DD54D23BDE7FD52FE42C3830",
+      "result": "tecPATH_DRY"
+    },
+    {
+      "name": "Repair A",
+      "hash": "D35419FD78C3891AD92EFF170548CAC4661D7886374AAB74947E3F8B5291903B",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Same fee-capped payment after repair",
+      "hash": "E363AF0314E4C9138F921C8D86D701455310CC14D6BA89F4E7E328E139FB9447",
+      "result": "tesSUCCESS"
+    }
+  ]
+}
