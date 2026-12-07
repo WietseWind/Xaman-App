@@ -62,7 +62,8 @@ export const HOW_TO_CHECK = [
         'give the value → copy the "Read 3 times at once" boxes.',
     '615 "two cancels" → wait 15 s → "Read 3 times at once" → Cancel on each prompt → pass: each call gives ' +
         'AUTH_CANCELLED, a new prompt comes after each cancel, no call stays "Running" → copy the boxes.',
-    '615 "store prompt, then biometric prompt" → wait 15 s → "Store read, then biometric prompt" → enter the ' +
+    '615 "store prompt, then biometric prompt" (a fingerprint must be set up on the phone) → wait 15 s → ' +
+        '"Store read, then biometric prompt" → enter the ' +
         'device PIN in the prompt → pass: biometric = NOT_AVAILABLE in less than 500 ms, store read = the value, ' +
         '"first answered before the second started" = false → copy the boxes.',
     '615 "biometric prompt, then store read" → "Biometric prompt, then store read" → finger on the sensor → ' +
