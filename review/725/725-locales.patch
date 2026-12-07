@@ -1,0 +1,472 @@
+diff --git a/src/locale/en.json b/src/locale/en.json
+index eed71e4..c036633 100644
+--- a/src/locale/en.json
++++ b/src/locale/en.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Two holders cannot pay each other when both lines block transfers. Fix this line to allow transfers through the issuer.",
++    "issuerDefaultRipple": "With Default Ripple off, new holders cannot pay each other by default. Enable it for future holders. Use this account only to issue tokens. Keep other valuable assets in a separate account.",
++    "enableIssuerRipple": "Enable Default Ripple",
+diff --git a/src/locale/translations/af.json b/src/locale/translations/af.json
+index 1a61cc1..c98e477 100644
+--- a/src/locale/translations/af.json
++++ b/src/locale/translations/af.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Twee houers kan mekaar nie betaal as albei lyne oordragte blokkeer nie. Herstel hierdie lyn om oordragte deur die uitreiker toe te laat.",
++    "issuerDefaultRipple": "Met Default Ripple af kan nuwe houers mekaar nie by verstek betaal nie. Skakel dit aan vir toekomstige houers. Gebruik hierdie rekening net om tokens uit te reik. Hou ander waardevolle bates in ’n aparte rekening.",
++    "enableIssuerRipple": "Skakel Default Ripple aan",
+diff --git a/src/locale/translations/ar.json b/src/locale/translations/ar.json
+index 913bad1..76dcc47 100644
+--- a/src/locale/translations/ar.json
++++ b/src/locale/translations/ar.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "لا يستطيع حاملان الدفع لبعضهما إذا كان الخطان يمنعان التحويل. أصلح هذا الخط للسماح بالتحويل عبر المُصدر.",
++    "issuerDefaultRipple": "عند إيقاف Default Ripple لا يستطيع الحاملون الجدد الدفع لبعضهم افتراضيًا. فعّله للحاملين في المستقبل. خصص هذا الحساب لإصدار الرموز فقط واحتفظ بالأصول القيّمة الأخرى في حساب منفصل.",
++    "enableIssuerRipple": "تفعيل Default Ripple",
+diff --git a/src/locale/translations/bg.json b/src/locale/translations/bg.json
+index c79263c..56ddd61 100644
+--- a/src/locale/translations/bg.json
++++ b/src/locale/translations/bg.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Двама притежатели не могат да си плащат, ако и двете линии блокират преводите. Поправете тази линия, за да разрешите преводите през издателя.",
++    "issuerDefaultRipple": "Когато Default Ripple е изключено, новите притежатели по подразбиране не могат да си плащат. Включете го за бъдещите притежатели. Използвайте тази сметка само за издаване на токени и пазете другите ценни активи в отделна сметка.",
++    "enableIssuerRipple": "Включване на Default Ripple",
+diff --git a/src/locale/translations/bn-BD.json b/src/locale/translations/bn-BD.json
+index 88c6f02..729c934 100644
+--- a/src/locale/translations/bn-BD.json
++++ b/src/locale/translations/bn-BD.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "দুটি লাইনই স্থানান্তর বন্ধ রাখলে দুই ধারক পরস্পরকে অর্থ পাঠাতে পারেন না। ইস্যুকারীর মাধ্যমে স্থানান্তর চালু করতে এই লাইনটি ঠিক করুন।",
++    "issuerDefaultRipple": "Default Ripple বন্ধ থাকলে নতুন ধারকেরা সাধারণভাবে পরস্পরকে অর্থ পাঠাতে পারেন না। ভবিষ্যৎ ধারকদের জন্য এটি চালু করুন। এই অ্যাকাউন্ট কেবল টোকেন ইস্যু করতে ব্যবহার করুন। অন্য মূল্যবান সম্পদ আলাদা অ্যাকাউন্টে রাখুন।",
++    "enableIssuerRipple": "Default Ripple চালু করুন",
+diff --git a/src/locale/translations/ca.json b/src/locale/translations/ca.json
+index a05a335..9784c89 100644
+--- a/src/locale/translations/ca.json
++++ b/src/locale/translations/ca.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dos titulars no es poden pagar entre ells si totes dues línies bloquegen les transferències. Corregeix aquesta línia per permetre transferències a través de l’emissor.",
++    "issuerDefaultRipple": "Amb Default Ripple desactivat, els nous titulars no es poden pagar entre ells per defecte. Activa’l per als futurs titulars. Fes servir aquest compte només per emetre tokens i guarda els altres actius valuosos en un compte separat.",
++    "enableIssuerRipple": "Activa Default Ripple",
+diff --git a/src/locale/translations/cs.json b/src/locale/translations/cs.json
+index 2625ecd..7f0bcb4 100644
+--- a/src/locale/translations/cs.json
++++ b/src/locale/translations/cs.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dva držitelé si nemohou platit, pokud obě linky blokují převody. Opravte tuto linku, aby umožňovala převody přes vydavatele.",
++    "issuerDefaultRipple": "Když je Default Ripple vypnuté, noví držitelé si ve výchozím nastavení nemohou platit. Zapněte je pro budoucí držitele. Tento účet používejte pouze k vydávání tokenů. Ostatní cenná aktiva uchovávejte na samostatném účtu.",
++    "enableIssuerRipple": "Zapnout Default Ripple",
+diff --git a/src/locale/translations/da.json b/src/locale/translations/da.json
+index 8d64307..9848ee9 100644
+--- a/src/locale/translations/da.json
++++ b/src/locale/translations/da.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "To indehavere kan ikke betale hinanden, hvis begge linjer blokerer overførsler. Ret denne linje for at tillade overførsler gennem udstederen.",
++    "issuerDefaultRipple": "Når Default Ripple er slået fra, kan nye indehavere som udgangspunkt ikke betale hinanden. Slå det til for fremtidige indehavere. Brug kun denne konto til at udstede tokens. Opbevar andre værdifulde aktiver på en separat konto.",
++    "enableIssuerRipple": "Slå Default Ripple til",
+diff --git a/src/locale/translations/de.json b/src/locale/translations/de.json
+index 0092180..106e903 100644
+--- a/src/locale/translations/de.json
++++ b/src/locale/translations/de.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Zwei Inhaber können einander nichts senden, wenn beide Linien Übertragungen blockieren. Korrigiere diese Linie, um Übertragungen über den Emittenten zu erlauben.",
++    "issuerDefaultRipple": "Bei ausgeschaltetem Default Ripple können neue Inhaber einander standardmäßig nichts senden. Aktiviere es für künftige Inhaber. Nutze dieses Konto ausschließlich zur Token-Ausgabe und verwahre andere wertvolle Vermögenswerte auf einem separaten Konto.",
++    "enableIssuerRipple": "Default Ripple aktivieren",
+diff --git a/src/locale/translations/el.json b/src/locale/translations/el.json
+index 4edf7fa..c8909cc 100644
+--- a/src/locale/translations/el.json
++++ b/src/locale/translations/el.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Δύο κάτοχοι δεν μπορούν να πληρώσουν ο ένας τον άλλο αν και οι δύο γραμμές εμποδίζουν τις μεταφορές. Διορθώστε αυτή τη γραμμή για να επιτρέψετε μεταφορές μέσω του εκδότη.",
++    "issuerDefaultRipple": "Με το Default Ripple απενεργοποιημένο, οι νέοι κάτοχοι δεν μπορούν από προεπιλογή να πληρώνουν ο ένας τον άλλο. Ενεργοποιήστε το για μελλοντικούς κατόχους. Χρησιμοποιείτε αυτόν τον λογαριασμό μόνο για έκδοση token και φυλάσσετε τα άλλα πολύτιμα στοιχεία σε ξεχωριστό λογαριασμό.",
++    "enableIssuerRipple": "Ενεργοποίηση Default Ripple",
+diff --git a/src/locale/translations/en-AU.json b/src/locale/translations/en-AU.json
+index 6ef782e..e642d0d 100644
+--- a/src/locale/translations/en-AU.json
++++ b/src/locale/translations/en-AU.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Two holders cannot pay each other when both lines block transfers. Fix this line to allow transfers through the issuer.",
++    "issuerDefaultRipple": "With Default Ripple off, new holders cannot pay each other by default. Enable it for future holders. Use this account only to issue tokens. Keep other valuable assets in a separate account.",
++    "enableIssuerRipple": "Enable Default Ripple",
+diff --git a/src/locale/translations/es-419.json b/src/locale/translations/es-419.json
+index 319e321..9795c87 100644
+--- a/src/locale/translations/es-419.json
++++ b/src/locale/translations/es-419.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dos titulares no pueden pagarse entre sí cuando ambas líneas bloquean las transferencias. Corrige esta línea para permitir transferencias a través del emisor.",
++    "issuerDefaultRipple": "Con Default Ripple desactivado, los nuevos titulares no pueden pagarse entre sí de forma predeterminada. Actívalo para los futuros titulares. Usa esta cuenta solo para emitir tokens y guarda los demás activos de valor en otra cuenta.",
++    "enableIssuerRipple": "Activar Default Ripple",
+diff --git a/src/locale/translations/es.json b/src/locale/translations/es.json
+index 132323d..b748354 100644
+--- a/src/locale/translations/es.json
++++ b/src/locale/translations/es.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dos titulares no pueden pagarse entre sí cuando ambas líneas bloquean las transferencias. Corrige esta línea para permitir transferencias a través del emisor.",
++    "issuerDefaultRipple": "Con Default Ripple desactivado, los nuevos titulares no pueden pagarse entre sí de forma predeterminada. Actívalo para los futuros titulares. Usa esta cuenta solo para emitir tokens y guarda los demás activos de valor en otra cuenta.",
++    "enableIssuerRipple": "Activar Default Ripple",
+diff --git a/src/locale/translations/et.json b/src/locale/translations/et.json
+index 2865c2e..afad6a3 100644
+--- a/src/locale/translations/et.json
++++ b/src/locale/translations/et.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Kaks omanikku ei saa teineteisele maksta, kui mõlemad liinid ülekandeid takistavad. Paranda see liin, et lubada ülekandeid väljastaja kaudu.",
++    "issuerDefaultRipple": "Kui Default Ripple on välja lülitatud, ei saa uued omanikud vaikimisi teineteisele maksta. Lülita see tulevaste omanike jaoks sisse. Kasuta seda kontot ainult tokenite väljastamiseks ja hoia muid väärtuslikke varasid eraldi kontol.",
++    "enableIssuerRipple": "Lülita Default Ripple sisse",
+diff --git a/src/locale/translations/eu.json b/src/locale/translations/eu.json
+index 8f2d138..5b3839a 100644
+--- a/src/locale/translations/eu.json
++++ b/src/locale/translations/eu.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Bi titularrek ezin diote elkarri ordaindu bi lerroek transferentziak blokeatzen badituzte. Konpondu lerro hau jaulkitzailearen bidezko transferentziak onartzeko.",
++    "issuerDefaultRipple": "Default Ripple desaktibatuta badago, titular berriek ezin diote elkarri ordaindu lehenespenez. Aktiba ezazu etorkizuneko titularrentzat. Erabili kontu hau tokenak jaulkitzeko soilik eta gorde gainerako aktibo baliotsuak beste kontu batean.",
++    "enableIssuerRipple": "Aktibatu Default Ripple",
+diff --git a/src/locale/translations/fi.json b/src/locale/translations/fi.json
+index c4f8a14..7f119a3 100644
+--- a/src/locale/translations/fi.json
++++ b/src/locale/translations/fi.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Kaksi haltijaa ei voi maksaa toisilleen, jos molemmat linjat estävät siirrot. Korjaa tämä linja salliaksesi siirrot liikkeeseenlaskijan kautta.",
++    "issuerDefaultRipple": "Kun Default Ripple on pois käytöstä, uudet haltijat eivät oletuksena voi maksaa toisilleen. Ota se käyttöön tulevia haltijoita varten. Käytä tätä tiliä vain tokenien liikkeeseenlaskuun. Säilytä muut arvokkaat varat erillisellä tilillä.",
++    "enableIssuerRipple": "Ota Default Ripple käyttöön",
+diff --git a/src/locale/translations/fil.json b/src/locale/translations/fil.json
+index aa5de2c..1e394a5 100644
+--- a/src/locale/translations/fil.json
++++ b/src/locale/translations/fil.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Hindi makakapagbayaran ang dalawang may hawak kung parehong humaharang sa paglilipat ang kanilang mga linya. Ayusin ang linyang ito upang payagan ang paglilipat sa pamamagitan ng tagapag-isyu.",
++    "issuerDefaultRipple": "Kapag naka-off ang Default Ripple, hindi makakapagbayaran ang mga bagong may hawak bilang default. I-on ito para sa mga susunod na may hawak. Gamitin lang ang account na ito sa pag-isyu ng token. Itago ang iba pang mahahalagang asset sa hiwalay na account.",
++    "enableIssuerRipple": "I-on ang Default Ripple",
+diff --git a/src/locale/translations/fr.json b/src/locale/translations/fr.json
+index 4f66cf8..0b663a7 100644
+--- a/src/locale/translations/fr.json
++++ b/src/locale/translations/fr.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Deux détenteurs ne peuvent pas se payer si leurs deux lignes bloquent les transferts. Corrigez cette ligne pour autoriser les transferts via l’émetteur.",
++    "issuerDefaultRipple": "Lorsque Default Ripple est désactivé, les nouveaux détenteurs ne peuvent pas se payer par défaut. Activez-le pour les futurs détenteurs. Réservez ce compte à l’émission de jetons et conservez vos autres actifs de valeur sur un compte distinct.",
++    "enableIssuerRipple": "Activer Default Ripple",
+diff --git a/src/locale/translations/gl-ES.json b/src/locale/translations/gl-ES.json
+index 7fcd09a..3ac2363 100644
+--- a/src/locale/translations/gl-ES.json
++++ b/src/locale/translations/gl-ES.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dous titulares non poden pagarse entre si se ambas as liñas bloquean as transferencias. Corrixe esta liña para permitir transferencias a través do emisor.",
++    "issuerDefaultRipple": "Con Default Ripple desactivado, os novos titulares non poden pagarse entre si por defecto. Actívao para os futuros titulares. Usa esta conta só para emitir tokens e garda os demais activos de valor noutra conta.",
++    "enableIssuerRipple": "Activar Default Ripple",
+diff --git a/src/locale/translations/gu.json b/src/locale/translations/gu.json
+index e4d08b4..a4b10dd 100644
+--- a/src/locale/translations/gu.json
++++ b/src/locale/translations/gu.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "બંને લાઇન ટ્રાન્સફર અટકાવે તો બે ધારકો એકબીજાને ચુકવણી કરી શકતા નથી. જારીકર્તા મારફતે ટ્રાન્સફર કરવા માટે આ લાઇન સુધારો.",
++    "issuerDefaultRipple": "Default Ripple બંધ હોય ત્યારે નવા ધારકો મૂળભૂત રીતે એકબીજાને ચુકવણી કરી શકતા નથી. ભવિષ્યના ધારકો માટે તે ચાલુ કરો. આ ખાતું ફક્ત ટોકન જારી કરવા વાપરો. અન્ય મૂલ્યવાન સંપત્તિ અલગ ખાતામાં રાખો.",
++    "enableIssuerRipple": "Default Ripple ચાલુ કરો",
+diff --git a/src/locale/translations/he.json b/src/locale/translations/he.json
+index 753e868..8602043 100644
+--- a/src/locale/translations/he.json
++++ b/src/locale/translations/he.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "שני מחזיקים לא יכולים לשלם זה לזה כששני הקווים חוסמים העברות. יש לתקן את הקו הזה כדי לאפשר העברות דרך המנפיק.",
++    "issuerDefaultRipple": "כאשר Default Ripple כבוי, מחזיקים חדשים לא יכולים לשלם זה לזה כברירת מחדל. יש להפעיל אותו עבור מחזיקים עתידיים. החשבון הזה מיועד להנפקת אסימונים בלבד. נכסים יקרי ערך אחרים יש לשמור בחשבון נפרד.",
++    "enableIssuerRipple": "הפעלת Default Ripple",
+diff --git a/src/locale/translations/hi-IN.json b/src/locale/translations/hi-IN.json
+index b61603d..264270a 100644
+--- a/src/locale/translations/hi-IN.json
++++ b/src/locale/translations/hi-IN.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "अगर दोनों लाइनें ट्रांसफ़र रोकती हैं तो दो धारक एक-दूसरे को भुगतान नहीं कर सकते। जारीकर्ता के ज़रिए ट्रांसफ़र की अनुमति देने के लिए यह लाइन ठीक करें।",
++    "issuerDefaultRipple": "Default Ripple बंद होने पर नए धारक डिफ़ॉल्ट रूप से एक-दूसरे को भुगतान नहीं कर सकते। भविष्य के धारकों के लिए इसे चालू करें। इस खाते का उपयोग केवल टोकन जारी करने के लिए करें। अन्य कीमती संपत्तियाँ अलग खाते में रखें।",
++    "enableIssuerRipple": "Default Ripple चालू करें",
+diff --git a/src/locale/translations/hr.json b/src/locale/translations/hr.json
+index fd70982..c925d13 100644
+--- a/src/locale/translations/hr.json
++++ b/src/locale/translations/hr.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dva imatelja ne mogu plaćati jedan drugome ako obje linije blokiraju prijenose. Ispravite ovu liniju kako biste omogućili prijenose preko izdavatelja.",
++    "issuerDefaultRipple": "Kada je Default Ripple isključen, novi imatelji prema zadanim postavkama ne mogu plaćati jedni drugima. Uključite ga za buduće imatelje. Ovaj račun upotrebljavajte samo za izdavanje tokena. Ostalu vrijednu imovinu držite na zasebnom računu.",
++    "enableIssuerRipple": "Uključi Default Ripple",
+diff --git a/src/locale/translations/ht.json b/src/locale/translations/ht.json
+index 56d8a0b..8ad8b42 100644
+--- a/src/locale/translations/ht.json
++++ b/src/locale/translations/ht.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "De moun ki gen jeton pa ka peye youn lòt si toude liy yo bloke transfè. Korije liy sa a pou pèmèt transfè pase nan kont ki emèt jeton an.",
++    "issuerDefaultRipple": "Lè Default Ripple etenn, nouvo detantè yo pa ka peye youn lòt pa defo. Limen li pou pwochen detantè yo. Sèvi ak kont sa a sèlman pou emèt jeton. Kenbe lòt byen ki gen valè nan yon kont apa.",
++    "enableIssuerRipple": "Limen Default Ripple",
+diff --git a/src/locale/translations/hu.json b/src/locale/translations/hu.json
+index 1ef2bec..bdb9822 100644
+--- a/src/locale/translations/hu.json
++++ b/src/locale/translations/hu.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Két tulajdonos nem fizethet egymásnak, ha mindkét vonal tiltja az átutalást. Javítsa ezt a vonalat, hogy engedélyezze a kibocsátón keresztüli átutalást.",
++    "issuerDefaultRipple": "Kikapcsolt Default Ripple mellett az új tulajdonosok alapértelmezésben nem fizethetnek egymásnak. Kapcsolja be a későbbi tulajdonosok számára. Ezt a számlát kizárólag tokenkibocsátásra használja. Az egyéb értékes eszközöket külön számlán tartsa.",
++    "enableIssuerRipple": "Default Ripple bekapcsolása",
+diff --git a/src/locale/translations/id.json b/src/locale/translations/id.json
+index eb3eb10..aa23283 100644
+--- a/src/locale/translations/id.json
++++ b/src/locale/translations/id.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dua pemegang tidak dapat saling membayar jika kedua jalur memblokir transfer. Perbaiki jalur ini untuk mengizinkan transfer melalui penerbit.",
++    "issuerDefaultRipple": "Jika Default Ripple nonaktif, pemegang baru secara default tidak dapat saling membayar. Aktifkan untuk pemegang berikutnya. Gunakan akun ini hanya untuk menerbitkan token. Simpan aset berharga lainnya di akun terpisah.",
++    "enableIssuerRipple": "Aktifkan Default Ripple",
+diff --git a/src/locale/translations/it.json b/src/locale/translations/it.json
+index 0dda864..8ccd350 100644
+--- a/src/locale/translations/it.json
++++ b/src/locale/translations/it.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Due titolari non possono pagarsi se entrambe le linee bloccano i trasferimenti. Correggi questa linea per consentire i trasferimenti tramite l’emittente.",
++    "issuerDefaultRipple": "Con Default Ripple disattivato, i nuovi titolari non possono pagarsi per impostazione predefinita. Attivalo per i futuri titolari. Usa questo conto solo per emettere token e conserva gli altri beni di valore in un conto separato.",
++    "enableIssuerRipple": "Attiva Default Ripple",
+diff --git a/src/locale/translations/ja.json b/src/locale/translations/ja.json
+index 40b6e0d..03f8071 100644
+--- a/src/locale/translations/ja.json
++++ b/src/locale/translations/ja.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "両方のラインが送金を制限していると、2人の保有者は互いに支払えません。このラインを修正すると、発行者を経由する送金が許可されます。",
++    "issuerDefaultRipple": "Default Ripple がオフの場合、新しい保有者同士は初期設定では送金できません。今後の保有者のためにオンにしてください。このアカウントはトークンの発行専用とし、その他の貴重な資産は別のアカウントで保管してください。",
++    "enableIssuerRipple": "Default Ripple を有効にする",
+diff --git a/src/locale/translations/ka.json b/src/locale/translations/ka.json
+index 7cb9add..956210e 100644
+--- a/src/locale/translations/ka.json
++++ b/src/locale/translations/ka.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "თუ ორივე ხაზი გადარიცხვებს ბლოკავს, ორი მფლობელი ერთმანეთს ვერ გადაუხდის. შეასწორეთ ეს ხაზი, რომ შესაძლებელი გახდეს გადარიცხვა ემიტენტის გავლით.",
++    "issuerDefaultRipple": "როდესაც Default Ripple გამორთულია, ახალ მფლობელებს ნაგულისხმევად არ შეუძლიათ ერთმანეთისთვის გადახდა. ჩართეთ ის მომავალი მფლობელებისთვის. ეს ანგარიში გამოიყენეთ მხოლოდ ტოკენების გამოსაშვებად. სხვა ღირებული აქტივები ცალკე ანგარიშზე შეინახეთ.",
++    "enableIssuerRipple": "Default Ripple-ის ჩართვა",
+diff --git a/src/locale/translations/kk.json b/src/locale/translations/kk.json
+index 72f3b06..209e020 100644
+--- a/src/locale/translations/kk.json
++++ b/src/locale/translations/kk.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Екіжелі де аударымды бұғаттаса, екі иеленуші бір-біріне төлей алмайды. Эмитент арқылы аударуға рұқсат беру үшін осы желіні түзетіңіз.",
++    "issuerDefaultRipple": "Default Ripple өшірулі болса, жаңа иеленушілер әдепкіде бір-біріне төлей алмайды. Болашақ иеленушілер үшін оны қосыңыз. Бұл шотты тек токен шығару үшін пайдаланыңыз. Өзге құнды активтерді бөлек шотта ұстаңыз.",
++    "enableIssuerRipple": "Default Ripple қосу",
+diff --git a/src/locale/translations/kn.json b/src/locale/translations/kn.json
+index 29f87d6..9d179fd 100644
+--- a/src/locale/translations/kn.json
++++ b/src/locale/translations/kn.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "ಎರಡೂ ಲೈನ್‌ಗಳು ವರ್ಗಾವಣೆಯನ್ನು ತಡೆದಾಗ ಇಬ್ಬರು ಹೊಂದಿರುವವರು ಪರಸ್ಪರ ಪಾವತಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ವಿತರಕರ ಮೂಲಕ ವರ್ಗಾವಣೆ ಅನುಮತಿಸಲು ಈ ಲೈನ್ ಸರಿಪಡಿಸಿ.",
++    "issuerDefaultRipple": "Default Ripple ಆಫ್ ಆಗಿದ್ದರೆ ಹೊಸ ಟೋಕನ್‌ದಾರರು ಪೂರ್ವನಿಯೋಜಿತವಾಗಿ ಪರಸ್ಪರ ಪಾವತಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಮುಂದಿನ ಟೋಕನ್‌ದಾರರಿಗಾಗಿ ಅದನ್ನು ಆನ್ ಮಾಡಿ. ಈ ಖಾತೆಯನ್ನು ಟೋಕನ್ ವಿತರಣೆಗೆ ಮಾತ್ರ ಬಳಸಿ. ಇತರ ಬೆಲೆಬಾಳುವ ಆಸ್ತಿಗಳನ್ನು ಪ್ರತ್ಯೇಕ ಖಾತೆಯಲ್ಲಿ ಇರಿಸಿ.",
++    "enableIssuerRipple": "Default Ripple ಆನ್ ಮಾಡಿ",
+diff --git a/src/locale/translations/ko.json b/src/locale/translations/ko.json
+index 63dc0ea..44a20ef 100644
+--- a/src/locale/translations/ko.json
++++ b/src/locale/translations/ko.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "두 보유자의 라인이 모두 전송을 차단하면 서로 결제할 수 없습니다. 발행자를 통한 전송을 허용하려면 이 라인을 수정하세요.",
++    "issuerDefaultRipple": "Default Ripple이 꺼져 있으면 새 보유자는 기본적으로 서로 결제할 수 없습니다. 향후 보유자를 위해 이 기능을 켜세요. 이 계정은 토큰 발행 전용으로 사용하고 다른 귀중한 자산은 별도 계정에 보관하세요.",
++    "enableIssuerRipple": "Default Ripple 켜기",
+diff --git a/src/locale/translations/lt.json b/src/locale/translations/lt.json
+index 07fb608..302e3ae 100644
+--- a/src/locale/translations/lt.json
++++ b/src/locale/translations/lt.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Du turėtojai negali vienas kitam mokėti, jei abi linijos blokuoja pervedimus. Pataisykite šią liniją, kad būtų leidžiami pervedimai per emitentą.",
++    "issuerDefaultRipple": "Kai Default Ripple išjungta, nauji turėtojai pagal numatytąsias nuostatas negali vienas kitam mokėti. Įjunkite ją būsimiems turėtojams. Šią sąskaitą naudokite tik žetonams leisti. Kitą vertingą turtą laikykite atskiroje sąskaitoje.",
++    "enableIssuerRipple": "Įjungti Default Ripple",
+diff --git a/src/locale/translations/lv.json b/src/locale/translations/lv.json
+index ffcca69..7d9edec 100644
+--- a/src/locale/translations/lv.json
++++ b/src/locale/translations/lv.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Divi turētāji nevar viens otram maksāt, ja abas līnijas bloķē pārskaitījumus. Izlabojiet šo līniju, lai atļautu pārskaitījumus caur emitentu.",
++    "issuerDefaultRipple": "Ja Default Ripple ir izslēgts, jaunie turētāji pēc noklusējuma nevar viens otram maksāt. Ieslēdziet to turpmākajiem turētājiem. Šo kontu izmantojiet tikai tokenu emisijai. Citus vērtīgus aktīvus glabājiet atsevišķā kontā.",
++    "enableIssuerRipple": "Ieslēgt Default Ripple",
+diff --git a/src/locale/translations/ml.json b/src/locale/translations/ml.json
+index 3170205..bcb3813 100644
+--- a/src/locale/translations/ml.json
++++ b/src/locale/translations/ml.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "രണ്ട് ലൈനുകളും കൈമാറ്റങ്ങൾ തടയുമ്പോൾ രണ്ട് ഉടമകൾക്ക് പരസ്പരം പണം നൽകാനാകില്ല. ഇഷ്യൂവർ വഴിയുള്ള കൈമാറ്റം അനുവദിക്കാൻ ഈ ലൈൻ ശരിയാക്കുക.",
++    "issuerDefaultRipple": "Default Ripple ഓഫാണെങ്കിൽ പുതിയ ഉടമകൾക്ക് സാധാരണയായി പരസ്പരം പണം നൽകാനാകില്ല. ഭാവിയിലെ ഉടമകൾക്കായി ഇത് ഓണാക്കുക. ഈ അക്കൗണ്ട് ടോക്കൺ ഇഷ്യൂ ചെയ്യാൻ മാത്രം ഉപയോഗിക്കുക. മറ്റു വിലപിടിപ്പുള്ള ആസ്തികൾ വേറെ അക്കൗണ്ടിൽ സൂക്ഷിക്കുക.",
++    "enableIssuerRipple": "Default Ripple ഓണാക്കുക",
+diff --git a/src/locale/translations/mr.json b/src/locale/translations/mr.json
+index 23c185b..5a1467e 100644
+--- a/src/locale/translations/mr.json
++++ b/src/locale/translations/mr.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "दोन्ही लाइन हस्तांतरण रोखत असतील तर दोन धारक एकमेकांना पैसे देऊ शकत नाहीत. जारीकर्त्यामार्फत हस्तांतरण करण्यासाठी ही लाइन दुरुस्त करा.",
++    "issuerDefaultRipple": "Default Ripple बंद असल्यास नवीन धारकांना सुरुवातीच्या सेटिंगनुसार एकमेकांना पैसे देता येत नाहीत. भावी धारकांसाठी ते सुरू करा. हे खाते फक्त टोकन जारी करण्यासाठी वापरा. इतर मौल्यवान मालमत्ता वेगळ्या खात्यात ठेवा.",
++    "enableIssuerRipple": "Default Ripple सुरू करा",
+diff --git a/src/locale/translations/nl.json b/src/locale/translations/nl.json
+index 319a596..6462a89 100644
+--- a/src/locale/translations/nl.json
++++ b/src/locale/translations/nl.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Twee houders kunnen elkaar niet betalen als beide lijnen overdrachten blokkeren. Herstel deze lijn om overdrachten via de uitgever toe te staan.",
++    "issuerDefaultRipple": "Als Default Ripple uitstaat, kunnen nieuwe houders elkaar standaard niet betalen. Zet het aan voor toekomstige houders. Gebruik deze rekening alleen voor de uitgifte van tokens. Bewaar andere waardevolle bezittingen op een aparte rekening.",
++    "enableIssuerRipple": "Default Ripple inschakelen",
+diff --git a/src/locale/translations/no-NO.json b/src/locale/translations/no-NO.json
+index d4a6649..d23d8ab 100644
+--- a/src/locale/translations/no-NO.json
++++ b/src/locale/translations/no-NO.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "To innehavere kan ikke betale hverandre hvis begge linjene blokkerer overføringer. Rett denne linjen for å tillate overføringer via utstederen.",
++    "issuerDefaultRipple": "Når Default Ripple er av, kan nye innehavere som standard ikke betale hverandre. Slå det på for fremtidige innehavere. Bruk denne kontoen bare til å utstede tokener. Oppbevar andre verdifulle eiendeler på en egen konto.",
++    "enableIssuerRipple": "Slå på Default Ripple",
+diff --git a/src/locale/translations/pa.json b/src/locale/translations/pa.json
+index 4d39951..26786f1 100644
+--- a/src/locale/translations/pa.json
++++ b/src/locale/translations/pa.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "ਜੇ ਦੋਵੇਂ ਲਾਈਨਾਂ ਟ੍ਰਾਂਸਫਰ ਰੋਕਦੀਆਂ ਹਨ ਤਾਂ ਦੋ ਧਾਰਕ ਇੱਕ ਦੂਜੇ ਨੂੰ ਭੁਗਤਾਨ ਨਹੀਂ ਕਰ ਸਕਦੇ। ਜਾਰੀਕਰਤਾ ਰਾਹੀਂ ਟ੍ਰਾਂਸਫਰ ਦੀ ਆਗਿਆ ਦੇਣ ਲਈ ਇਹ ਲਾਈਨ ਠੀਕ ਕਰੋ।",
++    "issuerDefaultRipple": "Default Ripple ਬੰਦ ਹੋਣ ’ਤੇ ਨਵੇਂ ਧਾਰਕ ਮੂਲ ਰੂਪ ਵਿੱਚ ਇੱਕ ਦੂਜੇ ਨੂੰ ਭੁਗਤਾਨ ਨਹੀਂ ਕਰ ਸਕਦੇ। ਭਵਿੱਖ ਦੇ ਧਾਰਕਾਂ ਲਈ ਇਸਨੂੰ ਚਾਲੂ ਕਰੋ। ਇਹ ਖਾਤਾ ਸਿਰਫ਼ ਟੋਕਨ ਜਾਰੀ ਕਰਨ ਲਈ ਵਰਤੋ। ਹੋਰ ਕੀਮਤੀ ਸੰਪਤੀਆਂ ਵੱਖਰੇ ਖਾਤੇ ਵਿੱਚ ਰੱਖੋ।",
++    "enableIssuerRipple": "Default Ripple ਚਾਲੂ ਕਰੋ",
+diff --git a/src/locale/translations/pl.json b/src/locale/translations/pl.json
+index 4d946f6..40d58da 100644
+--- a/src/locale/translations/pl.json
++++ b/src/locale/translations/pl.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dwaj posiadacze nie mogą sobie płacić, gdy obie linie blokują przelewy. Popraw tę linię, aby zezwolić na przelewy przez emitenta.",
++    "issuerDefaultRipple": "Gdy Default Ripple jest wyłączone, nowi posiadacze domyślnie nie mogą sobie płacić. Włącz tę opcję dla przyszłych posiadaczy. Używaj tego konta wyłącznie do emisji tokenów. Inne cenne aktywa przechowuj na osobnym koncie.",
++    "enableIssuerRipple": "Włącz Default Ripple",
+diff --git a/src/locale/translations/pt-BR.json b/src/locale/translations/pt-BR.json
+index a91ea38..38196fb 100644
+--- a/src/locale/translations/pt-BR.json
++++ b/src/locale/translations/pt-BR.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dois titulares não conseguem pagar um ao outro se as duas linhas bloquearem transferências. Corrija esta linha para permitir transferências pelo emissor.",
++    "issuerDefaultRipple": "Com Default Ripple desativado, os novos titulares não conseguem pagar uns aos outros por padrão. Ative essa opção para os futuros titulares. Use esta conta apenas para emitir tokens e guarde os outros ativos de valor em uma conta separada.",
++    "enableIssuerRipple": "Ativar Default Ripple",
+diff --git a/src/locale/translations/pt.json b/src/locale/translations/pt.json
+index 869399c..dbe841d 100644
+--- a/src/locale/translations/pt.json
++++ b/src/locale/translations/pt.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dois titulares não conseguem pagar um ao outro quando ambas as linhas bloqueiam transferências. Corrija esta linha para permitir transferências através do emitente.",
++    "issuerDefaultRipple": "Com Default Ripple desativado, os novos titulares não conseguem pagar uns aos outros por predefinição. Ative-o para os futuros titulares. Use esta conta apenas para emitir tokens e guarde os outros ativos de valor numa conta separada.",
++    "enableIssuerRipple": "Ativar Default Ripple",
+diff --git a/src/locale/translations/ro.json b/src/locale/translations/ro.json
+index 1f1c1cb..eeb38df 100644
+--- a/src/locale/translations/ro.json
++++ b/src/locale/translations/ro.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Doi deținători nu își pot face plăți reciproc dacă ambele linii blochează transferurile. Corectează această linie pentru a permite transferurile prin emitent.",
++    "issuerDefaultRipple": "Cu Default Ripple dezactivat, noii deținători nu își pot face plăți reciproc în mod implicit. Activează-l pentru viitorii deținători. Folosește acest cont doar pentru emiterea de tokenuri. Păstrează celelalte active valoroase într-un cont separat.",
++    "enableIssuerRipple": "Activează Default Ripple",
+diff --git a/src/locale/translations/ru.json b/src/locale/translations/ru.json
+index e78605d..3cce35c 100644
+--- a/src/locale/translations/ru.json
++++ b/src/locale/translations/ru.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Два держателя не могут платить друг другу, если обе линии блокируют переводы. Исправьте эту линию, чтобы разрешить переводы через эмитента.",
++    "issuerDefaultRipple": "Если Default Ripple выключен, новые держатели по умолчанию не могут платить друг другу. Включите его для будущих держателей. Используйте этот счёт только для выпуска токенов. Храните другие ценные активы на отдельном счёте.",
++    "enableIssuerRipple": "Включить Default Ripple",
+diff --git a/src/locale/translations/sd.json b/src/locale/translations/sd.json
+index ee5ca17..e1aacbb 100644
+--- a/src/locale/translations/sd.json
++++ b/src/locale/translations/sd.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "جڏهن ٻئي لائينون منتقلي روڪين ٿيون ته ٻه ٽوڪن رکندڙ هڪ ٻئي کي ادائيگي نٿا ڪري سگهن. جاري ڪندڙ ذريعي منتقلي لاءِ هيءَ لائين درست ڪريو.",
++    "issuerDefaultRipple": "Default Ripple بند هئڻ سان نوان ٽوڪن رکندڙ عام طور هڪ ٻئي کي ادائيگي نٿا ڪري سگهن. ايندڙ رکندڙن لاءِ ان کي چالو ڪريو. هي کاتو رڳو ٽوڪن جاري ڪرڻ لاءِ استعمال ڪريو. ٻيا قيمتي اثاثا الڳ کاتي ۾ رکو.",
++    "enableIssuerRipple": "Default Ripple چالو ڪريو",
+diff --git a/src/locale/translations/sk.json b/src/locale/translations/sk.json
+index 92d0dbd..d3cd759 100644
+--- a/src/locale/translations/sk.json
++++ b/src/locale/translations/sk.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dvaja držitelia si nemôžu platiť, ak obe linky blokujú prevody. Opravte túto linku, aby povoľovala prevody cez vydavateľa.",
++    "issuerDefaultRipple": "Keď je Default Ripple vypnuté, noví držitelia si predvolene nemôžu platiť. Zapnite ho pre budúcich držiteľov. Tento účet používajte len na vydávanie tokenov. Ostatné cenné aktíva uchovávajte na samostatnom účte.",
++    "enableIssuerRipple": "Zapnúť Default Ripple",
+diff --git a/src/locale/translations/sl.json b/src/locale/translations/sl.json
+index fbded01..d87b350 100644
+--- a/src/locale/translations/sl.json
++++ b/src/locale/translations/sl.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Dva imetnika si ne moreta plačevati, če obe liniji blokirata prenose. Popraviteto linijo, da omogočite prenose prek izdajatelja.",
++    "issuerDefaultRipple": "Ko je Default Ripple izklopljen, si novi imetniki privzeto ne morejo plačevati. Vklopite ga za prihodnje imetnike. Ta račun uporabljajte samo za izdajanje žetonov. Druga dragocena sredstva hranite na ločenem računu.",
++    "enableIssuerRipple": "Vklopi Default Ripple",
+diff --git a/src/locale/translations/sr.json b/src/locale/translations/sr.json
+index 30fc2bc..d675945 100644
+--- a/src/locale/translations/sr.json
++++ b/src/locale/translations/sr.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Два власника не могу да плаћају један другом ако обе линије блокирају преносе. Исправите ову линију да дозволите преносе преко издаваоца.",
++    "issuerDefaultRipple": "Када је Default Ripple искључен, нови власници подразумевано не могу да плаћају једни другима. Укључите га за будуће власнике. Овај налог користите само за издавање токена. Осталу вредну имовину чувајте на посебном налогу.",
++    "enableIssuerRipple": "Укључи Default Ripple",
+diff --git a/src/locale/translations/sv.json b/src/locale/translations/sv.json
+index 9ee7cde..82be8e5 100644
+--- a/src/locale/translations/sv.json
++++ b/src/locale/translations/sv.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Två innehavare kan inte betala varandra om båda linjerna blockerar överföringar. Åtgärda denna linje för att tillåta överföringar via utgivaren.",
++    "issuerDefaultRipple": "När Default Ripple är avstängt kan nya innehavare som standard inte betala varandra. Slå på det för framtida innehavare. Använd kontot enbart för att ge ut token och förvara andra värdefulla tillgångar på ett separat konto.",
++    "enableIssuerRipple": "Slå på Default Ripple",
+diff --git a/src/locale/translations/sw.json b/src/locale/translations/sw.json
+index 0ce7051..b3c97c2 100644
+--- a/src/locale/translations/sw.json
++++ b/src/locale/translations/sw.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Wamiliki wawili hawawezi kulipana ikiwa njia zote mbili zinazuia uhamisho. Rekebisha njia hii ili kuruhusu uhamisho kupitia mtoaji.",
++    "issuerDefaultRipple": "Default Ripple ikiwa imezimwa, wamiliki wapya hawawezi kulipana kwa mipangilio ya awali. Iwashe kwa ajili ya wamiliki wa baadaye. Tumia akaunti hii kutoa tokeni pekee. Weka mali nyingine za thamani katika akaunti tofauti.",
++    "enableIssuerRipple": "Washa Default Ripple",
+diff --git a/src/locale/translations/ta-IN.json b/src/locale/translations/ta-IN.json
+index 4455964..481e2bb 100644
+--- a/src/locale/translations/ta-IN.json
++++ b/src/locale/translations/ta-IN.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "இரு இணைப்புகளும் பரிமாற்றங்களைத் தடுத்தால் இரு வைத்திருப்பவர்களும் ஒருவருக்கொருவர் பணம் செலுத்த முடியாது. வழங்குநர் வழியாகப் பரிமாற்றங்களை அனுமதிக்க இந்த இணைப்பைச் சரிசெய்யவும்.",
++    "issuerDefaultRipple": "Default Ripple முடக்கப்பட்டிருந்தால் புதிய வைத்திருப்பவர்கள் இயல்பாக ஒருவருக்கொருவர் பணம் செலுத்த முடியாது. எதிர்கால வைத்திருப்பவர்களுக்காக அதை இயக்கவும். இந்தக் கணக்கை டோக்கன் வழங்குவதற்கு மட்டும் பயன்படுத்தவும். மற்ற மதிப்புமிக்க சொத்துகளைத் தனிக் கணக்கில் வைக்கவும்.",
++    "enableIssuerRipple": "Default Ripple ஐ இயக்கவும்",
+diff --git a/src/locale/translations/te-IN.json b/src/locale/translations/te-IN.json
+index d75c220..acb93f7 100644
+--- a/src/locale/translations/te-IN.json
++++ b/src/locale/translations/te-IN.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "రెండు లైన్‌లు బదిలీలను అడ్డుకుంటే ఇద్దరు హోల్డర్లు ఒకరికొకరు చెల్లించలేరు. జారీదారు ద్వారా బదిలీలను అనుమతించడానికి ఈ లైన్‌ను సరిచేయండి.",
++    "issuerDefaultRipple": "Default Ripple ఆఫ్‌లో ఉంటే కొత్త హోల్డర్లు సాధారణంగా ఒకరికొకరు చెల్లించలేరు. భవిష్యత్ హోల్డర్ల కోసం దీన్ని ఆన్ చేయండి. ఈ ఖాతాను టోకెన్ల జారీకి మాత్రమే వాడండి. ఇతర విలువైన ఆస్తులను వేరే ఖాతాలో ఉంచండి.",
++    "enableIssuerRipple": "Default Ripple ఆన్ చేయండి",
+diff --git a/src/locale/translations/tr.json b/src/locale/translations/tr.json
+index 490cb88..c213eee 100644
+--- a/src/locale/translations/tr.json
++++ b/src/locale/translations/tr.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Her iki hat da aktarımı engelliyorsa iki token sahibi birbirine ödeme yapamaz. İhraççı üzerinden aktarıma izin vermek için bu hattı düzeltin.",
++    "issuerDefaultRipple": "Default Ripple kapalıyken yeni token sahipleri varsayılan olarak birbirine ödeme yapamaz. Gelecekteki sahipler için bu ayarı açın. Bu hesabı yalnızca token ihracı için kullanın. Diğer değerli varlıkları ayrı bir hesapta tutun.",
++    "enableIssuerRipple": "Default Ripple’ı aç",
+diff --git a/src/locale/translations/uk.json b/src/locale/translations/uk.json
+index 4106684..3a5783a 100644
+--- a/src/locale/translations/uk.json
++++ b/src/locale/translations/uk.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Два власники не можуть платити один одному, якщо обидві лінії блокують перекази. Виправте цю лінію, щоб дозволити перекази через емітента.",
++    "issuerDefaultRipple": "Якщо Default Ripple вимкнено, нові власники за замовчуванням не можуть платити один одному. Увімкніть його для майбутніх власників. Використовуйте цей рахунок лише для випуску токенів. Зберігайте інші цінні активи на окремому рахунку.",
++    "enableIssuerRipple": "Увімкнути Default Ripple",
+diff --git a/src/locale/translations/ur.json b/src/locale/translations/ur.json
+index ef23502..5a90a81 100644
+--- a/src/locale/translations/ur.json
++++ b/src/locale/translations/ur.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "اگر دونوں لائنیں منتقلی روکتی ہیں تو دو حاملین ایک دوسرے کو ادائیگی نہیں کر سکتے۔ جاری کنندہ کے ذریعے منتقلی کی اجازت دینے کے لیے یہ لائن درست کریں۔",
++    "issuerDefaultRipple": "Default Ripple بند ہونے پر نئے حاملین عموماً ایک دوسرے کو ادائیگی نہیں کر سکتے۔ آئندہ حاملین کے لیے اسے فعال کریں۔ یہ اکاؤنٹ صرف ٹوکن جاری کرنے کے لیے استعمال کریں۔ دیگر قیمتی اثاثے الگ اکاؤنٹ میں رکھیں۔",
++    "enableIssuerRipple": "Default Ripple فعال کریں",
+diff --git a/src/locale/translations/uz.json b/src/locale/translations/uz.json
+index cba47f9..b58689f 100644
+--- a/src/locale/translations/uz.json
++++ b/src/locale/translations/uz.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Ikkala liniya ham o‘tkazmalarni to‘ssa, ikki token egasi bir-biriga to‘lay olmaydi. Emitent orqali o‘tkazmalarga ruxsat berish uchun bu liniyani tuzating.",
++    "issuerDefaultRipple": "Default Ripple o‘chiq bo‘lsa, yangi egalari standart sozlamalarda bir-biriga to‘lay olmaydi. Kelajakdagi egalar uchun uni yoqing.Bu hisobdan faqat token chiqarish uchun foydalaning. Boshqa qimmatli aktivlarni alohida hisobda saqlang.",
++    "enableIssuerRipple": "Default Ripple funksiyasini yoqish",
+diff --git a/src/locale/translations/vi.json b/src/locale/translations/vi.json
+index f9d85da..47c5404 100644
+--- a/src/locale/translations/vi.json
++++ b/src/locale/translations/vi.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "Hai người nắm giữ không thể thanh toán cho nhau nếu cả hai đường tín dụng đều chặn chuyển tiền. Hãy sửa đường này để cho phép chuyển tiền qua bên phát hành.",
++    "issuerDefaultRipple": "Khi Default Ripple tắt, theo mặc định người nắm giữ mới không thể thanh toán cho nhau. Hãy bật tính năng này cho những người nắm giữ sau này. Chỉ dùng tài khoản này để phát hành token. Hãy giữ các tài sản có giá trị khác trong tài khoản riêng.",
++    "enableIssuerRipple": "Bật Default Ripple",
+diff --git a/src/locale/translations/zh-TW.json b/src/locale/translations/zh-TW.json
+index 78b727a..9aa1de1 100644
+--- a/src/locale/translations/zh-TW.json
++++ b/src/locale/translations/zh-TW.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "若兩條信任線都封鎖轉帳，兩位持有人便無法互相付款。請修正這條信任線，以允許透過發行方轉帳。",
++    "issuerDefaultRipple": "關閉 Default Ripple 時，新持有人預設無法互相付款。請為未來的持有人開啟此設定。此帳戶僅供發行代幣，其他貴重資產請存放在獨立的帳戶中。",
++    "enableIssuerRipple": "啟用 Default Ripple",
+diff --git a/src/locale/translations/zh.json b/src/locale/translations/zh.json
+index 54e34ff..1ddae51 100644
+--- a/src/locale/translations/zh.json
++++ b/src/locale/translations/zh.json
+@@ -1370,0 +1371,3 @@
++    "issuerRippleWarning": "如果两条信任线都阻止转账，两名持有人就无法相互付款。请修复这条信任线，以允许转账经过发行方。",
++    "issuerDefaultRipple": "关闭 Default Ripple 时，新持有人默认无法相互付款。请为未来的持有人开启此设置。此账户仅用于发行代币，其他贵重资产请存放在单独的账户中。",
++    "enableIssuerRipple": "启用 Default Ripple",

@@ -1,0 +1,68 @@
+{
+  "rail": "xahau",
+  "issuer": "rDrisiF5D4pc9afP9S2JqQNgaqCt6fCDQ3",
+  "holderA": "rKv7cfBogAuXd55ggrKbLB6hoayd57YoMM",
+  "holderB": "rQU1jxvoyQybQYuN61ta8XiWHwJjKTDpzw",
+  "results": [
+    {
+      "name": "Trust issuer",
+      "hash": "08E664F409CAFC1975B4FC38619E44F923ABD484489A4F9E663B4A563816DD3A",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Issuer No Ripple",
+      "hash": "98A1CBEF9B05EC6F8B3C494292BA01C2522A63785E0B579D0A35A0CD12F8E68C",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Trust issuer",
+      "hash": "3404313CA889B71F8C43D35958EE3ECC56CA5ED97F6F39199FF403A8D465308A",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Issuer No Ripple",
+      "hash": "5A5CB3DC066CEAA78B2E79E92ADF16F26331D30CD6AF18F9F0E1A65480A895BD",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Issue to A",
+      "hash": "625A8455109DBBED83AA2D8A8C77C5B8222B0AFE0E15468C1EA39D999D79EE56",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Payment before repairs",
+      "hash": "23B9B0E7348723B4FABC593D6C6AF1FD49CB233E9F811C84EC24137B30823AF3",
+      "result": "tecPATH_DRY"
+    },
+    {
+      "name": "Repair A",
+      "hash": "4329CF436C2996F57C5E7165CA4847683D54A792E521229D453561E98F50F290",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Payment after repairing A",
+      "hash": "4F038A6D4F886AF88B101C127AE250A1CB30128B15876A148294644663D20B5E",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Repair B",
+      "hash": "B4C1C1BFE1DF50F8950F7740B972F96CB078C72DE83488162CCB165398575531",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Payment after both repairs",
+      "hash": "0B45DC3CBAAF310FA5734BD2A6B1242E8D0F7C4F7963987493CE30E430FDB677",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Freeze B",
+      "hash": "135D876C142B4AE6182CF2E83DA9B96774C7E3A887A442B3EF9F63B6C643253A",
+      "result": "tesSUCCESS"
+    },
+    {
+      "name": "Repeat repair on frozen B",
+      "hash": "572D47F29411A3B0A8F119C880FC40A1776B1EE65558BE2E37AA8577EA2AF05F",
+      "result": "tesSUCCESS"
+    }
+  ]
+}
