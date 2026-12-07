@@ -1,24 +1,22 @@
 /**
- * Developer settings > Feature tests (issue 745): the list of pages, the six screens, and the shared
- * result box. This test must pass with every page (see README.md of the Feature tests folder).
+ * Developer settings > Feature tests (issue 745): the list of pages, the registration of the six screens,
+ * the shared frame and the shared result box.
+ *
+ * This test must pass with every page, built or not. So it does not load the code of a page: a real page
+ * needs its own mocks (native modules, components), and those are in the test of the page, in its own folder.
+ * What this test must know about a page (its folder, its screen name, its registration), it reads from the
+ * source text.
  */
 import React from 'react';
+import { Text } from 'react-native';
 import renderer, { act, ReactTestRenderer } from 'react-test-renderer';
 
 import { AppScreens } from '@common/constants';
 import { Navigator } from '@common/helpers/navigator';
 
-import {
-    BluetoothTest,
-    NfcTransportTest,
-    AgeRangeTest,
-    PasskeysTest,
-    VaultStoreTest,
-    PostQuantumTest,
-    FEATURE_TEST_PAGES,
-    FEATURE_TEST_PAGE_LIST,
-} from '..';
-import { ResultBox, formatRaw } from '../components';
+import { FEATURE_TEST_PAGES, FEATURE_TEST_PAGE_LIST } from '../pages';
+import { FeatureTestScreen, ResultBox, formatRaw } from '../components';
+import { MAX_BYTES, MAX_TEXT } from '../components/formatRaw';
 
 jest.mock('@services/StyleService', () => ({
     __esModule: true,
@@ -32,14 +30,15 @@ jest.mock('@theme', () => ({
 jest.mock('@common/helpers/navigator', () => ({ Navigator: { push: jest.fn(), pop: jest.fn() } }));
 jest.mock('@components/General', () => ({ Header: 'Header' }));
 
-const SCREENS: Array<[keyof typeof FEATURE_TEST_PAGES, any]> = [
-    ['Bluetooth', BluetoothTest],
-    ['NfcTransport', NfcTransportTest],
-    ['AgeRange', AgeRangeTest],
-    ['Passkeys', PasskeysTest],
-    ['VaultStore', VaultStoreTest],
-    ['PostQuantum', PostQuantumTest],
-];
+// (the jest set-up of the app replaces fs)
+const fs = jest.requireActual('fs');
+const path = jest.requireActual('path');
+
+const FOLDER = path.join(__dirname, '..');
+const read = (...parts: string[]): string => fs.readFileSync(path.join(FOLDER, ...parts), 'utf8');
+
+// the key of a page in FEATURE_TEST_PAGES is the name of its folder and of its view
+const KEYS = Object.keys(FEATURE_TEST_PAGES) as Array<keyof typeof FEATURE_TEST_PAGES>;
 
 describe('the list of test pages', () => {
     it('has the six pages, in the order of the panel', () => {
@@ -76,26 +75,61 @@ describe('the list of test pages', () => {
     });
 });
 
-describe.each(SCREENS)('the %s test page', (key, Screen) => {
+describe.each(KEYS)('the %s test page', (key) => {
+    const page = FEATURE_TEST_PAGES[key];
+
+    it('has its own folder with its view and its index', () => {
+        expect(fs.existsSync(path.join(FOLDER, key, 'index.ts'))).toBe(true);
+        expect(fs.existsSync(path.join(FOLDER, key, `${key}TestView.tsx`))).toBe(true);
+        expect(read(key, 'index.ts')).toMatch(new RegExp(`export default ${key}TestView;`));
+    });
+
+    it('is the screen of its entry in the list, and uses the shared frame', () => {
+        const view = read(key, `${key}TestView.tsx`);
+        expect(AppScreens.Settings.FeatureTests[key]).toBe(page.screen);
+        expect(view).toContain(`static screenName = AppScreens.Settings.FeatureTests.${key};`);
+        expect(view).toContain(`FEATURE_TEST_PAGES.${key}`);
+        expect(view).toMatch(/<FeatureTestScreen\s+page=\{/);
+    });
+
+    it('is registered: the index of this folder gives it to the list of screens of the app', () => {
+        expect(read('index.ts')).toContain(`export { default as ${key}Test } from './${key}';`);
+        const screens: string = fs.readFileSync(path.join(FOLDER, '../../../../index.ts'), 'utf8');
+        const imported = /import \{([^}]+)\} from '\.\/Settings\/Advanced\/DeveloperSettings\/FeatureTests';/.exec(
+            screens,
+        );
+        expect(imported).not.toBeNull();
+        expect(imported![1].split(',').map((name) => name.trim())).toContain(`${key}Test`);
+        // once in the import, once in the list of screens
+        expect(screens.match(new RegExp(`\\b${key}Test\\b`, 'g'))).toHaveLength(2);
+    });
+
+    it('has a test of its own, in its own folder', () => {
+        expect(fs.existsSync(path.join(FOLDER, key, '__tests__', `${key}TestView.test.tsx`))).toBe(true);
+    });
+});
+
+describe.each(KEYS)('the shared frame, for the %s page', (key) => {
     const page = FEATURE_TEST_PAGES[key];
     let tree: ReactTestRenderer;
 
     beforeEach(() => {
         act(() => {
-            tree = renderer.create(<Screen />);
+            tree = renderer.create(
+                <FeatureTestScreen page={page}>
+                    <Text testID="content">content of the page</Text>
+                </FeatureTestScreen>,
+            );
         });
     });
     afterEach(() => {
         act(() => tree.unmount());
     });
 
-    it('is the screen of its entry in the list, and hides the tab bar', () => {
-        expect(Screen.screenName).toBe(page.screen);
-        expect(Screen.options()).toEqual({ bottomTabs: { visible: false } });
-    });
-
-    it('has its root test id, the name of the module in the header, and a back button', () => {
+    it('has the root test id, the name of the module in the header, a back button, and the content', () => {
         expect(tree.root.findAll((node) => node.props.testID === page.viewTestID).length).toBeGreaterThan(0);
+        expect(tree.root.findAll((node) => node.props.testID === `${page.viewTestID}-scroll`).length).toBeGreaterThan(0);
+        expect(tree.root.findAll((node) => node.props.testID === 'content').length).toBeGreaterThan(0);
         const header = tree.root.find((node) => (node.type as any) === 'Header');
         expect(header.props.centerComponent).toEqual({ text: page.title });
         expect(header.props.leftComponent.testID).toBe('back-button');
@@ -145,6 +179,41 @@ describe('formatRaw', () => {
             rate: 'NaN',
             when: '1970-01-01T00:00:00.000Z',
         });
+    });
+
+    it('shows the cause of an error, and fields that a loop over the keys does not give', () => {
+        const cause: any = new Error('Timeout');
+        cause.code = 3;
+        const error: any = new Error('The read failed');
+        Object.defineProperty(error, 'cause', { value: cause, enumerable: false });
+        Object.defineProperty(error, 'status', { value: 0x6a82, enumerable: false });
+        expect(JSON.parse(formatRaw(error))).toEqual({
+            name: 'Error',
+            message: 'The read failed',
+            cause: { name: 'Error', message: 'Timeout', code: 3 },
+            status: 0x6a82,
+        });
+    });
+
+    it('shows what is in a Map and in a Set', () => {
+        const value = { byId: new Map<string, unknown>([['a', new Uint8Array([1])]]), seen: new Set([1, 'x']) };
+        expect(JSON.parse(formatRaw(value))).toEqual({
+            byId: { Map: [['a', 'hex:01']] },
+            seen: { Set: [1, 'x'] },
+        });
+        expect(JSON.parse(formatRaw(new Map()))).toEqual({ Map: [] });
+    });
+
+    it('cuts a long buffer and a long text, and says how long the full value is', () => {
+        const shown = formatRaw(new Uint8Array(MAX_BYTES + 10).fill(0xab));
+        expect(shown).toContain(`(the first ${MAX_BYTES} of ${MAX_BYTES + 10} bytes)`);
+        expect(shown.match(/ab/g)).toHaveLength(MAX_BYTES);
+        // at the limit: all of it, no note
+        expect(JSON.parse(formatRaw(new Uint8Array(MAX_BYTES)))).toBe(`hex:${'00'.repeat(MAX_BYTES)}`);
+
+        const long = 'x'.repeat(MAX_TEXT + 5);
+        expect(formatRaw(long)).toBe(`${'x'.repeat(MAX_TEXT)}… (the first ${MAX_TEXT} of ${MAX_TEXT + 5} characters)`);
+        expect(formatRaw('x'.repeat(MAX_TEXT))).toBe('x'.repeat(MAX_TEXT));
     });
 
     it('does not stop on a value that points to itself', () => {

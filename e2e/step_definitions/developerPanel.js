@@ -2,6 +2,8 @@
 // Settings > Advanced > Developer settings (issue 745): the fast taps on the version, the question of
 // "Clear resolver cache", and the rows of "Feature tests".
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const { execFileSync } = require('child_process');
 const { Given, Then } = require('@cucumber/cucumber');
 const { element, by, waitFor, device } = require('detox');
@@ -12,13 +14,22 @@ const {
     androidLayoutByTestId,
     androidDumpIncludes,
     clickAndroidLabel,
+    clickByTestId,
+    tapByTestIdIfPresent,
     waitUntilAndroidText,
 } = require('../helpers/tapById');
 
-// The app counts a tap for the same series when it comes less than 500 ms after the tap before it
-// (MAX_PRESS_GAP_MS of MultiPressDetector). The taps of a step must be well inside that time, or the step
-// says nothing about the count.
-const MAX_TAP_GAP_MS = 400;
+// The app counts a tap for the same series when it comes less than MAX_PRESS_GAP_MS after the tap before it.
+// The limit is read from the app, so that the steps and the app never have two values.
+const DETECTOR = path.join(__dirname, '../../src/components/General/MultiPressDetector/MultiPressDetector.tsx');
+const appGapLimit = /MAX_PRESS_GAP_MS = (\d+);/.exec(fs.readFileSync(DETECTOR, 'utf8'));
+assert.ok(appGapLimit, `no MAX_PRESS_GAP_MS in ${DETECTOR}`);
+const APP_GAP_MS = Number(appGapLimit[1]);
+// The times between the taps are measured on the device, the app measures them in JavaScript: the two differ
+// by some milliseconds. A series is fast for sure, slow for sure, or between the two (not known).
+const GAP_MARGIN_MS = 100;
+const SURE_FAST_MS = APP_GAP_MS - GAP_MARGIN_MS;
+const SURE_SLOW_MS = APP_GAP_MS + GAP_MARGIN_MS;
 const SCROLL = 'developer-settings-scroll';
 
 const isAndroid = () => device.getPlatform() === 'android';
@@ -63,9 +74,12 @@ const has = async (testId, timeoutMs = 500) => {
     }
 };
 
-// A series of taps with no more than MAX_TAP_GAP_MS between two taps. When the device was too slow for that
-// (Android), the series is made again after a pause: a pause starts a new count in the app, so taps of two
-// series never add up.
+// A series of taps that is one series for the app for sure (Android: no more than SURE_FAST_MS between two
+// taps). When the device was slower, the series proves nothing and is made again after a pause: a pause starts
+// a new count in the app, so taps of two series never add up.
+// A slower series can still be one series for the app (up to the limit of the app). When the screen changed
+// after such a series, the step ends: the next step of the scenario says if that screen is right. Only a
+// series that was slow for sure must not change the screen.
 Then('I tap {int} times fast on {string}', { timeout: 90 * 1000 }, async (times, testId) => {
     if (!isAndroid()) {
         // Detox sends the taps of a multi tap one after the other with no wait between them
@@ -76,14 +90,20 @@ Then('I tap {int} times fast on {string}', { timeout: 90 * 1000 }, async (times,
     for (let attempt = 0; attempt < 5; attempt += 1) {
         const longest = await androidFastTaps(testId, times);
         gaps.push(longest);
-        if (longest <= MAX_TAP_GAP_MS) {
+        if (longest <= SURE_FAST_MS) {
             return;
         }
-        // the series was too slow to say something: it counts for nothing, also not in the app
-        await sleep(1500);
-        // (a slow series can not open the screen that the fast series must open: stop when it did)
+        // not a fast series for sure: wait until the app starts a new count
+        await sleep(APP_GAP_MS + 1000);
         if (!(await androidHasTestId(testId))) {
-            throw new Error(`'${testId}' went away after a series of taps that was too slow (${longest} ms)`);
+            if (longest < SURE_SLOW_MS) {
+                // the app took the taps as one series, and that can be right
+                return;
+            }
+            throw new Error(
+                `'${testId}' went away after taps with ${longest} ms between two of them: ` +
+                    `the app counts only taps with less than ${APP_GAP_MS} ms between them`,
+            );
         }
     }
     throw new Error(`the device was too slow for ${times} fast taps: longest times between two taps ${gaps} ms`);
@@ -126,9 +146,15 @@ Then('I answer the question of the developer panel with {string}', { timeout: 60
 // A row of the panel can be below the screen on a small phone or with a large font.
 Then('I bring the row {string} of the developer panel on screen', { timeout: 60 * 1000 }, async (testId) => {
     if (isAndroid()) {
-        // the UI dump has only what is on the screen
+        // the UI dump has only what is on the screen: move the list up, inside the place of the list
         for (let i = 0; i < 6 && !(await androidHasTestId(testId)); i += 1) {
-            adbShell('input swipe 540 1500 540 900 300');
+            const list = await androidLayoutByTestId(SCROLL);
+            assert.ok(list, `the screen has no '${SCROLL}'`);
+            const { x1, x2, y1, y2 } = list.bounds;
+            const x = Math.round((x1 + x2) / 2);
+            const from = Math.round(y1 + (y2 - y1) * 0.7);
+            const to = Math.round(y1 + (y2 - y1) * 0.35);
+            adbShell(`input swipe ${x} ${from} ${x} ${to} 300`);
             await sleep(600);
         }
         assert.ok(await androidHasTestId(testId), `the panel has no row '${testId}'`);
@@ -139,4 +165,20 @@ Then('I bring the row {string} of the developer panel on screen', { timeout: 60 
         .toBeVisible()
         .whileElement(by.id(SCROLL))
         .scroll(120, 'down');
+});
+
+// Settings > Advanced: the switch of developer mode, from on to off. With the app on a test network the app
+// asks first, because it then goes to the main network of that ledger: the step answers "Continue".
+Then('I turn developer mode off', { timeout: 90 * 1000 }, async () => {
+    await clickByTestId('developer-mode-switch');
+    await tapByTestIdIfPresent('developer-mode-off-alert-continue-button', 4000);
+    // the question is gone and the screen of the switch is back
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+        if (!(await has('developer-mode-off-alert-continue-button')) && (await has('advanced-settings-screen'))) {
+            return;
+        }
+        await sleep(500);
+    }
+    throw new Error('Settings > Advanced did not come back after developer mode was turned off');
 });

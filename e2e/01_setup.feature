@@ -27,23 +27,6 @@ Feature: Setup App
 #        Then I tap 'close-change-log-button'
         Given I should have 'home-tab-empty-view'
 
-    # Issue 745: the fast taps on the version open Developer settings only while developer mode is on. Here
-    # developer mode is still off (the next scenario turns it on; 23_developer_panel.feature has the taps
-    # with developer mode on).
-    Scenario: 7 fast taps on the version open nothing while developer mode is off
-        Then I tap 'tab-Settings'
-        Given I should have 'settings-tab-screen'
-        Then I tap 'advanced-button'
-        Given I should have 'advanced-settings-screen'
-        Given I should see 'app-version-taps'
-        Then I tap 7 times fast on 'app-version-taps'
-        Given 'developer-settings-view' should not come in 3 sec
-        Given I should have 'advanced-settings-screen'
-        Then I tap 'back-button'
-        Given I should have 'settings-tab-screen'
-        Then I tap 'tab-Home'
-        Given I should see 'home-tab-empty-view'
-
     Scenario: Enabled developer mode
         Then I tap 'tab-Settings'
         Given I should have 'settings-tab-screen'

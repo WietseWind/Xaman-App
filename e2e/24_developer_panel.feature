@@ -1,12 +1,28 @@
 Feature: Developer panel
-    # Settings > Advanced, with developer mode on: 7 fast taps on the version open Developer settings (issue 745).
-    # Run it after 01_setup.feature: that feature sets the app up and turns developer mode on. It also has the
-    # scenario for developer mode off: 7 fast taps open nothing.
+    # Settings > Advanced: 7 fast taps on the version open Developer settings, only while developer mode is on
+    # (issue 745).
+    # Run it after 01_setup.feature: that feature sets the app up and turns developer mode on.
+    # The first scenario turns developer mode off and on again. With the app on a test network, the app goes
+    # to the main network of that ledger when developer mode goes off, and it stays there: a feature after
+    # this one that needs a test network selects it again.
     # A test page of "Feature tests" gets its own feature file for what it does: here a page only opens and goes back.
-    Scenario: 6 fast taps on the version do not open the developer panel
+    Scenario: 7 fast taps on the version open nothing while developer mode is off
         Then I tap 'tab-Settings'
         Given I should have 'settings-tab-screen'
         Then I tap 'advanced-button'
+        Given I should have 'advanced-settings-screen'
+        Then I turn developer mode off
+        Given I should see 'app-version-taps'
+        Then I tap 7 times fast on 'app-version-taps'
+        Given 'developer-settings-view' should not come in 3 sec
+        Given I should have 'advanced-settings-screen'
+        # on again, as in 01_setup.feature: the question shows only while developer mode is off
+        Then I tap 'developer-mode-switch'
+        Then I tap 'developer-mode-alert-continue-button'
+        Then I type my passcode
+        Given I should have 'advanced-settings-screen'
+
+    Scenario: 6 fast taps on the version do not open the developer panel
         Given I should have 'advanced-settings-screen'
         Given I should see 'app-version-taps'
         Then I tap 6 times fast on 'app-version-taps'
@@ -17,12 +33,6 @@ Feature: Developer panel
         Then I tap 7 times fast on 'app-version-taps'
         Given I should have 'developer-settings-view'
         Given I should see 'clear-resolver-cache-button'
-        Given I should have 'feature-test-bluetooth-button'
-        Given I should have 'feature-test-nfc-transport-button'
-        Given I should have 'feature-test-age-range-button'
-        Given I should have 'feature-test-passkeys-button'
-        Given I should have 'feature-test-vault-store-button'
-        Given I should have 'feature-test-post-quantum-button'
 
     # The dialog has the text about the restart. "Cancel" closes it and the panel stays.
     Scenario: Clear resolver cache asks first, and Cancel closes the question

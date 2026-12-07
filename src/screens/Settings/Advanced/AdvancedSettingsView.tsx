@@ -334,6 +334,7 @@ class AdvancedSettingsView extends Component<Props, State> {
                     },
                     type: 'continue',
                     light: true,
+                    testID: 'developer-mode-off-alert-continue-button',
                 },
             ],
         });
