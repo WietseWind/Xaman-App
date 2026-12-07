@@ -1284,7 +1284,7 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
      fun show(overlaysContainer: ViewGroup, overlay: ViewController<*>, listener: CommandListener) {
          overlaysContainer.visibility = View.VISIBLE
          overlayRegistry[overlay.id] = overlay
-@@ -21,6 +67,254 @@
+@@ -21,6 +67,260 @@
              overlay.view,
              CoordinatorLayoutUtils.matchParentWithBehaviour(BehaviourDelegate(overlay))
          )
@@ -1404,12 +1404,18 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
 +                )
 +                view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
 +                if (view is ViewGroup) view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-+                focused?.clearFocus()
++                // The key focus (hardware keyboard) does not stay under the overlay. In touch mode the
++                // focus stays under an overlay with isolateAccessibilityFocus: a text field under an
++                // alert keeps its keyboard, as before the option (under a modal overlay: see hide).
++                if (!view.isInTouchMode) focused?.clearFocus()
 +            }
 +        }
 +    }
 +
 +    private fun hide(view: View) {
++        // under a modal overlay (the lock screen) no view keeps the focus, also in touch mode: no key
++        // and no text input reaches a screen under it
++        view.findFocus()?.clearFocus()
 +        if (view.visibility == View.VISIBLE) {
 +            hiddenByModal.add(view)
 +            view.visibility = View.INVISIBLE
@@ -1539,7 +1545,7 @@ diff --git a/node_modules/react-native-navigation/lib/android/app/src/main/java/
      }
  
      fun onConfigurationChanged(configuration: Configuration?) {
-@@ -61,6 +355,7 @@
+@@ -61,6 +361,7 @@
      private fun destroyOverlay(overlaysContainer: ViewGroup, overlay: ViewController<*>) {
          overlay.destroy()
          if (isEmpty) overlaysContainer.visibility = View.GONE
