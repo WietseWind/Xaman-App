@@ -26,7 +26,9 @@ const isAndroid = () => device.getPlatform() === 'android';
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 const SHEET = 'currency-settings-overlay';
-const FROZEN_TEXT = english.send.trustLineIsFrozenByIssuer.replace('%{currency}', CURRENCY);
+const FROZEN_TEXT = english.send.trustLineIsFrozenByIssuer.split('%{currency}').join(CURRENCY);
+// A UI dump of Android gives the paragraphs of a text with a line break or a space between them.
+const flat = (text) => String(text || '').replace(/\s+/g, ' ').trim();
 
 const state = { accounts: undefined, sent: 0 };
 
@@ -208,8 +210,8 @@ Given('the app should say that the issuer froze the line', { timeout: 60 * 1000 
     await sleep(800);
     takeNamedScreenshot('frozen-line-send-refused');
     if (isAndroid()) {
-        const text = String((await androidReadTextByTestId('send-error-alert')) || '');
-        assert(text.includes(FROZEN_TEXT), `the alert says "${text}", expected "${FROZEN_TEXT}"`);
+        const text = flat(await androidReadTextByTestId('send-error-alert'));
+        assert(text.includes(flat(FROZEN_TEXT)), `the alert says "${text}", expected "${flat(FROZEN_TEXT)}"`);
     } else {
         await waitFor(element(by.text(FROZEN_TEXT))).toExist().withTimeout(5000);
     }
@@ -217,13 +219,21 @@ Given('the app should say that the issuer froze the line', { timeout: 60 * 1000 
     assert(!(await has('send-result-view', 800)), 'the send flow went on to a result screen');
 });
 
+// The refusal says what the issuer did and what it means for this payment, in plain words, with no address.
+const REFUSALS = {
+    'Deep Freeze': english.send.recipientTrustLineIsDeepFrozenByIssuer,
+    'Global Freeze': english.send.issuerHasGlobalFreeze,
+};
 Given('the app should show the {string} refusal', { timeout: 60000 }, async (reason) => {
+    assert(REFUSALS[reason], `no refusal named "${reason}"`);
     await until(() => has('send-error-alert', 2000), 30000, 'the freeze refusal');
-    const address = reason === 'Deep Freeze' ? accounts().other.address : accounts().issuer.address;
-    const message = `${reason === 'Deep Freeze' ? english.global.to : english.global.issuer}: ${address}\n${CURRENCY} — ${reason}`;
+    const message = REFUSALS[reason].split('%{currency}').join(CURRENCY);
     if (isAndroid()) {
-        const text = await androidReadTextByTestId('send-error-alert');
-        assert(text.includes(address) && text.includes(reason), 'wrong freeze reason or account');
+        const text = flat(await androidReadTextByTestId('send-error-alert'));
+        assert(text.includes(flat(message)), `the alert says "${text}", expected "${flat(message)}"`);
+        for (const account of [accounts().other.address, accounts().issuer.address]) {
+            assert(!text.includes(account), 'the refusal repeats an address');
+        }
     } else {
         await waitFor(element(by.text(message))).toExist().withTimeout(5000);
     }
