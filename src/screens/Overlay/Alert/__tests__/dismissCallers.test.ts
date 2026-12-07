@@ -41,11 +41,9 @@ describe('the callers of the dismiss of the alert overlay', () => {
     });
 
     it('the alert calls its dismiss from two places: its "Back" button and the buttons of the caller', () => {
-        const calls = alert.match(/this\.dismiss\b[^\n]*/g) || [];
-        expect(calls.map((call: string) => call.trim())).toEqual([
-            'this.dismiss} light label={Localize.t(\'global.back\')} />',
-            'this.dismiss(b.onPress);',
-        ]);
+        const calls = alert.match(/this\.dismiss\b(\([^)]*\))?/g) || [];
+        expect(calls).toEqual(['this.dismiss', 'this.dismiss(b.onPress)']);
+        expect(alert).toContain('testID="back-button" onPress={this.dismiss}');
     });
 
     it('the dismiss is guarded: the second call returns before it closes or answers anything', () => {
@@ -59,15 +57,12 @@ describe('the callers of the dismiss of the alert overlay', () => {
         expect(guard).toBeLessThan(body.indexOf('callback()'));
     });
 
-    it('the alert is shown by its name only: no code keeps a reference to it to call its dismiss', () => {
-        // the screen list, the helper that shows it, and the two files that close or watch it by name
-        expect(filesWith(/AppScreens\.Overlay\.Alert\b/)).toEqual([
-            'common/helpers/navigator.ts',
-            'common/helpers/retiredTangemBackup.ts',
-            'screens/Overlay/Alert/AlertOverlay.tsx',
-            'screens/Send/Steps/Recipient/RecipientStep.tsx',
-        ]);
+    it('no code keeps a reference to an alert to call its dismiss', () => {
         expect(filesWith(/AlertOverlay\b[^\n]*\bref\b|createRef<AlertOverlay>/)).toEqual([]);
+        // the class is used by its own folder and by the list of screens only
+        expect(filesWith(/from '[^']*\/AlertOverlay'/)).toEqual([
+            'screens/Overlay/Alert/index.ts',
+        ]);
     });
 
     it('the close of the overlay by its name has two callers', () => {
