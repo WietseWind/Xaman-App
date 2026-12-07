@@ -117,6 +117,18 @@ const prepareUnfreezeAccounts = async () => {
     return accounts;
 };
 
+/**
+ * `account` freezes its own side of its line to `peer`, with a deep freeze on top. The limit is the limit
+ * that the account has (a TrustSet always says a limit).
+ */
+const freezeOwnSide = (account, peer, ownLimit) =>
+    send(account, {
+        TransactionType: 'TrustSet',
+        LimitAmount: limit(peer, ownLimit),
+        // eslint-disable-next-line no-bitwise
+        Flags: tfSetFreeze | tfSetDeepFreeze,
+    });
+
 /** The line as `address` sees it (`account_lines`), or undefined when there is none. */
 const lineOf = (address, peer) =>
     withLedger(async (request) => {
@@ -127,6 +139,22 @@ const lineOf = (address, peer) =>
             ledger_index: 'validated',
         });
         return (lines.lines || []).find((entry) => entry.currency === CURRENCY);
+    });
+
+/** True when `address` has a deep freeze on its line to `peer` (its own side of the ledger entry). */
+const hasOwnDeepFreeze = (address, peer) =>
+    withLedger(async (request) => {
+        const entry = await request({
+            command: 'ledger_entry',
+            ripple_state: { accounts: [address, peer], currency: CURRENCY },
+            ledger_index: 'validated',
+        });
+        if (!entry.node) {
+            throw new Error(`no ledger entry of the line ${address} / ${peer}: ${entry.error || 'no node'}`);
+        }
+        const own = entry.node.HighLimit.issuer === address ? lsfHighDeepFreeze : lsfLowDeepFreeze;
+        // eslint-disable-next-line no-bitwise
+        return (entry.node.Flags & own) !== 0;
     });
 
 /** True when the line of the two accounts has a deep freeze of one of them (the ledger entry itself). */
@@ -151,6 +179,8 @@ module.exports = {
     ISSUER_QUALITY_IN,
     ISSUER_QUALITY_OUT,
     prepareUnfreezeAccounts,
+    freezeOwnSide,
     lineOf,
     hasDeepFreeze,
+    hasOwnDeepFreeze,
 };

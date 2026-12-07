@@ -11,6 +11,9 @@ Feature: Tokens: "Unfreeze" for a trust line that the account itself froze
     #
     # No button on a line that only the other account froze, and none on a line that is not frozen.
     #
+    # A holder can freeze its own side of a line too. Its dialog has its own text: what such a freeze does is
+    # not what the freeze of an issuer does. The app reads the line from the ledger before the dialog shows.
+    #
     # Accounts, made for this run on Xahau Testnet (see e2e/helpers/unfreezeLedger.js):
     #   issuer          DefaultRipple; froze its lines to the holder and to the second holder
     #   holder          holds 10 UFZ, limit 1234567.891; the issuer side of its line also has No Ripple and
@@ -64,6 +67,23 @@ Feature: Tokens: "Unfreeze" for a trust line that the account itself froze
     Scenario: The holder of a line that the other account froze: no "Unfreeze"
         Then I open the token sheet of its line to the "issuer"
         Given the token sheet should not have "Unfreeze" for the "holder of a line that the issuer froze"
+        Then I close the token sheet of the line
+        Given I should have 'home-tab-view'
+
+    Scenario: The holder froze its own side, with a deep freeze: its own explanation, and one transaction lifts the two
+        Then the "holder" freezes its own side of the line, with a deep freeze
+        Then I open the token sheet of its line to the "issuer" until it has "Unfreeze"
+        Then I tap 'token-unfreeze-button'
+        Given the dialog should explain the unfreeze and the deep freeze of a holder, for its line to the "issuer"
+        Then I tap 'token-unfreeze-proceed-button'
+        Given I should have 'review-transaction-modal'
+        Then I bring the slide button of the payment review on screen
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 90 sec to see 'success-result-view'
+        Then I tap 'close-button'
+        Given the own side of the "holder" should have no freeze on the ledger, and its other values as before
+        Then I open the token sheet of its line to the "issuer" until it has no "Unfreeze"
         Then I close the token sheet of the line
         Given I should have 'home-tab-view'
 
@@ -137,6 +157,7 @@ Feature: Tokens: "Unfreeze" for a trust line that the account itself froze
         Then I open the token sheet of its line to the "second holder"
         Given the token sheet should say that the account froze the line, with "Unfreeze"
         Then I tap 'token-unfreeze-button'
+        Given the dialog of "Unfreeze" should be open
         Then I tap 'token-unfreeze-proceed-button'
         Given I should have 'review-transaction-modal'
         Then I bring the slide button of the payment review on screen
