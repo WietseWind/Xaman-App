@@ -11,7 +11,10 @@ const { element, by, waitFor, device } = require('detox');
 
 const { androidSerial } = require('../helpers/androidSerial');
 const { takeNamedScreenshot } = require('../helpers/artifacts');
-const { androidHasTestId, androidReadTextByTestId, androidKeyThenDump, androidSwipeTestId, unlockAndroidPasscodeWhenItShows } = require('../helpers/tapById');
+const {
+    androidHasTestId, androidReadTextByTestId, androidKeyThenDump, androidSwipeTestId,
+    unlockAndroidPasscodeWhenItShows,
+} = require('../helpers/tapById');
 const { createSignRequest, readSignedRequest } = require('../helpers/signRequests');
 const {
     token, prepareIssuerAccounts, tokenBalance, waitForTransaction, checksOf,
