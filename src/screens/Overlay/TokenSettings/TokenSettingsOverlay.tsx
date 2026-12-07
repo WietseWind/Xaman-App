@@ -1255,7 +1255,9 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                 }} />
                         )}
                         {token.obligation && !!holderCount && holderCount >= HOLDER_LIST_LIMIT && holderLinesBlock && (
-                            <Text style={AppStyles.p}>{Localize.t('asset.issuerRippleWarning')}</Text>
+                            <Text testID="issuer-total-blocked-lines" style={AppStyles.p}>
+                                {Localize.t('asset.issuerRippleBlocked')}
+                            </Text>
                         )}
                         {token.obligation && holderCount !== undefined && holderCount >= HOLDER_LIST_LIMIT && (
                             <Text testID="holder-list-limit" style={[AppStyles.p, AppStyles.paddingHorizontalSml]}>
