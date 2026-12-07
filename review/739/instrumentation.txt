@@ -1,0 +1,8 @@
+
+com.xrpllabs.xumm.NotificationLaunchTest:......
+
+Time: 12.054
+
+OK (6 tests)
+
+
