@@ -19,13 +19,16 @@ const OTHER = accountOf('HH');
 const ISSUER = accountOf('ISS').address;
 const lineOf = (account: typeof HOLDER) => RippleStateToTrustLine(account.lines[0].state as any, account.address);
 
-const payment = (value: string) =>
+const payment = (value: string, extra: Record<string, unknown> = {}) =>
     new Payment({
         TransactionType: 'Payment',
         Account: HOLDER.address,
         Destination: OTHER.address,
         Amount: { currency: 'ESC', issuer: ISSUER, value },
+        ...extra,
     } as any);
+
+const TF_PARTIAL_PAYMENT = 131072;
 
 beforeEach(() => {
     jest.spyOn(LedgerService, 'getAccountInfo').mockResolvedValue({ account_data: { Flags: 0 } } as any);
@@ -50,4 +53,42 @@ it('refuses a payment that needs the locked part, and gives the amount that can 
         currency: 'ESC',
     });
     await expect(PaymentValidation(payment('96'))).rejects.toThrow(new Error(text));
+});
+
+// A SendMax is a maximum: the ledger spends only what the delivery costs (3 ESC of the 95 that are not locked),
+// so the check is the one of the balance, as before issue 718.
+it('takes a payment with a SendMax of the full balance that costs less than the part that is not locked', async () => {
+    const tx = payment('1000000', {
+        Amount: '1000000',
+        SendMax: { currency: 'ESC', issuer: ISSUER, value: '100' },
+    });
+    expect(tx.SendMax).toMatchObject({ currency: 'ESC', value: '100' });
+    await expect(PaymentValidation(tx)).resolves.toBeUndefined();
+});
+
+// A partial payment delivers what the line can give (95 of the 100): the ledger takes it.
+it('takes a partial payment of the full balance', async () => {
+    const tx = payment('100', { Flags: TF_PARTIAL_PAYMENT });
+    expect(tx.Flags?.tfPartialPayment).toBe(true);
+    await expect(PaymentValidation(tx)).resolves.toBeUndefined();
+});
+
+it('still refuses the same full balance without a SendMax and without a partial payment (the Send flow)', async () => {
+    const text = Localize.t('send.insufficientBalanceSpendableBalance', {
+        spendable: Localize.formatNumber(95),
+        currency: 'ESC',
+    });
+    await expect(PaymentValidation(payment('100'))).rejects.toThrow(new Error(text));
+});
+
+it('still refuses a SendMax over the balance itself, with the balance as before', async () => {
+    const tx = payment('1000000', {
+        Amount: '1000000',
+        SendMax: { currency: 'ESC', issuer: ISSUER, value: '101' },
+    });
+    const text = Localize.t('send.insufficientBalanceSpendableBalance', {
+        spendable: Localize.formatNumber(100),
+        currency: 'ESC',
+    });
+    await expect(PaymentValidation(tx)).rejects.toThrow(new Error(text));
 });

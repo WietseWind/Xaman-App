@@ -127,6 +127,22 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
                 // A deep freeze on the line of the destination: it cannot receive the token from other accounts.
                 // The text says who set it, because only that account can lift it: the issuer, or the
                 // destination itself.
+                // A payment of the account to itself (an exchange), with a freeze that the account set on its own
+                // line and no deep freeze of the issuer: the recipient is the account itself, so the text says
+                // "you", and where the account lifts the freeze.
+                const ownFreeze = destinationLine?.freeze || destinationLine?.deep_freeze;
+                if (tx.Account === tx.Destination && ownFreeze && !destinationLine?.deep_freeze_peer) {
+                    reject(
+                        new Error(
+                            Localize.t('send.ownTrustLineIsFrozenPaymentToYourself', {
+                                currency: NormalizeCurrencyCode(tx.Amount.currency),
+                                unfreeze: Localize.t('asset.unfreeze'),
+                            }),
+                        ),
+                    );
+                    return;
+                }
+
                 const deepFrozen = destinationLine?.deep_freeze_peer || destinationLine?.deep_freeze;
                 if (tx.Account !== tx.Amount.issuer && deepFrozen) {
                     reject(
@@ -227,12 +243,20 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
                     // A payment to the issuer that exchanges the token for another asset on its way (issue 718): the
                     // ledger takes a frozen token back only as itself (one direct step to the issuer). With an
                     // exchange there are more steps, and the ledger refuses the first one, out of the frozen line.
+                    // The text says who froze it and who can lift it: the issuer (a freeze of the line, or a Global
+                    // Freeze of all of its tokens), or the account itself (its own deep freeze).
                     const exchangesToIssuer =
                         tx.Destination === IOUAmount.issuer && isExchange(IOUAmount, tx.Amount);
-                    const exchangeRefusal = () =>
+                    const exchangeRefusal = (
+                        key:
+                            | 'send.globalFreezeOnlyBackWithoutExchange'
+                            | 'send.frozenByIssuerOnlyBackWithoutExchange'
+                            | 'send.deepFrozenByYouOnlyBackWithoutExchange',
+                    ) =>
                         new Error(
-                            Localize.t('send.frozenTokenOnlyBackWithoutExchange', {
+                            Localize.t(key, {
                                 currency: NormalizeCurrencyCode(IOUAmount!.currency),
+                                unfreeze: Localize.t('asset.unfreeze'),
                             }),
                         );
 
@@ -251,7 +275,7 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
                         if (!Number.isNaN(issuerFlags) && issuerFlags & lsfGlobalFreeze) {
                             reject(
                                 exchangesToIssuer
-                                    ? exchangeRefusal()
+                                    ? exchangeRefusal('send.globalFreezeOnlyBackWithoutExchange')
                                     : new Error(
                                         Localize.t('send.issuerHasGlobalFreeze', {
                                             currency: NormalizeCurrencyCode(IOUAmount.currency),
@@ -272,7 +296,13 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
                     // the issuer comes first: the account cannot lift that one. With only a deep freeze of its
                     // own, the text says so, and where the account lifts it.
                     if (exchangesToIssuer && isFrozenForPayment(sourceLine)) {
-                        reject(exchangeRefusal());
+                        reject(
+                            exchangeRefusal(
+                                sourceLine.freeze_peer || sourceLine.deep_freeze_peer
+                                    ? 'send.frozenByIssuerOnlyBackWithoutExchange'
+                                    : 'send.deepFrozenByYouOnlyBackWithoutExchange',
+                            ),
+                        );
                         return;
                     }
 
@@ -295,8 +325,11 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
 
                     log.debug('PaymentValidation#10');
 
-                    // without the amount that an escrow locks: the ledger does not let it go (issue 718)
-                    const spendable = spendableLineBalance(sourceLine);
+                    // Without the amount that an escrow locks: the ledger does not let it go (issue 718). Only when
+                    // the checked amount is the Amount itself and the payment is not a partial payment: a SendMax is
+                    // a maximum, and a partial payment can deliver less. Then the check is the one of the balance.
+                    const lockedCounts = !tx.SendMax && !tx.Flags?.tfPartialPayment;
+                    const spendable = lockedCounts ? spendableLineBalance(sourceLine) : sourceLine.balance;
                     if (Number(IOUAmount.value) > Number(spendable)) {
                         reject(
                             new Error(
