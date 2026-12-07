@@ -18,6 +18,8 @@ Feature: Tokens: "Unfreeze" for a trust line that the account itself froze
     #   second holder   holds 10 UFZ; the issuer side has only the freeze: with the unfreeze that side is in
     #                   the default state again, and the line leaves the token list of the issuer
     #   third holder    holds 10 UFZ; not frozen (No Ripple on the issuer side, so the issuer has it in its list)
+    #   deep frozen holder   holds 10 UFZ; the issuer side has a freeze and a deep freeze. The ledger refuses
+    #                   tfClearFreeze alone on such a line: the one TrustSet has tfClearDeepFreeze too
     #
     # The app must be on Xahau Testnet, as for features 13, 15, 17, 19, 21 and 22: feature 02 puts it there. A
     # run of this feature alone is 01 + 02 + 23.
@@ -144,4 +146,20 @@ Feature: Tokens: "Unfreeze" for a trust line that the account itself froze
         Then I tap 'close-button'
         Given the line to the "second holder" should have no freeze on the ledger, and its other values as before
         Given the line to the "second holder" should leave the token list
+        Given I should have 'home-tab-view'
+
+    Scenario: The issuer unfreezes a line with a deep freeze: one transaction lifts the two
+        Then I open the token sheet of its line to the "deep frozen holder"
+        Given the token sheet should say that the account froze the line, with "Unfreeze"
+        Then I tap 'token-unfreeze-button'
+        Given the dialog should explain the unfreeze and the deep freeze of the line to the "deep frozen holder"
+        Then I tap 'token-unfreeze-proceed-button'
+        Given I should have 'review-transaction-modal'
+        Then I bring the slide button of the payment review on screen
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 90 sec to see 'success-result-view'
+        Then I tap 'close-button'
+        Given the line to the "deep frozen holder" should have no freeze on the ledger, and its other values as before
+        Given the line to the "deep frozen holder" should leave the token list
         Given I should have 'home-tab-view'

@@ -9,6 +9,7 @@ const { androidHasTestId, androidReadTextByTestId, clickByTestId, clickAndroidLa
 const { takeNamedScreenshot } = require('../helpers/artifacts');
 const {
     CURRENCY, ISSUED, HOLDER_LIMIT, ISSUER_QUALITY_IN, ISSUER_QUALITY_OUT, prepareUnfreezeAccounts, lineOf,
+    hasDeepFreeze,
 } = require('../helpers/unfreezeLedger');
 const english = require('../../src/locale/en.json');
 
@@ -23,7 +24,13 @@ const FROZEN_BOX = 'token-frozen-by-account';
 const UNFREEZE = 'token-unfreeze-button';
 const DIALOG = 'token-unfreeze-alert';
 
-const NAMES = { issuer: 'issuer', holder: 'holder', 'second holder': 'second', 'third holder': 'third' };
+const NAMES = {
+    issuer: 'issuer',
+    holder: 'holder',
+    'second holder': 'second',
+    'third holder': 'third',
+    'deep frozen holder': 'deep',
+};
 
 const state = { accounts: undefined };
 
@@ -92,7 +99,7 @@ const closeSheet = async () => {
 Then('I prepare an issuer that froze lines to its holders', { timeout: 12 * 60 * 1000 }, async () => {
     state.accounts = await prepareUnfreezeAccounts();
     // what the scenarios build on, as the ledger says it
-    const { issuer, holder, second, third } = state.accounts;
+    const { issuer, holder, second, third, deep } = state.accounts;
     const toHolder = await lineOf(issuer.address, holder.address);
     assert.strictEqual(toHolder.freeze, true, 'the issuer froze its line to the holder');
     assert.strictEqual(toHolder.balance, `-${ISSUED}`);
@@ -104,6 +111,9 @@ Then('I prepare an issuer that froze lines to its holders', { timeout: 12 * 60 *
     assert.strictEqual((await lineOf(holder.address, issuer.address)).freeze_peer, true);
     assert.strictEqual((await lineOf(issuer.address, second.address)).freeze, true);
     assert.strictEqual(!!(await lineOf(issuer.address, third.address)).freeze, false);
+    assert.strictEqual((await lineOf(issuer.address, deep.address)).freeze, true);
+    assert.strictEqual(await hasDeepFreeze(issuer.address, deep.address), true, 'the deep freeze of the issuer');
+    assert.strictEqual(await hasDeepFreeze(issuer.address, holder.address), false);
 });
 
 // hands the account to the account import steps ("I enter my seed in the input", "I read my account address")
@@ -139,15 +149,17 @@ Given('the token sheet should not have "Unfreeze" for the {string}', async (role
     takeNamedScreenshot(`unfreeze-sheet-without-the-button-${slug(role)}`);
 });
 
-Given('the dialog should explain the unfreeze, with Cancel and Proceed', { timeout: 60 * 1000 }, async () => {
+// The dialog of "Unfreeze" for the line to `peer`: the explanation with the currency and the address of the other
+// account of the line, then the paragraphs of `more`, and the two buttons.
+const dialogShouldExplain = async (peer, more, picture) => {
     await until(() => has(DIALOG, 2000), 20000, 'the dialog of "Unfreeze"');
     await sleep(800);
-    takeNamedScreenshot('unfreeze-dialog');
-    // the explanation, with the currency and the address of the other account of the line
-    const { address } = accountOf('holder');
-    const explanation = english.asset.unfreezeExplanation
-        .replace('%{address}', address)
-        .replace('%{currency}', CURRENCY);
+    takeNamedScreenshot(picture);
+    const { address } = accountOf(peer);
+    const explanation = [
+        english.asset.unfreezeExplanation.replace('%{address}', address).replace('%{currency}', CURRENCY),
+        ...more,
+    ].join('\n\n');
     if (isAndroid()) {
         const text = String((await androidReadTextByTestId(DIALOG)) || '');
         // the paragraphs, without the line breaks between them
@@ -159,7 +171,20 @@ Given('the dialog should explain the unfreeze, with Cancel and Proceed', { timeo
     }
     assert(await has('token-unfreeze-cancel-button', 2000), 'the dialog has no Cancel button');
     assert(await has('token-unfreeze-proceed-button', 2000), 'the dialog has no Proceed button');
+};
+
+Given('the dialog should explain the unfreeze, with Cancel and Proceed', { timeout: 60 * 1000 }, async () => {
+    await dialogShouldExplain('holder', [], 'unfreeze-dialog');
 });
+
+Given('the dialog should explain the unfreeze and the deep freeze of the line to the {string}', { timeout: 60 * 1000 },
+    async (peer) => {
+        await dialogShouldExplain(
+            peer,
+            [english.asset.unfreezeExplanationDeepFreeze.replace('%{currency}', CURRENCY)],
+            'unfreeze-dialog-deep-freeze',
+        );
+    });
 
 Given('the dialog should be closed, with no review screen', { timeout: 60 * 1000 }, async () => {
     await until(async () => !(await has(DIALOG, 500)), 10000, 'the dialog to close');
@@ -209,7 +234,7 @@ Given('the line to the {string} should have no freeze on the ledger, and its oth
             return !!line && !line.freeze;
         }, 90000, 'a line without the freeze of the issuer');
         assert.strictEqual(!!line.freeze, false);
-        assert.strictEqual(!!line.deep_freeze, false);
+        assert.strictEqual(await hasDeepFreeze(issuer.address, other.address), false, 'no deep freeze');
         assert.strictEqual(line.balance, `-${ISSUED}`);
         assert.strictEqual(line.limit, '0', 'the limit of the issuer');
         if (peer === 'holder') {
