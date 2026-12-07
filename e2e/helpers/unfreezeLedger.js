@@ -79,8 +79,11 @@ const prepareUnfreezeAccounts = async () => {
         await activateAccount(account.address);
     }
 
+    // DefaultRipple first, and validated: a line that a holder makes before it gets No Ripple on the side of
+    // the issuer, and that side is then not in the default state after the unfreeze
+    await send(issuer, { TransactionType: 'AccountSet', SetFlag: asfDefaultRipple });
+
     await Promise.all([
-        send(issuer, { TransactionType: 'AccountSet', SetFlag: asfDefaultRipple }),
         send(holder, { TransactionType: 'TrustSet', LimitAmount: limit(issuer, HOLDER_LIMIT), Flags: tfSetNoRipple }),
         send(second, { TransactionType: 'TrustSet', LimitAmount: limit(issuer, 1000), Flags: tfSetNoRipple }),
         send(third, { TransactionType: 'TrustSet', LimitAmount: limit(issuer, 1000), Flags: tfSetNoRipple }),

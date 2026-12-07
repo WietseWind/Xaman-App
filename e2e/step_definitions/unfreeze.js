@@ -114,6 +114,11 @@ Then('I prepare an issuer that froze lines to its holders', { timeout: 12 * 60 *
     assert.strictEqual((await lineOf(issuer.address, deep.address)).freeze, true);
     assert.strictEqual(await hasDeepFreeze(issuer.address, deep.address), true, 'the deep freeze of the issuer');
     assert.strictEqual(await hasDeepFreeze(issuer.address, holder.address), false);
+    // the lines that must leave the token list of the issuer after the unfreeze: only the freeze on its side
+    for (const account of [second, deep]) {
+        const toAccount = await lineOf(issuer.address, account.address);
+        assert.strictEqual(!!toAccount.no_ripple, false, 'the set-up: No Ripple on the side of the issuer');
+    }
 });
 
 // hands the account to the account import steps ("I enter my seed in the input", "I read my account address")
