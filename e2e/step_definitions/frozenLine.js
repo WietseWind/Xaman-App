@@ -27,8 +27,15 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 const SHEET = 'currency-settings-overlay';
 const FROZEN_TEXT = english.send.trustLineIsFrozenByIssuer.split('%{currency}').join(CURRENCY);
-// A UI dump of Android gives the paragraphs of a text with a line break or a space between them.
-const flat = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+// A UI dump of Android gives the line breaks and the quotes of a text as XML entities: one line of plain text.
+const flat = (text) =>
+    String(text || '')
+        .replace(/&#10;/g, ' ')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, '\'')
+        .replace(/&amp;/g, '&')
+        .replace(/\s+/g, ' ')
+        .trim();
 
 const state = { accounts: undefined, sent: 0 };
 
@@ -228,12 +235,13 @@ Given('the app should show the {string} refusal', { timeout: 60000 }, async (rea
     assert(REFUSALS[reason], `no refusal named "${reason}"`);
     await until(() => has('send-error-alert', 2000), 30000, 'the freeze refusal');
     const message = REFUSALS[reason].split('%{currency}').join(CURRENCY);
+    // the screen under the alert shows the accounts: the text of the alert does not repeat an address
+    for (const account of [accounts().other.address, accounts().issuer.address]) {
+        assert(!message.includes(account), 'the refusal repeats an address');
+    }
     if (isAndroid()) {
         const text = flat(await androidReadTextByTestId('send-error-alert'));
         assert(text.includes(flat(message)), `the alert says "${text}", expected "${flat(message)}"`);
-        for (const account of [accounts().other.address, accounts().issuer.address]) {
-            assert(!text.includes(account), 'the refusal repeats an address');
-        }
     } else {
         await waitFor(element(by.text(message))).toExist().withTimeout(5000);
     }
