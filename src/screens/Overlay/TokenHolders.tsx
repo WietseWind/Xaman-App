@@ -67,7 +67,8 @@ export default class TokenHolders extends Component<TokenHoldersProps> {
                 <FlatList testID="token-holders-list" data={holders} keyExtractor={row => row.id}
                     renderItem={({ item, index }) => item.isValid() ? (
                         <TouchableDebounce onPress={() => this.select(item)}>
-                            <TokenItem fitContainer index={index} token={item} discreetMode={discreetMode} selfIssued={false}
+                            <TokenItem fitContainer index={index} token={item}
+                                discreetMode={discreetMode} selfIssued={false}
                                 reorderEnabled={false} onPress={this.select} />
                         </TouchableDebounce>
                     ) : null} />
