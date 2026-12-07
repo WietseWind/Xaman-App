@@ -20,7 +20,14 @@ import { MutationsMixinType, SignMixinType } from '@common/libs/ledger/mixin/typ
 // import DropShadow from 'react-native-drop-shadow';
 
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
-import { canRemoveTrustLine, trustLineRemoveTransaction } from '@common/utils/trustLineSide';
+import {
+    canRemoveTrustLine,
+    canUnfreezeTrustLine,
+    trustLineRemoveTransaction,
+    trustLineUnfreezeTransaction,
+    unfreezeDialogFacts,
+    UnfreezeDialogFacts,
+} from '@common/utils/trustLineSide';
 
 import { Prompt, Toast } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
@@ -28,7 +35,7 @@ import { Clipboard } from '@common/helpers/clipboard';
 
 import { AppScreens, AppConfig } from '@common/constants';
 
-import LedgerService from '@services/LedgerService';
+import LedgerService, { AccountLineState } from '@services/LedgerService';
 import NetworkService from '@services/NetworkService';
 
 // components
@@ -54,7 +61,11 @@ import styles from './styles';
 import { Props, State } from './types';
 import { removingFlagAfterDustFailure } from './dustRemoveBusyFlag';
 import BackendService from '@services/BackendService';
-import { DepositAuthorizedRequest, DepositAuthorizedResponse } from '@common/libs/ledger/types/methods';
+import {
+    AccountLinesTrustline,
+    DepositAuthorizedRequest,
+    DepositAuthorizedResponse,
+} from '@common/libs/ledger/types/methods';
 
 /* Component ==================================================================== */
 class TokenSettingsOverlay extends Component<Props, State> {
@@ -83,6 +94,10 @@ class TokenSettingsOverlay extends Component<Props, State> {
             latestLineBalance: 0,
             latestLine: undefined,
             canRemove: false,
+            // from the stored row until the ledger gives the line (no jump of the sheet for a frozen line);
+            // the row of an issued total and an MPT are not one trust line
+            canUnfreeze: !props.token.obligation && !props.token.isMPToken() && !!props.token.freeze,
+            isUnfreezing: false,
             issuerTransferFee: undefined,
         };
 
@@ -225,6 +240,8 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                     // not with a balance (a balance below zero is what the account issued
                                     // on this line), and not on a line that the account itself froze
                                     canRemove: canRemoveTrustLine(line),
+                                    // only the account that set a freeze can lift it
+                                    canUnfreeze: canUnfreezeTrustLine(line),
                                 },
                                 resolve,
                             );
@@ -501,10 +518,301 @@ class TokenSettingsOverlay extends Component<Props, State> {
         }
     };
 
+    /**
+     * The line as the ledger has it now, when it has a freeze of the account to lift. The sheet goes with what
+     * the ledger says. When there is nothing to lift, the user gets the reason and the answer is undefined:
+     *   no answer of the node                          an alert; the button stays (nothing is known)
+     *   no line of the account, or no own freeze       "not frozen"; the button goes away
+     */
+    readOwnFrozenLine = async (): Promise<AccountLinesTrustline | undefined> => {
+        const { token, account } = this.props;
+
+        const result = await LedgerService.getFilteredAccountLineState(account.address, {
+            issuer: token.currency.issuer,
+            currency: token.currency.currencyCode,
+        }).catch((): AccountLineState => ({ state: 'unknown' }));
+
+        if (!this.mounted) {
+            return undefined;
+        }
+
+        if (result.state === 'unknown') {
+            this.setState({ isUnfreezing: false });
+            Alert.alert(Localize.t('global.error'), Localize.t('asset.failedUnfreeze'));
+            return undefined;
+        }
+
+        // the side of the account is in the default state again, or the line is gone: no freeze of the account
+        if (result.state === 'none') {
+            this.setState({ isUnfreezing: false, canUnfreeze: false });
+            Toast(Localize.t('asset.trustLineIsNotFrozen'));
+            return undefined;
+        }
+
+        const { line } = result;
+
+        this.setState({
+            latestLineBalance: new BigNumber(line.balance).toNumber(),
+            latestLine: line,
+            canRemove: canRemoveTrustLine(line),
+            canUnfreeze: canUnfreezeTrustLine(line),
+        });
+
+        // the freeze is gone since the sheet opened
+        if (!canUnfreezeTrustLine(line)) {
+            this.setState({ isUnfreezing: false });
+            Toast(Localize.t('asset.trustLineIsNotFrozen'));
+            return undefined;
+        }
+
+        return line;
+    };
+
+    /**
+     * Does the account have the No Freeze setting now? From the ledger; from the stored account when the node
+     * gives no answer.
+     */
+    readNoFreeze = async (): Promise<boolean> => {
+        const { account } = this.props;
+
+        try {
+            const info = await LedgerService.getAccountInfo(account.address);
+            if (info && !('error' in info) && info.account_flags) {
+                return !!info.account_flags.noFreeze;
+            }
+        } catch {
+            // the stored value below
+        }
+
+        return !!account.flags?.noFreeze;
+    };
+
+    /**
+     * "Unfreeze": the explanation first, with Cancel / Proceed. The line is read from the ledger before the
+     * dialog shows, so the dialog tells the facts of the ledger of this moment (a deep freeze, the side of the
+     * account), not those of the stored row. Nothing is made or sent before Proceed.
+     */
+    onUnfreezePress = async () => {
+        const { isUnfreezing, isRemoving } = this.state;
+
+        if (isUnfreezing || isRemoving) {
+            return;
+        }
+
+        this.setState({ isUnfreezing: true });
+
+        try {
+            const [line, noFreeze] = await Promise.all([this.readOwnFrozenLine(), this.readNoFreeze()]);
+
+            if (!line || !this.mounted) {
+                return;
+            }
+
+            this.setState({ isUnfreezing: false });
+            this.showUnfreezeDialog(line, noFreeze);
+        } catch (e: any) {
+            this.setState({ isUnfreezing: false });
+            Alert.alert(Localize.t('global.error'), Localize.t('asset.failedUnfreeze'));
+        }
+    };
+
+    /**
+     * The dialog of "Unfreeze" for `line` (the line as the ledger has it). Proceed gets the facts that this
+     * dialog told: the TrustSet is made only when the line still has them.
+     */
+    showUnfreezeDialog = (line: AccountLinesTrustline, noFreeze: boolean) => {
+        const { token } = this.props;
+
+        const currency = NormalizeCurrencyCode(token.currency.currencyCode);
+        const facts = unfreezeDialogFacts(line);
+
+        // what the freeze does is not the same on the two sides of a line
+        const explanation = [
+            Localize.t(
+                facts.side === 'issuer' ? 'asset.unfreezeExplanation' : 'asset.unfreezeExplanationHolder',
+                { currency, address: token.currency.issuer },
+            ),
+        ];
+
+        // a deep freeze is lifted with the freeze, in the same transaction
+        if (facts.deepFreeze) {
+            explanation.push(
+                Localize.t(
+                    facts.side === 'issuer'
+                        ? 'asset.unfreezeExplanationDeepFreeze'
+                        : 'asset.unfreezeExplanationDeepFreezeHolder',
+                    { currency },
+                ),
+            );
+        }
+
+        // the ledger takes no new freeze from an account with No Freeze: there is no way back
+        if (noFreeze) {
+            explanation.push(Localize.t('asset.unfreezeExplanationNoFreeze'));
+        }
+
+        Navigator.showAlertModal({
+            testID: 'token-unfreeze-alert',
+            type: 'warning',
+            title: Localize.t('asset.unfreezeTrustLine'),
+            text: explanation.join('\n\n'),
+            buttons: [
+                {
+                    testID: 'token-unfreeze-cancel-button',
+                    text: Localize.t('global.cancel'),
+                    type: 'dismiss',
+                    light: true,
+                },
+                {
+                    testID: 'token-unfreeze-proceed-button',
+                    text: Localize.t('global.proceed'),
+                    onPress: () => this.unfreezeTrustLine(facts, noFreeze),
+                    type: 'continue',
+                    light: false,
+                },
+            ],
+        });
+    };
+
+    /**
+     * The TrustSet that lifts the own freeze of this line, into the review screen. The line is read from the
+     * ledger again here: the answer "is there an own freeze to lift?" and the values of the TrustSet (the
+     * limit that stays, a deep freeze) come from that one line.
+     *
+     * `shown` is what the dialog told. When the line has other facts now (a deep freeze came or went, the
+     * side of the account changed), the dialog shows again with the facts of now: the user never signs a
+     * transaction that the dialog did not explain.
+     */
+    unfreezeTrustLine = async (shown: UnfreezeDialogFacts, noFreeze: boolean) => {
+        const { token, account } = this.props;
+        const { isUnfreezing, isRemoving } = this.state;
+
+        if (isUnfreezing || isRemoving) {
+            return;
+        }
+
+        this.setState({ isUnfreezing: true });
+
+        try {
+            const line = await this.readOwnFrozenLine();
+
+            if (!line || !this.mounted) {
+                return;
+            }
+
+            const facts = unfreezeDialogFacts(line);
+            if (facts.side !== shown.side || facts.deepFreeze !== shown.deepFreeze) {
+                this.setState({ isUnfreezing: false });
+                this.showUnfreezeDialog(line, noFreeze);
+                return;
+            }
+
+            const unfreezeTransaction = trustLineUnfreezeTransaction({
+                account: account.address,
+                currency: token.currency.currencyCode,
+                peer: token.currency.issuer,
+                line,
+            });
+
+            // a row without a limit to keep is not a trust line: nothing to sign
+            if (!unfreezeTransaction) {
+                this.setState({ isUnfreezing: false });
+                Toast(Localize.t('asset.trustLineIsNotFrozen'));
+                return;
+            }
+
+            const trustSet = new TrustSet(unfreezeTransaction);
+            const payload = Payload.build(trustSet.JsonForSigning);
+
+            this.setState(
+                {
+                    isReviewScreenVisible: true,
+                },
+                () => {
+                    Animated.parallel([
+                        Animated.timing(this.animatedColor, {
+                            toValue: 0,
+                            duration: 350,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(this.animatedOpacity, {
+                            toValue: 0,
+                            duration: 200,
+                            useNativeDriver: true,
+                        }),
+                    ]).start(() => {
+                        Navigator.showModal<ReviewTransactionModalProps<TrustSet>>(
+                            AppScreens.Modal.ReviewTransaction,
+                            {
+                                payload,
+                                onResolve: this.onUnfreezeResolve,
+                                onClose: this.onReviewScreenClose,
+                            },
+                            { modalPresentationStyle: OptionsModalPresentationStyle.overCurrentContext },
+                        );
+                    });
+                },
+            );
+        } catch (e: any) {
+            this.setState({ isUnfreezing: false });
+            InteractionManager.runAfterInteractions(() => {
+                Alert.alert(Localize.t('global.error'), e?.message || Localize.t('asset.failedUnfreeze'));
+            });
+        }
+    };
+
+    onUnfreezeResolve = (transaction: TrustSet & MutationsMixinType & SignMixinType) => {
+        this.setState(
+            {
+                isUnfreezing: false,
+            },
+            () => {
+                Animated.parallel([
+                    Animated.timing(this.animatedColor, {
+                        toValue: 150,
+                        duration: 350,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(this.animatedOpacity, {
+                        toValue: 1,
+                        duration: 200,
+                        useNativeDriver: true,
+                    }),
+                ]).start();
+            },
+        );
+
+        if (transaction.TransactionResult?.success === false) {
+            // the freeze is still there: the sheet comes back as it was
+            this.setState({ isReviewScreenVisible: false });
+            InteractionManager.runAfterInteractions(() => {
+                Alert.alert(Localize.t('global.error'), Localize.t('asset.failedUnfreeze'));
+            });
+            return;
+        }
+
+        InteractionManager.runAfterInteractions(() => {
+            Toast(Localize.t('asset.successUnfrozen'));
+        });
+
+        // The line can leave the list of the account with this result (the own side is in the default state
+        // again): the sheet closes, as after Remove. The token list gets the new state of the line.
+        this.setState(
+            {
+                canUnfreeze: false,
+                isReviewScreenVisible: false,
+            },
+            () => {
+                this.dismiss();
+            },
+        );
+    };
+
     onReviewScreenClose = () => {
         this.setState(
             {
                 isRemoving: false,
+                isUnfreezing: false,
                 isReviewScreenVisible: false,
             },
             () => {
@@ -854,6 +1162,8 @@ class TokenSettingsOverlay extends Component<Props, State> {
             isRemoving,
             isLoading,
             canRemove,
+            canUnfreeze,
+            isUnfreezing,
             hasXAppIdentifier,
             issuerTransferFee,
         } = this.state;
@@ -1063,6 +1373,22 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                         actionButtonIcon="IconInfo"
                                         isActionButtonLoading={isLoading}
                                         onActionButtonPress={this.showConfigurationAlert}
+                                    />
+                                </>
+                            )}
+
+                            { canUnfreeze && (
+                                <>
+                                    <Spacer />
+                                    <InfoMessage
+                                        testID="token-frozen-by-account"
+                                        actionButtonTestID="token-unfreeze-button"
+                                        type="info"
+                                        label={Localize.t('asset.youFrozeThisTrustLine')}
+                                        actionButtonLabel={Localize.t('asset.unfreeze')}
+                                        actionButtonIcon="IconInfo"
+                                        isActionButtonLoading={isUnfreezing}
+                                        onActionButtonPress={this.onUnfreezePress}
                                     />
                                 </>
                             )}
