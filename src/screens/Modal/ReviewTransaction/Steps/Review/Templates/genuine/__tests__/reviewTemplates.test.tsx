@@ -4,6 +4,7 @@ import { InteractionManager, Text } from 'react-native';
 import renderer, { act, ReactTestRenderer } from 'react-test-renderer';
 import { binary, XrplDefinitions } from 'xrpl-accountlib';
 
+import LedgerService from '@services/LedgerService';
 import NetworkService from '@services/NetworkService';
 import ResolverService from '@services/ResolverService';
 import DataStorage from '@store/storage';
@@ -26,6 +27,7 @@ import { AmountText, JsonTree } from '@components/General';
 import { AccountElement, CurrencyElement, FeePicker } from '@components/Modules';
 import UniversalTransactionWarning from '@components/Modules/TransactionData/UniversalTransactionWarning';
 
+import TrustSetTemplate from '../TrustSet';
 import AMMClawbackTemplate from '../AMMClawback';
 import ClawbackTemplate from '../Clawback';
 import EscrowCreateTemplate from '../EscrowCreate';
@@ -111,6 +113,29 @@ const texts = (tree: ReactTestRenderer): string[] =>
 
 describe('Review templates', () => {
     let storage: DataStorage;
+
+    it.each([true, false])('keeps issuer line repair distinct from Remove (repair=%s)', async issuerLineRepair => {
+        const originalRate = LedgerService.getAccountTransferRate;
+        const rate = jest.fn().mockResolvedValue(1);
+        LedgerService.getAccountTransferRate = rate;
+        const transaction = { Issuer: Holder, Currency: 'ABC', Limit: 0, Flags: { tfClearNoRipple: true } };
+        const source = { address: Issuer, flags: { defaultRipple: true },
+            lines: [{ currency: { issuer: Holder, currencyCode: 'ABC' } }] };
+        const props = { source, transaction, payload: { issuerLineRepair } } as any;
+        let tree!: ReactTestRenderer;
+        try {
+            await act(async () => { tree = renderer.create(<TrustSetTemplate {...props} />); });
+            expect(rate).toHaveBeenCalledWith(issuerLineRepair ? Issuer : Holder);
+            expect(tree.root.findAllByType(AccountElement)[0].props.address).toBe(Holder);
+            expect(tree.root.findAllByType(AmountText).map(node => node.props.value))
+                .toEqual(issuerLineRepair ? [0] : []);
+            expect(tree.root.findAllByProps({ testID: 'issuer-repair-holder-label' }).length > 0)
+                .toBe(issuerLineRepair);
+        } finally {
+            act(() => tree?.unmount());
+            LedgerService.getAccountTransferRate = originalRate;
+        }
+    });
 
     beforeAll(async () => {
         // the Batch template looks its inner accounts up in the store

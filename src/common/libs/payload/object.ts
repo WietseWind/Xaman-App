@@ -49,6 +49,8 @@ export class Payload {
     generated!: boolean;
     /** Display-only permissions for a revoke opened from a Delegate object. Not signed. */
     revokedPermissions?: unknown[];
+    /** Display context for a locally reviewed issuer repair. Kept outside the signed transaction. */
+    issuerLineRepair?: boolean;
     risk!: { __warn_user: boolean } & { [key: string]: number | boolean };
 
     /**

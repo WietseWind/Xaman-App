@@ -138,6 +138,8 @@ module.exports = {
     }),
     holderPayment: (issuer, from, to, accepted) => send(from, {
         TransactionType: 'Payment', Destination: to.address, Amount: limit(issuer, 1),
+        // The issuer charges 1%. Keep this cap identical in the blocked and repaired payments.
+        SendMax: limit(issuer, '1.01'),
     }, accepted),
     prepareTokenLineAccounts,
     addTokenHolders, freezeHolder, issueToHolder, holderCount,

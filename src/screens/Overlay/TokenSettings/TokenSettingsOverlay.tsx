@@ -1063,6 +1063,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
         }
         if (!transaction) return;
         const payload = Payload.build(transaction);
+        if (expected === 'issuerRipple') payload.issuerLineRepair = true;
 
         await this.dismiss();
 

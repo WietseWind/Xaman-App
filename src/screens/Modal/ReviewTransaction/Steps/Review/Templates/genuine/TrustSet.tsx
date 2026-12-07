@@ -49,7 +49,9 @@ class TrustSetTemplate extends Component<Props, State> {
     }
 
     setTokenDefaultState = () => {
-        const { transaction, source } = this.props;
+        const { transaction, source, payload } = this.props;
+
+        if (payload?.issuerLineRepair) return;
 
         // check if trustLine is setting to the default state
         const line = source.lines?.find(
@@ -74,9 +76,9 @@ class TrustSetTemplate extends Component<Props, State> {
     };
 
     setIssuerTransferFee = () => {
-        const { transaction } = this.props;
+        const { transaction, source, payload } = this.props;
         // get transfer rate from issuer account
-        LedgerService.getAccountTransferRate(transaction.Issuer)
+        LedgerService.getAccountTransferRate(payload?.issuerLineRepair ? source.address : transaction.Issuer)
             .then((issuerFee) => {
                 if (issuerFee) {
                     this.setState({
@@ -95,14 +97,15 @@ class TrustSetTemplate extends Component<Props, State> {
     };
 
     render() {
-        const { transaction } = this.props;
+        const { transaction, payload } = this.props;
         const { isLoadingIssuerFee, issuerFee, isSetDefaultState } = this.state;
 
         return (
             <>
                 <View style={styles.label}>
-                    <Text style={[AppStyles.subtext, AppStyles.bold, AppStyles.colorGrey]}>
-                        {Localize.t('global.issuer')}
+                    <Text testID={payload?.issuerLineRepair ? 'issuer-repair-holder-label' : undefined}
+                        style={[AppStyles.subtext, AppStyles.bold, AppStyles.colorGrey]}>
+                        {Localize.t(payload?.issuerLineRepair ? 'global.holder' : 'global.issuer')}
                     </Text>
                 </View>
                 <AccountElement
