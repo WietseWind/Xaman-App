@@ -346,9 +346,11 @@ class AuthenticationService extends EventEmitter {
     };
 
     /**
-     * The native record of the leaves, with a time limit: a native call that never answers gives
-     * "not known" after NATIVE_ANSWER_LIMIT_MS. The caller's own witness then counts (never the
-     * later one), so a lock check of a leave or of a late heartbeat never waits for ever.
+     * The native record of the leaves, with a time limit, for the handler of a leave: a native call
+     * that never answers gives "not known" after NATIVE_ANSWER_LIMIT_MS. The handler's own witness
+     * then counts (never the later one), so the lock check of a leave never waits for ever.
+     * Not for a late heartbeat: there a slow answer is the usual case on a busy device (iOS answers
+     * on the main queue), and "not known" would lock an app that stayed in front.
      */
     private frontRecord = (): Promise<FrontRecord> =>
         this.withinTheLimit(GetFrontRecord(), () => {
@@ -405,7 +407,9 @@ class AuthenticationService extends EventEmitter {
         const seen = this.leavesSeen;
         const seenAsleep = this.asleepSeen;
         this.lateHeartbeatWitness = leave;
-        this.frontRecord().then((record) => {
+        // No time limit: the answer is waited for, however slow (see `frontRecord`). With no answer
+        // at all this time is not checked, as before (open point of issue 721).
+        GetFrontRecord().then((record) => {
             this.lateHeartbeatWitness = undefined;
             // A leave was handled in between: it took this witness and has its own check. An
             // "active" event alone in between (iOS: after "inactive"; or the event of a leave that

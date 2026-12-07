@@ -2630,7 +2630,8 @@ describe('issue 721: an "active" event alone while a late heartbeat waits for it
         expect(service.lateHeartbeatWitness).toBeUndefined();
     });
 
-    it('a leave that JavaScript handles in that time still takes the witness (as before)', async () => {
+    // (the code of before lost the witness at the "active" event: no lock here)
+    it('a leave that JavaScript handles after that event takes the witness: lock at the return', async () => {
         suspended(8);
         await lateHeartbeatWaits();
         await os('active');
@@ -2642,6 +2643,68 @@ describe('issue 721: an "active" event alone while a late heartbeat waits for it
         await os('active');
         expect(status()).toBe(LockStatus.LOCKED);
         expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+    });
+
+    // The answer has no time limit here. iOS answers on the main queue: after a time with no
+    // JavaScript the main thread can be busy for seconds more.
+    it.each([2.6, 3, 6, 30])(
+        'JavaScript busy in front, and the answer "stayed" comes %p s later: no lock, no check',
+        async (seconds) => {
+            const check = jest.spyOn(AuthenticationService, 'checkLockScreen');
+            busy(3);
+            await lateHeartbeatWaits();
+            wallOnly((seconds % 1) * 1000);
+            jest.advanceTimersByTime((seconds % 1) * 1000);
+            pass(Math.floor(seconds));
+            await settle();
+            expect(status()).toBe(LockStatus.UNLOCKED);
+            expect(service.lateHeartbeatWitness).toBeDefined();
+            answer();
+            await settle();
+            expect(service.lateHeartbeatWitness).toBeUndefined();
+            expect(check).not.toHaveBeenCalled();
+            expect(status()).toBe(LockStatus.UNLOCKED);
+            expect(Navigator.showOverlay).not.toHaveBeenCalled();
+            expect(inFrontSinceCheck()).toBe(true);
+            expect(warn.mock.calls.map((call) => call[0])).toEqual([
+                'JavaScript did not run while the app was in front, seconds: 5',
+            ]);
+        },
+    );
+
+    it('the same, with an unlock by the user while the answer is not there: no lock after it', async () => {
+        busy(3);
+        await lateHeartbeatWaits();
+        pass(1);
+        await unlock();
+        pass(3);
+        await settle();
+        answer();
+        await settle();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(Navigator.showOverlay).not.toHaveBeenCalled();
+    });
+
+    it('the device was asleep for 8 s, the heartbeat first, then "active": the time asleep counts, lock', async () => {
+        deviceAsleep(8);
+        await lateHeartbeatWaits();
+        await os('active');
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        answer();
+        await settle();
+        expect(status()).toBe(LockStatus.LOCKED);
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+    });
+
+    it('the same with 3 s asleep: no lock, and the leave is closed', async () => {
+        deviceAsleep(3);
+        await lateHeartbeatWaits();
+        await os('active');
+        answer();
+        await settle();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(leaveOnRecord()).toBe(false);
+        expect(inFrontSinceCheck()).toBe(true);
     });
 });
 
@@ -2748,37 +2811,157 @@ describe('issue 721: the native record of the leaves gives no answer', () => {
         expect(status()).toBe(LockStatus.LOCKED);
     });
 
-    it('a late heartbeat, "0 seconds", 8 s: after 2.5 s the time counts as time away, lock', async () => {
+    // The late heartbeat has no time limit (a slow answer there is usual, see the block above): with no
+    // answer at all the state is as before this change. Open point of issue 721.
+    it('a late heartbeat with no answer: no time limit, no check, no lock (as before)', async () => {
+        const check = jest.spyOn(AuthenticationService, 'checkLockScreen');
         busy(8);
         jest.advanceTimersByTime(2000);
         await settle();
-        expect(status()).toBe(LockStatus.UNLOCKED);
-        expect(service.lateHeartbeatWitness).toBeDefined();
-        pass(3);
+        pass(10);
         await settle();
-        expect(service.lateHeartbeatWitness).toBeUndefined();
+        expect(service.lateHeartbeatWitness).toBeDefined();
+        expect(check).not.toHaveBeenCalled();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(Navigator.showOverlay).not.toHaveBeenCalled();
+        expect(noAnswers()).toBe(0);
+    });
+
+    // the record of a leave answers when the test says so (after the time limit)
+    const leaveAnswersLate = () => {
+        const late: { land: () => void } = { land: () => {} };
+        (DeviceHelpers.GetFrontRecord as jest.Mock).mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    late.land = () =>
+                        resolve({
+                            leaves: nativeLeaves,
+                            lastLeaveAt: nativeLastLeaveAt,
+                            now: clock,
+                            asleep: nativeAsleep,
+                            lastLeaveAsleep: nativeLastLeaveAsleep,
+                        });
+                }),
+        );
+        return late;
+    };
+
+    it('the answer of a leave of 8 s lands after the limit: one lock, nothing more', async () => {
+        const late = leaveAnswersLate();
+        await os('background');
+        pass(8);
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+        const check = jest.spyOn(AuthenticationService, 'checkLockScreen');
+        late.land();
+        await settle();
+        pass(5);
+        await settle();
+        expect(check).not.toHaveBeenCalled();
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+        expect(noAnswers()).toBe(1);
+    });
+
+    it('the answer of a leave of 3 s lands after the limit: still no lock, no second check', async () => {
+        const late = leaveAnswersLate();
+        await os('background');
+        pass(3);
+        await os('active');
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(inFrontSinceCheck()).toBe(true);
+        const check = jest.spyOn(AuthenticationService, 'checkLockScreen');
+        late.land();
+        await settle();
+        pass(5);
+        await settle();
+        expect(check).not.toHaveBeenCalled();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(leaveOnRecord()).toBe(false);
+        expect(inFrontSinceCheck()).toBe(true);
+        expect(Navigator.showOverlay).not.toHaveBeenCalled();
+    });
+
+    it('a return after 1 s and a second "active" alone, no answer: no lock when the limit is over', async () => {
+        await os('background');
+        pass(1);
+        await os('active');
+        await os('active');
+        expect(leaveOnRecord()).toBe(true);
+        pass(2);
+        await settle();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(leaveOnRecord()).toBe(false);
+        expect(inFrontSinceCheck()).toBe(true);
+        expect(Navigator.showOverlay).not.toHaveBeenCalled();
+    });
+
+    it('a leave of 8 s, the return and a second "active" alone, no answer: one lock', async () => {
+        await os('background');
+        pass(8);
+        await os('active');
+        await os('active');
         expect(status()).toBe(LockStatus.LOCKED);
         expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
     });
 
-    it('a late heartbeat, auto lock 1 minute, 8 s: no lock, and later late heartbeats are judged', async () => {
-        settings.minutesAutoLock = 1;
-        busy(8);
+    it('away 8 s with no event, a late heartbeat with no answer, "active" alone, then a leave: lock', async () => {
+        suspended(8);
         jest.advanceTimersByTime(2000);
         await settle();
-        pass(3);
-        await settle();
+        expect(service.lateHeartbeatWitness).toBeDefined();
+        await os('active');
         expect(status()).toBe(LockStatus.UNLOCKED);
-        expect(service.lateHeartbeatWitness).toBeUndefined();
-        expect(leaveOnRecord()).toBe(false);
-        expect(inFrontSinceCheck()).toBe(true);
-        // a second time, long: it is checked too (before: the first question was open for ever)
-        busy(300);
-        jest.advanceTimersByTime(2000);
-        await settle();
+        // a leave that JavaScript handles: its record has no answer either, the witness counts
+        await os('background');
+        pass(3);
+        await os('active');
+        expect(status()).toBe(LockStatus.LOCKED);
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+    });
+
+    it('the device slept for 8 s, then the leave event and two "active" events, no answer: lock', async () => {
+        deviceAsleep(8);
+        await os('background');
+        await os('active');
+        await os('active');
         pass(3);
         await settle();
         expect(status()).toBe(LockStatus.LOCKED);
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+    });
+
+    it('the same with 2 s asleep: no lock when the limit is over, and no lock-out', async () => {
+        deviceAsleep(2);
+        await os('background');
+        await os('active');
+        await os('active');
+        pass(3);
+        await settle();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        expect(leaveOnRecord()).toBe(false);
+        expect(inFrontSinceCheck()).toBe(true);
+    });
+
+    it('reinstate (a soft start) while the limit of a leave runs: the limit ends with no lock screen', async () => {
+        settings.minutesAutoLock = 1;
+        await os('background');
+        expect(leaveOnRecord()).toBe(true);
+        AuthenticationService.reinstate();
+        expect(leaveOnRecord()).toBe(false);
+        pass(3);
+        await settle();
+        expect(noAnswers()).toBe(1);
+        expect(leaveOnRecord()).toBe(false);
+        expect(inFrontSinceCheck()).toBe(false);
+        expect(Navigator.showOverlay).not.toHaveBeenCalled();
+        // app.tsx then runs the check at the start: the last unlock decides, as with no limit
+        pass(27);
+        await AuthenticationService.checkLockScreen();
+        expect(status()).toBe(LockStatus.UNLOCKED);
+        pass(40);
+        await AuthenticationService.checkLockScreen();
+        expect(status()).toBe(LockStatus.LOCKED);
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
     });
 
     it('an answer in time: no log line, and the time limit leaves no timer that fires later', async () => {
