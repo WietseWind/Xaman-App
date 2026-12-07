@@ -35,6 +35,7 @@ interface Props {
     saturate?: boolean;
     subPrice?: string | number;
     onPress: (token: TrustLineModel, index: number) => void;
+    fitContainer?: boolean;
     onHoldersPress?: (token: TrustLineModel) => void;
     onMoveTopPress?: (token: TrustLineModel, index: number) => void;
     subPrefix?: ReactNode;
@@ -230,7 +231,7 @@ class TokenItem extends PureComponent<Props, State> {
     };
 
     render() {
-        const { token, saturate, reorderEnabled, subPrice, subPrefix, onHoldersPress } = this.props;
+        const { token, saturate, reorderEnabled, subPrice, subPrefix, onHoldersPress, fitContainer } = this.props;
         const { vaultInfo } = this.state;
         const { context } = this;
 
@@ -239,7 +240,7 @@ class TokenItem extends PureComponent<Props, State> {
         return (
             <View testID={`${token.currency.id}`} style={[
                 styles.currencyItem,
-                ...(context?.fullPane ? [FULL_PANE_ROW] : []),
+                ...(context?.fullPane || fitContainer ? [FULL_PANE_ROW] : []),
                 { height: TokenItem.Height },
             ]}>
                 <View style={[AppStyles.flex1, AppStyles.row, AppStyles.centerAligned]}>
