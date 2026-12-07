@@ -1,0 +1,818 @@
+diff --git a/src/common/libs/ledger/utils/__tests__/rawMultiSign.test.ts b/src/common/libs/ledger/utils/__tests__/rawMultiSign.test.ts
+index e4c249d..c1c82e7 100644
+--- a/src/common/libs/ledger/utils/__tests__/rawMultiSign.test.ts
++++ b/src/common/libs/ledger/utils/__tests__/rawMultiSign.test.ts
+@@ -397,2 +397,7 @@ describe('multi sign: the signers that the request has already', () => {
+ 
++            const expanded = { Signer: { ...other.Signer, SourceTag: 0 } };
++            const expandedRequest = request([good, expanded]);
++            expect(withKey(expandedRequest, card.keyAccount).signedTransaction).toBe(withTag.signedTransaction);
++            expect((await withCard(expandedRequest, card)).signedTransaction).toBe(withTag.signedTransaction);
++
+             // a value that is not a list: as no signers
+diff --git a/src/common/libs/ledger/utils/rawMultiSign.ts b/src/common/libs/ledger/utils/rawMultiSign.ts
+index 083be98..2dcc6ab 100644
+--- a/src/common/libs/ledger/utils/rawMultiSign.ts
++++ b/src/common/libs/ledger/utils/rawMultiSign.ts
+@@ -25,2 +25,5 @@ type SignerEntry = { Signer: { Account: string; SigningPubKey?: string; TxnSigna
+ const accountOfSigner = (signer: unknown): string | undefined => {
++    // The payload service can expand a tagged X-address into Account and SourceTag.
++    // A signer has no tag in either representation, including tag zero.
++    if ((signer as any)?.SourceTag !== undefined) return undefined;
+     const account = (signer as any)?.Account;
+@@ -42,3 +45,11 @@ const MAX_SIGNERS = 32;
+ 
+-function assertSignerAccounts(transaction: Record<string, any>, signAs: string): void {
++const signerErrors = {
++    duplicateSigner: 'Multi sign: duplicate signer account',
++    signerIsOwner: 'Multi sign: the transaction account cannot be a signer',
++    tooManySigners: 'Multi sign: at most 32 signers are allowed',
++} as const;
++
++export function signerAccountError(
++    transaction: Record<string, any>, signAs: string,
++): keyof typeof signerErrors | undefined {
+     const owner = accountOfSigner(transaction);
+@@ -49,7 +60,13 @@ function assertSignerAccounts(transaction: Record<string, any>, signAs: string):
+         if (!account || account === signAs) continue;
+-        if (accounts.has(account)) throw new Error('Multi sign: duplicate signer account');
++        if (accounts.has(account)) return 'duplicateSigner';
+         accounts.add(account);
+     }
+-    if (owner && accounts.has(owner)) throw new Error('Multi sign: the transaction account cannot be a signer');
+-    if (accounts.size > MAX_SIGNERS) throw new Error('Multi sign: at most 32 signers are allowed');
++    if (owner && accounts.has(owner)) return 'signerIsOwner';
++    if (accounts.size > MAX_SIGNERS) return 'tooManySigners';
++    return undefined;
++}
++
++function assertSignerAccounts(transaction: Record<string, any>, signAs: string): void {
++    const error = signerAccountError(transaction, signAs);
++    if (error) throw new Error(signerErrors[error]);
+ }
+diff --git a/src/locale/en.json b/src/locale/en.json
+index 6f65bb7..758e726 100644
+--- a/src/locale/en.json
++++ b/src/locale/en.json
+@@ -193,2 +193,6 @@
+     "signers": "Signers",
++    "invalidSignersOmitted": "Invalid signer addresses omitted.",
++    "duplicateSigner": "Cannot sign because another signer is listed twice.",
++    "signerIsOwner": "Cannot sign because the transaction account is listed as a signer.",
++    "tooManySigners": "Cannot sign because the transaction would have more than 32 signers.",
+     "hidden": "Hidden",
+diff --git a/src/locale/translations/af.json b/src/locale/translations/af.json
+index 6141213..eb6775e 100644
+--- a/src/locale/translations/af.json
++++ b/src/locale/translations/af.json
+@@ -193,2 +193,6 @@
+     "signers": "Ondertekenaars",
++    "invalidSignersOmitted": "Ongeldige ondertekenaaradresse weggelaat.",
++    "duplicateSigner": "’n Ander ondertekenaar is twee keer gelys.",
++    "signerIsOwner": "Die transaksierekening kan nie ’n medeondertekenaar wees nie.",
++    "tooManySigners": "Hoogstens 32 ondertekenaars word toegelaat.",
+     "hidden": "Versteek",
+diff --git a/src/locale/translations/ar.json b/src/locale/translations/ar.json
+index 2ca41cf..336dd06 100644
+--- a/src/locale/translations/ar.json
++++ b/src/locale/translations/ar.json
+@@ -193,2 +193,6 @@
+     "signers": "الموقعون",
++    "invalidSignersOmitted": "استُبعدت عناوين الموقّعين غير الصالحة.",
++    "duplicateSigner": "أُدرج أحد الموقّعين الآخرين مرتين.",
++    "signerIsOwner": "لا يمكن أن يكون حساب المعاملة أحد الموقّعين عليها توقيعًا متعددًا.",
++    "tooManySigners": "الحد الأقصى هو 32 موقّعًا.",
+     "hidden": "مختفي",
+diff --git a/src/locale/translations/bg.json b/src/locale/translations/bg.json
+index 5e6228f..668324b 100644
+--- a/src/locale/translations/bg.json
++++ b/src/locale/translations/bg.json
+@@ -193,2 +193,6 @@
+     "signers": "Подписващи",
++    "invalidSignersOmitted": "Невалидните адреси на подписващи са пропуснати.",
++    "duplicateSigner": "Друг подписващ е посочен два пъти.",
++    "signerIsOwner": "Сметката на трансакцията не може да е сред съподписващите.",
++    "tooManySigners": "Допускат се най-много 32 подписващи.",
+     "hidden": "Скрит",
+diff --git a/src/locale/translations/bn-BD.json b/src/locale/translations/bn-BD.json
+index e27740a..35db216 100644
+--- a/src/locale/translations/bn-BD.json
++++ b/src/locale/translations/bn-BD.json
+@@ -193,2 +193,6 @@
+     "signers": "স্বাক্ষরকারী",
++    "invalidSignersOmitted": "স্বাক্ষরকারীর অবৈধ ঠিকানা বাদ দেওয়া হয়েছে।",
++    "duplicateSigner": "অন্য একজন স্বাক্ষরকারীর নাম দুবার আছে।",
++    "signerIsOwner": "লেনদেনের অ্যাকাউন্ট সহ-স্বাক্ষরকারী হতে পারে না।",
++    "tooManySigners": "সর্বোচ্চ ৩২ জন স্বাক্ষরকারী থাকতে পারেন।",
+     "hidden": "গোপন",
+diff --git a/src/locale/translations/ca.json b/src/locale/translations/ca.json
+index 4b024db..094c2a0 100644
+--- a/src/locale/translations/ca.json
++++ b/src/locale/translations/ca.json
+@@ -193,2 +193,6 @@
+     "signers": "Signants",
++    "invalidSignersOmitted": "Adreces de signants no vàlides omeses.",
++    "duplicateSigner": "Un altre signant apareix dues vegades.",
++    "signerIsOwner": "El compte de la transacció no pot ser un dels cosignants.",
++    "tooManySigners": "Es permeten com a màxim 32 signants.",
+     "hidden": "Ocult",
+diff --git a/src/locale/translations/cs.json b/src/locale/translations/cs.json
+index aea2b12..b4deed4 100644
+--- a/src/locale/translations/cs.json
++++ b/src/locale/translations/cs.json
+@@ -193,2 +193,6 @@
+     "signers": "Podepisující",
++    "invalidSignersOmitted": "Neplatné adresy podepisujících vynechány.",
++    "duplicateSigner": "Jiný podepisující je uveden dvakrát.",
++    "signerIsOwner": "Účet transakce nemůže být spolupodepisujícím.",
++    "tooManySigners": "Je povoleno nejvýše 32 podepisujících.",
+     "hidden": "Skryto",
+diff --git a/src/locale/translations/da.json b/src/locale/translations/da.json
+index 48665f1..02e9021 100644
+--- a/src/locale/translations/da.json
++++ b/src/locale/translations/da.json
+@@ -193,2 +193,6 @@
+     "signers": "Underskrivere",
++    "invalidSignersOmitted": "Ugyldige underskriveradresser udeladt.",
++    "duplicateSigner": "En anden underskriver er angivet to gange.",
++    "signerIsOwner": "Transaktionens konto kan ikke være medunderskriver.",
++    "tooManySigners": "Der må højst være 32 underskrivere.",
+     "hidden": "Skjult",
+diff --git a/src/locale/translations/de.json b/src/locale/translations/de.json
+index 5fe7c07..a89c3cb 100644
+--- a/src/locale/translations/de.json
++++ b/src/locale/translations/de.json
+@@ -193,2 +193,6 @@
+     "signers": "Unterzeichner",
++    "invalidSignersOmitted": "Ungültige Signiereradressen ausgelassen.",
++    "duplicateSigner": "Ein anderer Unterzeichner ist zweimal aufgeführt.",
++    "signerIsOwner": "Das Transaktionskonto kann nicht mitunterzeichnen.",
++    "tooManySigners": "Höchstens 32 Unterzeichner sind zulässig.",
+     "hidden": "Verdeckt",
+diff --git a/src/locale/translations/el.json b/src/locale/translations/el.json
+index edcb2d6..3135501 100644
+--- a/src/locale/translations/el.json
++++ b/src/locale/translations/el.json
+@@ -193,2 +193,6 @@
+     "signers": "Signers",
++    "invalidSignersOmitted": "Παραλείφθηκαν μη έγκυρες διευθύνσεις υπογραφόντων.",
++    "duplicateSigner": "Ένας άλλος υπογράφων αναφέρεται δύο φορές.",
++    "signerIsOwner": "Ο λογαριασμός της συναλλαγής δεν μπορεί να συνυπογράψει.",
++    "tooManySigners": "Επιτρέπονται έως 32 υπογράφοντες.",
+     "hidden": "Κρυφή",
+diff --git a/src/locale/translations/en-AU.json b/src/locale/translations/en-AU.json
+index 162a38a..d94c251 100644
+--- a/src/locale/translations/en-AU.json
++++ b/src/locale/translations/en-AU.json
+@@ -193,2 +193,6 @@
+     "signers": "Signers",
++    "invalidSignersOmitted": "Invalid signer addresses omitted.",
++    "duplicateSigner": "Cannot sign because another signer is listed twice.",
++    "signerIsOwner": "Cannot sign because the transaction account is listed as a signer.",
++    "tooManySigners": "Cannot sign because the transaction would have more than 32 signers.",
+     "hidden": "Hidden",
+diff --git a/src/locale/translations/es-419.json b/src/locale/translations/es-419.json
+index aa40c01..dc48a68 100644
+--- a/src/locale/translations/es-419.json
++++ b/src/locale/translations/es-419.json
+@@ -193,2 +193,6 @@
+     "signers": "Firmantes",
++    "invalidSignersOmitted": "Se omitieron direcciones de firmantes no válidas.",
++    "duplicateSigner": "Otro firmante aparece dos veces.",
++    "signerIsOwner": "La cuenta de la transacción no puede ser cofirmante.",
++    "tooManySigners": "Se permiten hasta 32 firmantes.",
+     "hidden": "Escondido",
+diff --git a/src/locale/translations/es.json b/src/locale/translations/es.json
+index db43cde..6957033 100644
+--- a/src/locale/translations/es.json
++++ b/src/locale/translations/es.json
+@@ -193,2 +193,6 @@
+     "signers": "Firmantes",
++    "invalidSignersOmitted": "Se omitieron direcciones de firmantes no válidas.",
++    "duplicateSigner": "Otro firmante aparece dos veces.",
++    "signerIsOwner": "La cuenta de la transacción no puede ser cofirmante.",
++    "tooManySigners": "Se permiten hasta 32 firmantes.",
+     "hidden": "Escondido",
+diff --git a/src/locale/translations/et.json b/src/locale/translations/et.json
+index ddbd169..6e70eb8 100644
+--- a/src/locale/translations/et.json
++++ b/src/locale/translations/et.json
+@@ -193,2 +193,6 @@
+     "signers": "Signers",
++    "invalidSignersOmitted": "Vigased allkirjastajate aadressid jäeti välja.",
++    "duplicateSigner": "Teine allkirjastaja on kirjas kaks korda.",
++    "signerIsOwner": "Tehingu konto ei saa olla kaasallkirjastaja.",
++    "tooManySigners": "Lubatud on kuni 32 allkirjastajat.",
+     "hidden": "Peidetud",
+diff --git a/src/locale/translations/eu.json b/src/locale/translations/eu.json
+index a33e6fb..b2a4956 100644
+--- a/src/locale/translations/eu.json
++++ b/src/locale/translations/eu.json
+@@ -193,2 +193,6 @@
+     "signers": "Sinatzaileak",
++    "invalidSignersOmitted": "Sinatzaileen helbide baliogabeak baztertu dira.",
++    "duplicateSigner": "Beste sinatzaile bat birritan ageri da.",
++    "signerIsOwner": "Transakzioaren kontuak ezin du sinatzailekide izan.",
++    "tooManySigners": "Gehienez 32 sinatzaile onartzen dira.",
+     "hidden": "Ezkutatuta",
+diff --git a/src/locale/translations/fi.json b/src/locale/translations/fi.json
+index d077f06..93dd313 100644
+--- a/src/locale/translations/fi.json
++++ b/src/locale/translations/fi.json
+@@ -193,2 +193,6 @@
+     "signers": "Allekirjoittajat",
++    "invalidSignersOmitted": "Virheelliset allekirjoittajien osoitteet ohitettiin.",
++    "duplicateSigner": "Toinen allekirjoittaja on luettelossa kahdesti.",
++    "signerIsOwner": "Tapahtuman tili ei voi olla yksi yhteisallekirjoittajista.",
++    "tooManySigners": "Allekirjoittajia saa olla enintään 32.",
+     "hidden": "Piilotettu",
+diff --git a/src/locale/translations/fil.json b/src/locale/translations/fil.json
+index c4d56a0..a8f3218 100644
+--- a/src/locale/translations/fil.json
++++ b/src/locale/translations/fil.json
+@@ -193,2 +193,6 @@
+     "signers": "Mga pumirma",
++    "invalidSignersOmitted": "Nilaktawan ang di-wastong address ng lumagda.",
++    "duplicateSigner": "Dalawang beses nakalista ang isa pang lumalagda.",
++    "signerIsOwner": "Hindi maaaring maging kasamang lumalagda ang account ng transaksyon.",
++    "tooManySigners": "Hanggang 32 ang maaaring lumagda.",
+     "hidden": "Nakatago",
+diff --git a/src/locale/translations/fr.json b/src/locale/translations/fr.json
+index f26aca2..2244588 100644
+--- a/src/locale/translations/fr.json
++++ b/src/locale/translations/fr.json
+@@ -193,2 +193,6 @@
+     "signers": "Signaux",
++    "invalidSignersOmitted": "Adresses de signataires invalides omises.",
++    "duplicateSigner": "Un autre signataire figure deux fois dans la liste.",
++    "signerIsOwner": "Le compte de la transaction ne peut pas être cosignataire.",
++    "tooManySigners": "Le nombre de signataires est limité à 32.",
+     "hidden": "Masqué",
+diff --git a/src/locale/translations/gl-ES.json b/src/locale/translations/gl-ES.json
+index 10b8d96..e889029 100644
+--- a/src/locale/translations/gl-ES.json
++++ b/src/locale/translations/gl-ES.json
+@@ -193,2 +193,6 @@
+     "signers": "Signers",
++    "invalidSignersOmitted": "Omitíronse os enderezos de asinantes non válidos.",
++    "duplicateSigner": "Outro asinante aparece dúas veces.",
++    "signerIsOwner": "A conta da transacción non pode ser coasinante.",
++    "tooManySigners": "Admítense como máximo 32 asinantes.",
+     "hidden": "Oculto",
+diff --git a/src/locale/translations/gu.json b/src/locale/translations/gu.json
+index d2b30b5..8f2654e 100644
+--- a/src/locale/translations/gu.json
++++ b/src/locale/translations/gu.json
+@@ -193,2 +193,6 @@
+     "signers": "હસ્તાક્ષરકર્તાઓ",
++    "invalidSignersOmitted": "સહીકર્તાનાં અમાન્ય સરનામાં છોડ્યાં.",
++    "duplicateSigner": "અન્ય એક હસ્તાક્ષરકર્તાની નોંધ બે વાર છે.",
++    "signerIsOwner": "વ્યવહારનું ખાતું સહ-હસ્તાક્ષરકર્તા ન હોઈ શકે.",
++    "tooManySigners": "વધુમાં વધુ 32 હસ્તાક્ષરકર્તા માન્ય છે.",
+     "hidden": "છુપાયેલું",
+diff --git a/src/locale/translations/he.json b/src/locale/translations/he.json
+index 1547648..2ddb4af 100644
+--- a/src/locale/translations/he.json
++++ b/src/locale/translations/he.json
+@@ -193,2 +193,6 @@
+     "signers": "חותמים",
++    "invalidSignersOmitted": "כתובות חותמים לא תקינות הושמטו.",
++    "duplicateSigner": "חותם אחר מופיע פעמיים.",
++    "signerIsOwner": "חשבון העסקה אינו יכול להיות אחד מהחותמים המשותפים.",
++    "tooManySigners": "ניתן לכלול עד 32 חותמים.",
+     "hidden": "מוּסתָר",
+diff --git a/src/locale/translations/hi-IN.json b/src/locale/translations/hi-IN.json
+index ff1c8f0..66aa2a8 100644
+--- a/src/locale/translations/hi-IN.json
++++ b/src/locale/translations/hi-IN.json
+@@ -193,2 +193,6 @@
+     "signers": "हस्ताक्षरकर्ता",
++    "invalidSignersOmitted": "हस्ताक्षरकर्ताओं के अमान्य पते हटाए गए।",
++    "duplicateSigner": "एक अन्य हस्ताक्षरकर्ता दो बार सूचीबद्ध है।",
++    "signerIsOwner": "लेनदेन का खाता सह-हस्ताक्षरकर्ता नहीं हो सकता।",
++    "tooManySigners": "अधिकतम 32 हस्ताक्षरकर्ता हो सकते हैं।",
+     "hidden": "छुपा हुआ",
+diff --git a/src/locale/translations/hr.json b/src/locale/translations/hr.json
+index c63008a..1a9ac3e 100644
+--- a/src/locale/translations/hr.json
++++ b/src/locale/translations/hr.json
+@@ -193,2 +193,6 @@
+     "signers": "Potpisnici",
++    "invalidSignersOmitted": "Nevažeće adrese potpisnika izostavljene su.",
++    "duplicateSigner": "Drugi je potpisnik naveden dvaput.",
++    "signerIsOwner": "Račun transakcije ne može biti supotpisnik.",
++    "tooManySigners": "Dopuštena su najviše 32 potpisnika.",
+     "hidden": "Skriven",
+diff --git a/src/locale/translations/ht.json b/src/locale/translations/ht.json
+index fca5672..ca4f457 100644
+--- a/src/locale/translations/ht.json
++++ b/src/locale/translations/ht.json
+@@ -193,2 +193,6 @@
+     "signers": "Siyatè",
++    "invalidSignersOmitted": "Nou sote adrès siyatè ki pa valab yo.",
++    "duplicateSigner": "Gen yon lòt siyatè ki parèt de fwa.",
++    "signerIsOwner": "Kont tranzaksyon an pa ka siyen ansanm ak lòt siyatè yo.",
++    "tooManySigners": "Pa ka gen plis pase 32 siyatè.",
+     "hidden": "Kache",
+diff --git a/src/locale/translations/hu.json b/src/locale/translations/hu.json
+index 2ae6726..402b493 100644
+--- a/src/locale/translations/hu.json
++++ b/src/locale/translations/hu.json
+@@ -193,2 +193,6 @@
+     "signers": "Aláírók",
++    "invalidSignersOmitted": "Az érvénytelen aláírói címek kimaradtak.",
++    "duplicateSigner": "Egy másik aláíró kétszer szerepel.",
++    "signerIsOwner": "A tranzakció számlája nem lehet társaláíró.",
++    "tooManySigners": "Legfeljebb 32 aláíró engedélyezett.",
+     "hidden": "Rejtett",
+diff --git a/src/locale/translations/id.json b/src/locale/translations/id.json
+index 6f69d4c..ae3b101 100644
+--- a/src/locale/translations/id.json
++++ b/src/locale/translations/id.json
+@@ -193,2 +193,6 @@
+     "signers": "Signers",
++    "invalidSignersOmitted": "Alamat penanda tangan yang tidak valid dilewati.",
++    "duplicateSigner": "Penanda tangan lain tercantum dua kali.",
++    "signerIsOwner": "Akun transaksi tidak dapat menjadi penanda tangan bersama.",
++    "tooManySigners": "Maksimal 32 penanda tangan diperbolehkan.",
+     "hidden": "Tersembunyi",
+diff --git a/src/locale/translations/it.json b/src/locale/translations/it.json
+index 51f9bc7..c049304 100644
+--- a/src/locale/translations/it.json
++++ b/src/locale/translations/it.json
+@@ -193,2 +193,6 @@
+     "signers": "Firmatari",
++    "invalidSignersOmitted": "Indirizzi dei firmatari non validi omessi.",
++    "duplicateSigner": "Un altro firmatario compare due volte.",
++    "signerIsOwner": "Il conto della transazione non può essere un cofirmatario.",
++    "tooManySigners": "Sono consentiti al massimo 32 firmatari.",
+     "hidden": "Nascosto",
+diff --git a/src/locale/translations/ja.json b/src/locale/translations/ja.json
+index 901c60f..59e25d6 100644
+--- a/src/locale/translations/ja.json
++++ b/src/locale/translations/ja.json
+@@ -193,2 +193,6 @@
+     "signers": "署名者",
++    "invalidSignersOmitted": "無効な署名者アドレスを除外しました。",
++    "duplicateSigner": "別の署名者が重複しています。",
++    "signerIsOwner": "取引のアカウントを共同署名者にすることはできません。",
++    "tooManySigners": "署名者は最大32人です。",
+     "hidden": "隠す",
+diff --git a/src/locale/translations/ka.json b/src/locale/translations/ka.json
+index a9f6054..725bd95 100644
+--- a/src/locale/translations/ka.json
++++ b/src/locale/translations/ka.json
+@@ -193,2 +193,6 @@
+     "signers": "დამდასტურებლები",
++    "invalidSignersOmitted": "ხელმომწერთა არასწორი მისამართები გამოტოვებულია.",
++    "duplicateSigner": "სხვა ხელმომწერი ორჯერ არის მითითებული.",
++    "signerIsOwner": "ტრანზაქციის ანგარიში ვერ იქნება თანახელმომწერი.",
++    "tooManySigners": "დასაშვებია მაქსიმუმ 32 ხელმომწერი.",
+     "hidden": "დამალულია ",
+diff --git a/src/locale/translations/kk.json b/src/locale/translations/kk.json
+index eb41bb0..9db0935 100644
+--- a/src/locale/translations/kk.json
++++ b/src/locale/translations/kk.json
+@@ -193,2 +193,6 @@
+     "signers": "Қол қоюшылар",
++    "invalidSignersOmitted": "Қол қоюшылардың жарамсыз мекенжайлары өткізілді.",
++    "duplicateSigner": "Басқа қол қоюшы екі рет көрсетілген.",
++    "signerIsOwner": "Транзакция шоты бірлесіп қол қоя алмайды.",
++    "tooManySigners": "Ең көбі 32 қол қоюшыға рұқсат етіледі.",
+     "hidden": "Жасырын",
+diff --git a/src/locale/translations/kn.json b/src/locale/translations/kn.json
+index 447b1dc..365eb7d 100644
+--- a/src/locale/translations/kn.json
++++ b/src/locale/translations/kn.json
+@@ -193,2 +193,6 @@
+     "signers": "Signers",
++    "invalidSignersOmitted": "ಸಹಿದಾರರ ಅಮಾನ್ಯ ವಿಳಾಸಗಳನ್ನು ಬಿಡಲಾಗಿದೆ.",
++    "duplicateSigner": "ಮತ್ತೊಬ್ಬ ಸಹಿದಾರರನ್ನು ಎರಡು ಬಾರಿ ಪಟ್ಟಿಮಾಡಲಾಗಿದೆ.",
++    "signerIsOwner": "ವಹಿವಾಟಿನ ಖಾತೆಯು ಸಹ-ಸಹಿದಾರನಾಗಲು ಸಾಧ್ಯವಿಲ್ಲ.",
++    "tooManySigners": "ಗರಿಷ್ಠ 32 ಸಹಿದಾರರಿಗೆ ಅನುಮತಿ ಇದೆ.",
+     "hidden": "ಮರೆಮಾಡಲಾಗಿದೆ",
+diff --git a/src/locale/translations/ko.json b/src/locale/translations/ko.json
+index 0eb5363..caffacc 100644
+--- a/src/locale/translations/ko.json
++++ b/src/locale/translations/ko.json
+@@ -193,2 +193,6 @@
+     "signers": "서명자",
++    "invalidSignersOmitted": "유효하지 않은 서명자 주소를 제외했습니다.",
++    "duplicateSigner": "다른 서명자가 두 번 등록되어 있습니다.",
++    "signerIsOwner": "거래 계정은 공동 서명자가 될 수 없습니다.",
++    "tooManySigners": "서명자는 최대 32명까지 허용됩니다.",
+     "hidden": "숨겨진",
+diff --git a/src/locale/translations/lt.json b/src/locale/translations/lt.json
+index 01c4648..18c3c1b 100644
+--- a/src/locale/translations/lt.json
++++ b/src/locale/translations/lt.json
+@@ -193,2 +193,6 @@
+     "signers": "Pasirašantys",
++    "invalidSignersOmitted": "Netinkami pasirašančiųjų adresai praleisti.",
++    "duplicateSigner": "Kitas pasirašantysis įrašytas du kartus.",
++    "signerIsOwner": "Operacijos sąskaita negali būti viena iš bendrų pasirašančiųjų.",
++    "tooManySigners": "Leidžiama iki 32 pasirašančiųjų.",
+     "hidden": "Paslėpta",
+diff --git a/src/locale/translations/lv.json b/src/locale/translations/lv.json
+index 6ac1dac..bd150d7 100644
+--- a/src/locale/translations/lv.json
++++ b/src/locale/translations/lv.json
+@@ -193,2 +193,6 @@
+     "signers": "Parakstītāji",
++    "invalidSignersOmitted": "Nederīgās parakstītāju adreses izlaistas.",
++    "duplicateSigner": "Cits parakstītājs ir norādīts divreiz.",
++    "signerIsOwner": "Darījuma konts nevar būt līdzparakstītājs.",
++    "tooManySigners": "Atļauti ne vairāk kā 32 parakstītāji.",
+     "hidden": "Slēpts",
+diff --git a/src/locale/translations/ml.json b/src/locale/translations/ml.json
+index 1ecaa9d..7a9496a 100644
+--- a/src/locale/translations/ml.json
++++ b/src/locale/translations/ml.json
+@@ -193,2 +193,6 @@
+     "signers": "സൈനർമാർ",
++    "invalidSignersOmitted": "ഒപ്പിടുന്നവരുടെ അസാധുവായ വിലാസങ്ങൾ ഒഴിവാക്കി.",
++    "duplicateSigner": "മറ്റൊരു ഒപ്പിടുന്നയാളെ രണ്ടുതവണ ചേർത്തിട്ടുണ്ട്.",
++    "signerIsOwner": "ഇടപാടിന്റെ അക്കൗണ്ടിന് സഹ ഒപ്പിടാൻ കഴിയില്ല.",
++    "tooManySigners": "പരമാവധി 32 പേർക്ക് ഒപ്പിടാം.",
+     "hidden": "മറച്ചിരിക്കുന്നു",
+diff --git a/src/locale/translations/mr.json b/src/locale/translations/mr.json
+index 1cdaf5d..07bc6c6 100644
+--- a/src/locale/translations/mr.json
++++ b/src/locale/translations/mr.json
+@@ -193,2 +193,6 @@
+     "signers": "स्वाक्षरीकर्ते",
++    "invalidSignersOmitted": "स्वाक्षरीकर्त्यांचे अवैध पत्ते वगळले.",
++    "duplicateSigner": "दुसरा स्वाक्षरीकर्ता दोनदा नमूद केला आहे.",
++    "signerIsOwner": "व्यवहाराचे खाते सह-स्वाक्षरीकर्ता असू शकत नाही.",
++    "tooManySigners": "कमाल 32 स्वाक्षरीकर्त्यांना परवानगी आहे.",
+     "hidden": "लपलेले",
+diff --git a/src/locale/translations/nl.json b/src/locale/translations/nl.json
+index b22f35c..91003d4 100644
+--- a/src/locale/translations/nl.json
++++ b/src/locale/translations/nl.json
+@@ -193,2 +193,6 @@
+     "signers": "Ondertekenaars",
++    "invalidSignersOmitted": "Ongeldige ondertekenaarsadressen overgeslagen.",
++    "duplicateSigner": "Een andere ondertekenaar staat twee keer in de lijst.",
++    "signerIsOwner": "De transactierekening kan geen medeondertekenaar zijn.",
++    "tooManySigners": "Er zijn maximaal 32 ondertekenaars toegestaan.",
+     "hidden": "Verborgen",
+diff --git a/src/locale/translations/no-NO.json b/src/locale/translations/no-NO.json
+index 57c0502..0e27206 100644
+--- a/src/locale/translations/no-NO.json
++++ b/src/locale/translations/no-NO.json
+@@ -193,2 +193,6 @@
+     "signers": "Underskrivere",
++    "invalidSignersOmitted": "Ugyldige signataradresser utelatt.",
++    "duplicateSigner": "En annen underskriver er oppført to ganger.",
++    "signerIsOwner": "Transaksjonskontoen kan ikke være medunderskriver.",
++    "tooManySigners": "Det er tillatt med høyst 32 underskrivere.",
+     "hidden": "Skjult",
+diff --git a/src/locale/translations/pa.json b/src/locale/translations/pa.json
+index cd831d0..434de4d 100644
+--- a/src/locale/translations/pa.json
++++ b/src/locale/translations/pa.json
+@@ -193,2 +193,6 @@
+     "signers": "ਦਸਤਖਤ ਕਰਨ ਵਾਲੇ",
++    "invalidSignersOmitted": "ਹਸਤਾਖਰ ਕਰਨ ਵਾਲਿਆਂ ਦੇ ਅਵੈਧ ਪਤੇ ਛੱਡੇ ਗਏ।",
++    "duplicateSigner": "ਇੱਕ ਹੋਰ ਦਸਤਖ਼ਤਕਰਤਾ ਦੋ ਵਾਰ ਦਰਜ ਹੈ।",
++    "signerIsOwner": "ਲੈਣ-ਦੇਣ ਦਾ ਖਾਤਾ ਸਹਿ-ਦਸਤਖ਼ਤਕਰਤਾ ਨਹੀਂ ਹੋ ਸਕਦਾ।",
++    "tooManySigners": "ਵੱਧ ਤੋਂ ਵੱਧ 32 ਦਸਤਖ਼ਤਕਰਤਾ ਹੋ ਸਕਦੇ ਹਨ।",
+     "hidden": "ਲੁਕਿਆ ਹੋਇਆ",
+diff --git a/src/locale/translations/pl.json b/src/locale/translations/pl.json
+index eeb2a5b..ed8909a 100644
+--- a/src/locale/translations/pl.json
++++ b/src/locale/translations/pl.json
+@@ -193,2 +193,6 @@
+     "signers": "Sygnatariusze",
++    "invalidSignersOmitted": "Pominięto błędne adresy podpisujących.",
++    "duplicateSigner": "Inny sygnatariusz występuje dwukrotnie.",
++    "signerIsOwner": "Konto transakcji nie może być współsygnatariuszem.",
++    "tooManySigners": "Dozwolonych jest maksymalnie 32 sygnatariuszy.",
+     "hidden": "Ukryte",
+diff --git a/src/locale/translations/pt-BR.json b/src/locale/translations/pt-BR.json
+index bbcd181..da3d025 100644
+--- a/src/locale/translations/pt-BR.json
++++ b/src/locale/translations/pt-BR.json
+@@ -193,2 +193,6 @@
+     "signers": "Assinantes",
++    "invalidSignersOmitted": "Endereços inválidos de signatários omitidos.",
++    "duplicateSigner": "Outro signatário aparece duas vezes.",
++    "signerIsOwner": "A conta da transação não pode ser cossignatária.",
++    "tooManySigners": "São permitidos no máximo 32 signatários.",
+     "hidden": "Oculto",
+diff --git a/src/locale/translations/pt.json b/src/locale/translations/pt.json
+index 56b9d0f..2ffb9ef 100644
+--- a/src/locale/translations/pt.json
++++ b/src/locale/translations/pt.json
+@@ -193,2 +193,6 @@
+     "signers": "Assinantes",
++    "invalidSignersOmitted": "Endereços de signatários inválidos omitidos.",
++    "duplicateSigner": "Outro signatário aparece duas vezes.",
++    "signerIsOwner": "A conta da transação não pode ser cossignatária.",
++    "tooManySigners": "São permitidos no máximo 32 signatários.",
+     "hidden": "Escondido",
+diff --git a/src/locale/translations/ro.json b/src/locale/translations/ro.json
+index 693b6e6..75609ca 100644
+--- a/src/locale/translations/ro.json
++++ b/src/locale/translations/ro.json
+@@ -193,2 +193,6 @@
+     "signers": "Semnatari",
++    "invalidSignersOmitted": "Adresele nevalide ale semnatarilor au fost omise.",
++    "duplicateSigner": "Un alt semnatar apare de două ori.",
++    "signerIsOwner": "Contul tranzacției nu poate fi cosemnatar.",
++    "tooManySigners": "Sunt permiși cel mult 32 de semnatari.",
+     "hidden": "Ascuns",
+diff --git a/src/locale/translations/ru.json b/src/locale/translations/ru.json
+index c2fcfcb..e6976dd 100644
+--- a/src/locale/translations/ru.json
++++ b/src/locale/translations/ru.json
+@@ -193,2 +193,6 @@
+     "signers": "Подписанты",
++    "invalidSignersOmitted": "Некорректные адреса подписантов пропущены.",
++    "duplicateSigner": "Другой подписант указан дважды.",
++    "signerIsOwner": "Аккаунт транзакции не может быть одним из участников мультиподписи.",
++    "tooManySigners": "Допускается не более 32 подписантов.",
+     "hidden": "Скрытый",
+diff --git a/src/locale/translations/sd.json b/src/locale/translations/sd.json
+index d1b1c92..382e005 100644
+--- a/src/locale/translations/sd.json
++++ b/src/locale/translations/sd.json
+@@ -193,2 +193,6 @@
+     "signers": "دستخط ڪندڙ",
++    "invalidSignersOmitted": "صحيح ڪندڙن جا غلط پتا ڇڏيا ويا.",
++    "duplicateSigner": "هڪ ٻيو صحيح ڪندڙ ٻه ڀيرا درج ٿيل آهي.",
++    "signerIsOwner": "ٽرانزيڪشن جو اڪائونٽ گڏيل صحيح ڪندڙ نٿو ٿي سگهي.",
++    "tooManySigners": "وڌ ۾ وڌ 32 صحيح ڪندڙ ٿي سگهن ٿا.",
+     "hidden": "لِڪائي",
+diff --git a/src/locale/translations/sk.json b/src/locale/translations/sk.json
+index 6030407..febb06c 100644
+--- a/src/locale/translations/sk.json
++++ b/src/locale/translations/sk.json
+@@ -193,2 +193,6 @@
+     "signers": "Podpisujúci",
++    "invalidSignersOmitted": "Neplatné adresy podpisujúcich boli vynechané.",
++    "duplicateSigner": "Iný podpisujúci je uvedený dvakrát.",
++    "signerIsOwner": "Účet transakcie nemôže byť spolupodpisujúcim.",
++    "tooManySigners": "Povolených je najviac 32 podpisujúcich.",
+     "hidden": "Skryté",
+diff --git a/src/locale/translations/sl.json b/src/locale/translations/sl.json
+index 8afb051..cc61c2a 100644
+--- a/src/locale/translations/sl.json
++++ b/src/locale/translations/sl.json
+@@ -193,2 +193,6 @@
+     "signers": "Podpisniki",
++    "invalidSignersOmitted": "Neveljavni naslovi podpisnikov so izpuščeni.",
++    "duplicateSigner": "Drug podpisnik je naveden dvakrat.",
++    "signerIsOwner": "Račun transakcije ne more biti sopodpisnik.",
++    "tooManySigners": "Dovoljenih je največ 32 podpisnikov.",
+     "hidden": "Skrito",
+diff --git a/src/locale/translations/sr.json b/src/locale/translations/sr.json
+index 89224a2..abd0209 100644
+--- a/src/locale/translations/sr.json
++++ b/src/locale/translations/sr.json
+@@ -193,2 +193,6 @@
+     "signers": "Потписници",
++    "invalidSignersOmitted": "Неважеће адресе потписника су изостављене.",
++    "duplicateSigner": "Други потписник је наведен два пута.",
++    "signerIsOwner": "Рачун трансакције не може бити супотписник.",
++    "tooManySigners": "Дозвољена су највише 32 потписника.",
+     "hidden": "Сакривено",
+diff --git a/src/locale/translations/sv.json b/src/locale/translations/sv.json
+index 522b852..7e05698 100644
+--- a/src/locale/translations/sv.json
++++ b/src/locale/translations/sv.json
+@@ -193,2 +193,6 @@
+     "signers": "Signatorer",
++    "invalidSignersOmitted": "Ogiltiga undertecknaradresser utelämnades.",
++    "duplicateSigner": "En annan undertecknare finns med två gånger.",
++    "signerIsOwner": "Transaktionens konto kan inte vara medundertecknare.",
++    "tooManySigners": "Högst 32 undertecknare tillåts.",
+     "hidden": "Gömd",
+diff --git a/src/locale/translations/sw.json b/src/locale/translations/sw.json
+index 79f7bd4..47c9728 100644
+--- a/src/locale/translations/sw.json
++++ b/src/locale/translations/sw.json
+@@ -193,2 +193,6 @@
+     "signers": "Wasaini",
++    "invalidSignersOmitted": "Anwani batili za watia saini zimeachwa.",
++    "duplicateSigner": "Mtia saini mwingine ameorodheshwa mara mbili.",
++    "signerIsOwner": "Akaunti ya muamala haiwezi kuwa mmoja wa watia saini wa pamoja.",
++    "tooManySigners": "Idadi ya juu ya watia saini ni 32.",
+     "hidden": "Imefichwa",
+diff --git a/src/locale/translations/ta-IN.json b/src/locale/translations/ta-IN.json
+index 7821ca7..c4a797f 100644
+--- a/src/locale/translations/ta-IN.json
++++ b/src/locale/translations/ta-IN.json
+@@ -193,2 +193,6 @@
+     "signers": "கையொப்பமிடுபவர்கள்",
++    "invalidSignersOmitted": "கையொப்பமிடுவோரின் தவறான முகவரிகள் தவிர்க்கப்பட்டன.",
++    "duplicateSigner": "மற்றொரு கையொப்பமிடுபவர் இரண்டு முறை பட்டியலிடப்பட்டுள்ளார்.",
++    "signerIsOwner": "பரிவர்த்தனைக் கணக்கு கூட்டுக் கையொப்பமிட முடியாது.",
++    "tooManySigners": "அதிகபட்சம் 32 பேர் கையொப்பமிடலாம்.",
+     "hidden": "மறைக்கப்பட்ட",
+diff --git a/src/locale/translations/te-IN.json b/src/locale/translations/te-IN.json
+index 03097db..ad0b54a 100644
+--- a/src/locale/translations/te-IN.json
++++ b/src/locale/translations/te-IN.json
+@@ -193,2 +193,6 @@
+     "signers": "సంతకం చేసేవారు\r\n",
++    "invalidSignersOmitted": "సంతకం చేసేవారి చెల్లని చిరునామాలు వదిలివేయబడ్డాయి.",
++    "duplicateSigner": "మరొక సంతకందారు రెండుసార్లు జాబితాలో ఉన్నారు.",
++    "signerIsOwner": "లావాదేవీ ఖాతా సహ సంతకందారుగా ఉండకూడదు.",
++    "tooManySigners": "గరిష్ఠంగా 32 మంది సంతకందారులకు అనుమతి ఉంది.",
+     "hidden": "దాచబడింది",
+diff --git a/src/locale/translations/tr.json b/src/locale/translations/tr.json
+index fce9969..90217ad 100644
+--- a/src/locale/translations/tr.json
++++ b/src/locale/translations/tr.json
+@@ -193,2 +193,6 @@
+     "signers": "İmzalayıcılar",
++    "invalidSignersOmitted": "Geçersiz imzalayan adresleri atlandı.",
++    "duplicateSigner": "Başka bir imzacı iki kez listelenmiş.",
++    "signerIsOwner": "İşlem hesabı ortak imzacı olamaz.",
++    "tooManySigners": "En fazla 32 imzacıya izin verilir.",
+     "hidden": "Gizli",
+diff --git a/src/locale/translations/uk.json b/src/locale/translations/uk.json
+index 05430e2..43780bd 100644
+--- a/src/locale/translations/uk.json
++++ b/src/locale/translations/uk.json
+@@ -193,2 +193,6 @@
+     "signers": "Підписанти",
++    "invalidSignersOmitted": "Недійсні адреси підписантів пропущено.",
++    "duplicateSigner": "Іншого підписанта вказано двічі.",
++    "signerIsOwner": "Рахунок транзакції не може бути співпідписантом.",
++    "tooManySigners": "Дозволено не більше 32 підписантів.",
+     "hidden": "Приховано",
+diff --git a/src/locale/translations/ur.json b/src/locale/translations/ur.json
+index af00d48..d66c010 100644
+--- a/src/locale/translations/ur.json
++++ b/src/locale/translations/ur.json
+@@ -193,2 +193,6 @@
+     "signers": "دستخط کنندگان",
++    "invalidSignersOmitted": "دستخط کنندگان کے غلط پتے چھوڑ دیے گئے۔",
++    "duplicateSigner": "ایک دوسرے دستخط کنندہ کا اندراج دو بار ہے۔",
++    "signerIsOwner": "لین دین کا اکاؤنٹ مشترکہ دستخط کنندہ نہیں ہو سکتا۔",
++    "tooManySigners": "زیادہ سے زیادہ 32 دستخط کنندگان کی اجازت ہے۔",
+     "hidden": "پوشیدہ",
+diff --git a/src/locale/translations/uz.json b/src/locale/translations/uz.json
+index 4465690..ac402a6 100644
+--- a/src/locale/translations/uz.json
++++ b/src/locale/translations/uz.json
+@@ -193,2 +193,6 @@
+     "signers": "Imzolovchilar",
++    "invalidSignersOmitted": "Imzolovchilarning yaroqsiz manzillari tashlab ketildi.",
++    "duplicateSigner": "Boshqa imzolovchi ikki marta ko‘rsatilgan.",
++    "signerIsOwner": "Tranzaksiya hisobi hamkor imzolovchi bo‘la olmaydi.",
++    "tooManySigners": "Ko‘pi bilan 32 ta imzolovchiga ruxsat beriladi.",
+     "hidden": "Yashirin",
+diff --git a/src/locale/translations/vi.json b/src/locale/translations/vi.json
+index 13893bc..3fd4c8d 100644
+--- a/src/locale/translations/vi.json
++++ b/src/locale/translations/vi.json
+@@ -193,2 +193,6 @@
+     "signers": "Người ký",
++    "invalidSignersOmitted": "Đã bỏ qua địa chỉ người ký không hợp lệ.",
++    "duplicateSigner": "Một người ký khác xuất hiện hai lần.",
++    "signerIsOwner": "Tài khoản giao dịch không thể là người đồng ký.",
++    "tooManySigners": "Cho phép tối đa 32 người ký.",
+     "hidden": "Ẩn",
+diff --git a/src/locale/translations/zh-TW.json b/src/locale/translations/zh-TW.json
+index ed04d89..cac41ba 100644
+--- a/src/locale/translations/zh-TW.json
++++ b/src/locale/translations/zh-TW.json
+@@ -193,2 +193,6 @@
+     "signers": "簽署者",
++    "invalidSignersOmitted": "已略過無效的簽署者地址。",
++    "duplicateSigner": "另一名簽署者被列出了兩次。",
++    "signerIsOwner": "交易帳戶不能擔任共同簽署者。",
++    "tooManySigners": "最多允許 32 名簽署者。",
+     "hidden": "隱藏",
+diff --git a/src/locale/translations/zh.json b/src/locale/translations/zh.json
+index 4fe474f..dd44a0b 100644
+--- a/src/locale/translations/zh.json
++++ b/src/locale/translations/zh.json
+@@ -193,2 +193,6 @@
+     "signers": "签名者",
++    "invalidSignersOmitted": "已略过无效的签名者地址。",
++    "duplicateSigner": "另一名签名者被列出了两次。",
++    "signerIsOwner": "交易账户不能作为共同签名者。",
++    "tooManySigners": "最多允许 32 名签名者。",
+     "hidden": "已隐藏",
+diff --git a/src/screens/Modal/ReviewTransaction/Steps/Review/ReviewStep.tsx b/src/screens/Modal/ReviewTransaction/Steps/Review/ReviewStep.tsx
+index 594cd5b..f6522cd 100644
+--- a/src/screens/Modal/ReviewTransaction/Steps/Review/ReviewStep.tsx
++++ b/src/screens/Modal/ReviewTransaction/Steps/Review/ReviewStep.tsx
+@@ -30,2 +30,3 @@ import { AccountPicker } from '@components/Modules';
+ import { InstanceTypes, TransactionTypes } from '@common/libs/ledger/types/enums';
++import { signerAccountError } from '@common/libs/ledger/utils/rawMultiSign';
+ import { isAccountControlRequest } from '@common/libs/ledger/utils/accountControl';
+@@ -428,2 +429,5 @@ class ReviewStep extends Component<Props, State> {
+ 
++        const signerError = payload?.isMultiSign?.() && transaction.InstanceType !== InstanceTypes.PseudoTransaction
++            ? signerAccountError(transaction.JsonForSigning, source.address)
++            : undefined;
+         const mustStillWarn = riskMustWarnUser && !riskUserWarnedAccepted;
+@@ -680,2 +684,8 @@ class ReviewStep extends Component<Props, State> {
+ 
++                                        {signerError && (
++                                            <View testID="multi-sign-refusal">
++                                                <InfoMessage type="error" label={Localize.t(`global.${signerError}`)} />
++                                            </View>
++                                        )}
++
+                                         {/* accept button */}
+@@ -754,3 +764,4 @@ class ReviewStep extends Component<Props, State> {
+                                                         isLoading={isLoading}
+-                                                        isDisabled={!canSlideToAccept(!!isReady, scamCheckPending)}
++                                                        isDisabled={!!signerError ||
++                                                            !canSlideToAccept(!!isReady, scamCheckPending)}
+                                                         onSwipeSuccess={
+diff --git a/src/screens/Modal/ReviewTransaction/Steps/Review/Templates/genuine/Global.tsx b/src/screens/Modal/ReviewTransaction/Steps/Review/Templates/genuine/Global.tsx
+index dcdc025..25bfcf3 100644
+--- a/src/screens/Modal/ReviewTransaction/Steps/Review/Templates/genuine/Global.tsx
++++ b/src/screens/Modal/ReviewTransaction/Steps/Review/Templates/genuine/Global.tsx
+@@ -175,3 +175,3 @@ class GlobalTemplate extends Component<Props, State> {
+     renderSigners = () => {
+-        const { transaction } = this.props;
++        const { transaction, payload } = this.props;
+ 
+@@ -180,3 +180,5 @@ class GlobalTemplate extends Component<Props, State> {
+         // the signed transaction.
+-        const accounts = (Array.isArray(transaction.Signers) ? transaction.Signers : [])
++        const entries = transaction.Signers;
++        if (!Array.isArray(entries) || !entries.length) return null;
++        const accounts = entries
+             .map((signer) => accountOfSigner(signer))
+@@ -184,5 +186,3 @@ class GlobalTemplate extends Component<Props, State> {
+ 
+-        if (isEmpty(accounts)) {
+-            return null;
+-        }
++        const omitted = accounts.length < entries.length && payload.isMultiSign();
+ 
+@@ -190,3 +190,4 @@ class GlobalTemplate extends Component<Props, State> {
+             <>
+-                <Text style={styles.label}>{Localize.t('global.signers')}</Text>
++                {omitted && <InfoMessage type="warning" label={Localize.t('global.invalidSignersOmitted')} />}
++                {accounts.length > 0 && <Text style={styles.label}>{Localize.t('global.signers')}</Text>}
+                 <View style={styles.signersContainer}>
+diff --git a/src/screens/Modal/ReviewTransaction/Steps/Review/Templates/genuine/__tests__/multiSignSignersReview.test.tsx b/src/screens/Modal/ReviewTransaction/Steps/Review/Templates/genuine/__tests__/multiSignSignersReview.test.tsx
+index 41c2afe..75677cc 100644
+--- a/src/screens/Modal/ReviewTransaction/Steps/Review/Templates/genuine/__tests__/multiSignSignersReview.test.tsx
++++ b/src/screens/Modal/ReviewTransaction/Steps/Review/Templates/genuine/__tests__/multiSignSignersReview.test.tsx
+@@ -8,2 +8,3 @@ import * as AccountLib from 'xrpl-accountlib';
+ 
++import { InfoMessage } from '@components/General';
+ import { AccountElement } from '@components/Modules';
+@@ -66,2 +67,3 @@ const signerRows = (Signers?: unknown) => {
+     return {
++        notices: all.filter((el) => el.type === InfoMessage).map((el) => el.props.label),
+         labels: all
+@@ -99,2 +101,11 @@ describe('the review of a multi sign request: the signers that signed already',
+ 
++    it.each([
++        { entries: [signer(ONE), signer(classicAddressToXAddress(TWO, 12, false))], omitted: true },
++        { entries: [signer('')], omitted: true },
++        { entries: [signer(ONE), signer(TWO, { SourceTag: 0 })], omitted: true },
++        { entries: [signer(classicAddressToXAddress(ONE, false, false))], omitted: false },
++    ])('discloses omitted entries once (omitted = $omitted)', ({ entries, omitted }) => {
++        expect(signerRows(entries).notices).toEqual(omitted ? [Localize.t('global.invalidSignersOmitted')] : []);
++    });
++
+     it('the same account in two entries: two rows (the request has it two times)', () => {
+diff --git a/src/screens/Modal/ReviewTransaction/__tests__/universalReview.test.tsx b/src/screens/Modal/ReviewTransaction/__tests__/universalReview.test.tsx
+index e3e9cb6..eb67845 100644
+--- a/src/screens/Modal/ReviewTransaction/__tests__/universalReview.test.tsx
++++ b/src/screens/Modal/ReviewTransaction/__tests__/universalReview.test.tsx
+@@ -5,2 +5,3 @@ import { binary, XrplDefinitions } from 'xrpl-accountlib';
+ import NetworkService from '@services/NetworkService';
++import Localize from '@locale';
+ import { TransactionFactory } from '@common/libs/ledger/factory';
+@@ -66,2 +67,26 @@ describe('the warning for names with other details of the node', () => {
+ 
++    it('explains a refused multi-sign request and disables the slider before authentication', () => {
++        const owner = 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY';
++        const peer = 'rUwaiErsYE5kibUUtaPczXZVVd73VNy4R9';
++        const entry = (Account: string) => ({ Signer: { Account, SigningPubKey: 'AB', TxnSignature: 'CD' } });
++        const review = (signers: string[]) => {
++            const transaction = TransactionFactory.fromJson({
++                ...common, Account: owner, TransactionType: 'Payment', Destination: peer, Amount: '1',
++                Signers: signers.map(entry),
++            } as any);
++            const step = reviewOf(transaction);
++            step.context.payload.isMultiSign = () => true;
++            step.state.canSendFee = true;
++            step.state.scamCheckPending = false;
++            const all = elements(step.render());
++            return {
++                refusal: all.find(el => el.props.testID === 'multi-sign-refusal')?.props.children.props.label,
++                disabled: all.find(el => el.props.testID === 'accept-button').props.isDisabled,
++            };
++        };
++        expect(review([peer, peer])).toEqual({ refusal: Localize.t('global.duplicateSigner'), disabled: true });
++        expect(review([owner])).toEqual({ refusal: Localize.t('global.signerIsOwner'), disabled: true });
++        expect(review([account.address, account.address])).toEqual({ refusal: undefined, disabled: false });
++    });
++
+     it.each([
