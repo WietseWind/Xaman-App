@@ -2,6 +2,7 @@ package libs.notification;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 
 import com.xrpllabs.xumm.LaunchActivity;
 
@@ -27,6 +28,8 @@ public final class NotificationOpen {
         }
         intent.setPackage(context.getPackageName());
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) intent.setIdentifier(messageId);
+        else intent.addCategory("com.xrpllabs.xumm.notification." + messageId);
         intent.putExtra(KEY_MESSAGE_ID, messageId);
         return intent;
     }
