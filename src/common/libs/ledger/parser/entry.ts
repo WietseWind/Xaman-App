@@ -78,6 +78,8 @@ const RippleStateToTrustLine = (ledgerEntry: RippleState, account: string): Acco
         peer_authorized,
         freeze,
         freeze_peer,
+        deep_freeze: has(isHigh ? flags.lsfHighDeepFreeze : flags.lsfLowDeepFreeze),
+        deep_freeze_peer: has(isHigh ? flags.lsfLowDeepFreeze : flags.lsfHighDeepFreeze),
     };
 };
 export { RippleStateToTrustLine };

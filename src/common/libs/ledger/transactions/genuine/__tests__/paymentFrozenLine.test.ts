@@ -57,6 +57,7 @@ describe('PaymentValidation: a token that the issuer froze', () => {
     });
 
     beforeEach(() => {
+        jest.spyOn(LedgerService, 'getAccountInfo').mockResolvedValue({ account_data: { Flags: 0 } } as any);
         jest.spyOn(LedgerService, 'getLedgerEntry').mockImplementation((request: any) => {
             const [account, peer] = request.ripple_state.accounts;
             return Promise.resolve(entryOf(account, peer, request.ripple_state.currency) as any);
@@ -85,6 +86,21 @@ describe('PaymentValidation: a token that the issuer froze', () => {
         // to the frozen holder (its line has a limit: the ledger takes this payment on Xahau Testnet)
         await expect(PaymentValidation(payment(NOT_FROZEN, FROZEN))).resolves.toBeUndefined();
         await expect(PaymentValidation(payment(NOT_FROZEN, ISSUER))).resolves.toBeUndefined();
+    });
+
+    it('blocks transfers during a global freeze and allows direct redemption', async () => {
+        jest.spyOn(LedgerService, 'getAccountInfo').mockResolvedValue({ account_data: { Flags: 0x00400000 } } as any);
+        await expect(PaymentValidation(payment(NOT_FROZEN, FROZEN))).rejects.toThrow('Global Freeze');
+        await expect(PaymentValidation(payment(NOT_FROZEN, ISSUER))).resolves.toBeUndefined();
+    });
+
+    it('refuses receipt on a deeply frozen destination line', async () => {
+        const original = LedgerService.getFilteredAccountLine;
+        jest.spyOn(LedgerService, 'getFilteredAccountLine').mockImplementation(async (address, peer) => {
+            const line = await original(address, peer);
+            return address === FROZEN ? { ...line!, deep_freeze_peer: true } : line;
+        });
+        await expect(PaymentValidation(payment(NOT_FROZEN, FROZEN))).rejects.toThrow('Deep Freeze');
     });
 
     it('still refuses more than the balance of a holder that is not frozen: the text about the balance', async () => {

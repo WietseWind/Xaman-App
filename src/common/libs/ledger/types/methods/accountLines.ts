@@ -67,6 +67,8 @@ export interface AccountLinesTrustline {
      * false.
      */
     freeze_peer?: boolean;
+    deep_freeze?: boolean;
+    deep_freeze_peer?: boolean;
     /**
      * self added
      */

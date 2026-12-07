@@ -1,6 +1,8 @@
 import NetworkService from '@services/NetworkService';
 import LedgerService from '@services/LedgerService';
 
+import { LedgerEntryFlags } from '@common/constants/flags';
+import { LedgerEntryTypes } from '@common/libs/ledger/types/enums';
 import { ErrorMessages } from '@common/constants';
 import { AmountType } from '@common/libs/ledger/parser/types';
 import { NormalizeAmount, NormalizeCurrencyCode } from '@common/utils/monetary';
@@ -51,6 +53,12 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
                     issuer: tx.Amount.issuer!,
                     currency: tx.Amount.currency,
                 });
+
+                if (tx.Account !== tx.Amount.issuer && (destinationLine?.deep_freeze_peer || destinationLine?.deep_freeze)) {
+                    reject(new Error(`${Localize.t('global.to')}: ${tx.Destination}\n` +
+                        `${NormalizeCurrencyCode(tx.Amount.currency)} — Deep Freeze`));
+                    return;
+                }
 
                 if (
                     !destinationLine ||
@@ -118,6 +126,19 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
                         issuer: IOUAmount.issuer!,
                         currency: IOUAmount.currency,
                     });
+
+                    if (IOUAmount.issuer && !IOUAmount.mpt_issuance_id && tx.Destination !== IOUAmount.issuer) {
+                        const issuer = await LedgerService.getAccountInfo(IOUAmount.issuer);
+                        if (!issuer || 'error' in issuer || !issuer.account_data) {
+                            reject(new Error(Localize.t('account.unableGetAccountInfo')));
+                            return;
+                        }
+                        if (issuer.account_data.Flags & LedgerEntryFlags[LedgerEntryTypes.AccountRoot].lsfGlobalFreeze) {
+                            reject(new Error(`${Localize.t('global.issuer')}: ${IOUAmount.issuer}\n` +
+                                `${NormalizeCurrencyCode(IOUAmount.currency)} — Global Freeze`));
+                            return;
+                        }
+                    }
 
                     // TODO: show proper error message
                     if (!sourceLine) {
