@@ -182,3 +182,20 @@ Then('I turn developer mode off', { timeout: 90 * 1000 }, async () => {
     }
     throw new Error('Settings > Advanced did not come back after developer mode was turned off');
 });
+
+// The version can be selected (to copy it). On Android, fast taps on it can select the text, and the bar of
+// the system with "Copy" and "Share" then stays over the app: a later tap of the scenario can land on that
+// bar. A tap on the title of the screen (next to the back button, no control there) ends the selection.
+Then('I close a text selection on {string}', { timeout: 60 * 1000 }, async (screenTestId) => {
+    if (!isAndroid()) {
+        return;
+    }
+    const screen = await androidLayoutByTestId(screenTestId);
+    const back = await androidLayoutByTestId('back-button');
+    assert.ok(screen && back, `the screen has no '${screenTestId}' with a back button`);
+    const x = Math.round((screen.bounds.x1 + screen.bounds.x2) / 2);
+    const y = Math.round((back.bounds.y1 + back.bounds.y2) / 2);
+    adbShell(`input tap ${x} ${y}`);
+    await sleep(700);
+    assert.ok(await androidHasTestId(screenTestId), `'${screenTestId}' went away after a tap on its title`);
+});

@@ -15,6 +15,7 @@ Feature: Developer panel
         Given I should see 'app-version-taps'
         Then I tap 7 times fast on 'app-version-taps'
         Given 'developer-settings-view' should not come in 3 sec
+        Then I close a text selection on 'advanced-settings-screen'
         Given I should have 'advanced-settings-screen'
         # on again, as in 01_setup.feature: the question shows only while developer mode is off
         Then I tap 'developer-mode-switch'
@@ -27,6 +28,7 @@ Feature: Developer panel
         Given I should see 'app-version-taps'
         Then I tap 6 times fast on 'app-version-taps'
         Given 'developer-settings-view' should not come in 3 sec
+        Then I close a text selection on 'advanced-settings-screen'
         Given I should have 'advanced-settings-screen'
 
     Scenario: 7 fast taps on the version open the developer panel
