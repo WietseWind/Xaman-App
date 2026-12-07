@@ -170,6 +170,13 @@ class TrustLine extends Realm.Object<TrustLine> {
             return Localize.t('home.selfIssued');
         }
 
+        // A visible zero-balance line with a peer limit can be held by either side.
+        if (Number(this.balance) === 0 && Number(this.limit_peer) > 0 &&
+            !this.obligation && !this.isMPToken() && !this.isLiquidityPoolToken() && !this.isExternalAsset()) {
+            const peer = Truncate(this.currency.issuerName || this.currency.issuer, maxLength);
+            return `${Localize.t('loan.counterparty')}: ${peer}`;
+        }
+
         // the account is the issuer on this line: the other account is a holder
         if (this.isIssuerSide()) {
             return Localize.t('asset.holderLabel', {

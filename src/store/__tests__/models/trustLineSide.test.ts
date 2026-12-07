@@ -62,6 +62,11 @@ describe('a line where the account is the issuer', () => {
         expect(row.getConfigurationWarning()).toBeUndefined();
     });
 
+    it.each(['0', '1000000000'])('labels a zero balance with a peer limit neutrally (own limit %s)', (limit) => {
+        const row = line({ balance: '0', limit, limit_peer: '10000', no_ripple: true });
+        expect(row.getFormattedIssuer(undefined, 19)).toBe(`loan.counterparty: ${Truncate(HOLDER, 19)}`);
+    });
+
     it('has no warning when rippling is on (a line that the issuer froze)', () => {
         const row = line({ balance: '-10', limit: '0', limit_peer: '1000', no_ripple: false });
 
