@@ -80,6 +80,7 @@ describe('a line where the account is the issuer', () => {
             });
         });
         expect(row.getFormattedIssuer(undefined, 19)).toBe(`${label}: ${Truncate(HOLDER, 19)}`);
+        expect(row.getFormattedIssuer(undefined, 20, 12)).toBe(`${label}: ${Truncate(HOLDER, 12)}`);
     });
 
     it.each([{ freeze: true }, { quality_in: 500000000 }, { quality_out: 500000000 }])(

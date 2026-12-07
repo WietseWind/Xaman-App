@@ -183,23 +183,21 @@ class TrustLine extends Realm.Object<TrustLine> {
         return !!details?.flagsString && !!this.no_ripple === !!details.flags.defaultRipple;
     }
 
-    getFormattedIssuer(owner?: string, maxLength = 11): string {
+    getFormattedIssuer(owner?: string, maxLength = 11, labeledAddressLength = maxLength): string {
         // self issued
         if (owner && this.currency.issuer === owner) {
             return Localize.t('home.selfIssued');
         }
 
         if (this.hasAmbiguousPeer()) {
-            const peer = Truncate(this.currency.issuerName || this.currency.issuer, maxLength);
+            const peer = Truncate(this.currency.issuerName || this.currency.issuer, labeledAddressLength);
             return `${Localize.t('loan.counterparty')}: ${peer}`;
         }
 
         // the account is the issuer on this line: the other account is a holder
         if (this.isIssuerSide()) {
             return Localize.t('asset.holderLabel', {
-                holder: this.currency.issuerName
-                    ? Truncate(this.currency.issuerName, maxLength)
-                    : Truncate(this.currency.issuer, maxLength),
+                holder: Truncate(this.currency.issuerName || this.currency.issuer, labeledAddressLength),
             });
         }
 
