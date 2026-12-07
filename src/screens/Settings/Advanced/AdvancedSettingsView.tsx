@@ -49,6 +49,10 @@ import styles from './styles';
 // session log (Settings > Advanced > Session log)
 const logger = LoggerService.createLogger('Settings');
 
+/* constants ==================================================================== */
+// fast taps on the version that open Developer settings (only with developer mode on)
+export const DEVELOPER_SETTINGS_TAPS = 7;
+
 /* types ==================================================================== */
 export interface Props {}
 
@@ -568,7 +572,11 @@ class AdvancedSettingsView extends Component<Props, State> {
                     </SettingsSection>
                     <SettingsSection title={Localize.t('settings.releaseInformation')}>
                         <SettingsRow label={Localize.t('global.version')}>
-                            <MultiPressDetector pressThreshold={3} onMultiPress={this.showDeveloperSettings}>
+                            <MultiPressDetector
+                                testID="app-version-taps"
+                                pressThreshold={DEVELOPER_SETTINGS_TAPS}
+                                onMultiPress={this.showDeveloperSettings}
+                            >
                                 <Text selectable style={styles.value}>
                                     {UpdateService.getAppFullVersion()}
                                 </Text>

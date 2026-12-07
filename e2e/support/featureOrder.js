@@ -8,6 +8,7 @@
 // - 01 makes the wallet (passcode, set-up): every feature needs it;
 // - 02 makes the first account, puts the app on Xahau Testnet and leaves a Home screen with an account:
 //   features 03 to 19, 21 and 22 start from there;
+// - 01 also turns developer mode on: feature 23 (the developer panel) opens only with it;
 // - 04 ends with an account that has no token: feature 05 adds one.
 // - 07 signs its template with the passcode: after 01 and 02 alone the account of the app has a password,
 //   the vault shows "Enter password" and the step "I type my passcode" waits for keys that do not come.
@@ -35,6 +36,7 @@ const NEEDS = {
     '20': ['01'],
     '21': ['01', '02'],
     '22': ['01', '02'],
+    '23': ['01'],
 };
 
 const featureNumber = (file) => {
