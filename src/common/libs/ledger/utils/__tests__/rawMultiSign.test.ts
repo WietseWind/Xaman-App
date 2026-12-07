@@ -278,7 +278,7 @@ describe('multi sign: the signers that the request has already', () => {
                 withKeyBefore({ ...request(), Sequence: 6 }, card.keyAccount).signedTransaction) as any).Signers[0];
             const other = entryOf(lower[0]);
 
-            for (const Signers of [[placeHolder], [old], [other, placeHolder], [old, other]]) {
+            for (const Signers of [[placeHolder], [old], [other, placeHolder], [old, other], [old, placeHolder]]) {
                 const signed = await withCard(request(Signers), card);
                 const key = withKey(request(Signers), card.keyAccount);
                 const keyBefore = withKeyBefore(request(Signers), card.keyAccount);
@@ -429,9 +429,12 @@ describe('multi sign: the signers that the request has already', () => {
             // this signer as an X-address in the request: its entry, so the new signature takes its place
             const ownAccount = classicAddressToXAddress(card.address, false, false);
             const own = { Signer: { Account: ownAccount, SigningPubKey: '', TxnSignature: '' } };
-            expect(accountsOf(withKey(request([own, below]), card.keyAccount).signedTransaction)).toStrictEqual(
-                [String(lower[0].address), card.address],
-            );
+            const classic = { Signer: { ...own.Signer, Account: card.address } };
+            const expected = withKey(request([below]), card.keyAccount).signedTransaction;
+            for (const signers of [[own, below], [own, below, classic]]) {
+                expect(withKey(request(signers), card.keyAccount).signedTransaction).toBe(expected);
+                expect((await withCard(request(signers), card)).signedTransaction).toBe(expected);
+            }
         });
 
         it('only the account, the key and the signature of an entry of the request go into the result', async () => {
@@ -642,7 +645,6 @@ describe('multi sign: the signers that the request has already', () => {
             ['33 signers', accounts, S, 'at most 32'],
             ['transaction account in request', [A], S, 'transaction account'],
             ['signing as the transaction account', [], A, 'transaction account'],
-            ['own account twice', [S, S], S, 'duplicate'],
             ['duplicate accounts', [accounts[0], accounts[0]], S, 'duplicate'],
             ['duplicate in X-address form', [accounts[0], codec.classicAddressToXAddress(accounts[0], false, false)],
                 S, 'duplicate'],
@@ -660,8 +662,12 @@ describe('multi sign: the signers that the request has already', () => {
 
         it('allows the 32nd signer, including replacing an existing entry', () => {
             const others = accounts.slice(0, 31);
-            for (const addresses of [others, [...others, S]]) {
-                expect(() => prepareRawMultiSign(withSigners(addresses), card.cardPublicKey, S)).not.toThrow();
+            const ownXAddress = codec.classicAddressToXAddress(S, false, false);
+            for (const addresses of [others, [...others, S], [...others, S, ownXAddress]]) {
+                const json = withSigners(addresses);
+                expect(() => prepareRawMultiSign(json, card.cardPublicKey, S)).not.toThrow();
+                const signed = signMultiWithKey(json, signerOf(card.keyAccount, S));
+                expect(accountsOf(signed.signedTransaction)).toEqual([...others, S].sort(byId));
             }
         });
     });

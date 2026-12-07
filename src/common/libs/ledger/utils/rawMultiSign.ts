@@ -42,15 +42,14 @@ const MAX_SIGNERS = 32;
 
 function assertSignerAccounts(transaction: Record<string, any>, signAs: string): void {
     const owner = accountOfSigner(transaction);
-    const accounts = new Set<string>();
+    // mergeSigners replaces all previous entries for the active account with its new signature.
+    const accounts = new Set([signAs]);
     for (const entry of Array.isArray(transaction.Signers) ? transaction.Signers : []) {
         const account = accountOfSigner(entry?.Signer);
-        if (!account) continue;
+        if (!account || account === signAs) continue;
         if (accounts.has(account)) throw new Error('Multi sign: duplicate signer account');
         accounts.add(account);
     }
-    // A previous signature by this account is replaced in the result.
-    accounts.add(signAs);
     if (owner && accounts.has(owner)) throw new Error('Multi sign: the transaction account cannot be a signer');
     if (accounts.size > MAX_SIGNERS) throw new Error('Multi sign: at most 32 signers are allowed');
 }
