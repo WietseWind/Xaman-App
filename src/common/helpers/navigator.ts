@@ -789,7 +789,14 @@ const Navigator = {
      * @return {Promsie<string | boolean>}
      */
     showAlertModal(props: AlertOverlayProps, now: boolean = false): Promise<string | boolean> {
-        return Navigator.showOverlay<AlertOverlayProps>(AppScreens.Overlay.Alert, props, {}, now);
+        // Android: while the alert shows, a screen reader and the key focus reach only the alert, not the
+        // controls of the screen behind it (that screen stays visible). The alert keeps its own Back handler.
+        return Navigator.showOverlay<AlertOverlayProps>(
+            AppScreens.Overlay.Alert,
+            props,
+            { overlay: { isolateAccessibilityFocus: true } },
+            now,
+        );
     },
 
     /**
