@@ -83,6 +83,28 @@ const clearFreeze = (issuer, holder) =>
     send(issuer, { TransactionType: 'TrustSet', LimitAmount: limit(holder, 0), Flags: tfClearFreeze });
 const setGlobalFreeze = (issuer) => send(issuer, { TransactionType: 'AccountSet', SetFlag: asfGlobalFreeze });
 
+/**
+ * The answer of the LEDGER to a payment that the app refused (issue 718): the same payment (`value` of the token,
+ * from `from` to `to`), signed with the key of `from` by this script and submitted. Gives the result of the
+ * ledger. A refusal of the ledger is a "tec" result (tecPATH_DRY): only the fee goes, no token moves.
+ */
+const ledgerResultOfTransfer = async (from, issuer, to, value) => {
+    const signed = AccountLib.sign(
+        {
+            TransactionType: 'Payment',
+            Account: from.address,
+            Destination: to.address,
+            Amount: limit(issuer, value),
+            NetworkID: NETWORK_ID,
+            Fee: FEE,
+            Sequence: await accountSequence(from.address),
+        },
+        AccountLib.derive.familySeed(from.seed),
+    );
+    const result = await submitAndWait(signed.signedTransaction);
+    return result.validated || result.preliminary;
+};
+
 /** The line as `address` sees it (`account_lines`), or undefined when there is none. */
 const lineOf = (address, peer) =>
     withLedger(async (request) => {
@@ -103,5 +125,6 @@ module.exports = {
     clearFreeze,
     setDeepFreeze,
     setGlobalFreeze,
+    ledgerResultOfTransfer,
     lineOf,
 };

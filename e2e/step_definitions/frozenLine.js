@@ -15,7 +15,7 @@ const {
 const { takeNamedScreenshot } = require('../helpers/artifacts');
 const {
     CURRENCY, ISSUED, prepareFrozenLineAccounts, freezeLine,
-    clearFreeze, setDeepFreeze, setGlobalFreeze, lineOf,
+    clearFreeze, setDeepFreeze, setGlobalFreeze, ledgerResultOfTransfer, lineOf,
 } = require('../helpers/frozenLineLedger');
 const english = require('../../src/locale/en.json');
 
@@ -280,6 +280,17 @@ Given('the other holder should have {string} of the token on the ledger', { time
             line = await lineOf(other.address, issuer.address);
             return line.balance === expected;
         }, 90000, `a balance of ${expected} for the other holder (it has ${line && line.balance})`);
+    });
+
+// The app refused the payment: the ledger must refuse it too, or the app stops a payment that would go through
+// (issue 718). The script sends the same payment (1 token, holder -> other holder) with the key of the holder.
+Given('the ledger should refuse the same payment of the holder to the other holder', { timeout: 3 * 60 * 1000 },
+    async () => {
+        const { issuer, holder, other } = accounts();
+        const result = await ledgerResultOfTransfer(holder, issuer, other, '1');
+        assert(result, 'no answer of the ledger to the payment');
+        assert.notStrictEqual(result, 'tesSUCCESS', 'the ledger took the payment that the app refused');
+        assert.match(String(result), /^(tec|ter|tef|tem)/, `not a refusal of the ledger: ${result}`);
     });
 
 Given('the holder should still have {string} of the token on the ledger', { timeout: 60 * 1000 },
