@@ -4,7 +4,16 @@
 
 import React, { Component } from 'react';
 import { AnimatedAndroidPaneCard } from '@components/General/AndroidPaneCard/AndroidPaneCard';
-import { View, Animated, Text, StyleSheet, BackHandler, NativeEventSubscription } from 'react-native';
+import {
+    View,
+    Animated,
+    Text,
+    ScrollView,
+    StyleSheet,
+    BackHandler,
+    LayoutChangeEvent,
+    NativeEventSubscription,
+} from 'react-native';
 
 import { Navigator } from '@common/helpers/navigator';
 import { SideSafeAreaFill } from '@common/helpers/sideSafeArea';
@@ -21,6 +30,12 @@ import styles from './styles';
 /* types ==================================================================== */
 import { Props, State } from './types';
 
+/* Constants ==================================================================== */
+// The part of the height of its screen that an alert can take: it stays clear of the edges of the screen.
+export const MAX_ALERT_HEIGHT_PART = 0.88;
+// The text of an alert always keeps this height, also on a very low screen.
+export const MIN_ALERT_TEXT_HEIGHT = 80;
+
 /* Component ==================================================================== */
 class AlertOverlay extends Component<Props, State> {
     static screenName = AppScreens.Overlay.Alert;
@@ -30,6 +45,12 @@ class AlertOverlay extends Component<Props, State> {
     private animatedColor: Animated.Value;
     private animatedOpacity: Animated.Value;
     private dismissed = false;
+    private textScroll = React.createRef<ScrollView>();
+    // the measured heights: the room for the alert, the card, and the text in the card
+    private roomHeight = 0;
+    private cardHeight = 0;
+    private textHeight = 0;
+    private fitTimer?: ReturnType<typeof setTimeout>;
 
     static options() {
         return {
@@ -45,6 +66,8 @@ class AlertOverlay extends Component<Props, State> {
         this.animateScale = new Animated.Value(0);
         this.animatedColor = new Animated.Value(0);
         this.animatedOpacity = new Animated.Value(1);
+
+        this.state = { textMaxHeight: undefined };
     }
 
     componentDidMount() {
@@ -72,7 +95,78 @@ class AlertOverlay extends Component<Props, State> {
         if (this.backHandler) {
             this.backHandler.remove();
         }
+        if (this.fitTimer) {
+            clearTimeout(this.fitTimer);
+            this.fitTimer = undefined;
+        }
     }
+
+    onRoomLayout = (event: LayoutChangeEvent) => {
+        this.roomHeight = event.nativeEvent.layout.height;
+        this.fitTextSoon();
+    };
+
+    onCardLayout = (event: LayoutChangeEvent) => {
+        this.cardHeight = event.nativeEvent.layout.height;
+        this.fitTextSoon();
+    };
+
+    onTextLayout = (event: LayoutChangeEvent) => {
+        this.textHeight = event.nativeEvent.layout.height;
+        this.fitTextSoon();
+    };
+
+    /**
+     * One layout gives its heights as separate events (the text, the card, the room). The limit is worked out
+     * after all of them are in: from the height of the card of one layout and the height of the text of
+     * another, the result would be wrong.
+     */
+    fitTextSoon = () => {
+        if (this.fitTimer) {
+            return;
+        }
+        this.fitTimer = setTimeout(() => {
+            this.fitTimer = undefined;
+            this.fitText();
+        }, 0);
+    };
+
+    /**
+     * An alert with a long text can be higher than its screen (a small phone, a large text size of the system,
+     * a long translation): its buttons were then off the screen, and the alert has no other way out. So the
+     * card gets a most height, and the text scrolls inside it; the icon, the title and the buttons stay in view.
+     *
+     * From measured heights, not from a table of screens: the room of the alert, the card, and the text in it.
+     * An alert that fits is not changed at all.
+     */
+    fitText = () => {
+        const { textMaxHeight } = this.state;
+
+        if (!this.roomHeight || !this.cardHeight || !this.textHeight) {
+            return;
+        }
+
+        const most = this.roomHeight * MAX_ALERT_HEIGHT_PART;
+
+        // it fits, and it has no limit: as it always was
+        if (textMaxHeight === undefined && this.cardHeight <= most) {
+            return;
+        }
+
+        // all of the card that is not the text: the icon, the title, the buttons, the padding
+        const rest = this.cardHeight - this.textHeight;
+        const next = Math.max(MIN_ALERT_TEXT_HEIGHT, Math.floor(most - rest));
+
+        // the same limit again (a layout after the limit was set): nothing to do
+        if (textMaxHeight !== undefined && Math.abs(next - textMaxHeight) <= 1) {
+            return;
+        }
+
+        this.setState({ textMaxHeight: next }, () => {
+            // show that there is more text
+            this.textScroll.current?.flashScrollIndicators?.();
+        });
+    };
 
     dismiss = (callback?: () => void) => {
         const { onDismissed } = this.props;
@@ -207,6 +301,7 @@ class AlertOverlay extends Component<Props, State> {
 
     render() {
         const { testID, text } = this.props;
+        const { textMaxHeight } = this.state;
         const transform = [
             {
                 scale: this.animateScale.interpolate({
@@ -228,17 +323,36 @@ class AlertOverlay extends Component<Props, State> {
             <Animated.View
                 testID={testID}
                 onStartShouldSetResponder={() => true}
+                onLayout={this.onRoomLayout}
                 style={[styles.container, { backgroundColor: interpolateColor }]}
             >
                 <SideSafeAreaFill style={{ backgroundColor: interpolateColor }} />
-                <AnimatedAndroidPaneCard style={[styles.visibleContent, { transform, opacity: this.animatedOpacity }]}>
+                <AnimatedAndroidPaneCard
+                    onLayout={this.onCardLayout}
+                    style={[styles.visibleContent, { transform, opacity: this.animatedOpacity }]}
+                >
                     {this.renderIcon()}
                     {this.renderTitle()}
                     <Spacer size={20} />
                     {textIsReactElement ? (
                         text
                     ) : (
-                        <Text style={styles.subTitle}>{text}</Text>
+                        <ScrollView
+                            ref={this.textScroll}
+                            testID="alert-text-scroll"
+                            style={[
+                                styles.textScroll,
+                                textMaxHeight !== undefined ? { maxHeight: textMaxHeight } : undefined,
+                            ]}
+                            scrollEnabled={textMaxHeight !== undefined}
+                            bounces={false}
+                            overScrollMode="never"
+                            persistentScrollbar
+                            nestedScrollEnabled
+                            onLayout={this.onTextLayout}
+                        >
+                            <Text style={styles.subTitle}>{text}</Text>
+                        </ScrollView>
                     )}
                     <View style={[
                         styles.fullWidth,

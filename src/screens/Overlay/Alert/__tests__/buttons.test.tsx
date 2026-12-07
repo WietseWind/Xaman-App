@@ -1,7 +1,7 @@
 import AlertOverlay from '../AlertOverlay';
 
 jest.mock('react-native', () => ({
-    View: 'View', Text: 'Text',
+    View: 'View', Text: 'Text', ScrollView: 'ScrollView',
     StyleSheet: { flatten: (style: any) => Object.assign({}, ...[].concat(style)) },
     BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
     Animated: { View: 'AnimatedView', Value: class { interpolate() { return 'value'; } } },

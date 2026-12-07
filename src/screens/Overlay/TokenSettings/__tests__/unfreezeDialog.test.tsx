@@ -16,6 +16,7 @@ const mockAnimations: (() => void)[] = [];
 jest.mock('react-native', () => ({
     View: 'View',
     Text: 'Text',
+    ScrollView: 'ScrollView',
     Platform: { OS: 'android', select: (options: any) => options.android ?? options.default },
     Alert: { alert: jest.fn() },
     StyleSheet: { flatten: (style: any) => Object.assign({}, ...[].concat(style)) },

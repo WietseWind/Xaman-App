@@ -5,7 +5,7 @@ import AlertOverlay from '../AlertOverlay';
 // the animation of the alert ends when the test says so
 const animations: (() => void)[] = [];
 jest.mock('react-native', () => ({
-    View: 'View', Text: 'Text',
+    View: 'View', Text: 'Text', ScrollView: 'ScrollView',
     StyleSheet: { flatten: (style: any) => Object.assign({}, ...[].concat(style)) },
     BackHandler: { addEventListener: () => ({ remove: jest.fn() }) },
     Animated: {
