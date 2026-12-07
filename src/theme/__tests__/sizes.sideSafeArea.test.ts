@@ -330,22 +330,24 @@ describe('iPad (issues 553 and 706): one phone layout, the same in portrait and 
 
     it('has the sizes of a phone of the layout size, to the last number', () => {
         const pad = sizesFor(PRO);
-        // a phone 430 wide and 2 : 1: 430 x 860
-        const phone: Phone = { name: 'phone', os: 'ios', width: 430, height: 860, insets: { top: 47, bottom: 34 } };
+        // a phone 430 wide and 744 : 375 (issue 716): 430 x 853
+        const phone: Phone = { name: 'phone', os: 'ios', width: 430, height: 853, insets: { top: 47, bottom: 34 } };
         const expected: any = numbersOf(sizesBefore(phone));
         expected['screen.screenHeight'] = 1376;
         expect(withoutNew(numbersOf(pad))).toEqual(expected);
-        expect(pad.padLayout).toEqual({ width: 430, height: 860 });
+        expect(pad.padLayout).toEqual({ width: 430, height: 853 });
         expect([pad.leftInset, pad.rightInset, pad.sideInsets]).toEqual([0, 0, 0]);
     });
 
     // [window at the start] -> [layout]: the windows of the iPadOS 27.2 simulators
     const LANDSCAPE: Insets = { top: 20, bottom: 20, left: 47, right: 47 };
     const STARTS: [string, { width: number; height: number; insets: Insets }, [number, number]][] = [
-        ['first window, landscape', { width: 516, height: 1032, insets: LANDSCAPE }, [430, 860]],
-        ['the size of an iPhone Pro Max', { width: 430, height: 932, insets: PRO.insets }, [430, 860]],
-        ['iPad (A16), first window', { width: 410, height: 1180, insets: PRO.insets }, [410, 820]],
-        ['iPad (A16), first window, landscape', { width: 410, height: 820, insets: LANDSCAPE }, [410, 820]],
+        ['first window, landscape', { width: 516, height: 1032, insets: LANDSCAPE }, [430, 853]],
+        ['the size of an iPhone Pro Max', { width: 430, height: 932, insets: PRO.insets }, [430, 853]],
+        ['iPad (A16), first window', { width: 410, height: 1180, insets: PRO.insets }, [410, 813]],
+        ['iPad (A16), first window, landscape', { width: 410, height: 820, insets: LANDSCAPE }, [410, 813]],
+        ['iPad mini, first window', { width: 372, height: 1133, insets: PRO.insets }, [375, 744]],
+        ['iPad mini, first window, landscape', { width: 375, height: 744, insets: LANDSCAPE }, [375, 744]],
         ['the smallest window', { width: 375, height: 486, insets: PRO.insets }, [375, 667]],
         ['the whole screen', { width: 1032, height: 1376, insets: PRO.insets }, [430, 764]],
         ['the whole screen, landscape', { width: 1376, height: 1032, insets: LANDSCAPE }, [430, 764]],
