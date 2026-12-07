@@ -278,7 +278,7 @@ describe('multi sign: the signers that the request has already', () => {
                 withKeyBefore({ ...request(), Sequence: 6 }, card.keyAccount).signedTransaction) as any).Signers[0];
             const other = entryOf(lower[0]);
 
-            for (const Signers of [[placeHolder], [old], [other, placeHolder], [old, other], [old, placeHolder]]) {
+            for (const Signers of [[placeHolder], [old], [other, placeHolder], [old, other]]) {
                 const signed = await withCard(request(Signers), card);
                 const key = withKey(request(Signers), card.keyAccount);
                 const keyBefore = withKeyBefore(request(Signers), card.keyAccount);
@@ -629,6 +629,41 @@ describe('multi sign: the signers that the request has already', () => {
         for (const value of none) {
             expect(accountOfSigner(value)).toBeUndefined();
         }
+    });
+
+    describe('ledger constraints before signing', () => {
+        const card = mockTangemCard('ledger-signer-limits');
+        const codec = AccountLib.libraries.rippleAddressCodec;
+        const accounts = Array.from({ length: 32 }, (_, i) => codec.encodeAccountID(Buffer.alloc(20, i + 1)));
+        const entry = (Account: string) => ({ Signer: { Account } });
+        const withSigners = (addresses: string[]) => ({ ...tx(), Signers: addresses.map(entry) });
+
+        it.each([
+            ['33 signers', accounts, S, 'at most 32'],
+            ['transaction account in request', [A], S, 'transaction account'],
+            ['signing as the transaction account', [], A, 'transaction account'],
+            ['own account twice', [S, S], S, 'duplicate'],
+            ['duplicate accounts', [accounts[0], accounts[0]], S, 'duplicate'],
+            ['duplicate in X-address form', [accounts[0], codec.classicAddressToXAddress(accounts[0], false, false)],
+                S, 'duplicate'],
+        ] as const)('rejects %s before the key signs or the card gets a hash', (_name, others, own, error) => {
+            const json = withSigners([...others]);
+            const sign = jest.spyOn(AccountLib, 'sign');
+            try {
+                expect(() => signMultiWithKey(json, signerOf(card.keyAccount, own))).toThrow(error);
+                expect(sign).not.toHaveBeenCalled();
+                expect(() => prepareRawMultiSign(json, card.cardPublicKey, own)).toThrow(error);
+            } finally {
+                sign.mockRestore();
+            }
+        });
+
+        it('allows the 32nd signer, including replacing an existing entry', () => {
+            const others = accounts.slice(0, 31);
+            for (const addresses of [others, [...others, S]]) {
+                expect(() => prepareRawMultiSign(withSigners(addresses), card.cardPublicKey, S)).not.toThrow();
+            }
+        });
     });
 
     it('mergeSigners: the order of the account id, one entry for this signer, the others as they are', () => {
