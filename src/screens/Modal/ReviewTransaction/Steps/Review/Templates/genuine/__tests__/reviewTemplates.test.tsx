@@ -124,7 +124,7 @@ describe('Review templates', () => {
         const props = { source, transaction, payload: { issuerLineRepair } } as any;
         let tree!: ReactTestRenderer;
         try {
-            await act(async () => { tree = renderer.create(<TrustSetTemplate {...props} />); });
+            await act(async () => { tree = renderer.create(React.createElement(TrustSetTemplate, props)); });
             expect(rate).toHaveBeenCalledWith(issuerLineRepair ? Issuer : Holder);
             expect(tree.root.findAllByType(AccountElement)[0].props.address).toBe(Holder);
             expect(tree.root.findAllByType(AmountText).map(node => node.props.value))
