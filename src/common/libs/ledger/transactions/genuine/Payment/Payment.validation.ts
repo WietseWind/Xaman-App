@@ -54,7 +54,8 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
                     currency: tx.Amount.currency,
                 });
 
-                if (tx.Account !== tx.Amount.issuer && (destinationLine?.deep_freeze_peer || destinationLine?.deep_freeze)) {
+                const deepFrozen = destinationLine?.deep_freeze_peer || destinationLine?.deep_freeze;
+                if (tx.Account !== tx.Amount.issuer && deepFrozen) {
                     reject(new Error(`${Localize.t('global.to')}: ${tx.Destination}\n` +
                         `${NormalizeCurrencyCode(tx.Amount.currency)} — Deep Freeze`));
                     return;
@@ -133,7 +134,8 @@ const PaymentValidation: ValidationType<Payment> = (tx: Payment): Promise<void> 
                             reject(new Error(Localize.t('account.unableGetAccountInfo')));
                             return;
                         }
-                        if (issuer.account_data.Flags & LedgerEntryFlags[LedgerEntryTypes.AccountRoot].lsfGlobalFreeze) {
+                        const { lsfGlobalFreeze } = LedgerEntryFlags[LedgerEntryTypes.AccountRoot];
+                        if (issuer.account_data.Flags & lsfGlobalFreeze) {
                             reject(new Error(`${Localize.t('global.issuer')}: ${IOUAmount.issuer}\n` +
                                 `${NormalizeCurrencyCode(IOUAmount.currency)} — Global Freeze`));
                             return;

@@ -16,5 +16,6 @@ it.each([
     jest.spyOn(LedgerService, 'getAccountTransferRate').mockResolvedValue(0);
     const amount = { currency: 'USD', value: '1', issuer: 'issuer' };
     const picker = new PaymentOptionsPicker({ source: 'sender', destination, amount } as any);
-    expect(await picker.fetchLocalOption()).toEqual(available ? { source_amount: amount, paths_computed: [] } : undefined);
+    const expected = available ? { source_amount: amount, paths_computed: [] } : undefined;
+    expect(await picker.fetchLocalOption()).toEqual(expected);
 });

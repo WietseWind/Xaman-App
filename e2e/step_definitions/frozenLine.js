@@ -13,7 +13,10 @@ const {
     waitUntilAndroidEnabled, hideAndroidKeyboard,
 } = require('../helpers/tapById');
 const { takeNamedScreenshot } = require('../helpers/artifacts');
-const { CURRENCY, ISSUED, prepareFrozenLineAccounts, freezeLine, clearFreeze, setDeepFreeze, setGlobalFreeze, lineOf } = require('../helpers/frozenLineLedger');
+const {
+    CURRENCY, ISSUED, prepareFrozenLineAccounts, freezeLine,
+    clearFreeze, setDeepFreeze, setGlobalFreeze, lineOf,
+} = require('../helpers/frozenLineLedger');
 const english = require('../../src/locale/en.json');
 
 // the account steps keep the account they work with on their module object (address, seed)
