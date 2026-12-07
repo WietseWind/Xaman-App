@@ -19,7 +19,9 @@ jest.mock('@common/helpers/navigator', () => ({ Navigator: { dismissOverlay: jes
 jest.mock('@common/helpers/sideSafeArea', () => ({ SideSafeAreaFill: 'SideSafeAreaFill' }));
 jest.mock('@common/constants', () => ({ AppScreens: { Overlay: { Alert: 'Alert' } } }));
 jest.mock('@components/General', () => ({ Button: 'Button', Spacer: 'Spacer', Icon: 'Icon' }));
-jest.mock('@components/General/AndroidPaneCard/AndroidPaneCard', () => ({ AnimatedAndroidPaneCard: 'PaneCard' }));
+jest.mock('@components/General/AndroidPaneCard/AndroidPaneCard', () => ({
+    AnimatedAndroidPaneCard: 'PaneCard', androidPaneCardWrapsChildren: () => false,
+}));
 jest.mock('@services/StyleService', () => ({
     __esModule: true, default: { create: (styles: any) => styles, isDarkMode: () => false },
 }));

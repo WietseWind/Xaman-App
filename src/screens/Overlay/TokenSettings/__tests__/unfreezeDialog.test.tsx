@@ -42,7 +42,9 @@ jest.mock('react-native-navigation', () => ({
     OptionsModalPresentationStyle: { fullScreen: 'fullScreen', overCurrentContext: 'overCurrentContext' },
     OptionsModalTransitionStyle: { coverVertical: 'coverVertical' },
 }));
-jest.mock('@components/General/AndroidPaneCard/AndroidPaneCard', () => ({ AnimatedAndroidPaneCard: 'PaneCard' }));
+jest.mock('@components/General/AndroidPaneCard/AndroidPaneCard', () => ({
+    AnimatedAndroidPaneCard: 'PaneCard', androidPaneCardWrapsChildren: () => false,
+}));
 jest.mock('@components/General', () => ({
     AmountText: 'AmountText',
     Button: 'Button',
