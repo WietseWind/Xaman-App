@@ -253,7 +253,7 @@ class TokenItem extends PureComponent<Props, State> {
                             saturate={saturate}
                         />
                     </View>
-                    <View style={[AppStyles.column, AppStyles.centerContent]}>
+                    <View style={[AppStyles.column, AppStyles.centerContent, onHoldersPress && AppStyles.flexShrink1]}>
                         <Text numberOfLines={1} style={styles.currencyLabel} ellipsizeMode="middle">
                             {this.getDisplayCurrency()}
                             {
