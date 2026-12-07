@@ -1,0 +1,93 @@
+{
+  "fixture": "2000 issuer-side lines, one issued total and four held tokens in an in-memory Realm. Android debug emulator. Time from mount request to first native asset layout plus two frames. Alternating builds; first pair is warm-up.",
+  "runs": [
+    {
+      "mode": "Before",
+      "id": 9,
+      "ms": 1683.305125999963,
+      "swipe": {
+        "Total frames rendered": "57",
+        "Janky frames": "1 (1.75%)",
+        "50th percentile": "16ms",
+        "90th percentile": "17ms"
+      }
+    },
+    {
+      "mode": "After",
+      "id": 10,
+      "ms": 115.58112500002608,
+      "swipe": {
+        "Total frames rendered": "17",
+        "Janky frames": "1 (5.88%)",
+        "50th percentile": "17ms",
+        "90th percentile": "17ms"
+      }
+    },
+    {
+      "mode": "Before",
+      "id": 11,
+      "ms": 1715.4853340000845,
+      "swipe": {
+        "Total frames rendered": "57",
+        "Janky frames": "1 (1.75%)",
+        "50th percentile": "16ms",
+        "90th percentile": "17ms"
+      }
+    },
+    {
+      "mode": "After",
+      "id": 12,
+      "ms": 116.27954100002535,
+      "swipe": {
+        "Total frames rendered": "17",
+        "Janky frames": "1 (5.88%)",
+        "50th percentile": "16ms",
+        "90th percentile": "17ms"
+      }
+    },
+    {
+      "mode": "Before",
+      "id": 13,
+      "ms": 1800.1925009998959,
+      "swipe": {
+        "Total frames rendered": "61",
+        "Janky frames": "2 (3.28%)",
+        "50th percentile": "17ms",
+        "90th percentile": "17ms"
+      }
+    },
+    {
+      "mode": "After",
+      "id": 14,
+      "ms": 131.72325000003912,
+      "swipe": {
+        "Total frames rendered": "17",
+        "Janky frames": "1 (5.88%)",
+        "50th percentile": "16ms",
+        "90th percentile": "18ms"
+      }
+    },
+    {
+      "mode": "Before",
+      "id": 15,
+      "ms": 1781.9142100000754,
+      "swipe": {
+        "Total frames rendered": "58",
+        "Janky frames": "1 (1.72%)",
+        "50th percentile": "17ms",
+        "90th percentile": "17ms"
+      }
+    },
+    {
+      "mode": "After",
+      "id": 16,
+      "ms": 133.03645799984224,
+      "swipe": {
+        "Total frames rendered": "17",
+        "Janky frames": "1 (5.88%)",
+        "50th percentile": "17ms",
+        "90th percentile": "18ms"
+      }
+    }
+  ]
+}
