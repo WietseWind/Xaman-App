@@ -117,6 +117,10 @@ const addTokenHolders = async (issuer, count) => {
         await activateAccount(holder.address);
         await send(holder, { TransactionType: 'TrustSet', LimitAmount: limit(issuer, 10000) });
         holders.push(holder);
+        if (holders.length % 10 === 0) {
+            // Each line is validated. Let the runner distinguish a long fixture from a stalled test.
+            process.stdout.write(`\nValidated ${holders.length} of ${count} new holder lines.\n`);
+        }
     }
     return holders;
 };
