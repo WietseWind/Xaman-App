@@ -331,7 +331,8 @@ class TokensList extends Component<Props, State> {
     onTrustLineUpdate = (updatedToken: TrustLineModel, changes: Partial<TrustLineModel>) => {
         // update the token in the list if token favorite changed
         if (has(changes, 'favorite') || has(changes, 'order')) {
-            if (this.state.groups?.size) this.setState({ groups: undefined });
+            const { groups } = this.state;
+            if (groups?.size) this.setState({ groups: undefined });
             else this.forceUpdate();
         }
     };
