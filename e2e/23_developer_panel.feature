@@ -1,6 +1,7 @@
 Feature: Developer panel
     # Settings > Advanced, with developer mode on: 7 fast taps on the version open Developer settings (issue 745).
-    # Run it after 01_setup.feature: that feature sets the app up and turns developer mode on.
+    # Run it after 01_setup.feature: that feature sets the app up and turns developer mode on. It also has the
+    # scenario for developer mode off: 7 fast taps open nothing.
     # A test page of "Feature tests" gets its own feature file for what it does: here a page only opens and goes back.
     Scenario: 6 fast taps on the version do not open the developer panel
         Then I tap 'tab-Settings'
