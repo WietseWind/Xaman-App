@@ -20,6 +20,8 @@ import { TrustLineModel } from '@store/models';
 
 import { AppStyles, AppSizes } from '@theme';
 import styles from './styles';
+import buyStyles from '../NativeItem/styles';
+import Localize from '@locale';
 
 const FULL_PANE_ROW = { width: '100%' as const };
 
@@ -33,7 +35,8 @@ interface Props {
     saturate?: boolean;
     subPrice?: string | number;
     onPress: (token: TrustLineModel, index: number) => void;
-    onMoveTopPress: (token: TrustLineModel, index: number) => void;
+    onHoldersPress?: (token: TrustLineModel) => void;
+    onMoveTopPress?: (token: TrustLineModel, index: number) => void;
     subPrefix?: ReactNode;
 }
 
@@ -227,7 +230,7 @@ class TokenItem extends PureComponent<Props, State> {
     };
 
     render() {
-        const { token, saturate, reorderEnabled, subPrice, subPrefix } = this.props;
+        const { token, saturate, reorderEnabled, subPrice, subPrefix, onHoldersPress } = this.props;
         const { vaultInfo } = this.state;
         const { context } = this;
 
@@ -308,6 +311,13 @@ class TokenItem extends PureComponent<Props, State> {
                         </Text>
                     </View>
                 </View>
+                {onHoldersPress && (
+                    <Button roundedMini light numberOfLines={1}
+                        testID={`holders-button-${token.currency.currencyCode}`}
+                        label={Localize.t('asset.holders')}
+                        onPress={() => onHoldersPress?.(token)}
+                        style={buyStyles.buyButton} textStyle={[buyStyles.buyButtonText]} />
+                )}
                 <View style={[
                     styles.balanceContainer,
                     AppStyles.column,

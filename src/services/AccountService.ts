@@ -7,6 +7,7 @@
 import BigNumber from 'bignumber.js';
 
 import EventEmitter from 'events';
+import { addIssuerHolder, type IssuerHolders } from '@common/utils/issuerHolders';
 import { get, keys, map } from 'lodash';
 
 import { CurrencyModel, TrustLineModel } from '@store/models';
@@ -35,6 +36,7 @@ import { accountDetailsId } from '@common/helpers/accountNetwork';
 
 /* Events  ==================================================================== */
 export type AccountServiceEvent = {
+    issuerHoldersUpdated: (address: string) => void;
     transaction: (transaction: TransactionStream, effectedAccounts: Array<string>) => void;
 };
 
@@ -49,6 +51,13 @@ class AccountService extends EventEmitter {
 
     private accounts?: string[];
     private logger: LoggerInstance;
+    // Home needs only the selected account's most recent complete snapshot.
+    private issuerHolders?: { detailsId: string; groups: IssuerHolders };
+
+    getIssuerHolders = (address: string, network: { id: { toString(): string } } | undefined) =>
+        network?.id && this.issuerHolders?.detailsId === accountDetailsId(address, network)
+            ? this.issuerHolders.groups : undefined;
+
     private accountUpdateRequests = new Map<string, symbol>();
 
     constructor() {
@@ -211,6 +220,10 @@ class AccountService extends EventEmitter {
             if ('error' in accountInfo) {
                 // account not found reset account to default state
                 if (get(accountInfo, 'error') === 'actNotFound') {
+                    if (this.issuerHolders?.detailsId === detailsId) {
+                        this.issuerHolders = undefined;
+                        this.emit('issuerHoldersUpdated', account);
+                    }
                     // reset account details to default
                     await AccountRepository.updateDetails(account, {
                         id: detailsId,
@@ -236,8 +249,12 @@ class AccountService extends EventEmitter {
             const { account_data, account_flags } = accountInfo;
             // Now fetch the Account Lines (TrustLines), but only for the currently selected accounts
             const updateAccountLinesIf = CoreRepository?.getDefaultAccount()?.address === account;
+            let holders: IssuerHolders | undefined;
             const lines = updateAccountLinesIf
-                ? ((await this.getNormalizedAccountLines(account, network)) as unknown as Realm.List<TrustLineModel>)
+                ? ((await this.getNormalizedAccountLines(account, network, {
+                    defaultRipple: account_flags?.defaultRipple,
+                    onHolders: groups => { holders = groups; },
+                })) as unknown as Realm.List<TrustLineModel>)
                 : undefined;
             if (!current()) return;
 
@@ -262,6 +279,10 @@ class AccountService extends EventEmitter {
                     rewardTime: account_data?.RewardTime,
                 } as unknown as RewardInformation,
             }, current);
+            if (updateAccountLinesIf && current() && CoreRepository.getDefaultAccount()?.address === account) {
+                this.issuerHolders = holders ? { detailsId, groups: holders } : undefined;
+                this.emit('issuerHoldersUpdated', account);
+            }
         } finally {
             if (this.accountUpdateRequests.get(account) === request) this.accountUpdateRequests.delete(account);
         }
@@ -284,11 +305,17 @@ class AccountService extends EventEmitter {
     getNormalizedAccountLines = async (
         account: string,
         network = NetworkService.getNetwork(),
+        options: { defaultRipple?: boolean; onHolders?: (index: IssuerHolders) => void } = {},
     ): Promise<Partial<TrustLineModel>[]> => {
         const context = this.getNetworkContext(network);
         const detailsId = accountDetailsId(account, network);
+        const { defaultRipple, onHolders } = options;
+        const index: IssuerHolders = new Map();
         const [accountLines, accountObligations, mptokens, extAssets] = await Promise.all([
-            LedgerService.getFilteredAccountLines(account),
+            LedgerService.getFilteredAccountLines(account,
+                onHolders && (line => addIssuerHolder(index, line, defaultRipple)),
+                onHolders && (() => onHolders(index)),
+            ),
             LedgerService.getAccountObligations(account),
             // No MPT on non-XRPL
             ...(network.name.toLowerCase().match(/xahau/)

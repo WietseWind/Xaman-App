@@ -19,6 +19,7 @@ import { MutationsMixinType, SignMixinType } from '@common/libs/ledger/mixin/typ
 
 // import DropShadow from 'react-native-drop-shadow';
 
+import { HOLDER_LIST_LIMIT } from '@common/utils/issuerHolders';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
 import {
     canRemoveTrustLine,
@@ -1155,7 +1156,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
     };
 
     render() {
-        const { token } = this.props;
+        const { token, holderCount, displayOnly } = this.props;
         const {
             isFavorite,
             isReviewScreenVisible,
@@ -1223,7 +1224,8 @@ class TokenSettingsOverlay extends Component<Props, State> {
                         styles.visibleContent,
                     ]}>
                         <View style={styles.headerContainer}>
-                            <TouchableDebounce style={styles.favoriteContainer} onPress={this.onFavoritePress}>
+                            {!displayOnly && <TouchableDebounce
+                                style={styles.favoriteContainer} onPress={this.onFavoritePress}>
                                 <Icon
                                     size={20}
                                     name="IconStarFull"
@@ -1232,11 +1234,16 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                 <Text style={[styles.favoriteText, isFavorite && styles.favoriteTextActive]}>
                                     {isFavorite ? Localize.t('global.favorite') : Localize.t('global.addToFavorites')}
                                 </Text>
-                            </TouchableDebounce>
+                            </TouchableDebounce>}
                             <View style={[AppStyles.row, AppStyles.flex1, AppStyles.flexEnd]}>
                                 <Button label={Localize.t('global.close')} roundedSmall light onPress={this.dismiss} />
                             </View>
                         </View>
+                        {token.obligation && holderCount !== undefined && holderCount >= HOLDER_LIST_LIMIT && (
+                            <Text testID="holder-list-limit" style={[AppStyles.p, AppStyles.paddingHorizontalSml]}>
+                                {Localize.t('asset.holderListLimit', { count: holderCount })}
+                            </Text>
+                        )}
                         <View style={[
                             styles.contentContainer,
                         ]}>

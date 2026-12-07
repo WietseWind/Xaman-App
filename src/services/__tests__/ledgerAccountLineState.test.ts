@@ -110,3 +110,30 @@ describe('LedgerService.getFilteredAccountLine: as before, the line or undefined
         expect(await LedgerService.getFilteredAccountLine('ISS', PEER('H2'))).toBeUndefined();
     });
 });
+
+describe('the Home holder index and the stored trust lines', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('visits peer-owned lines without storing them and pins subsequent pages to the first ledger', async () => {
+        const rpc = jest.spyOn(NetworkService, 'send');
+        rpc.mockResolvedValueOnce({ account_objects: [snapshot('C2-unfrozen').node], marker: 'next', ledger_index: 42 })
+            .mockResolvedValueOnce({ account_objects: [snapshot('A1-frozen').node], ledger_index: 42 });
+        const visit = jest.fn();
+        const done = jest.fn();
+        const stored = await LedgerService.getFilteredAccountLines('ISS', visit, done);
+        expect(visit.mock.calls.map(([line]) => line.account)).toEqual(['H2', 'H1']);
+        expect(stored.map(line => line.account)).toEqual(['H1']);
+        expect(rpc.mock.calls[1][0]).toMatchObject({ ledger_index: 42, marker: 'next' });
+        expect(done).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not publish a partial holder count after a failed page', async () => {
+        const rpc = jest.spyOn(NetworkService, 'send');
+        rpc.mockResolvedValueOnce({ account_objects: [snapshot('A1-frozen').node], marker: 'next' })
+            .mockResolvedValueOnce({ error: 'lgrNotFound' });
+        const done = jest.fn();
+        const stored = await LedgerService.getFilteredAccountLines('ISS', jest.fn(), done);
+        expect(stored.map(line => line.account)).toEqual(['H1']);
+        expect(done).not.toHaveBeenCalled();
+    });
+});

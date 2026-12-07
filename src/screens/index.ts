@@ -44,6 +44,7 @@ import Vault from './Overlay/Vault';
 import Auth from './Overlay/Authenticate';
 import Lock from './Overlay/Lock';
 import TokenSettings from './Overlay/TokenSettings';
+import TokenHolders from './Overlay/TokenHolders';
 import Alert from './Overlay/Alert';
 import CriticalProcessing from './Overlay/CriticalProcessing';
 import FlaggedDestination from './Overlay/FlaggedDestination';
@@ -145,6 +146,7 @@ export {
     ShareAccount,
     AddToken,
     TokenSettings,
+    TokenHolders,
     Vault,
     Auth,
     Lock,
