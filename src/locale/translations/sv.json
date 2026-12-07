@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Utfärdaradress kopierad till urklipp",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Motpart: %{counterparty}",
     "youFrozeThisTrustLine": "Du har fryst den här TrustLine",
     "unfreeze": "Häv frysning",
     "unfreezeTrustLine": "Häv frysning av TrustLine",

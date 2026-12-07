@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Шығарушы мекенжайы алмасу буферіне көшірілді",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Контрагент: %{counterparty}",
     "youFrozeThisTrustLine": "Бұл TrustLine-ды сіз мұздаттыңыз",
     "unfreeze": "Мұздатудан шығару",
     "unfreezeTrustLine": "TrustLine-ды мұздатудан шығару",

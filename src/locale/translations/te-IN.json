@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "జారీచేసే చిరునామా క్లిప్‌బోర్డ్‌కు కాపీ చేయబడింది",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "ప్రతిపక్షం: %{counterparty}",
     "youFrozeThisTrustLine": "మీరు ఈ TrustLine ను స్తంభింపజేశారు",
     "unfreeze": "అన్‌ఫ్రీజ్ చేయండి",
     "unfreezeTrustLine": "TrustLine అన్‌ఫ్రీజ్ చేయండి",

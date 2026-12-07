@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Alamat penerbit disalin ke clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Pihak Lawan: %{counterparty}",
     "youFrozeThisTrustLine": "Anda membekukan TrustLine ini",
     "unfreeze": "Cabut pembekuan",
     "unfreezeTrustLine": "Cabut pembekuan TrustLine",

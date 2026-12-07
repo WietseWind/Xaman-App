@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Izdevēja adrese nokopēta starpliktuvē",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Pretpuse: %{counterparty}",
     "youFrozeThisTrustLine": "Jūs iesaldējāt šo TrustLine",
     "unfreeze": "Atsaldēt",
     "unfreezeTrustLine": "Atsaldēt TrustLine",

@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Herausgeber-Adresse in Zwischenablage kopiert",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Gegenpartei: %{counterparty}",
     "youFrozeThisTrustLine": "Sie haben diese TrustLine eingefroren",
     "unfreeze": "Einfrieren aufheben",
     "unfreezeTrustLine": "Einfrieren der TrustLine aufheben",

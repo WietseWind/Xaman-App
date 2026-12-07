@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Adrès emetè kopye nan pòt-papye",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Pati Opoze: %{counterparty}",
     "youFrozeThisTrustLine": "Ou te jele TrustLine sa a",
     "unfreeze": "Dejele",
     "unfreezeTrustLine": "Dejele TrustLine",

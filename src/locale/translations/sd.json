@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "جاري ڪندڙ پتو ڪلپ بورڊ ۾ ڪاپي ڪيو ويو",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "مقابل پارٽي: %{counterparty}",
     "youFrozeThisTrustLine": "توهان هي TrustLine منجمد ڪئي آهي",
     "unfreeze": "غير منجمد ڪريو",
     "unfreezeTrustLine": "TrustLine غير منجمد ڪريو",

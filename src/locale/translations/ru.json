@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Адрес эмитента скопирован в буфер обмена",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Контрагент: %{counterparty}",
     "youFrozeThisTrustLine": "Вы заморозили эту линию доверия",
     "unfreeze": "Разморозить",
     "unfreezeTrustLine": "Разморозить линию доверия",

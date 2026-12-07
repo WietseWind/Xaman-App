@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "거래 상대방: %{counterparty}",
     "youFrozeThisTrustLine": "귀하가 이 TrustLine을 동결했습니다",
     "unfreeze": "동결 해제",
     "unfreezeTrustLine": "TrustLine 동결 해제",

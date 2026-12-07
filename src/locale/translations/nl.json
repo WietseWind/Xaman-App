@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Uitgever adres gekopieerd naar het klembord",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Tegenpartij: %{counterparty}",
     "youFrozeThisTrustLine": "U heeft deze TrustLine bevroren",
     "unfreeze": "Bevriezing opheffen",
     "unfreezeTrustLine": "TrustLine-bevriezing opheffen",

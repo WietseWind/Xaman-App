@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Katapat na Partido: %{counterparty}",
     "youFrozeThisTrustLine": "Ni-freeze mo ang TrustLine na ito",
     "unfreeze": "I-unfreeze",
     "unfreezeTrustLine": "I-unfreeze ang TrustLine",

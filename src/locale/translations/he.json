@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "כתובת מנפיק הועתקה ללוח",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "צד נגדי: %{counterparty}",
     "youFrozeThisTrustLine": "הקפאת את TrustLine זה",
     "unfreeze": "הפשר",
     "unfreezeTrustLine": "הפשר TrustLine",

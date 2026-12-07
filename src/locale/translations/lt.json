@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Emitento adresas nukopijuotas į iškarpinę",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Kita salis: %{counterparty}",
     "youFrozeThisTrustLine": "Jūs užšaldėte šį TrustLine",
     "unfreeze": "Atšildyti",
     "unfreezeTrustLine": "Atšildyti TrustLine",

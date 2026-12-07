@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Adresa emitentului a fost copiată în clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Contrapartida: %{counterparty}",
     "youFrozeThisTrustLine": "Ați înghețat acest TrustLine",
     "unfreeze": "Dezgheață",
     "unfreezeTrustLine": "Dezgheață TrustLine-ul",

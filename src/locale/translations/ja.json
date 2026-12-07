@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "発行者アドレスをクリップボードへコピーしました",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "取引相手：%{counterparty}",
     "youFrozeThisTrustLine": "このトラストラインはあなたが凍結しました",
     "unfreeze": "凍結解除",
     "unfreezeTrustLine": "トラストラインの凍結解除",

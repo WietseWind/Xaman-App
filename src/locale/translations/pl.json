@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Adres emitenta skopiowany do schowka",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Kontrahent: %{counterparty}",
     "youFrozeThisTrustLine": "Ten TrustLine został zamrożony przez Ciebie",
     "unfreeze": "Odmroź",
     "unfreezeTrustLine": "Odmroź TrustLine",

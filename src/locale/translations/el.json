@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Αντισυμβαλλομενος: %{counterparty}",
     "youFrozeThisTrustLine": "Παγώσατε αυτή την TrustLine",
     "unfreeze": "Ξεπάγωμα",
     "unfreezeTrustLine": "Ξεπάγωμα TrustLine",

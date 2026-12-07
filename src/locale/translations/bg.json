@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Насрещна страна: %{counterparty}",
     "youFrozeThisTrustLine": "Вие замразихте тази TrustLine",
     "unfreeze": "Размразяване",
     "unfreezeTrustLine": "Размразяване на TrustLine",

@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Enderezo do emisor copiado ó portapapeis",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Contraparte: %{counterparty}",
     "youFrozeThisTrustLine": "Conxelou esta Liña de Confianza",
     "unfreeze": "Desconxelar",
     "unfreezeTrustLine": "Desconxelar a Liña de Confianza",

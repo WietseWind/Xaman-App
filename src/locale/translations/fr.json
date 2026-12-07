@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Adresse de l'émetteur copiée dans le presse-papiers",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Contrepartie : %{counterparty}",
     "youFrozeThisTrustLine": "Vous avez gelé cette TrustLine",
     "unfreeze": "Dégeler",
     "unfreezeTrustLine": "Dégeler la TrustLine",

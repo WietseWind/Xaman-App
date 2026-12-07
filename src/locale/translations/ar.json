@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "تم نسخ عنوان المُصدر إلى الحافظة",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "الطرف المقابل: %{counterparty}",
     "youFrozeThisTrustLine": "لقد جمّدت TrustLine هذا",
     "unfreeze": "إلغاء التجميد",
     "unfreezeTrustLine": "إلغاء تجميد TrustLine",

@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Adresa emitenta skopírovaná do schránky",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Protistrana: %{counterparty}",
     "youFrozeThisTrustLine": "Tento TrustLine ste zmrazili vy",
     "unfreeze": "Odmraziť",
     "unfreezeTrustLine": "Odmraziť TrustLine",

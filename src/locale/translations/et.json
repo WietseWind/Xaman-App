@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Väljaandja aadress kopeeritud lõikepuhvrisse",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Vastaspool: %{counterparty}",
     "youFrozeThisTrustLine": "Sa külmutasid selle TrustLine'i",
     "unfreeze": "Eemalda külmutus",
     "unfreezeTrustLine": "Eemalda TrustLine'i külmutus",

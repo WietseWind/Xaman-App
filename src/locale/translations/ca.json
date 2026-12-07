@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Adreça de l'emissor copiada al porta-retalls",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Contrapart: %{counterparty}",
     "youFrozeThisTrustLine": "Has congelat aquesta TrustLine",
     "unfreeze": "Descongelar",
     "unfreezeTrustLine": "Descongelar la TrustLine",

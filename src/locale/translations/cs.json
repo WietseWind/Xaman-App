@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Adresa vydavatele zkopírována do schránky",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Protistrana: %{counterparty}",
     "youFrozeThisTrustLine": "Tuto TrustLine jste zmrazili",
     "unfreeze": "Rozmrazit",
     "unfreezeTrustLine": "Rozmrazit TrustLine",

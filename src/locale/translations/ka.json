@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "გამომცემლის მისამართი დაკოპირდა ბუფერში",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "კონტრაგენტი: %{counterparty}",
     "youFrozeThisTrustLine": "თქვენ გაყინეთ ეს TrustLine",
     "unfreeze": "გაყინვის მოხსნა",
     "unfreezeTrustLine": "TrustLine-ის გაყინვის მოხსნა",

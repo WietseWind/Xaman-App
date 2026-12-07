@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Mshirika: %{counterparty}",
     "youFrozeThisTrustLine": "Umegandisha TrustLine hii",
     "unfreeze": "Ondoa ugandishaji",
     "unfreezeTrustLine": "Ondoa ugandishaji wa TrustLine",

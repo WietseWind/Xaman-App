@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Dirección del emisor copiada al portapapeles",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Contraparte: %{counterparty}",
     "youFrozeThisTrustLine": "Congelaste este TrustLine",
     "unfreeze": "Descongelar",
     "unfreezeTrustLine": "Descongelar TrustLine",

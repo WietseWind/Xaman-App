@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Myöntäjän osoite kopioitu leikepöydälle",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Vastapuoli: %{counterparty}",
     "youFrozeThisTrustLine": "Jäädytit tämän TrustLinen",
     "unfreeze": "Poista jäädytys",
     "unfreezeTrustLine": "Poista TrustLinen jäädytys",

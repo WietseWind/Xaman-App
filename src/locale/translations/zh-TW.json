@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "交易對手：%{counterparty}",
     "youFrozeThisTrustLine": "您已凍結此 TrustLine",
     "unfreeze": "解除凍結",
     "unfreezeTrustLine": "解除 TrustLine 凍結",

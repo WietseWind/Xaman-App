@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Igorlearen helbidea arbelera kopiatu da",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Kontraparte: %{counterparty}",
     "youFrozeThisTrustLine": "TrustLine hau izoztu duzu",
     "unfreeze": "Desizoztu",
     "unfreezeTrustLine": "Desizoztu TrustLine-a",

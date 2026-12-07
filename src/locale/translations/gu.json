@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "પ્રતિપક્ષ: %{counterparty}",
     "youFrozeThisTrustLine": "તમે આ TrustLine ફ્રીઝ કરી છે",
     "unfreeze": "અનફ્રીઝ કરો",
     "unfreezeTrustLine": "TrustLine અનફ્રીઝ કરો",

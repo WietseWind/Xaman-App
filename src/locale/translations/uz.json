@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Emitent manzili buferga ko'chirildi",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Kontragent: %{counterparty}",
     "youFrozeThisTrustLine": "Bu TrustLine siz tomoningizdan muzlatilgan",
     "unfreeze": "Muzlatishdan chiqarish",
     "unfreezeTrustLine": "TrustLine-ni muzlatishdan chiqarish",

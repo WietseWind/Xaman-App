@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "جاری کنندہ ایڈریس کلپ بورڈ پر کاپی ہو گیا",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "فریق مقابل: %{counterparty}",
     "youFrozeThisTrustLine": "آپ نے یہ TrustLine منجمد کیا ہے",
     "unfreeze": "غیر منجمد کریں",
     "unfreezeTrustLine": "TrustLine غیر منجمد کریں",

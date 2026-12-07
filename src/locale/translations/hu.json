@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Partner: %{counterparty}",
     "youFrozeThisTrustLine": "Ön befagyasztotta ezt a TrustLine-t",
     "unfreeze": "Befagyasztás feloldása",
     "unfreezeTrustLine": "TrustLine befagyasztásának feloldása",

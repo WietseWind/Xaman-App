@@ -1359,6 +1359,7 @@
     "issuerAddressCopiedToClipboard": "Issuer address copied to the clipboard",
     "holderAddressCopiedToClipboard": "Holder address copied to the clipboard",
     "holderLabel": "Holder: %{holder}",
+    "counterpartyLabel": "Nasprotna stranka: %{counterparty}",
     "youFrozeThisTrustLine": "Ta TrustLine ste zamrznili vi",
     "unfreeze": "Odmrzni",
     "unfreezeTrustLine": "Odmrzni TrustLine",
