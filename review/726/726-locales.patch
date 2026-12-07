@@ -1,0 +1,413 @@
+diff --git a/src/locale/en.json b/src/locale/en.json
+index b27a08b..eed71e4 100644
+--- a/src/locale/en.json
++++ b/src/locale/en.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Holders",
++    "holderListLimit": "This token has %{count} holders. The app lists holders only when there are fewer than 100.",
+diff --git a/src/locale/translations/af.json b/src/locale/translations/af.json
+index 6c4e5fd..1a61cc1 100644
+--- a/src/locale/translations/af.json
++++ b/src/locale/translations/af.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Houers",
++    "holderListLimit": "Hierdie token het %{count} houers. Die toepassing wys die lys slegs as daar minder as 100 houers is.",
+diff --git a/src/locale/translations/ar.json b/src/locale/translations/ar.json
+index 7542753..913bad1 100644
+--- a/src/locale/translations/ar.json
++++ b/src/locale/translations/ar.json
+@@ -1368,0 +1369,2 @@
++    "holders": "حاملو الرمز",
++    "holderListLimit": "عدد حاملي هذا الرمز هو %{count}. يعرض التطبيق القائمة فقط عندما يكون عددهم أقل من 100.",
+diff --git a/src/locale/translations/bg.json b/src/locale/translations/bg.json
+index 0538fa5..c79263c 100644
+--- a/src/locale/translations/bg.json
++++ b/src/locale/translations/bg.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Притежатели",
++    "holderListLimit": "Броят на притежателите на този токен е %{count}. Приложението ги показва само когато са по-малко от 100.",
+diff --git a/src/locale/translations/bn-BD.json b/src/locale/translations/bn-BD.json
+index df82909..88c6f02 100644
+--- a/src/locale/translations/bn-BD.json
++++ b/src/locale/translations/bn-BD.json
+@@ -1368,0 +1369,2 @@
++    "holders": "ধারক",
++    "holderListLimit": "এই টোকেনের ধারকের সংখ্যা %{count}। ১০০ জনের কম হলে অ্যাপটি ধারকদের তালিকা দেখায়।",
+diff --git a/src/locale/translations/ca.json b/src/locale/translations/ca.json
+index 132f45c..a05a335 100644
+--- a/src/locale/translations/ca.json
++++ b/src/locale/translations/ca.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Titulars",
++    "holderListLimit": "Aquest token té %{count} titulars. L’aplicació només en mostra la llista quan n’hi ha menys de 100.",
+diff --git a/src/locale/translations/cs.json b/src/locale/translations/cs.json
+index 8e0365b..2625ecd 100644
+--- a/src/locale/translations/cs.json
++++ b/src/locale/translations/cs.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Držitelé",
++    "holderListLimit": "Počet držitelů tohoto tokenu je %{count}. Aplikace zobrazuje seznam pouze tehdy, když je držitelů méně než 100.",
+diff --git a/src/locale/translations/da.json b/src/locale/translations/da.json
+index ec11d52..8d64307 100644
+--- a/src/locale/translations/da.json
++++ b/src/locale/translations/da.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Indehavere",
++    "holderListLimit": "Dette token har %{count} indehavere. Appen viser kun listen, når der er færre end 100.",
+diff --git a/src/locale/translations/de.json b/src/locale/translations/de.json
+index 0836904..0092180 100644
+--- a/src/locale/translations/de.json
++++ b/src/locale/translations/de.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Inhaber",
++    "holderListLimit": "Dieser Token hat %{count} Inhaber. Die App zeigt die Liste nur bei weniger als 100 Inhabern an.",
+diff --git a/src/locale/translations/el.json b/src/locale/translations/el.json
+index 83a303e..4edf7fa 100644
+--- a/src/locale/translations/el.json
++++ b/src/locale/translations/el.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Κάτοχοι",
++    "holderListLimit": "Οι κάτοχοι αυτού του token είναι %{count}. Η εφαρμογή εμφανίζει τη λίστα μόνο όταν είναι λιγότεροι από 100.",
+diff --git a/src/locale/translations/en-AU.json b/src/locale/translations/en-AU.json
+index 1915c2d..6ef782e 100644
+--- a/src/locale/translations/en-AU.json
++++ b/src/locale/translations/en-AU.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Holders",
++    "holderListLimit": "This token has %{count} holders. The app lists holders only when there are fewer than 100.",
+diff --git a/src/locale/translations/es-419.json b/src/locale/translations/es-419.json
+index fd6d19a..319e321 100644
+--- a/src/locale/translations/es-419.json
++++ b/src/locale/translations/es-419.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Titulares",
++    "holderListLimit": "Este token tiene %{count} titulares. La aplicación solo muestra la lista cuando hay menos de 100.",
+diff --git a/src/locale/translations/es.json b/src/locale/translations/es.json
+index ea5dc8b..132323d 100644
+--- a/src/locale/translations/es.json
++++ b/src/locale/translations/es.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Titulares",
++    "holderListLimit": "Este token tiene %{count} titulares. La aplicación solo muestra la lista cuando hay menos de 100.",
+diff --git a/src/locale/translations/et.json b/src/locale/translations/et.json
+index d093423..2865c2e 100644
+--- a/src/locale/translations/et.json
++++ b/src/locale/translations/et.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Omanikud",
++    "holderListLimit": "Sellel tokenil on %{count} omanikku. Rakendus näitab nimekirja ainult siis, kui omanikke on alla 100.",
+diff --git a/src/locale/translations/eu.json b/src/locale/translations/eu.json
+index e11451f..8f2d138 100644
+--- a/src/locale/translations/eu.json
++++ b/src/locale/translations/eu.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Titularrak",
++    "holderListLimit": "Token honek %{count} titular ditu. Aplikazioak 100 baino gutxiago daudenean bakarrik erakusten du zerrenda.",
+diff --git a/src/locale/translations/fi.json b/src/locale/translations/fi.json
+index 8cfcf98..c4f8a14 100644
+--- a/src/locale/translations/fi.json
++++ b/src/locale/translations/fi.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Haltijat",
++    "holderListLimit": "Tällä tokenilla on %{count} haltijaa. Sovellus näyttää luettelon vain, kun haltijoita on alle 100.",
+diff --git a/src/locale/translations/fil.json b/src/locale/translations/fil.json
+index 8c859f9..aa5de2c 100644
+--- a/src/locale/translations/fil.json
++++ b/src/locale/translations/fil.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Mga may hawak",
++    "holderListLimit": "May %{count} na may hawak ng token na ito. Ipinapakita lang ng app ang listahan kung wala pang 100 ang may hawak.",
+diff --git a/src/locale/translations/fr.json b/src/locale/translations/fr.json
+index 7ecce60..4f66cf8 100644
+--- a/src/locale/translations/fr.json
++++ b/src/locale/translations/fr.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Détenteurs",
++    "holderListLimit": "Ce jeton compte %{count} détenteurs. L’application affiche la liste uniquement lorsqu’ils sont moins de 100.",
+diff --git a/src/locale/translations/gl-ES.json b/src/locale/translations/gl-ES.json
+index 49101f2..7fcd09a 100644
+--- a/src/locale/translations/gl-ES.json
++++ b/src/locale/translations/gl-ES.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Titulares",
++    "holderListLimit": "Este token ten %{count} titulares. A aplicación só mostra a lista cando hai menos de 100.",
+diff --git a/src/locale/translations/gu.json b/src/locale/translations/gu.json
+index 108518e..e4d08b4 100644
+--- a/src/locale/translations/gu.json
++++ b/src/locale/translations/gu.json
+@@ -1368,0 +1369,2 @@
++    "holders": "ધારકો",
++    "holderListLimit": "આ ટોકનના ધારકોની સંખ્યા %{count} છે. 100 કરતાં ઓછા ધારકો હોય ત્યારે જ ઍપ તેમની યાદી બતાવે છે.",
+diff --git a/src/locale/translations/he.json b/src/locale/translations/he.json
+index 332f7d9..753e868 100644
+--- a/src/locale/translations/he.json
++++ b/src/locale/translations/he.json
+@@ -1368,0 +1369,2 @@
++    "holders": "מחזיקים",
++    "holderListLimit": "מספר המחזיקים באסימון הזה הוא %{count}. האפליקציה מציגה את הרשימה רק כשיש פחות מ־100 מחזיקים.",
+diff --git a/src/locale/translations/hi-IN.json b/src/locale/translations/hi-IN.json
+index 5dc8437..b61603d 100644
+--- a/src/locale/translations/hi-IN.json
++++ b/src/locale/translations/hi-IN.json
+@@ -1368,0 +1369,2 @@
++    "holders": "धारक",
++    "holderListLimit": "इस टोकन के %{count} धारक हैं। ऐप धारकों की सूची तभी दिखाता है जब उनकी संख्या 100 से कम हो।",
+diff --git a/src/locale/translations/hr.json b/src/locale/translations/hr.json
+index cc6d7fc..fd70982 100644
+--- a/src/locale/translations/hr.json
++++ b/src/locale/translations/hr.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Imatelji",
++    "holderListLimit": "Broj imatelja ovog tokena je %{count}. Aplikacija prikazuje popis samo kada ih je manje od 100.",
+diff --git a/src/locale/translations/ht.json b/src/locale/translations/ht.json
+index cf0282b..56d8a0b 100644
+--- a/src/locale/translations/ht.json
++++ b/src/locale/translations/ht.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Detantè",
++    "holderListLimit": "Gen %{count} detantè jeton sa a. Aplikasyon an montre lis la sèlman lè gen mwens pase 100 detantè.",
+diff --git a/src/locale/translations/hu.json b/src/locale/translations/hu.json
+index 500c263..1ef2bec 100644
+--- a/src/locale/translations/hu.json
++++ b/src/locale/translations/hu.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Tulajdonosok",
++    "holderListLimit": "A token tulajdonosainak száma %{count}. Az alkalmazás csak akkor jeleníti meg a listát, ha a tulajdonosok száma 100 alatt van.",
+diff --git a/src/locale/translations/id.json b/src/locale/translations/id.json
+index 271a9b8..eb3eb10 100644
+--- a/src/locale/translations/id.json
++++ b/src/locale/translations/id.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Pemegang",
++    "holderListLimit": "Token ini memiliki %{count} pemegang. Aplikasi hanya menampilkan daftar jika jumlah pemegang kurang dari 100.",
+diff --git a/src/locale/translations/it.json b/src/locale/translations/it.json
+index 8c622d7..0dda864 100644
+--- a/src/locale/translations/it.json
++++ b/src/locale/translations/it.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Titolari",
++    "holderListLimit": "Questo token ha %{count} titolari. L’app mostra l’elenco solo quando sono meno di 100.",
+diff --git a/src/locale/translations/ja.json b/src/locale/translations/ja.json
+index 1e0a9b5..40b6e0d 100644
+--- a/src/locale/translations/ja.json
++++ b/src/locale/translations/ja.json
+@@ -1368,0 +1369,2 @@
++    "holders": "保有者",
++    "holderListLimit": "このトークンの保有者は%{count}人です。アプリに一覧が表示されるのは保有者が100人未満の場合だけです。",
+diff --git a/src/locale/translations/ka.json b/src/locale/translations/ka.json
+index 6603877..7cb9add 100644
+--- a/src/locale/translations/ka.json
++++ b/src/locale/translations/ka.json
+@@ -1368,0 +1369,2 @@
++    "holders": "მფლობელები",
++    "holderListLimit": "ამ ტოკენის მფლობელთა რაოდენობაა %{count}. აპი სიას მხოლოდ მაშინ აჩვენებს, როცა მფლობელთა რაოდენობა 100-ზე ნაკლებია.",
+diff --git a/src/locale/translations/kk.json b/src/locale/translations/kk.json
+index f7c8315..72f3b06 100644
+--- a/src/locale/translations/kk.json
++++ b/src/locale/translations/kk.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Иеленушілер",
++    "holderListLimit": "Бұл токенді иеленушілер саны — %{count}. Қолданба олардың саны 100-ден аз болғанда ғана тізімді көрсетеді.",
+diff --git a/src/locale/translations/kn.json b/src/locale/translations/kn.json
+index 180bc76..29f87d6 100644
+--- a/src/locale/translations/kn.json
++++ b/src/locale/translations/kn.json
+@@ -1368,0 +1369,2 @@
++    "holders": "ಹೊಂದಿರುವವರು",
++    "holderListLimit": "ಈ ಟೋಕನ್ ಹೊಂದಿರುವವರ ಸಂಖ್ಯೆ %{count}. ಅವರ ಸಂಖ್ಯೆ 100 ಕ್ಕಿಂತ ಕಡಿಮೆ ಇದ್ದಾಗ ಮಾತ್ರ ಆ್ಯಪ್ ಪಟ್ಟಿಯನ್ನು ತೋರಿಸುತ್ತದೆ.",
+diff --git a/src/locale/translations/ko.json b/src/locale/translations/ko.json
+index 306a458..63dc0ea 100644
+--- a/src/locale/translations/ko.json
++++ b/src/locale/translations/ko.json
+@@ -1368,0 +1369,2 @@
++    "holders": "보유자",
++    "holderListLimit": "이 토큰의 보유자는 %{count}명입니다. 앱은 보유자가 100명 미만일 때만 목록을 표시합니다.",
+diff --git a/src/locale/translations/lt.json b/src/locale/translations/lt.json
+index 0280ceb..07fb608 100644
+--- a/src/locale/translations/lt.json
++++ b/src/locale/translations/lt.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Turėtojai",
++    "holderListLimit": "Šio žetono turėtojų skaičius yra %{count}. Programėlė rodo sąrašą tik tada, kai jų mažiau nei 100.",
+diff --git a/src/locale/translations/lv.json b/src/locale/translations/lv.json
+index 82e0332..ffcca69 100644
+--- a/src/locale/translations/lv.json
++++ b/src/locale/translations/lv.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Turētāji",
++    "holderListLimit": "Šī žetona turētāju skaits ir %{count}. Lietotne rāda sarakstu tikai tad, ja turētāju ir mazāk par 100.",
+diff --git a/src/locale/translations/ml.json b/src/locale/translations/ml.json
+index b28e611..3170205 100644
+--- a/src/locale/translations/ml.json
++++ b/src/locale/translations/ml.json
+@@ -1368,0 +1369,2 @@
++    "holders": "കൈവശമുള്ളവർ",
++    "holderListLimit": "ഈ ടോക്കൺ കൈവശമുള്ളവരുടെ എണ്ണം %{count} ആണ്. എണ്ണം 100-ൽ കുറവാണെങ്കിൽ മാത്രമേ ആപ്പ് പട്ടിക കാണിക്കൂ.",
+diff --git a/src/locale/translations/mr.json b/src/locale/translations/mr.json
+index 7bbaa28..23c185b 100644
+--- a/src/locale/translations/mr.json
++++ b/src/locale/translations/mr.json
+@@ -1368,0 +1369,2 @@
++    "holders": "धारक",
++    "holderListLimit": "या टोकनच्या धारकांची संख्या %{count} आहे. धारकांची संख्या 100 पेक्षा कमी असेल तेव्हाच ॲप यादी दाखवते.",
+diff --git a/src/locale/translations/nl.json b/src/locale/translations/nl.json
+index d2c2daa..319a596 100644
+--- a/src/locale/translations/nl.json
++++ b/src/locale/translations/nl.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Houders",
++    "holderListLimit": "Dit token heeft %{count} houders. De app toont de lijst alleen als er minder dan 100 houders zijn.",
+diff --git a/src/locale/translations/no-NO.json b/src/locale/translations/no-NO.json
+index c05f866..d4a6649 100644
+--- a/src/locale/translations/no-NO.json
++++ b/src/locale/translations/no-NO.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Innehavere",
++    "holderListLimit": "Dette tokenet har %{count} innehavere. Appen viser bare listen når det er færre enn 100.",
+diff --git a/src/locale/translations/pa.json b/src/locale/translations/pa.json
+index bfd352f..4d39951 100644
+--- a/src/locale/translations/pa.json
++++ b/src/locale/translations/pa.json
+@@ -1368,0 +1369,2 @@
++    "holders": "ਧਾਰਕ",
++    "holderListLimit": "ਇਸ ਟੋਕਨ ਦੇ ਧਾਰਕਾਂ ਦੀ ਗਿਣਤੀ %{count} ਹੈ। ਐਪ ਸੂਚੀ ਤਾਂ ਹੀ ਦਿਖਾਉਂਦੀ ਹੈ ਜਦੋਂ ਧਾਰਕਾਂ ਦੀ ਗਿਣਤੀ 100 ਤੋਂ ਘੱਟ ਹੋਵੇ।",
+diff --git a/src/locale/translations/pl.json b/src/locale/translations/pl.json
+index 6c359db..4d946f6 100644
+--- a/src/locale/translations/pl.json
++++ b/src/locale/translations/pl.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Posiadacze",
++    "holderListLimit": "Liczba posiadaczy tego tokena wynosi %{count}. Aplikacja wyświetla listę tylko wtedy, gdy jest ich mniej niż 100.",
+diff --git a/src/locale/translations/pt-BR.json b/src/locale/translations/pt-BR.json
+index 02155fa..a91ea38 100644
+--- a/src/locale/translations/pt-BR.json
++++ b/src/locale/translations/pt-BR.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Titulares",
++    "holderListLimit": "Este token tem %{count} titulares. O aplicativo só mostra a lista quando há menos de 100.",
+diff --git a/src/locale/translations/pt.json b/src/locale/translations/pt.json
+index 60f0971..869399c 100644
+--- a/src/locale/translations/pt.json
++++ b/src/locale/translations/pt.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Titulares",
++    "holderListLimit": "Este token tem %{count} titulares. A aplicação só mostra a lista quando há menos de 100.",
+diff --git a/src/locale/translations/ro.json b/src/locale/translations/ro.json
+index 6c8fae9..1f1c1cb 100644
+--- a/src/locale/translations/ro.json
++++ b/src/locale/translations/ro.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Deținători",
++    "holderListLimit": "Acest token are %{count} de deținători. Aplicația afișează lista numai când sunt mai puțin de 100.",
+diff --git a/src/locale/translations/ru.json b/src/locale/translations/ru.json
+index 8c7da25..e78605d 100644
+--- a/src/locale/translations/ru.json
++++ b/src/locale/translations/ru.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Держатели",
++    "holderListLimit": "Число держателей этого токена — %{count}. Приложение показывает список, только если держателей меньше 100.",
+diff --git a/src/locale/translations/sd.json b/src/locale/translations/sd.json
+index fb6dc87..ee5ca17 100644
+--- a/src/locale/translations/sd.json
++++ b/src/locale/translations/sd.json
+@@ -1368,0 +1369,2 @@
++    "holders": "رکندڙ",
++    "holderListLimit": "هن ٽوڪن جي رکندڙن جو تعداد %{count} آهي. ايپ فهرست تڏهن ئي ڏيکاري ٿي جڏهن رکندڙن جو تعداد 100 کان گهٽ هجي.",
+diff --git a/src/locale/translations/sk.json b/src/locale/translations/sk.json
+index f4e8393..92d0dbd 100644
+--- a/src/locale/translations/sk.json
++++ b/src/locale/translations/sk.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Držitelia",
++    "holderListLimit": "Počet držiteľov tohto tokenu je %{count}. Aplikácia zobrazí zoznam, iba ak ich je menej ako 100.",
+diff --git a/src/locale/translations/sl.json b/src/locale/translations/sl.json
+index 11d4849..fbded01 100644
+--- a/src/locale/translations/sl.json
++++ b/src/locale/translations/sl.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Imetniki",
++    "holderListLimit": "Število imetnikov tega žetona je %{count}. Aplikacija prikaže seznam samo, če je imetnikov manj kot 100.",
+diff --git a/src/locale/translations/sr.json b/src/locale/translations/sr.json
+index 0f084c6..30fc2bc 100644
+--- a/src/locale/translations/sr.json
++++ b/src/locale/translations/sr.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Власници",
++    "holderListLimit": "Број власника овог токена је %{count}. Апликација приказује списак само када их има мање од 100.",
+diff --git a/src/locale/translations/sv.json b/src/locale/translations/sv.json
+index f08a6cd..9ee7cde 100644
+--- a/src/locale/translations/sv.json
++++ b/src/locale/translations/sv.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Innehavare",
++    "holderListLimit": "Denna token har %{count} innehavare. Appen visar bara listan när det finns färre än 100.",
+diff --git a/src/locale/translations/sw.json b/src/locale/translations/sw.json
+index 8945384..0ce7051 100644
+--- a/src/locale/translations/sw.json
++++ b/src/locale/translations/sw.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Wamiliki",
++    "holderListLimit": "Tokeni hii ina wamiliki %{count}. Programu huonyesha orodha tu ikiwa kuna wamiliki chini ya 100.",
+diff --git a/src/locale/translations/ta-IN.json b/src/locale/translations/ta-IN.json
+index 072f761..4455964 100644
+--- a/src/locale/translations/ta-IN.json
++++ b/src/locale/translations/ta-IN.json
+@@ -1368,0 +1369,2 @@
++    "holders": "வைத்திருப்பவர்கள்",
++    "holderListLimit": "இந்த டோக்கனை வைத்திருப்பவர்களின் எண்ணிக்கை %{count}. இந்த எண்ணிக்கை 100-க்கும் குறைவாக இருந்தால் மட்டுமே செயலி பட்டியலைக் காட்டும்.",
+diff --git a/src/locale/translations/te-IN.json b/src/locale/translations/te-IN.json
+index 5cee455..d75c220 100644
+--- a/src/locale/translations/te-IN.json
++++ b/src/locale/translations/te-IN.json
+@@ -1368,0 +1369,2 @@
++    "holders": "హోల్డర్లు",
++    "holderListLimit": "ఈ టోకెన్ కలిగి ఉన్న వారి సంఖ్య %{count}. ఈ సంఖ్య 100 కంటే తక్కువగా ఉన్నప్పుడే యాప్ జాబితాను చూపిస్తుంది.",
+diff --git a/src/locale/translations/tr.json b/src/locale/translations/tr.json
+index a42bd14..490cb88 100644
+--- a/src/locale/translations/tr.json
++++ b/src/locale/translations/tr.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Sahipler",
++    "holderListLimit": "Bu tokenin %{count} sahibi var. Uygulama yalnızca sahip sayısı 100’den az olduğunda listeyi gösterir.",
+diff --git a/src/locale/translations/uk.json b/src/locale/translations/uk.json
+index 8b17eeb..4106684 100644
+--- a/src/locale/translations/uk.json
++++ b/src/locale/translations/uk.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Власники",
++    "holderListLimit": "Кількість власників цього токена — %{count}. Застосунок показує список, лише якщо власників менше ніж 100.",
+diff --git a/src/locale/translations/ur.json b/src/locale/translations/ur.json
+index f06ac9d..ef23502 100644
+--- a/src/locale/translations/ur.json
++++ b/src/locale/translations/ur.json
+@@ -1368,0 +1369,2 @@
++    "holders": "حاملین",
++    "holderListLimit": "اس ٹوکن کے حاملین کی تعداد %{count} ہے۔ ایپ فہرست صرف اس وقت دکھاتی ہے جب حاملین کی تعداد 100 سے کم ہو۔",
+diff --git a/src/locale/translations/uz.json b/src/locale/translations/uz.json
+index 11eed06..cba47f9 100644
+--- a/src/locale/translations/uz.json
++++ b/src/locale/translations/uz.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Egalar",
++    "holderListLimit": "Bu token egalarining soni %{count} ta. Ilova ro‘yxatni faqat egalar soni 100 tadan kam bo‘lganda ko‘rsatadi.",
+diff --git a/src/locale/translations/vi.json b/src/locale/translations/vi.json
+index 59d53d1..f9d85da 100644
+--- a/src/locale/translations/vi.json
++++ b/src/locale/translations/vi.json
+@@ -1368,0 +1369,2 @@
++    "holders": "Người nắm giữ",
++    "holderListLimit": "Token này có %{count} người nắm giữ. Ứng dụng chỉ hiển thị danh sách khi có dưới 100 người.",
+diff --git a/src/locale/translations/zh-TW.json b/src/locale/translations/zh-TW.json
+index dbed949..78b727a 100644
+--- a/src/locale/translations/zh-TW.json
++++ b/src/locale/translations/zh-TW.json
+@@ -1368,0 +1369,2 @@
++    "holders": "持有人",
++    "holderListLimit": "此代幣有 %{count} 位持有人。只有在持有人少於 100 位時，應用程式才會顯示清單。",
+diff --git a/src/locale/translations/zh.json b/src/locale/translations/zh.json
+index d95955b..54e34ff 100644
+--- a/src/locale/translations/zh.json
++++ b/src/locale/translations/zh.json
+@@ -1368,0 +1369,2 @@
++    "holders": "持有人",
++    "holderListLimit": "此代币有 %{count} 位持有人。仅当持有人少于 100 位时，应用才会显示列表。",
