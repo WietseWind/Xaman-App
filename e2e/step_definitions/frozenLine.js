@@ -15,7 +15,7 @@ const {
 const { takeNamedScreenshot } = require('../helpers/artifacts');
 const {
     CURRENCY, ISSUED, prepareFrozenLineAccounts, freezeLine,
-    clearFreeze, setDeepFreeze, setGlobalFreeze, lineOf,
+    clearFreeze, setDeepFreeze, setGlobalFreeze, ledgerRefusalOfTransfer, lineOf,
 } = require('../helpers/frozenLineLedger');
 const english = require('../../src/locale/en.json');
 
@@ -26,7 +26,16 @@ const isAndroid = () => device.getPlatform() === 'android';
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 const SHEET = 'currency-settings-overlay';
-const FROZEN_TEXT = english.send.trustLineIsFrozenByIssuer.replace('%{currency}', CURRENCY);
+const FROZEN_TEXT = english.send.trustLineIsFrozenByIssuer.split('%{currency}').join(CURRENCY);
+// A UI dump of Android gives the line breaks and the quotes of a text as XML entities: one line of plain text.
+const flat = (text) =>
+    String(text || '')
+        .replace(/&#10;/g, ' ')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, '\'')
+        .replace(/&amp;/g, '&')
+        .replace(/\s+/g, ' ')
+        .trim();
 
 const state = { accounts: undefined, sent: 0 };
 
@@ -208,8 +217,8 @@ Given('the app should say that the issuer froze the line', { timeout: 60 * 1000 
     await sleep(800);
     takeNamedScreenshot('frozen-line-send-refused');
     if (isAndroid()) {
-        const text = String((await androidReadTextByTestId('send-error-alert')) || '');
-        assert(text.includes(FROZEN_TEXT), `the alert says "${text}", expected "${FROZEN_TEXT}"`);
+        const text = flat(await androidReadTextByTestId('send-error-alert'));
+        assert(text.includes(flat(FROZEN_TEXT)), `the alert says "${text}", expected "${flat(FROZEN_TEXT)}"`);
     } else {
         await waitFor(element(by.text(FROZEN_TEXT))).toExist().withTimeout(5000);
     }
@@ -217,13 +226,22 @@ Given('the app should say that the issuer froze the line', { timeout: 60 * 1000 
     assert(!(await has('send-result-view', 800)), 'the send flow went on to a result screen');
 });
 
+// The refusal says what the issuer did and what it means for this payment, in plain words, with no address.
+const REFUSALS = {
+    'Deep Freeze': english.send.recipientTrustLineIsDeepFrozenByIssuer,
+    'Global Freeze': english.send.issuerHasGlobalFreeze,
+};
 Given('the app should show the {string} refusal', { timeout: 60000 }, async (reason) => {
+    assert(REFUSALS[reason], `no refusal named "${reason}"`);
     await until(() => has('send-error-alert', 2000), 30000, 'the freeze refusal');
-    const address = reason === 'Deep Freeze' ? accounts().other.address : accounts().issuer.address;
-    const message = `${reason === 'Deep Freeze' ? english.global.to : english.global.issuer}: ${address}\n${CURRENCY} — ${reason}`;
+    const message = REFUSALS[reason].split('%{currency}').join(CURRENCY);
+    // the screen under the alert shows the accounts: the text of the alert does not repeat an address
+    for (const account of [accounts().other.address, accounts().issuer.address]) {
+        assert(!message.includes(account), 'the refusal repeats an address');
+    }
     if (isAndroid()) {
-        const text = await androidReadTextByTestId('send-error-alert');
-        assert(text.includes(address) && text.includes(reason), 'wrong freeze reason or account');
+        const text = flat(await androidReadTextByTestId('send-error-alert'));
+        assert(text.includes(flat(message)), `the alert says "${text}", expected "${flat(message)}"`);
     } else {
         await waitFor(element(by.text(message))).toExist().withTimeout(5000);
     }
@@ -262,6 +280,17 @@ Given('the other holder should have {string} of the token on the ledger', { time
             line = await lineOf(other.address, issuer.address);
             return line.balance === expected;
         }, 90000, `a balance of ${expected} for the other holder (it has ${line && line.balance})`);
+    });
+
+// The app refused the payment: the ledger must refuse it too, or the app stops a payment that would go through
+// (issue 718). The script sends the same payment (1 token, holder -> other holder) with the key of the holder.
+// Only a tec result in a validated ledger passes; any other answer, and a fault of the script, fails the step with
+// a text that says which (ledgerRefusalOfTransfer).
+Given('the ledger should refuse the same payment of the holder to the other holder', { timeout: 3 * 60 * 1000 },
+    async () => {
+        const { issuer, holder, other } = accounts();
+        const result = await ledgerRefusalOfTransfer(holder, issuer, other, '1');
+        assert.match(String(result), /^tec/, `not a validated tec result of the ledger: ${result}`);
     });
 
 Given('the holder should still have {string} of the token on the ledger', { timeout: 60 * 1000 },
