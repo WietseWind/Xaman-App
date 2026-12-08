@@ -69,8 +69,8 @@ describe('Navigator.showAlertModal: the alert keeps the accessibility focus (And
         expect(shownOptions().overlay.accessibilityModal).toBeUndefined();
     });
 
-    it('other overlays do not change', async () => {
-        await Navigator.showOverlay(AppScreens.Overlay.ConnectionIssue, {});
+    it('an overlay that is not modal does not get the option (the full list: overlayFocus.test.ts)', async () => {
+        await Navigator.showOverlay(AppScreens.Overlay.TokenSettings, {});
         expect(shownOptions().overlay).toEqual({ handleKeyboardEvents: true });
     });
 });
