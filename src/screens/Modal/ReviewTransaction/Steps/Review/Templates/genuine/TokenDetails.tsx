@@ -106,7 +106,8 @@ class TokenDetails extends PureComponent<Props, State> {
             <View testID={`token-details-${issuer}-${currency}`} style={styles.tokenDetails}>
                 <Avatar source={avatar ? { uri: avatar } : StyleService.getImage('ImageUnknownTrustLine')} border />
                 <View style={styles.tokenDetailsText}>
-                    <Text testID="token-details-code" numberOfLines={1} style={styles.tokenDetailsCode}>
+                    {/* the code is what the transaction has: it is never cut, a long one goes on the next line */}
+                    <Text testID="token-details-code" style={styles.tokenDetailsCode}>
                         {code}
                     </Text>
                     {!!name && name !== code && (

@@ -118,6 +118,11 @@ describe('TokenDetails', () => {
         // "SOLO" as a 40 character code
         const shown = await render('534F4C4F00000000000000000000000000000000');
         expect(shown.code).toEqual(['SOLO']);
+        // the code is never cut to one line; the name is
+        const lines = (testID: string) => tree!.root
+            .findAll((node) => node.props?.testID === testID && typeof node.type === 'string')
+            .map((node) => node.props.numberOfLines);
+        expect(lines('token-details-code')).toEqual([undefined]);
     });
 
     describe('in the review of a TrustSet', () => {
