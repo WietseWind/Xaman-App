@@ -109,7 +109,14 @@ public class NotificationLaunchTest {
 
         char[] longLink = new char[PendingStartQueue.MAX_URL + 1];
         java.util.Arrays.fill(longLink, 'a');
-        assertFalse(starts.add(link("xumm://" + new String(longLink))));
+        // A long link waits and is read whole, but it is not in the saved state.
+        Intent longIntent = link("xumm://" + new String(longLink));
+        assertTrue(starts.add(longIntent));
+        assertEquals(longIntent.getDataString(), starts.first().getString("url"));
+        assertEquals(longIntent.getData(), starts.liveIntent(main).getData());
+        java.util.ArrayList<Bundle> none = saved(starts).getParcelableArrayList("xaman.pendingStarts");
+        assertEquals(0, none.size());
+        assertFalse(saved(starts).containsKey("xaman.pendingStartInitialKey"));
         for (int i = 0; i < PendingStartQueue.MAX_ENTRIES + 3; i++) {
             assertTrue(starts.add(NotificationOpen.launchIntent(context, "m" + i)));
         }
@@ -118,6 +125,22 @@ public class NotificationLaunchTest {
         assertEquals("m3", restored.first().getString("messageId"));
         java.util.ArrayList<Bundle> records = saved(starts).getParcelableArrayList("xaman.pendingStarts");
         assertEquals(PendingStartQueue.MAX_ENTRIES, records.size());
+
+        // A long link that started the task: the saved state has its key, and the new activity (which gets
+        // the same intent from the system) queues it again with that key.
+        PendingStartIntents cold = new PendingStartIntents();
+        cold.restore(longIntent, null);
+        String coldKey = cold.first().getString("key");
+        assertEquals(coldKey, saved(cold).getString("xaman.pendingStartInitialKey"));
+        PendingStartIntents again = new PendingStartIntents();
+        again.restore(longIntent, saved(cold));
+        assertEquals(coldKey, again.first().getString("key"));
+        assertEquals(longIntent.getDataString(), again.first().getString("url"));
+        assertTrue(again.read(coldKey));
+        PendingStartIntents after = new PendingStartIntents();
+        after.restore(longIntent, saved(again));
+        assertNull(after.first());
+        assertNull(after.liveIntent(longIntent).getData());
     }
 
     @Test public void notificationIdentityUsesTheWholeMessageIdWithoutProducingALink() {

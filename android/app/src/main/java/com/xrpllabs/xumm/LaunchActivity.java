@@ -126,8 +126,7 @@ public class LaunchActivity extends NavigationActivity {
     @Override
     public void onNewIntent(Intent intent) {
         if (!starts.add(intent)) {
-            // Nothing to open, or a link / message id beyond the limits of PendingStartQueue: not kept. The
-            // intent goes on as it came, as before issue 739.
+            // Nothing to open: not kept, the intent goes on as it came.
             super.onNewIntent(intent);
             return;
         }

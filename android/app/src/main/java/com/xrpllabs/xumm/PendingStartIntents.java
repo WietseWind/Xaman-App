@@ -14,11 +14,13 @@ import libs.notification.NotificationOpen;
 final class PendingStartIntents {
     private static final String STATE = "xaman.pendingStarts";
     private static final String LEGACY_READ = "xaman.startIntentRead";
+    private static final String INITIAL_KEY = "xaman.pendingStartInitialKey";
     private final PendingStartQueue queue = new PendingStartQueue();
 
     void restore(Intent initial, Bundle state) {
         List<PendingStartQueue.Entry> saved = null;
         boolean legacyRead = false;
+        String initialKey = null;
         if (state != null) {
             try {
                 if (state.containsKey(STATE)) {
@@ -31,23 +33,30 @@ final class PendingStartIntents {
                     }
                 }
                 legacyRead = state.getBoolean(LEGACY_READ, false);
+                initialKey = state.getString(INITIAL_KEY);
             } catch (RuntimeException ignored) {
                 // A saved state that can not be read: what could be read stays, and the first intent of the
                 // task is not queued a second time.
                 if (saved == null) saved = new ArrayList<>();
             }
         }
-        queue.restore(saved, state != null, legacyRead, fromIntent(initial));
+        queue.restore(saved, state != null, legacyRead, fromIntent(initial), initialKey);
     }
 
+    /**
+     * Only entries that are small enough go into the saved state (PendingStartQueue.savedEntries). An entry
+     * of the first intent of the task that is too long leaves only its key: the system gives that intent again.
+     */
     void save(Bundle state) {
         ArrayList<Bundle> records = new ArrayList<>();
-        for (PendingStartQueue.Entry entry : queue.entries()) {
+        for (PendingStartQueue.Entry entry : queue.savedEntries()) {
             Bundle record = toBundle(entry);
             record.putInt("misses", entry.misses);
             records.add(record);
         }
         state.putParcelableArrayList(STATE, records);
+        String initialKey = queue.unsavedInitialKey();
+        if (initialKey != null) state.putString(INITIAL_KEY, initialKey);
     }
 
     boolean add(Intent intent) {

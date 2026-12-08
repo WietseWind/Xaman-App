@@ -13,7 +13,7 @@ import { setUserInApp } from '@common/helpers/lockGate';
 import NavigationService, { RootType } from '../NavigationService';
 import LinkingService from '../LinkingService';
 import PushNotificationsService from '../PushNotificationsService';
-import { pendingStartReader, PendingStart } from '../pendingStartIntents';
+import { pendingStartReader, PendingStart, HANDLE_LIMIT_MS } from '../pendingStartIntents';
 
 jest.mock('@react-native-firebase/messaging', () => {
     const api = {
@@ -181,19 +181,152 @@ describe('the reader of the Android starts', () => {
         expect(handled).toEqual(['bad', 'good']);
     });
 
-    it('a finish that fails ends the round with a log, and the reader works at the next wake', async () => {
+    it('a finish that fails: the next wake finishes the entry again and does not handle it again', async () => {
         setUserInApp(true);
-        const native = nativeList([{ key: 'k1', url: 'xumm://first' }]);
+        const native = nativeList([
+            { key: 'k1', url: 'xumm://first', messageId: 'm1' },
+            { key: 'k2', url: 'xumm://second' },
+        ]);
         const failure = new Error('finish failed');
-        native.finish.mockRejectedValueOnce(failure);
-        const handle = jest.fn(async () => true);
+        native.finish.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+        const handled: string[] = [];
+        // (the messaging library had no message for m1: "not read")
+        const handle = jest.fn(async (start: PendingStart) => {
+            handled.push(start.key);
+            return start.key !== 'k1';
+        });
         const onError = jest.fn();
         const read = pendingStartReader({ ...native, handle, onError });
         await expect(read()).resolves.toBeUndefined();
         expect(onError.mock.calls).toEqual([['finish', failure]]);
-        expect(handle).toHaveBeenCalledTimes(1);
+        expect(handled).toEqual(['k1']);
+        expect(native.list).toHaveLength(2);
+
+        // the next wake: the finish fails one more time, the entry is still not handled again
         await read();
+        expect(handled).toEqual(['k1']);
+        expect(native.list).toHaveLength(2);
+
+        // then the finish works, with the result of the one handling; the next entry is handled
+        await read();
+        expect(handled).toEqual(['k1', 'k2']);
+        expect(native.finish.mock.calls).toEqual([['k1', false], ['k1', false], ['k1', false], ['k2', true]]);
         expect(native.list).toHaveLength(0);
+    });
+
+    it('an entry that comes back after "no message yet" is read again (same key, a later round)', async () => {
+        setUserInApp(true);
+        // the native side puts a deferred message id back at the end, with the same key
+        const list: PendingStart[] = [{ key: 'k1', messageId: 'm1' }];
+        const peek = jest.fn(async () => list[0] ?? null);
+        const finish = jest.fn(async (key: string, messageRead: boolean) => {
+            const head = list.shift();
+            if (head && !messageRead) list.push(head);
+            expect(head?.key).toBe(key);
+        });
+        const handle = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        const read = pendingStartReader({ peek, finish, handle });
+        await read();
+        // one read per round
+        expect(handle).toHaveBeenCalledTimes(1);
+        expect(list).toHaveLength(1);
+        await read();
+        expect(handle).toHaveBeenCalledTimes(2);
+        expect(list).toHaveLength(0);
+    });
+
+    describe('one slow entry', () => {
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        // lets the promise chains of the reader run (no timer moves)
+        const turns = async () => {
+            for (let i = 0; i < 20; i++) {
+                // eslint-disable-next-line no-await-in-loop
+                await Promise.resolve();
+            }
+        };
+
+        it('holds the next entries for the limit at most; its late result changes nothing', async () => {
+            setUserInApp(true);
+            const native = nativeList([
+                { key: 'slow', url: 'xumm://slow', messageId: 'm-slow' },
+                { key: 'next', url: 'xumm://next' },
+            ]);
+            let release: (messageRead: boolean) => void = () => undefined;
+            const handled: string[] = [];
+            const onError = jest.fn();
+            const read = pendingStartReader({
+                ...native,
+                handle: (start) => {
+                    handled.push(start.key);
+                    if (start.key !== 'slow') return Promise.resolve(true);
+                    return new Promise<boolean>((resolve) => {
+                        release = resolve;
+                    });
+                },
+                onError,
+            });
+            const done = read();
+            await turns();
+            expect(handled).toEqual(['slow']);
+
+            jest.advanceTimersByTime(HANDLE_LIMIT_MS - 1);
+            await turns();
+            expect(native.finish).not.toHaveBeenCalled();
+            expect(handled).toEqual(['slow']);
+
+            jest.advanceTimersByTime(1);
+            await turns();
+            // finished as read, and the reader went on
+            expect(handled).toEqual(['slow', 'next']);
+            expect(native.finish.mock.calls).toEqual([['slow', true], ['next', true]]);
+            await done;
+            expect(onError).toHaveBeenCalledTimes(1);
+            expect(onError.mock.calls[0][0]).toBe('slow');
+
+            // the slow work ends at last, with "no message": no second finish, nothing put back
+            release(false);
+            await turns();
+            expect(native.finish).toHaveBeenCalledTimes(2);
+            expect(native.list).toHaveLength(0);
+            await read();
+            expect(handled).toEqual(['slow', 'next']);
+        });
+
+        it('a slow entry that fails after the limit is only logged', async () => {
+            setUserInApp(true);
+            const native = nativeList([{ key: 'slow', url: 'xumm://slow' }]);
+            let fail: (error: Error) => void = () => undefined;
+            const onError = jest.fn();
+            const read = pendingStartReader({
+                ...native,
+                handle: () =>
+                    new Promise<boolean>((resolve, reject) => {
+                        fail = reject;
+                    }),
+                onError,
+            });
+            const done = read();
+            await turns();
+            jest.advanceTimersByTime(HANDLE_LIMIT_MS);
+            await done;
+            const late = new Error('late failure');
+            fail(late);
+            await turns();
+            expect(onError.mock.calls.map((call) => call[0])).toEqual(['slow', 'handle']);
+            expect(native.finish.mock.calls).toEqual([['slow', true]]);
+        });
+
+        it('an entry that ends in time has no limit left behind', async () => {
+            setUserInApp(true);
+            const native = nativeList([{ key: 'k1', url: 'xumm://first' }]);
+            const onError = jest.fn();
+            await pendingStartReader({ ...native, handle: async () => true, onError })();
+            expect(jest.getTimerCount()).toBe(0);
+            jest.advanceTimersByTime(HANDLE_LIMIT_MS * 2);
+            expect(onError).not.toHaveBeenCalled();
+        });
     });
 });
 

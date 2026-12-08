@@ -89,9 +89,10 @@ class PushNotificationsService extends EventEmitter {
             if (start.url) await LinkingService.handleDeepLink({ url: start.url });
             return messageRead;
         },
-        // Not during the set-up of the app (and not before a root is there): as before this reader,
-        // a link or a tap that comes then waits for the main screens. LinkingService listens for
-        // links on the same root.
+        // Not during the set-up of the app (and not before a root is there): a link or a tap that
+        // comes then waits for the main screens (LinkingService listens for links on the same root).
+        // Before this reader only the link that STARTED the app waited so; a link that came while
+        // the set-up was on the screen had no listener and was dropped. Now it opens after the set-up.
         mainRoot: () => NavigationService.getCurrentRoot() === RootType.DefaultRoot,
         nextRoot: () =>
             new Promise<void>((resolve) => {
