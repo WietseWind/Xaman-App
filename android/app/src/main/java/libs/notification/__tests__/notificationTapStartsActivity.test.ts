@@ -46,7 +46,9 @@ it('the launch activity keeps what waits in its saved state, and reads it before
     expect(activity).toMatch(/super\.onSaveInstanceState\(outState\);\s+starts\.save\(outState\);/);
     // the rules and the limits are in the class with the JVM tests
     const starts = code(read('com/xrpllabs/xumm/PendingStartIntents.java'));
-    expect(starts).toContain('queue.restore(saved, state != null, legacyRead, fromIntent(initial));');
+    expect(starts).toContain('queue.restore(saved, state != null, legacyRead, fromIntent(initial), initialKey);');
+    // only what is small enough goes into the saved state
+    expect(starts).toContain('for (PendingStartQueue.Entry entry : queue.savedEntries())');
     expect(starts).toContain('return queue.add(fromIntent(intent));');
     expect(starts).toContain('queue.deferMessage(key);');
 });
