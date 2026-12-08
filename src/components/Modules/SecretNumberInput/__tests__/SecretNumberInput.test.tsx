@@ -3,10 +3,13 @@
  * the sensitive view (on Android 14+ only accessibility tools such as TalkBack can read it).
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import renderer from 'react-test-renderer';
 
 import { SecurePinInput } from '@components/General';
 import { SensitiveAccessibilityView } from '@components/General/SensitiveAccessibilityView';
+
+import { AppFonts } from '@theme';
 
 import SecretNumberInput from '../SecretNumberInput';
 import SecretNumberRow from '../SecretNumberRow';
@@ -56,5 +59,25 @@ describe('[SecretNumberInput] for screen readers', () => {
         const pad = tree.root.findByType(SecurePinInput);
         expect(pad.props.accessibilityLabel).toBe('Secret numbers of row D');
         expect(pad.props.accessibilityHint).toBe('');
+    });
+});
+
+// Issue 800: the zero of the mono font has a dot in the middle, and a reader can take it for an 8.
+describe('[SecretNumberInput] font of the digits', () => {
+    it('shows each digit in the font with a plain zero, with the same width for each digit', () => {
+        const tree = renderer.create(<SecretNumberInput secretNumbers={SECRET} currentRow={1} readonly />);
+
+        const digits = tree.root.findAll(
+            (node) => typeof node.type === 'string' && /^1\.[0-5]$/.test(node.props.testID ?? ''),
+        );
+        expect(digits).toHaveLength(6);
+
+        digits.forEach((digit) => {
+            const style = StyleSheet.flatten(digit.props.style);
+            expect(style.fontFamily).toBe(AppFonts.base.familyBold);
+            expect(style.fontFamily).not.toBe(AppFonts.base.familyMonoBold);
+            expect(style.fontFamily).not.toBe(AppFonts.base.familyMono);
+            expect(style.fontVariant).toEqual(['tabular-nums']);
+        });
     });
 });
