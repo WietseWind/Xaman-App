@@ -58,6 +58,9 @@ interface Props {
 interface State {
     accountStateVersion: number;
     groups?: IssuerHolders;
+    // an issuer's rows: a request to build them again (revision) and the request they are built for
+    revision: number;
+    builtRevision: number;
     lineWorthLoading?: boolean;
     account: AccountModel;
     tokens: TrustLineModel[];
@@ -86,6 +89,12 @@ interface State {
     };
 }
 
+// The holder groups of the account. None for an account that issues nothing: its list is as before.
+const holderGroups = (account: AccountModel, network: Props['network']) => {
+    const groups = AccountService.getIssuerHolders(account.address, network);
+    return groups?.size ? groups : undefined;
+};
+
 /* Component ==================================================================== */
 class TokensList extends Component<Props, State> {
     private readonly dragSortableRef: React.RefObject<SortableFlatList>;
@@ -94,7 +103,7 @@ class TokensList extends Component<Props, State> {
         super(props);
 
         const { account } = props;
-        const groups = AccountService.getIssuerHolders(account.address, props.network);
+        const groups = holderGroups(account, props.network);
         const tokens = homeTokenRows(account.lines?.sorted([['order', false]]) ?? [], account.address, groups);
 
         const settings = CoreRepository.getSettings();
@@ -104,7 +113,9 @@ class TokensList extends Component<Props, State> {
 
         this.state = {
             groups,
-            accountStateVersion: groups?.size ? account.sequence : account.getStateVersion(),
+            revision: 0,
+            builtRevision: 0,
+            accountStateVersion: groups ? account.sequence : account.getStateVersion(),
             account,
             tokens,
             dataSource: tokens,
@@ -187,6 +198,7 @@ class TokensList extends Component<Props, State> {
         const {
             dataSource,
             groups,
+            builtRevision,
             accountStateVersion,
             reorderEnabled,
             filters,
@@ -202,6 +214,7 @@ class TokensList extends Component<Props, State> {
                     !isEqual(nextState.accWorthEnabled, accWorthEnabled) ||
                     !isEqual(nextState.assetPricesInList, assetPricesInList) ||
                     nextState.groups !== groups ||
+                    nextState.builtRevision !== builtRevision ||
                     nextProps.headerHidden !== headerHidden ||
                     !isEqual(nextProps.spendable, spendable) ||
                     !isEqual(nextProps.network, network) ||
@@ -225,12 +238,13 @@ class TokensList extends Component<Props, State> {
     static getDerivedStateFromProps(nextProps: Props, prevState: State): Partial<State> | null {
         // on switch account or data update replace the dataSource and account
         // check if prev account is not valid anymore
-        const groups = AccountService.getIssuerHolders(nextProps.account.address, nextProps.network);
+        const groups = holderGroups(nextProps.account, nextProps.network);
         // The account sync publishes a new complete holder index with every line refresh.
         // Serializing thousands of hidden Realm objects here blocks every Home render.
-        const accountStateVersion = groups?.size ? nextProps.account.sequence : nextProps.account.getStateVersion();
+        const accountStateVersion = groups ? nextProps.account.sequence : nextProps.account.getStateVersion();
         if (!prevState.account.isValid() || prevState.account.address !== nextProps.account.address ||
-            groups !== prevState.groups || !isEqual(accountStateVersion, prevState.accountStateVersion)) {
+            groups !== prevState.groups || prevState.revision !== prevState.builtRevision ||
+            !isEqual(accountStateVersion, prevState.accountStateVersion)) {
             // check if account switched then clear filter and reordering state
             let filtersState = {
                 filters: prevState.filters,
@@ -267,6 +281,7 @@ class TokensList extends Component<Props, State> {
 
             return {
                 groups,
+                builtRevision: prevState.revision,
                 accountStateVersion,
                 account: nextProps.account,
                 tokens,
@@ -323,18 +338,28 @@ class TokensList extends Component<Props, State> {
         if (account.address === address) this.setState({});
     };
 
+    // An issuer's list holds its rows (see homeTokenRows) and its version is the account sequence: build the rows
+    // again, so that each row draws again with the new values.
+    rebuildRows = () => {
+        this.setState(({ revision }) => ({ revision: revision + 1 }));
+    };
+
     onCurrencyDetailsUpdate = () => {
         // update the token list if any of token details changed
-        this.forceUpdate();
+        const { groups } = this.state;
+        if (groups) {
+            this.rebuildRows();
+        } else {
+            this.forceUpdate();
+        }
     };
 
     onTrustLineUpdate = (updatedToken: TrustLineModel, changes: Partial<TrustLineModel>) => {
         // update the token in the list if token favorite changed
-        // An issuer's list is keyed on the account sequence (see getDerivedStateFromProps): rebuild it for a
-        // change of the order too. Each other account: as before.
+        // An issuer: also for a change of the order (see rebuildRows). Each other account: as before.
         const { groups } = this.state;
-        if (groups?.size && (has(changes, 'favorite') || has(changes, 'order'))) {
-            this.setState({ groups: undefined });
+        if (groups && (has(changes, 'favorite') || has(changes, 'order'))) {
+            this.rebuildRows();
         } else if (has(changes, 'favorite')) {
             this.forceUpdate();
         }

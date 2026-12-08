@@ -21,15 +21,17 @@ function displayRow(account: string, currency: string, peer: string, line?: Acco
 }
 
 /**
- * Does a stored row of a holder leave the main token list? Only when there is a way to it: the list of
- * holders of its token has it (fewer than 100 holders). With 100 or more holders there is no list; a line
- * that the account itself froze then stays in the main list, so that its "Unfreeze" stays reachable.
- * A row that the holder index does not know (another rule, an older index) stays where it is.
+ * Does a stored row of a holder leave the main token list? Only when there is a way to it: a total row of its
+ * token is on Home, and the list of holders of that token has the row (fewer than 100 holders). With 100 or
+ * more holders there is no list; a line that the account itself froze then stays in the main list, so that its
+ * "Unfreeze" stays reachable. A row that the holder index does not know (another rule, an older index) stays.
  */
-function leavesHome(row: TrustLine, groups: IssuerHolders, listed: Map<HolderGroup, Set<string>>): boolean {
+function leavesHome(
+    row: TrustLine, groups: IssuerHolders, totals: Set<string>, listed: Map<HolderGroup, Set<string>>,
+): boolean {
     if (!row.isIssuerSide() || row.hasAmbiguousPeer()) return false;
     const group = groups.get(row.currency.currencyCode);
-    if (!group) return false;
+    if (!group || !totals.has(row.currency.currencyCode)) return false;
     if (group.count >= HOLDER_LIST_LIMIT) return !row.freeze;
     let peers = listed.get(group);
     if (!peers) {
@@ -39,22 +41,29 @@ function leavesHome(row: TrustLine, groups: IssuerHolders, listed: Map<HolderGro
     return peers.has(row.currency.issuer);
 }
 
+/**
+ * The rows of the main token list. Without holder groups (each account that issues nothing, and each account
+ * before its first complete sync) and when no row leaves and none is added: the stored rows themselves, the same
+ * object as before, so that a redraw reads the stored rows again.
+ */
 export function homeTokenRows(stored: Iterable<TrustLine>, account: string, groups?: IssuerHolders): TrustLine[] {
+    if (!groups?.size) return stored as TrustLine[];
     const rows = Array.from(stored);
-    // Cold offline start: the stored subset cannot establish a holder count.
-    if (!groups) return rows;
-    const totals = new Set<string>();
-    const listed = new Map<HolderGroup, Set<string>>();
-    const visible = rows.filter(row => {
-        if (row.obligation) totals.add(row.currency.currencyCode);
-        return !leavesHome(row, groups, listed);
-    });
+    const totals = new Set(rows.filter(row => row.obligation).map(row => row.currency.currencyCode));
+    const added: TrustLine[] = [];
     for (const [currency, group] of groups) {
-        if (group.count < HOLDER_LIST_LIMIT && !totals.has(currency)) {
-            visible.push(displayRow(account, currency, account));
+        // A zero total only when it is true: no issued total (none in circulation, or the request for the
+        // totals failed) and each line of a holder has a zero balance.
+        if (group.count < HOLDER_LIST_LIMIT && !totals.has(currency) &&
+            group.lines.every(line => Number(line.balance) === 0)) {
+            added.push(displayRow(account, currency, account));
+            totals.add(currency);
         }
     }
-    return visible;
+    const listed = new Map<HolderGroup, Set<string>>();
+    const visible = rows.filter(row => !leavesHome(row, groups, totals, listed));
+    if (!added.length && visible.length === rows.length) return stored as TrustLine[];
+    return visible.concat(added);
 }
 
 export function holderRows(group: HolderGroup, stored: Iterable<TrustLine>, account: string): TrustLine[] {

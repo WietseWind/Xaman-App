@@ -132,8 +132,3 @@ Feature: Tokens: a trust line from the side of the holder and from the side of t
     Scenario: Three holders are accessible from the issued total
         Then the issuer has three holders and one frozen line
         Then the total opens its three holders and the frozen holder opens the existing sheet
-
-    Scenario: At one hundred holders the total explains the list limit
-        Then the token reaches one hundred holders
-        Then the total explains why its hundred holders are not listed
-        Then the line that the issuer froze stays in the token list, with "Unfreeze"

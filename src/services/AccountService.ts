@@ -34,6 +34,10 @@ import BackendService from './BackendService';
 import { extAssetsOrEmpty } from './extAssetsOrEmpty';
 import { accountDetailsId } from '@common/helpers/accountNetwork';
 
+// The complete holder index of an account that issues nothing: one shared empty map, so that a sync of such an
+// account gives Home no new value (and no new build of its token list).
+const NO_HOLDERS: IssuerHolders = new Map();
+
 /* Events  ==================================================================== */
 export type AccountServiceEvent = {
     issuerHoldersUpdated: (address: string) => void;
@@ -280,8 +284,11 @@ class AccountService extends EventEmitter {
                 } as unknown as RewardInformation,
             }, current);
             if (updateAccountLinesIf && current() && CoreRepository.getDefaultAccount()?.address === account) {
+                const previous = this.issuerHolders?.detailsId === detailsId ? this.issuerHolders.groups : undefined;
                 this.issuerHolders = holders ? { detailsId, groups: holders } : undefined;
-                this.emit('issuerHoldersUpdated', account);
+                // An account that issues nothing gets the same empty index again: nothing to tell Home. An issuer
+                // gets a new index with each sync: its list builds again (its version is the account sequence).
+                if (holders !== previous) this.emit('issuerHoldersUpdated', account);
             }
         } finally {
             if (this.accountUpdateRequests.get(account) === request) this.accountUpdateRequests.delete(account);
@@ -311,10 +318,11 @@ class AccountService extends EventEmitter {
         const detailsId = accountDetailsId(account, network);
         const { defaultRipple, onHolders } = options;
         const index: IssuerHolders = new Map();
+        let complete = false;
         const [accountLines, accountObligations, mptokens, extAssets] = await Promise.all([
             LedgerService.getFilteredAccountLines(account,
                 onHolders && (line => addIssuerHolder(index, line, defaultRipple)),
-                onHolders && (() => onHolders(index)),
+                onHolders && (() => { complete = true; }),
             ),
             LedgerService.getAccountObligations(account),
             // No MPT on non-XRPL
@@ -326,6 +334,13 @@ class AccountService extends EventEmitter {
             }),
         ]);
         if (!this.isCurrentNetwork(context)) return [];
+        if (onHolders && complete) {
+            // Lines of holders only for an account that really issues: the flag DefaultRipple, or a token of it in
+            // circulation. Each account can get a line from a stranger, in a currency that the stranger picks:
+            // for each other account the token list stays as it was.
+            const issues = !!defaultRipple || accountObligations.length > 0;
+            onHolders(issues && index.size > 0 ? index : NO_HOLDERS);
+        }
 
         this.logger.debug('Getting Normalised Account Lines for ', account);
 

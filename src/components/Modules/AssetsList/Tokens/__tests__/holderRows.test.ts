@@ -6,8 +6,8 @@ import { holderRows, homeTokenRows, isDisplayRow, reorderedPositions } from '../
 jest.mock('@services/NetworkService', () => ({ __esModule: true, default: { getNativeAsset: () => 'XAH' } }));
 
 const owner = 'rIssuer';
-const raw = (i: number, currency = 'USD'): AccountLinesTrustline => ({
-    account: `rHolder${i}`, currency, balance: '0', limit: '0', limit_peer: '100',
+const raw = (i: number, currency = 'USD', balance = '0'): AccountLinesTrustline => ({
+    account: `rHolder${i}`, currency, balance, limit: '0', limit_peer: '100',
     no_ripple: false, quality_in: 0, quality_out: 0,
 });
 function stored(peer: string, currency: string, fields: Partial<TrustLine> = {}): TrustLine {
@@ -16,8 +16,8 @@ function stored(peer: string, currency: string, fields: Partial<TrustLine> = {})
         limit: '10', limit_peer: '0', balance: '1', ...fields,
     });
 }
-const index = (count: number, currency = 'USD', groups: IssuerHolders = new Map()) => {
-    for (let i = 0; i < count; i++) addIssuerHolder(groups, raw(i, currency), true);
+const index = (count: number, currency = 'USD', groups: IssuerHolders = new Map(), balance = '0') => {
+    for (let i = 0; i < count; i++) addIssuerHolder(groups, raw(i, currency, balance), true);
     return groups;
 };
 
@@ -39,7 +39,8 @@ it.each([0, 1, 99, 100, 101, 2000])('keeps only the total on Home for %i holders
         expect(isDisplayRow(zero[0])).toBe(true);
         expect(holderRows(groups.get('USD')!, cached, owner)).toEqual(cached);
     } else {
-        expect(zero).toHaveLength(0);
+        // no total on Home (100 or more holders and no issued total): no other way to a line, so each line stays
+        expect(zero).toBe(cached);
     }
 });
 
@@ -72,7 +73,8 @@ it('preserves hidden order slots and omits synthetic and concurrently deleted ro
         { id: b.id, order: 0 }, { id: a.id, order: 4 },
     ]);
     const storedRows = [a, hidden, b];
-    expect(homeTokenRows(storedRows, owner, index(100))).toEqual([a, b]);
+    const usdTotal = stored(owner, 'USD', { obligation: true, balance: '-2', order: 2 });
+    expect(homeTokenRows([...storedRows, usdTotal], owner, index(100))).toEqual([a, b, usdTotal]);
     // 99 holders, and the list of holders does not have rHidden: its row stays on Home (with the zero total)
     expect(homeTokenRows(storedRows, owner, index(99))).toHaveLength(4);
     expect(homeTokenRows(storedRows, owner, index(99)).slice(0, 3)).toEqual([a, hidden, b]);
@@ -152,9 +154,67 @@ describe('the holder index and the stored row agree on which lines are lines of 
             const counted = (groups.get(line.currency)?.count ?? 0) === 1;
             const row = asRow(line, defaultRipple);
             expect(counted).toBe(row.isIssuerSide() && !row.hasAmbiguousPeer());
-            // and the row leaves Home exactly when it is in the list of holders
-            expect(homeTokenRows([row], owner, groups).includes(row)).toBe(!counted);
+            // and the row leaves Home (from behind the issued total) exactly when it is in the list of holders
+            const total = stored(owner, line.currency, { obligation: true, balance: '-5' });
+            expect(homeTokenRows([total, row], owner, groups).includes(row)).toBe(!counted);
         }
+    });
+});
+
+/* Fix round (issue 726, third round) ==================================================================== */
+// the stored rows as Realm gives them: a collection that is not an array
+const results = (rows: TrustLine[]) => ({ *[Symbol.iterator]() { yield* rows; } }) as unknown as TrustLine[];
+
+describe('nothing leaves and nothing is added: the stored rows themselves, as before', () => {
+    const own = [stored('rG1', 'USD'), stored('rG2', 'EUR', { order: 3 }), stored('rG3', 'XYZ', { balance: '0' })];
+
+    it.each([
+        ['no index yet', undefined],
+        ['a complete index without holders', new Map()],
+        ['holders of a token that has no row on Home and 100 or more holders', index(100, 'ABC')],
+    ])('%s: the same object (a redraw reads the stored rows again)', (_name, groups) => {
+        const rows = results(own);
+        expect(homeTokenRows(rows, 'rSomeAccount', groups)).toBe(rows);
+    });
+
+    it('an issuer whose stored rows all stay (a frozen line at 100 holders): the same object', () => {
+        const total = stored(owner, 'USD', { obligation: true, balance: '-3' });
+        const frozen = stored('rHolder7', 'USD', { balance: '-1', limit: '0', limit_peer: '100', freeze: true });
+        const rows = results([total, frozen, ...own]);
+        expect(homeTokenRows(rows, owner, index(100))).toBe(rows);
+    });
+});
+
+describe('a zero total only when it is true, and a line of a holder leaves only from behind a total', () => {
+    const holderLine = (peer: string, balance: string) =>
+        stored(peer, 'USD', { balance, limit: '0', limit_peer: '100' });
+
+    it('no issued total (the request for the totals failed) and holders with a balance: no total "0", ' +
+        'each line stays', () => {
+        const groups = index(3, 'USD', new Map(), '-1');
+        const lines = [holderLine('rHolder0', '-1'), holderLine('rHolder1', '-1'), stored('rGate', 'EUR')];
+        expect(homeTokenRows(lines, owner, groups)).toBe(lines);
+    });
+
+    it('no issued total, one holder with a balance and one without: no total "0", each line stays', () => {
+        const groups = index(1, 'USD', new Map(), '-1');
+        addIssuerHolder(groups, raw(5), true);
+        const lines = [holderLine('rHolder0', '-1'), holderLine('rHolder5', '0')];
+        expect(homeTokenRows(lines, owner, groups)).toBe(lines);
+    });
+
+    it('no issued total and each holder at zero: the zero total, and the lines of the list leave', () => {
+        const groups = index(2);
+        const rows = homeTokenRows([holderLine('rHolder0', '0'), holderLine('rHolder1', '0')], owner, groups);
+        expect(rows).toHaveLength(1);
+        expect(isDisplayRow(rows[0])).toBe(true);
+        expect(rows[0]).toMatchObject({ obligation: true, balance: '0' });
+    });
+
+    it('the issued total is on Home: the lines of the list leave, whatever their balance', () => {
+        const groups = index(3, 'USD', new Map(), '-1');
+        const total = stored(owner, 'USD', { obligation: true, balance: '-3' });
+        expect(homeTokenRows([total, holderLine('rHolder0', '-1')], owner, groups)).toEqual([total]);
     });
 });
 

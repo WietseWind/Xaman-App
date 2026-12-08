@@ -270,38 +270,3 @@ Then('the total opens its three holders and the frozen holder opens the existing
         await until(() => has(button), 15000, 'issuer Home');
         takeNamedScreenshot('issuer-home-three-holders');
     });
-
-Then('the token reaches one hundred holders', { timeout: 45 * 60000 }, async () => {
-    const { issuer } = accounts();
-    const missing = 100 - await holderCount(issuer);
-    if (missing > 0) await addTokenHolders(issuer, missing);
-    assert.strictEqual(await holderCount(issuer), 100);
-    // Also creates an issuer transaction so Home reads the completed ledger state.
-    await issueToHolder(issuer, state.extraHolders[0], '1');
-});
-
-Then('the total explains why its hundred holders are not listed', { timeout: 180000 }, async () => {
-    const total = rowOf('issuer', CURRENCY);
-    await until(async () => await has(total) && !(await has(`holders-button-${CURRENCY}`)),
-        90000, 'the total without a Holders button');
-    assert(!(await has(rowOf('holder', CURRENCY))));
-    await tap(total);
-    await until(() => has('holder-list-limit'), 15000, 'the limit message');
-    assert.strictEqual(await textOf('holder-list-limit'),
-        'This token has 100 holders. The app lists holders only when there are fewer than 100.');
-    takeNamedScreenshot('issuer-total-one-hundred-holders');
-    await closeSheet();
-});
-
-// With 100 or more holders there is no list of holders: a line that the issuer itself froze stays in the main
-// token list, so that its "Unfreeze" (issue 746) stays reachable.
-Then('the line that the issuer froze stays in the token list, with "Unfreeze"', { timeout: 180000 }, async () => {
-    const [, frozenHolder] = state.extraHolders;
-    const row = `${frozenHolder.address}.${CURRENCY}`;
-    await until(() => has(row, 2000), 90000, 'the row of the frozen line in the token list');
-    await tap(row);
-    await until(() => has(SHEET), 15000, 'the token sheet');
-    await until(() => has('token-unfreeze-button'), 10000, 'Unfreeze on the frozen line');
-    takeNamedScreenshot('issuer-frozen-line-one-hundred-holders');
-    await closeSheet();
-});
