@@ -20,11 +20,22 @@ describe('sendMaxIssuedBySender (issue 729)', () => {
             { currency: { currencyCode: 'USD' }, balance: '2' },
         ];
         expect(sendMaxIssuedBySender({ ...base, lines })).toBe(false);
-        expect(sendMaxIssuedBySender({ ...base, amountOfSender: true, lines })).toBe(false);
         // a line of another code above zero does not count
         expect(sendMaxIssuedBySender({
-            ...base, amountOfSender: true, lines: [{ currency: { currencyCode: 'EUR' }, balance: '2' }],
+            ...base,
+            lines: [
+                { currency: { currencyCode: 'USD' }, balance: '-1' },
+                { currency: { currencyCode: 'EUR' }, balance: '2' },
+            ],
         })).toBe(true);
+    });
+
+    it('is true for an own-token Amount with that code, also when it holds the code of another issuer', () => {
+        const lines = [
+            { currency: { currencyCode: 'USD' }, balance: '-1' },
+            { currency: { currencyCode: 'USD' }, balance: '2' },
+        ];
+        expect(sendMaxIssuedBySender({ ...base, amountOfSender: true, lines })).toBe(true);
     });
 
     it('is false for a holder (lines above zero, the Amount of another issuer)', () => {

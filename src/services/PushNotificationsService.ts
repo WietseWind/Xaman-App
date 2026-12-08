@@ -215,7 +215,9 @@ class PushNotificationsService extends EventEmitter {
     /**
      * The token, or undefined when it is not there within `waitMs` (issue 729: the Finish screen of the set-up,
      * which sends the token to the backend). Without `waitMs` it waits as long as the token takes, as `getToken`.
-     * A token that comes late is sent later: the ping after each unlock sends the token of that moment.
+     * A token that comes late is sent later by the ping, which sends the token of that moment: one time per app
+     * process (500 ms after the first unlock or the Finish screen, not awaited) and at each refresh of the Events
+     * list.
      */
     getTokenWithin = async (waitMs?: number): Promise<string | undefined> => {
         const token = await this.tokenWithin(waitMs);

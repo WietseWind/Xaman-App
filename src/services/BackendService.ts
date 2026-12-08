@@ -225,7 +225,8 @@ class BackendService {
      * @param {any} device - The device object.
      * @param options.tokenWaitMs - the Finish screen of the set-up (issue 729): wait at most this long for the push
      *   token. With no token in that time the device is activated without it (as on a phone with no push service),
-     *   and the ping after the unlock sends the token later. Without it, the wait has no limit (as before).
+     *   and the ping sends the token later: one time per app process (500 ms after the first unlock or the Finish
+     *   screen, not awaited) and at each refresh of the Events list. Without it, the wait has no limit (as before).
      * @returns {Promise<string>} A promise that resolves with an access token.
      */
     activateDevice = async (
