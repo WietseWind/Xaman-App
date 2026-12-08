@@ -29,6 +29,7 @@ import {
     trustLineUnfreezeTransaction,
     unfreezeDialogFacts,
     UnfreezeDialogFacts,
+    spendableLineBalance,
 } from '@common/utils/trustLineSide';
 
 import { Prompt, Toast } from '@common/helpers/interface';
@@ -231,7 +232,8 @@ class TokenSettingsOverlay extends Component<Props, State> {
             })
                 .then((line) => {
                     if (line) {
-                        const balance = new BigNumber(line.balance);
+                        // what can go back to the issuer: without the amount that an escrow locks (issue 718)
+                        const balance = new BigNumber(spendableLineBalance(line));
 
                         if (this.mounted) {
                             this.setState(
@@ -554,7 +556,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
         const { line } = result;
 
         this.setState({
-            latestLineBalance: new BigNumber(line.balance).toNumber(),
+            latestLineBalance: new BigNumber(spendableLineBalance(line)).toNumber(),
             latestLine: line,
             canRemove: canRemoveTrustLine(line),
             canUnfreeze: canUnfreezeTrustLine(line),
