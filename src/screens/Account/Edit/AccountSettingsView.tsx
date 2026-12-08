@@ -13,6 +13,7 @@ import AccountService from '@services/AccountService';
 import LoggerService from '@services/LoggerService';
 import NetworkService from '@services/NetworkService';
 import NavigationService from '@services/NavigationService';
+import { issuerDefaultRippleWarning } from '@common/utils/trustLineSide';
 import PushNotificationsService from '@services/PushNotificationsService';
 
 import { ActionSheet, Prompt } from '@common/helpers/interface';
@@ -542,6 +543,10 @@ class AccountSettingsView extends Component<Props, State> {
         return false;
     };
 
+    /**
+     * Issue 725: the AccountSet that sets DefaultRipple, into the review screen. The flag is read from the ledger
+     * first: when it is on already, the stored account details are updated (the section goes) and nothing is signed.
+     */
     enableDefaultRipple = async () => {
         const { account, accountCanSign } = this.state;
         const network = NetworkService.getNetwork();
@@ -555,11 +560,14 @@ class AccountSettingsView extends Component<Props, State> {
                 await AccountService.updateAccountInfo(account.address);
                 return;
             }
-            Navigator.showModal(AppScreens.Modal.ReviewTransaction, {
-                payload: Payload.build({
-                    TransactionType: TransactionTypes.AccountSet, Account: account.address, SetFlag: 8,
-                }),
+            const payload = Payload.build({
+                TransactionType: TransactionTypes.AccountSet,
+                Account: account.address,
+                SetFlag: 8, // asfDefaultRipple
             });
+            // display only: the review explains what DefaultRipple does (not signed)
+            payload.issuerRepair = 'defaultRipple';
+            Navigator.showModal(AppScreens.Modal.ReviewTransaction, { payload });
         } catch {
             if (this.backupAlive) {
                 Alert.alert(Localize.t('global.error'),
@@ -600,14 +608,24 @@ class AccountSettingsView extends Component<Props, State> {
                             {account.address}
                         </Text>
                     </View>
-                    {account.flags?.defaultRipple === false &&
-                        !!AccountService.getIssuerHolders(account.address, NetworkService.getNetwork())?.size && (
-                            <SettingsSection title="Default Ripple" footer={Localize.t('asset.issuerDefaultRipple')}>
-                                {accountCanSign && <SettingsRow testID="enable-default-ripple"
-                                    label={Localize.t('asset.enableIssuerRipple')}
-                                    onPress={this.enableDefaultRipple} />}
-                            </SettingsSection>
-                        )}
+                    {/* issue 725: an issuer without DefaultRipple */}
+                    {issuerDefaultRippleWarning(
+                        account.flags?.defaultRipple,
+                        account.lines,
+                    ) && (
+                        <SettingsSection
+                            title={Localize.t('account.transfersBetweenHolders')}
+                            footer={Localize.t('asset.issuerDefaultRippleOff')}
+                        >
+                            {accountCanSign && (
+                                <SettingsRow
+                                    testID="enable-default-ripple"
+                                    label={Localize.t('account.turnOnDefaultRipple')}
+                                    onPress={this.enableDefaultRipple}
+                                />
+                            )}
+                        </SettingsSection>
+                    )}
                     <SettingsSection title={Localize.t('global.general')}>
                         <SettingsRow
                             testID="account-label-button"

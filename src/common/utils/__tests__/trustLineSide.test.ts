@@ -25,8 +25,11 @@
 import { RippleStateToTrustLine } from '@common/libs/ledger/parser/entry';
 
 import {
-    configurationFix, trustLineSide,
+    trustLineSide,
     trustLineWarning,
+    issuerLineBlocksTransfers,
+    issuerRippleFixTransaction,
+    issuerDefaultRippleWarning,
     isFrozenForPayment,
     canRemoveTrustLine,
     trustLineRemoveFlags,
@@ -173,13 +176,13 @@ describe('RippleStateToTrustLine: the line as the account sees it', () => {
 
 /* eslint-disable max-len */
 describe('trustLineSide / trustLineWarning: each case, from both sides', () => {
-    type Expected = [string, string, string, string, string, 'holder' | 'issuer', 'rippling' | 'limit' | undefined, string];
+    type Expected = [string, string, string, string, string, 'holder' | 'issuer', 'rippling' | 'limit' | 'issuerRipple' | undefined, string];
     // network, snapshot, account, currency, other account, side, warning, the case
     const EXPECTED: Expected[] =
         [
             // the issuer
-            ['xahau', 'before', 'ISS', 'ABC', 'HOLD', 'issuer', undefined, 'A: the case of issue 702 (issuer = high account)'],
-            ['xahau', 'before', 'ISS', 'ABC', 'H2', 'issuer', undefined, 'A: the same, issuer = low account'],
+            ['xahau', 'before', 'ISS', 'ABC', 'HOLD', 'issuer', 'issuerRipple', 'A: the case of issue 702 (issuer = high account); No Ripple on the issuer side (725)'],
+            ['xahau', 'before', 'ISS', 'ABC', 'H2', 'issuer', 'issuerRipple', 'A: the same, issuer = low account'],
             ['xahau', 'before', 'ISS', 'ABC', 'H3', 'issuer', undefined, 'I: a holder with a zero balance'],
             ['xahau', 'before', 'ISS', 'ABC', 'H4', 'issuer', undefined, 'I: a second holder with a zero balance'],
             ['xahau', 'before', 'ISS', 'FRZ', 'H2', 'issuer', undefined, 'E: a line that the issuer froze (rippling on)'],
@@ -188,8 +191,8 @@ describe('trustLineSide / trustLineWarning: each case, from both sides', () => {
             ['xahau', 'before', 'ISS', 'DF2', 'HOLD', 'issuer', undefined, 'D from the issuer (no limit on either side)'],
             ['xahau', 'before', 'ISS', 'ZER', 'HOLD', 'issuer', undefined, 'I: zero balance, own side in the default state'],
             ['xahau', 'before', 'ISS', 'YYY', 'ISS2', 'holder', undefined, 'F: the issuer of ABC holds YYY'],
-            ['xahau', 'late-3-holder-changed-limit', 'ISS3', 'LAT', 'HL', 'issuer', undefined, 'DefaultRipple set late'],
-            ['xahau', 'before', 'ISS2', 'YYY', 'HOLD', 'issuer', undefined, 'H: issuer without DefaultRipple'],
+            ['xahau', 'late-3-holder-changed-limit', 'ISS3', 'LAT', 'HL', 'issuer', 'issuerRipple', 'DefaultRipple set late: the old line keeps No Ripple'],
+            ['xahau', 'before', 'ISS2', 'YYY', 'HOLD', 'issuer', 'issuerRipple', 'H: issuer without DefaultRipple (the case of issue 725)'],
             // the holders
             ['xahau', 'before', 'HOLD', 'ABC', 'ISS', 'holder', undefined, 'B: the line of issue 702 from the holder'],
             ['xahau', 'before', 'H2', 'ABC', 'ISS', 'holder', undefined, 'B: holder = high account'],
@@ -202,16 +205,16 @@ describe('trustLineSide / trustLineWarning: each case, from both sides', () => {
             ['xahau', 'before', 'HOLD', 'YYY', 'ISS2', 'holder', undefined, 'H: token of an issuer without DefaultRipple'],
             ['xahau', 'late-3-holder-changed-limit', 'HL', 'LAT', 'ISS3', 'holder', undefined, 'DefaultRipple set late'],
             // G: both accounts set a limit. The side that owes is the issuing side of that balance.
-            ['xahau', 'before', 'HOLD', 'MUT', 'H2', 'issuer', undefined, 'G: owes 50'],
+            ['xahau', 'before', 'HOLD', 'MUT', 'H2', 'issuer', 'issuerRipple', 'G: owes 50, own limit 500, No Ripple'],
             ['xahau', 'before', 'H2', 'MUT', 'HOLD', 'holder', undefined, 'G: holds 50'],
-            ['xahau', 'before', 'H2', 'MUU', 'HOLD', 'issuer', undefined, 'G: owes 70 (high account)'],
+            ['xahau', 'before', 'H2', 'MUU', 'HOLD', 'issuer', 'issuerRipple', 'G: owes 70 (high account), own limit 300, No Ripple'],
             ['xahau', 'before', 'HOLD', 'MUU', 'H2', 'holder', undefined, 'G: holds 70'],
             // after the Fix
             ['xahau', 'after-script-fixes', 'HOLD', 'CF1', 'ISS', 'holder', undefined, 'C after the Fix'],
             ['xahau', 'after-script-fixes', 'HOLD', 'DF1', 'ISS', 'holder', undefined, 'D after the Fix'],
             // XRPL Testnet: the same
-            ['xrpl', 'before', 'ISS', 'ABC', 'HOLD', 'issuer', undefined, 'A'],
-            ['xrpl', 'before', 'ISS', 'ABC', 'H2', 'issuer', undefined, 'A, issuer = low account'],
+            ['xrpl', 'before', 'ISS', 'ABC', 'HOLD', 'issuer', 'issuerRipple', 'A'],
+            ['xrpl', 'before', 'ISS', 'ABC', 'H2', 'issuer', 'issuerRipple', 'A, issuer = low account'],
             ['xrpl', 'before', 'ISS', 'FRZ', 'H2', 'issuer', undefined, 'E, with a deep freeze'],
             ['xrpl', 'before', 'HOLD', 'ABC', 'ISS', 'holder', undefined, 'B'],
             ['xrpl', 'before', 'HOLD', 'CF1', 'ISS', 'holder', 'rippling', 'C'],
@@ -228,7 +231,7 @@ describe('trustLineSide / trustLineWarning: each case, from both sides', () => {
             const { parsed } = lineOf(network, snapshot, label, currency, peer);
 
             expect(trustLineSide(parsed)).toBe(side);
-            expect(trustLineWarning(parsed)).toBe(side === 'issuer' && parsed.no_ripple ? 'issuerRipple' : warning);
+            expect(trustLineWarning(parsed)).toBe(warning);
         },
     );
 
@@ -254,7 +257,7 @@ describe('trustLineSide / trustLineWarning: each case, from both sides', () => {
 describe('the holding side: nothing changes', () => {
     const held = everyLine.filter(({ parsed }) => Number(parsed.balance) > 0);
     const zeroWithOwnLimit = everyLine.filter(
-        ({ parsed }) => Number(parsed.balance) === 0 && Number(parsed.limit) > 0 && Number(parsed.limit_peer) === 0,
+        ({ parsed }) => Number(parsed.balance) === 0 && Number(parsed.limit) > 0,
     );
 
     it('has holder lines with and without a warning', () => {
@@ -290,9 +293,10 @@ describe('the warning shows exactly where the Fix works', () => {
         const warning = trustLineWarning(parsed);
 
         if (fix.result === 'tecNO_PERMISSION') {
-            // the ledger refuses the Fix: it must not be offered
+            // the ledger refuses the Fix of a holder: it must not be offered. The issuer gets only its own
+            // warning (issue 725), with its own Fix, where No Ripple is on its side
             expect(trustLineSide(parsed)).toBe('issuer');
-            expect(warning).toBe(parsed.no_ripple ? 'issuerRipple' : undefined);
+            expect(warning).toBe(issuerLineBlocksTransfers(parsed) ? 'issuerRipple' : undefined);
             // ... and before issue 702 it was offered
             expect(warningBefore702(parsed)).toBe(true);
         } else if (trustLineSide(parsed) === 'holder') {
@@ -304,7 +308,7 @@ describe('the warning shows exactly where the Fix works', () => {
             // then trusts its own holder for 1,000,000,000: not a fix. No warning.
             expect(fix.result).toBe('tesSUCCESS');
             expect(Number(parsed.balance)).toBe(0);
-            expect(warning).toBe(parsed.no_ripple ? 'issuerRipple' : undefined);
+            expect(warning).toBeUndefined();
         }
     });
 
@@ -313,15 +317,18 @@ describe('the warning shows exactly where the Fix works', () => {
         expect(parsed.limit).toBe('1000000000');
     });
 
-    it('debts only warn about the issuer’s own No Ripple flag', () => {
+    it('no line with a balance below zero has the warning of a holder: the ledger refuses tfSetNoRipple there', () => {
         const owed = everyLine.filter(({ parsed }) => Number(parsed.balance) < 0);
         expect(owed.length).toBeGreaterThan(40);
         owed.forEach(({ parsed }) => {
+            expect(['rippling', 'limit']).not.toContain(trustLineWarning(parsed));
+            // issue 725: the warning of the issuer exactly where No Ripple is on its own side
             expect(trustLineWarning(parsed)).toBe(parsed.no_ripple ? 'issuerRipple' : undefined);
         });
     });
 
-    it('the issuer receives only its own repair on the lines from issue 702', () => {
+    // issue 725: the issuer warning only with No Ripple on its side and an issued balance
+    it('the lines that the app shows for the issuer of issue 702: no warning of a holder', () => {
         const issuer = view('xahau', 'before', 'ISS');
         const shown = issuer.lines
             .filter((line) => isShownInTheApp(issuer, line as FixtureLine))
@@ -333,9 +340,11 @@ describe('the warning shows exactly where the Fix works', () => {
         ]);
         shown
             .filter(({ line }) => line.currency !== 'YYY')
-            .forEach(({ parsed }) => {
+            .forEach(({ line, parsed }) => {
                 expect(warningBefore702(parsed)).toBe(true);
-                expect(trustLineWarning(parsed)).toBe(parsed.no_ripple ? 'issuerRipple' : undefined);
+                // ABC to HOLD and H2: No Ripple on the issuer side and an issued balance (issue 725)
+                const blocks = ['ABC/HOLD', 'ABC/H2'].includes(`${line.currency}/${line.peer}`);
+                expect(trustLineWarning(parsed)).toBe(blocks ? 'issuerRipple' : undefined);
             });
     });
 
@@ -362,7 +371,7 @@ describe('trustLineSide / trustLineWarning: values', () => {
         expect(trustLineSide({ balance: '0', limit: '5', limit_peer: '0' })).toBe('holder');
         // a line without limits and without a balance: as before, a line of a holder
         expect(trustLineSide({ balance: '0', limit: '0', limit_peer: '0' })).toBe('holder');
-        expect(trustLineWarning({ balance: '0', limit: '0', limit_peer: '0', no_ripple: true })).toBeUndefined();
+        expect(trustLineWarning({ balance: '0', limit: '0', limit_peer: '0', no_ripple: true })).toBe('limit');
     });
 
     it('is the holding side for a balance above zero, with any limits', () => {
@@ -678,29 +687,203 @@ describe('"Remove" resets the quality values of the own side (issue 718)', () =>
     });
 });
 
-describe('the reviewed Fix matches the latest line', () => {
-    const base = { account: 'rPeer', currency: 'ABC', balance: '-5', limit: '0',
-        limit_peer: '100', no_ripple: true, freeze: true };
-    const issuerTx = { TransactionType: 'TrustSet', Account: 'rIssuer',
-        LimitAmount: { currency: 'ABC', issuer: 'rPeer', value: '0' }, Flags: 262144 };
-    it('sets only ClearNoRipple, including for a frozen issuer line', () => {
-        expect(configurationFix('rIssuer', base, 'issuerRipple', false, '1000000000')).toEqual(issuerTx);
-        expect(configurationFix('rIssuer', { ...base, no_ripple: false }, 'issuerRipple', false, '1')).toBeUndefined();
-        expect(configurationFix('rIssuer', { ...base, balance: '0', freeze: false },
-            'issuerRipple', false, '1')).toEqual(issuerTx);
+/* Issue 725 ==================================================================== */
+describe('the warning of an issuer: who gets it (issue 725)', () => {
+    it.each([
+        // [line as the account sees it, warning, the case]
+        [{ balance: '-10', limit: '0', limit_peer: '100', no_ripple: true }, 'issuerRipple', 'issued, No Ripple'],
+        [{ balance: '-10', limit: '0', limit_peer: '0', no_ripple: true }, 'issuerRipple', 'holder limit 0 now'],
+        [{ balance: '-10', limit: '50', limit_peer: '100', no_ripple: true }, 'issuerRipple', 'own limit too'],
+        [{ balance: '-10', limit: '0', limit_peer: '100', no_ripple: false }, undefined, 'rippling on its side'],
+        [{ balance: '0', limit: '0', limit_peer: '100', no_ripple: true }, undefined, 'a line to it, nothing issued'],
+        // a balance in the other direction: the account holds on this line, so the rules of a holder (not changed)
+        [{ balance: '10', limit: '100', limit_peer: '0', no_ripple: true }, undefined, 'holds, No Ripple'],
+        [{ balance: '10', limit: '100', limit_peer: '0', no_ripple: false }, 'rippling', 'holds, rippling on'],
+        [{ balance: '10', limit: '0', limit_peer: '0', no_ripple: true }, 'limit', 'holds, limit zero'],
+        [{ balance: '0', limit: '0', limit_peer: '0', no_ripple: true }, 'limit', 'no limits, no balance (as before)'],
+    ])('%j gives %s (%s)', (line, warning) => {
+        expect(trustLineWarning(line)).toBe(warning);
+        expect(issuerLineBlocksTransfers(line)).toBe(warning === 'issuerRipple');
     });
-    it('keeps the existing holder transaction and a large gateway obligation byte for byte', () => {
-        const holder = { ...base, balance: '5', no_ripple: false };
-        for (const value of ['1000000000', '1200000000.123']) {
-            expect(JSON.stringify(configurationFix('rHolder', holder, 'rippling', false, value))).toBe(
-                JSON.stringify({ TransactionType: 'TrustSet', Account: 'rHolder',
-                    LimitAmount: { currency: 'ABC', issuer: 'rPeer', value }, Flags: 131072 }));
+
+    it('an account that only holds has no issuer warning on any line of the fixture', () => {
+        const held = everyLine.filter(({ parsed }) => trustLineSide(parsed) === 'holder');
+        expect(held.length).toBeGreaterThan(40);
+        held.forEach(({ parsed }) => {
+            expect(trustLineWarning(parsed)).not.toBe('issuerRipple');
+            expect(issuerLineBlocksTransfers(parsed)).toBe(false);
+        });
+    });
+
+    it('the issuer of ABC that holds YYY: the issuer warning on ABC, the rules of a holder on YYY', () => {
+        expect(trustLineWarning(lineOf('xahau', 'before', 'ISS', 'ABC', 'HOLD').parsed)).toBe('issuerRipple');
+        const yyy = lineOf('xahau', 'before', 'ISS', 'YYY', 'ISS2').parsed;
+        expect(trustLineSide(yyy)).toBe('holder');
+        expect(trustLineWarning(yyy)).toBeUndefined();
+    });
+});
+
+describe('the Fix of an issuer: the exact TrustSet (issue 725)', () => {
+    const tfClearNoRipple = 0x00040000;
+    const lsfLowNoRipple = 0x00100000;
+    const lsfHighNoRipple = 0x00200000;
+
+    const fixOf = (network: string, snapshot: string, label: string, currency: string, peer: string, change = {}) => {
+        const { account, line } = lineOf(network, snapshot, label, currency, peer);
+        const parsed = { ...RippleStateToTrustLine(line.state as any, account.address), ...change };
+        return {
+            account,
+            peerAddress: parsed.account,
+            fix: issuerRippleFixTransaction({ account: account.address, currency, peer: parsed.account, line: parsed }),
+        };
+    };
+
+    it('the issuer is the HIGH account of the line: only tfClearNoRipple, its own limit 0 as it is', () => {
+        const { line, account } = lineOf('xahau', 'before', 'ISS', 'ABC', 'HOLD');
+        expect(line.state.HighLimit.issuer).toBe(account.address);
+        const { fix, peerAddress } = fixOf('xahau', 'before', 'ISS', 'ABC', 'HOLD');
+        // byte for byte: the fields, their order and their values
+        expect(JSON.stringify(fix)).toBe(
+            JSON.stringify({
+                TransactionType: 'TrustSet',
+                Account: account.address,
+                LimitAmount: { currency: 'ABC', issuer: peerAddress, value: '0' },
+                Flags: tfClearNoRipple,
+            }),
+        );
+    });
+
+    it('the issuer is the LOW account of the line: the same TrustSet', () => {
+        const { line, account } = lineOf('xahau', 'before', 'ISS', 'ABC', 'H2');
+        expect(line.state.LowLimit.issuer).toBe(account.address);
+        expect(fixOf('xahau', 'before', 'ISS', 'ABC', 'H2').fix).toEqual({
+            TransactionType: 'TrustSet',
+            Account: account.address,
+            LimitAmount: {
+                currency: 'ABC',
+                issuer: lineOf('xahau', 'before', 'ISS', 'ABC', 'H2').parsed.account,
+                value: '0',
+            },
+            Flags: tfClearNoRipple,
+        });
+    });
+
+    it('the issuer without DefaultRipple (the case of issue 725), on both networks the same shape', () => {
+        const { fix, account, peerAddress } = fixOf('xahau', 'before', 'ISS2', 'YYY', 'HOLD');
+        expect(fix).toEqual({
+            TransactionType: 'TrustSet',
+            Account: account.address,
+            LimitAmount: { currency: 'YYY', issuer: peerAddress, value: '0' },
+            Flags: tfClearNoRipple,
+        });
+        expect(fixOf('xrpl', 'before', 'ISS', 'ABC', 'HOLD').fix).toMatchObject({ Flags: tfClearNoRipple });
+    });
+
+    it('keeps a limit of the issuer: the text of the ledger, not a number', () => {
+        // G: both trust each other; the account owes 50 and has a limit of 500 for the other account
+        expect(fixOf('xahau', 'before', 'HOLD', 'MUT', 'H2').fix?.LimitAmount.value).toBe('500');
+        expect(fixOf('xahau', 'before', 'H2', 'MUU', 'HOLD').fix?.LimitAmount.value).toBe('300');
+        const precise = fixOf('xahau', 'before', 'ISS', 'ABC', 'HOLD', { limit: '1234567.123456789012345' });
+        expect(precise.fix?.LimitAmount.value).toBe('1234567.123456789012345');
+        expect(fixOf('xahau', 'before', 'ISS', 'ABC', 'HOLD', { limit: 25 }).fix?.LimitAmount.value).toBe('25');
+    });
+
+    it('has no quality field with quality values on the issuer side: the ledger keeps them', () => {
+        const quality = { quality_in: 990000000, quality_out: 980000000 };
+        const { fix } = fixOf('xahau', 'before', 'ISS', 'ABC', 'HOLD', quality);
+        expect(fix).toBeDefined();
+        expect(fix).not.toHaveProperty('QualityIn');
+        expect(fix).not.toHaveProperty('QualityOut');
+        expect(Object.keys(fix!).sort()).toEqual(['Account', 'Flags', 'LimitAmount', 'TransactionType']);
+    });
+
+    it('a line that the issuer froze (with No Ripple on its side): no freeze flag, so the freeze stays', () => {
+        const { line, account } = lineOf('xahau', 'freeze-cases', 'ISS', 'FRZ', 'H2');
+        const isHigh = line.state.HighLimit.issuer === account.address;
+        const blocking = { ...line.state, Flags: line.state.Flags | (isHigh ? lsfHighNoRipple : lsfLowNoRipple) };
+        const parsed = RippleStateToTrustLine(blocking as any, account.address);
+        expect(parsed).toMatchObject({ freeze: true, no_ripple: true });
+        expect(Number(parsed.balance)).toBeLessThan(0);
+
+        const fix = issuerRippleFixTransaction({
+            account: account.address, currency: 'FRZ', peer: parsed.account, line: parsed,
+        });
+        // tfClearNoRipple alone: not tfClearFreeze (0x00200000), not tfClearDeepFreeze (0x00800000)
+        expect(fix?.Flags).toBe(tfClearNoRipple);
+        expect(fix?.LimitAmount.value).toBe(parsed.limit);
+        // the same for a deep freeze
+        const deep = issuerRippleFixTransaction({
+            account: account.address,
+            currency: 'FRZ',
+            peer: parsed.account,
+            line: { ...parsed, deep_freeze: true } as any,
+        });
+        expect(deep?.Flags).toBe(tfClearNoRipple);
+    });
+
+    it('builds nothing where the line does not block, or has no limit to keep', () => {
+        // fixture lines of the issuer without No Ripple on its side, and one without a balance
+        expect(fixOf('xahau', 'before', 'ISS', 'PLN', 'HOLD').fix).toBeUndefined();
+        expect(fixOf('xahau', 'before', 'ISS', 'FRZ', 'H2').fix).toBeUndefined();
+        expect(fixOf('xahau', 'before', 'ISS', 'ABC', 'H3').fix).toBeUndefined();
+        // a holder line: never the TrustSet of an issuer
+        expect(fixOf('xahau', 'before', 'HOLD', 'ABC', 'ISS').fix).toBeUndefined();
+        const line = { balance: '-1', no_ripple: true };
+        for (const limit of [undefined, '', 'x']) {
+            const options = { account: 'rA', currency: 'ABC', peer: 'rB', line: { ...line, limit } };
+            expect(issuerRippleFixTransaction(options)).toBeUndefined();
         }
-        expect(configurationFix('rHolder', holder, 'issuerRipple', false, '1')).toBeUndefined();
     });
-    it('offers neither repair on a zero balance with mutual limits', () => {
-        const mutual = { ...base, balance: '0', limit: '100', freeze: false };
-        expect(trustLineWarning(mutual, false)).toBeUndefined();
-        expect(trustLineWarning({ ...mutual, no_ripple: false }, true)).toBeUndefined();
+
+    it('every line of the fixture with the issuer warning gets exactly this Fix, and no other line gets one', () => {
+        everyLine.forEach(({ account, parsed }) => {
+            const fix = issuerRippleFixTransaction({
+                account: account.address, currency: parsed.currency, peer: parsed.account, line: parsed,
+            });
+            if (trustLineWarning(parsed) === 'issuerRipple') {
+                expect(fix).toEqual({
+                    TransactionType: 'TrustSet',
+                    Account: account.address,
+                    LimitAmount: { currency: parsed.currency, issuer: parsed.account, value: parsed.limit },
+                    Flags: tfClearNoRipple,
+                });
+            } else {
+                expect(fix).toBeUndefined();
+            }
+        });
+    });
+});
+
+describe('the warning of the account: DefaultRipple off (issue 725)', () => {
+    const total = (balance: string) => ({ obligation: true, balance });
+    const holding = (balance: string) => ({ obligation: false, balance });
+
+    it('shows for an issuer with an issued total and DefaultRipple off', () => {
+        expect(issuerDefaultRippleWarning(false, [holding('5'), total('-100')])).toBe(true);
+    });
+
+    it('shows for an account that issues one token and holds another', () => {
+        expect(issuerDefaultRippleWarning(false, [total('-1234.56'), holding('10')])).toBe(true);
+    });
+
+    it('does not show with DefaultRipple on, or when the flag is not known', () => {
+        expect(issuerDefaultRippleWarning(true, [total('-100')])).toBe(false);
+        expect(issuerDefaultRippleWarning(undefined, [total('-100')])).toBe(false);
+    });
+
+    it('never shows for an account that only holds, also with a line that another account made to it', () => {
+        // the line to it as the account sees it: nothing issued (no issued total), a limit of the other account
+        const lineToIt = { obligation: false, balance: '0', limit: '0', limit_peer: '1000', no_ripple: true };
+        expect(issuerDefaultRippleWarning(false, [holding('5'), holding('0'), lineToIt])).toBe(false);
+        expect(issuerDefaultRippleWarning(false, [])).toBe(false);
+        expect(issuerDefaultRippleWarning(false, undefined)).toBe(false);
+        expect(issuerDefaultRippleWarning(false, [total('0')])).toBe(false);
+    });
+
+    it('asks a Realm collection only for the issued totals', () => {
+        const filtered = jest.fn(() => [total('-1')]);
+        expect(issuerDefaultRippleWarning(false, { filtered })).toBe(true);
+        expect(filtered).toHaveBeenCalledWith('obligation == true');
+        expect(issuerDefaultRippleWarning(false, { filtered: () => [] })).toBe(false);
     });
 });

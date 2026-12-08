@@ -22,7 +22,10 @@ import { MutationsMixinType, SignMixinType } from '@common/libs/ledger/mixin/typ
 import { HOLDER_LIST_LIMIT } from '@common/utils/issuerHolders';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
 import {
-    configurationFix, TrustLineWarning, trustLineWarning,
+    TrustLineWarning,
+    issuerLineBlocksTransfers,
+    issuerRippleFixTransaction,
+    issuerDefaultRippleWarning,
     canRemoveTrustLine,
     canUnfreezeTrustLine,
     trustLineRemoveTransaction,
@@ -1027,45 +1030,43 @@ class TokenSettingsOverlay extends Component<Props, State> {
         );
     };
 
-    updateLineLimit = async (expected: TrustLineWarning) => {
+    updateLineLimit = async () => {
         const { account, token } = this.props;
-        const network = NetworkService.getNetwork()?.id?.toString();
-        const { isLoading } = this.state;
-        if (!network || isLoading) return;
-        this.setState({ isLoading: true });
-        let transaction;
+
+        this.setState({
+            isLoading: true,
+        });
+        // set the default line limit
+        let lineLimit = '1000000000';
+
         try {
-            let holderLimit = '1000000000';
-            if (expected !== 'issuerRipple') {
-                const balances = await LedgerService.getGatewayBalances(token.currency.issuer).catch(() => undefined);
-                const obligation = get(balances, ['obligations', token.currency.currencyCode]);
-                if (Number(obligation) > Number(holderLimit)) holderLimit = obligation;
+            // set the trustline limit by gateway balance if it's more than our default value
+            const resp = await LedgerService.getGatewayBalances(token.currency.issuer);
+            const gatewayBalances = get(resp, ['obligations', token.currency.currencyCode]);
+
+            if (gatewayBalances && Number(gatewayBalances) > Number(lineLimit)) {
+                lineLimit = gatewayBalances;
             }
-            const [result, info] = await Promise.all([
-                LedgerService.getFilteredAccountLineState(account.address, {
-                    issuer: token.currency.issuer, currency: token.currency.currencyCode,
-                }, false),
-                LedgerService.getAccountInfo(account.address),
-            ]);
-            if (!this.mounted || network !== NetworkService.getNetwork()?.id?.toString()) return;
-            if (result.state === 'unknown' || !info || 'error' in info || !info.account_flags) {
-                throw new Error('Ledger state unavailable');
-            }
-            const { defaultRipple } = info.account_flags;
-            const line = result.state === 'line' ? result.line : undefined;
-            this.setState({ reviewedWarning: { value: line && trustLineWarning(line, defaultRipple) } });
-            transaction = line && configurationFix(account.address, line, expected, defaultRipple, holderLimit);
         } catch {
-            if (this.mounted) {
-                Alert.alert(Localize.t('global.error'),
-                    Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'));
-            }
+            // ignore
         } finally {
-            if (this.mounted) this.setState({ isLoading: false });
+            this.setState({
+                isLoading: false,
+            });
         }
-        if (!transaction) return;
-        const payload = Payload.build(transaction);
-        if (expected === 'issuerRipple') payload.issuerLineRepair = true;
+
+        const trustSetJson = {
+            TransactionType: TransactionTypes.TrustSet,
+            Account: account.address,
+            LimitAmount: {
+                currency: token.currency.currencyCode,
+                issuer: token.currency.issuer,
+                value: lineLimit,
+            },
+            Flags: 131072, // tfSetNoRipple
+        };
+
+        const payload = Payload.build(trustSetJson);
 
         await this.dismiss();
 
@@ -1078,32 +1079,227 @@ class TokenSettingsOverlay extends Component<Props, State> {
         );
     };
 
-    configurationWarning = () => {
-        const { reviewedWarning } = this.state;
-        const { token, account } = this.props;
-        return reviewedWarning ? reviewedWarning.value : token.getConfigurationWarning(account.flags?.defaultRipple);
+    /**
+     * Issue 725: the line of the account to the holder of this row, and the DefaultRipple flag of the account, as
+     * the ledger has them now. The own side of an issuer without DefaultRipple is in its default state WITH No
+     * Ripple, so the line is read also when the own side is in the default state. undefined when the node gives
+     * no answer (or the network changed meanwhile).
+     */
+    readIssuerLineFacts = async (): Promise<{ line?: AccountLinesTrustline; defaultRipple: boolean } | undefined> => {
+        const { account, token } = this.props;
+        const network = NetworkService.getNetwork()?.id?.toString();
+
+        const [result, info] = await Promise.all([
+            LedgerService.getFilteredAccountLineState(
+                account.address,
+                { issuer: token.currency.issuer, currency: token.currency.currencyCode },
+                false,
+            ),
+            LedgerService.getAccountInfo(account.address),
+        ]);
+
+        if (!network || network !== NetworkService.getNetwork()?.id?.toString()) {
+            return undefined;
+        }
+        if (result.state === 'unknown' || !info || 'error' in info || !info.account_flags) {
+            return undefined;
+        }
+
+        return {
+            line: result.state === 'line' ? result.line : undefined,
+            defaultRipple: !!info.account_flags.defaultRipple,
+        };
+    };
+
+    /**
+     * The explanation of the Fix of an issuer (issue 725), with Back / Fix. `defaultRipple` is the flag of the
+     * account as the ledger had it when the dialog shows: without DefaultRipple the repaired line holds a reserve,
+     * and the dialog tells that. Fix gets the facts that this dialog told.
+     */
+    showIssuerRepairDialog = (defaultRipple: boolean) => {
+        const { token } = this.props;
+
+        const explanation = [
+            Localize.t('asset.issuerLineBlocksTransfersExplanation', {
+                token: NormalizeCurrencyCode(token.currency.currencyCode),
+            }),
+        ];
+        if (!defaultRipple) {
+            explanation.push(Localize.t('asset.issuerLineRepairReserve'));
+        }
+
+        Navigator.showAlertModal({
+            testID: 'issuer-line-repair-alert',
+            type: 'warning',
+            title: Localize.t('global.warning'),
+            text: explanation.join('\n\n'),
+            buttons: [
+                {
+                    text: Localize.t('global.back'),
+                    type: 'dismiss',
+                    light: true,
+                },
+                {
+                    testID: 'token-configuration-fix-button',
+                    text: 'Fix',
+                    onPress: () => this.repairIssuerLine(defaultRipple),
+                    light: false,
+                },
+            ],
+        });
+    };
+
+    /**
+     * The line as the ledger has it now, before the dialog of an issuer shows. When the line does not block
+     * transfers (any more) the sheet drops the warning: there is nothing to sign.
+     */
+    onIssuerRepairPress = async () => {
+        const { isLoading } = this.state;
+
+        if (isLoading) {
+            return;
+        }
+
+        this.setState({ isLoading: true });
+        const facts = await this.readIssuerLineFacts().catch((): undefined => undefined);
+
+        if (!this.mounted) {
+            return;
+        }
+        this.setState({ isLoading: false });
+
+        if (!facts) {
+            Alert.alert(
+                Localize.t('global.error'),
+                Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'),
+            );
+            return;
+        }
+
+        if (!facts.line || !issuerLineBlocksTransfers(facts.line)) {
+            this.setState({ issuerLineRepaired: true });
+            return;
+        }
+
+        this.showIssuerRepairDialog(facts.defaultRipple);
+    };
+
+    /**
+     * The Fix of an issuer into the review screen (issue 725). The line is read from the ledger again: the
+     * TrustSet comes from that one line (`issuerRippleFixTransaction`: only tfClearNoRipple, the own limit of now).
+     * When DefaultRipple is not what the dialog told, the dialog shows again with the facts of now.
+     */
+    repairIssuerLine = async (shownDefaultRipple: boolean) => {
+        const { account, token } = this.props;
+        const { isLoading } = this.state;
+
+        if (isLoading) {
+            return;
+        }
+
+        this.setState({ isLoading: true });
+        const facts = await this.readIssuerLineFacts().catch((): undefined => undefined);
+
+        if (!this.mounted) {
+            return;
+        }
+        this.setState({ isLoading: false });
+
+        if (!facts) {
+            Alert.alert(
+                Localize.t('global.error'),
+                Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'),
+            );
+            return;
+        }
+
+        const transaction =
+            facts.line &&
+            issuerRippleFixTransaction({
+                account: account.address,
+                currency: token.currency.currencyCode,
+                peer: token.currency.issuer,
+                line: facts.line,
+            });
+
+        if (!transaction) {
+            this.setState({ issuerLineRepaired: true });
+            return;
+        }
+
+        if (facts.defaultRipple !== shownDefaultRipple) {
+            this.showIssuerRepairDialog(facts.defaultRipple);
+            return;
+        }
+
+        const payload = Payload.build(transaction);
+        // display only: the review explains the repair of the issuer (not signed)
+        payload.issuerRepair = 'line';
+
+        await this.dismiss();
+
+        Navigator.showModal<ReviewTransactionModalProps<TrustSet>>(
+            AppScreens.Modal.ReviewTransaction,
+            {
+                payload,
+            },
+            { modalPresentationStyle: OptionsModalPresentationStyle.fullScreen },
+        );
+    };
+
+    /** The account settings, where an issuer turns on DefaultRipple (issue 725). */
+    onIssuerSettingsPress = async () => {
+        const { account } = this.props;
+
+        await this.dismiss();
+        Navigator.push(AppScreens.Account.Edit.Settings, { account });
+    };
+
+    /**
+     * The warning of the row; for the line of an issuer none when the ledger said that it does not block (any
+     * more).
+     */
+    configurationWarning = (): TrustLineWarning | undefined => {
+        const { token } = this.props;
+        const { issuerLineRepaired } = this.state;
+
+        const warning = token.getConfigurationWarning();
+
+        if (warning === 'issuerRipple' && issuerLineRepaired) {
+            return undefined;
+        }
+
+        return warning;
     };
 
     showConfigurationAlert = () => {
         const { token } = this.props;
 
         let explanation;
-
+        let fixMethod;
 
         const warning = this.configurationWarning();
 
+        // no warning for this line: no Fix
         if (!warning) {
             return;
         }
 
+        // the issuing side of a line: its own explanation and Fix, from the line as the ledger has it now
         if (warning === 'issuerRipple') {
-            explanation = Localize.t('asset.issuerRippleWarning');
-        } else if (warning === 'rippling') {
+            this.onIssuerRepairPress();
+            return;
+        }
+
+        if (warning === 'rippling') {
             explanation = Localize.t('asset.ripplingMisconfigurationWarning2', {
                 token: NormalizeCurrencyCode(token.currency.currencyCode),
             });
+            // fixMethod = this.disableRippling;
+            fixMethod = this.updateLineLimit; // This both sets the limit and disables rippling
         } else {
             explanation = Localize.t('asset.lineLimitMisconfigurationWarning');
+            fixMethod = this.updateLineLimit;
         }
 
         Navigator.showAlertModal({
@@ -1119,7 +1315,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                 {
                     testID: 'token-configuration-fix-button',
                     text: 'Fix',
-                    onPress: () => this.updateLineLimit(warning),
+                    onPress: fixMethod,
                     light: false,
                 },
             ],
@@ -1248,19 +1444,24 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                 <Button label={Localize.t('global.close')} roundedSmall light onPress={this.dismiss} />
                             </View>
                         </View>
-                        {token.obligation && !!holderCount && account.flags?.defaultRipple === false && (
-                            <InfoMessage testID="total-default-ripple" type="warning"
-                        labelStyle={AppStyles.colorPrimary}
-                                label={Localize.t('asset.issuerDefaultRipple')}
+                        {/* issue 725: the issued total of an account without DefaultRipple */}
+                        {token.obligation && issuerDefaultRippleWarning(account.flags?.defaultRipple, [token]) && (
+                            <InfoMessage
+                                testID="total-default-ripple"
+                                type="warning"
+                                labelStyle={AppStyles.colorPrimary}
+                                label={Localize.t('asset.issuerDefaultRippleOff')}
                                 actionButtonLabel={Localize.t('account.accountSettings')}
-                                onActionButtonPress={async () => {
-                                    await this.dismiss();
-                                    Navigator.push(AppScreens.Account.Edit.Settings, { account });
-                                }} />
+                                onActionButtonPress={this.onIssuerSettingsPress}
+                            />
                         )}
+                        {/* issue 725: no list of holders (and no Fix per line) from 100 holders */}
                         {token.obligation && !!holderCount && holderCount >= HOLDER_LIST_LIMIT && holderLinesBlock && (
-                            <Text testID="issuer-total-blocked-lines" style={AppStyles.p}>
-                                {Localize.t('asset.issuerRippleBlocked')}
+                            <Text
+                                testID="issuer-total-blocked-lines"
+                                style={[AppStyles.p, AppStyles.paddingHorizontalSml]}
+                            >
+                                {Localize.t('asset.issuerLinesBlockTransfersNoList')}
                             </Text>
                         )}
                         {token.obligation && holderCount !== undefined && holderCount >= HOLDER_LIST_LIMIT && (
@@ -1396,7 +1597,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                         labelStyle={styles.infoText}
                                         label={
                                             configurationWarning === 'issuerRipple'
-                                                ? Localize.t('asset.issuerRippleWarning')
+                                                ? Localize.t('asset.issuerLineBlocksTransfers')
                                                 : configurationWarning === 'rippling'
                                                 ? Localize.t('asset.suboptimalConfigurationDetected')
                                                 // ^^ dangerousConfigurationDetected

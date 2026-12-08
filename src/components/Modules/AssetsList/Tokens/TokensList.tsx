@@ -29,6 +29,7 @@ import {
     AppStyles,
 } from '@theme/index';
 import Localize from '@locale';
+import { issuerDefaultRippleWarning } from '@common/utils/trustLineSide';
 import NetworkService from '@services/NetworkService';
 import { ASSETS_CATEGORY } from '@screens/Overlay/SwitchAssetCategory/types';
 
@@ -431,7 +432,7 @@ class TokensList extends Component<Props, State> {
                 AppScreens.Overlay.TokenSettings,
                 {
                     token, account, displayOnly: isDisplayRow(token),
-                    holderLinesBlock: groups?.get(token.currency.currencyCode)?.hasNoRipple,
+                    holderLinesBlock: groups?.get(token.currency.currencyCode)?.hasBlockedLine,
                     holderCount: token.obligation ? groups?.get(token.currency.currencyCode)?.count : undefined,
                 },
                 {
@@ -442,6 +443,12 @@ class TokensList extends Component<Props, State> {
                 },
             );
         }
+    };
+
+    /** The account settings, where an issuer turns on DefaultRipple (issue 725). */
+    onIssuerSettingsPress = () => {
+        const { account } = this.props;
+        Navigator.push(AppScreens.Account.Edit.Settings, { account });
     };
 
     onHoldersPress = (token: TrustLineModel) => {
@@ -664,18 +671,26 @@ class TokensList extends Component<Props, State> {
             dataSource,
             reorderEnabled,
             filters,
-            accWorthEnabled, groups,
+            accWorthEnabled,
         } = this.state;
 
         return (
             <View key={`tokenlist-${!!accWorthEnabled}`} testID="token-list-container" style={style}>
-                {!!groups?.size && account.flags?.defaultRipple === false && !reorderEnabled && (
-                    <InfoMessage testID="issuer-default-ripple-warning" type="warning"
+                {/* issue 725: an issuer without DefaultRipple; never for an account that only holds */}
+                {!reorderEnabled &&
+                    issuerDefaultRippleWarning(
+                        account.flags?.defaultRipple,
+                        account.lines,
+                    ) && (
+                    <InfoMessage
+                        testID="issuer-default-ripple-warning"
+                        type="warning"
                         labelStyle={AppStyles.colorPrimary}
-                        label={Localize.t('asset.issuerDefaultRipple')}
+                        label={Localize.t('asset.issuerDefaultRippleOff')}
                         actionButtonTestID="issuer-settings-button"
                         actionButtonLabel={Localize.t('account.accountSettings')}
-                        onActionButtonPress={() => Navigator.push(AppScreens.Account.Edit.Settings, { account })} />
+                        onActionButtonPress={this.onIssuerSettingsPress}
+                    />
                 )}
                 {!headerHidden && (
                     <ListHeader

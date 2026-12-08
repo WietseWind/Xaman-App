@@ -96,15 +96,15 @@ class TrustLine extends Realm.Object<TrustLine> {
 
     /**
      * The configuration warning for this row, with a "Fix" that the ledger can take. None for a row that is
-     * not an individual trust line.
+     * not a trust line of a holder.
      *
      * @returns {TrustLineWarning | undefined}
      */
-    getConfigurationWarning(defaultRipple?: boolean): TrustLineWarning | undefined {
+    getConfigurationWarning(): TrustLineWarning | undefined {
         if (this.obligation || this.isMPToken() || this.isLiquidityPoolToken()) {
             return undefined;
         }
-        return trustLineWarning(this, defaultRipple);
+        return trustLineWarning(this);
     }
 
     getLpAssetPair(): string[] {

@@ -9,7 +9,7 @@ import { TrustSet } from '@common/libs/ledger/transactions';
 
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
 
-import { AmountText } from '@components/General';
+import { AmountText, InfoMessage } from '@components/General';
 import { AccountElement } from '@components/Modules';
 
 import Localize from '@locale';
@@ -48,10 +48,19 @@ class TrustSetTemplate extends Component<Props, State> {
         });
     }
 
-    setTokenDefaultState = () => {
-        const { transaction, source, payload } = this.props;
+    /** issue 725: the app made this TrustSet as the repair of an issuer (it clears No Ripple on the issuer side) */
+    isIssuerLineRepair = () => {
+        const { payload } = this.props;
+        return payload?.issuerRepair === 'line';
+    };
 
-        if (payload?.issuerLineRepair) return;
+    setTokenDefaultState = () => {
+        const { transaction, source } = this.props;
+
+        // the repair of an issuer keeps the line (and its limit): it is not a "Remove"
+        if (this.isIssuerLineRepair()) {
+            return;
+        }
 
         // check if trustLine is setting to the default state
         const line = source.lines?.find(
@@ -76,9 +85,10 @@ class TrustSetTemplate extends Component<Props, State> {
     };
 
     setIssuerTransferFee = () => {
-        const { transaction, source, payload } = this.props;
-        // get transfer rate from issuer account
-        LedgerService.getAccountTransferRate(payload?.issuerLineRepair ? source.address : transaction.Issuer)
+        const { transaction, source } = this.props;
+        // get transfer rate from issuer account; for the repair of an issuer that is the account itself (the other
+        // account of the line is a holder)
+        LedgerService.getAccountTransferRate(this.isIssuerLineRepair() ? source.address : transaction.Issuer)
             .then((issuerFee) => {
                 if (issuerFee) {
                     this.setState({
@@ -97,15 +107,30 @@ class TrustSetTemplate extends Component<Props, State> {
     };
 
     render() {
-        const { transaction, payload } = this.props;
+        const { transaction } = this.props;
         const { isLoadingIssuerFee, issuerFee, isSetDefaultState } = this.state;
+
+        const issuerLineRepair = this.isIssuerLineRepair();
 
         return (
             <>
+                {issuerLineRepair && (
+                    <View style={styles.signersContainer}>
+                        <InfoMessage
+                            testID="issuer-repair-explanation"
+                            type="info"
+                            label={Localize.t('asset.issuerLineRepairReview', {
+                                token: NormalizeCurrencyCode(transaction.Currency),
+                            })}
+                        />
+                    </View>
+                )}
                 <View style={styles.label}>
-                    <Text testID={payload?.issuerLineRepair ? 'issuer-repair-holder-label' : undefined}
-                        style={[AppStyles.subtext, AppStyles.bold, AppStyles.colorGrey]}>
-                        {Localize.t(payload?.issuerLineRepair ? 'global.holder' : 'global.issuer')}
+                    <Text
+                        testID={issuerLineRepair ? 'issuer-repair-holder-label' : undefined}
+                        style={[AppStyles.subtext, AppStyles.bold, AppStyles.colorGrey]}
+                    >
+                        {Localize.t(issuerLineRepair ? 'global.holder' : 'global.issuer')}
                     </Text>
                 </View>
                 <AccountElement

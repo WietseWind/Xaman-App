@@ -9,6 +9,21 @@
  * holder that is each token. For an issuer it is a line where its own side has a setting (No Ripple, a
  * freeze, ...): the other account of that line is then a holder, not the issuer.
  *
+ * The warning of a HOLDER offers a "Fix": a TrustSet with a limit of 1,000,000,000 and tfSetNoRipple.
+ *  - The ledger refuses tfSetNoRipple from an account with a balance below zero (tecNO_PERMISSION).
+ *  - With a zero balance the ledger takes it, and the issuer then trusts its own holder for that limit.
+ * So the issuing side never gets that warning or that Fix.
+ *
+ * The ISSUING side has its own warning and Fix (issue 725). A payment of a token from one holder to another
+ * goes through the issuer: one line into the issuer, one line out. The ledger refuses it (tecPATH_DRY) when the
+ * issuer has No Ripple on its side of BOTH lines. An issuer without DefaultRipple gets No Ripple on its side of
+ * each new line, so its holders can not pay each other. The repair of the issuer:
+ *  - AccountSet asfDefaultRipple: new lines have no No Ripple on the issuer side. Lines that exist do not change.
+ *  - For each line that exists: a TrustSet of the issuer with tfClearNoRipple. The ledger always takes the clear
+ *    flag. The TrustSet keeps the own limit of the issuer (the ledger sets the limit of the sender to the value of
+ *    LimitAmount), has no quality fields (the ledger keeps them) and no freeze flag (the ledger keeps the freeze).
+ *    The side of the holder does not change. With DefaultRipple off, a side without No Ripple is not in its
+ *    default state: the line then holds an owner reserve of the issuer.
  */
 
 import BigNumber from 'bignumber.js';
@@ -30,8 +45,10 @@ export type TrustLineSideInput = {
 export type TrustLineSide = 'holder' | 'issuer';
 
 /**
- * rippling: No Ripple is off on the account's side ("Suboptimal configuration detected")
- * limit:    the account's limit is zero ("Restricting configuration detected")
+ * rippling:     No Ripple is off on the account's side ("Suboptimal configuration detected")
+ * limit:        the account's limit is zero ("Restricting configuration detected")
+ * issuerRipple: the account issued a balance on this line and has No Ripple on its side: transfers between
+ *               holders are blocked (issue 725)
  */
 export type TrustLineWarning = 'rippling' | 'limit' | 'issuerRipple';
 
@@ -59,20 +76,27 @@ const trustLineSide = (line: TrustLineSideInput): TrustLineSide => {
     return 'holder';
 };
 
-type PeerSettings = TrustLineSideInput & { freeze?: boolean; quality_in?: number; quality_out?: number };
+/**
+ * Does the issuing side of this line block transfers between holders (issue 725)? Only for a line on which the
+ * account issued a balance (below zero as the account sees it) and has No Ripple on its own side.
+ *
+ * A line without a balance is not part of it: anyone can make a line to any account, so such a line does not make
+ * an account an issuer. A holder that holds nothing has nothing to send; a payment to it passes when the line of
+ * the sender passes.
+ */
+const issuerLineBlocksTransfers = (line: TrustLineSideInput): boolean => {
+    return Number(line.balance ?? 0) < 0 && !!line.no_ripple;
+};
 
-export function ambiguousPeer(line: PeerSettings, defaultRipple?: boolean): boolean {
-    if (Number(line.balance) !== 0 || !(Number(line.limit_peer) > 0)) return false;
-    const customQuality = [line.quality_in, line.quality_out].some(value => !!value && value !== 1_000_000_000);
-    return Number(line.limit) > 0 || !!line.freeze || customQuality ||
-        (defaultRipple !== undefined && !!line.no_ripple === defaultRipple);
-}
-
-const trustLineWarning = (line: PeerSettings, defaultRipple?: boolean): TrustLineWarning | undefined => {
-    if (ambiguousPeer(line, defaultRipple) ||
-        (Number(line.balance) === 0 && Number(line.limit) === 0 && Number(line.limit_peer) === 0)) return undefined;
+/**
+ * The warning for a line, or undefined when there is none. A warning always comes with the "Fix", so it shows
+ * only where the Fix can work and does the right thing:
+ *  - on the holding side: the warning and Fix of a holder (as before issue 725, not changed);
+ *  - on the issuing side: only `issuerRipple` (`issuerLineBlocksTransfers`), with the Fix of the issuer.
+ */
+const trustLineWarning = (line: TrustLineSideInput): TrustLineWarning | undefined => {
     if (trustLineSide(line) === 'issuer') {
-        return line.no_ripple ? 'issuerRipple' : undefined;
+        return issuerLineBlocksTransfers(line) ? 'issuerRipple' : undefined;
     }
 
     if (!line.no_ripple) {
@@ -133,18 +157,6 @@ const canRemoveTrustLine = (line: TrustLineSideInput & { freeze?: boolean }): bo
 /* Flags of TrustSet */
 const tfSetNoRipple = 0x00020000;
 const tfClearNoRipple = 0x00040000;
-export function configurationFix(account: string, line: PeerSettings & { currency: string; account: string },
-    expected: TrustLineWarning, defaultRipple: boolean, holderLimit: string) {
-    if (trustLineWarning(line, defaultRipple) !== expected) return undefined;
-    const issuing = expected === 'issuerRipple';
-    return {
-        TransactionType: TransactionTypes.TrustSet as const,
-        Account: account,
-        LimitAmount: { currency: line.currency, issuer: line.account, value: issuing ? '0' : holderLimit },
-        Flags: issuing ? tfClearNoRipple : tfSetNoRipple,
-    };
-}
-
 const tfClearFreeze = 0x00200000;
 const tfClearDeepFreeze = 0x00800000;
 
@@ -278,6 +290,75 @@ const trustLineUnfreezeTransaction = (options: {
 };
 
 /**
+ * The "Fix" of an issuer (issue 725): the TrustSet that clears No Ripple on the issuer's own side of one line, from
+ * the line as the ledger has it now (`line`, as the issuer sees it).
+ *
+ * Only tfClearNoRipple. The limit is the own limit of the issuer on the line now, as the ledger gives it (the text,
+ * not a number: no rounding); the ledger sets the limit of the sender to this value, so it stays as it is. No
+ * quality field and no freeze flag: the ledger keeps them. The side of the holder does not change.
+ *
+ * undefined when the line does not block transfers (`issuerLineBlocksTransfers`), or when it has no limit to keep.
+ */
+const issuerRippleFixTransaction = (options: {
+    account: string;
+    currency: string;
+    peer: string;
+    line: TrustLineSideInput;
+}) => {
+    const { line } = options;
+
+    if (!issuerLineBlocksTransfers(line)) {
+        return undefined;
+    }
+
+    const limit = typeof line.limit === 'number' ? String(line.limit) : line.limit;
+    if (typeof limit !== 'string' || limit === '' || Number.isNaN(Number(limit))) {
+        return undefined;
+    }
+
+    return {
+        TransactionType: TransactionTypes.TrustSet as const,
+        Account: options.account,
+        LimitAmount: {
+            currency: options.currency,
+            issuer: options.peer,
+            value: limit,
+        },
+        Flags: tfClearNoRipple,
+    };
+};
+
+/**
+ * The warning of the account itself (issue 725): the account issued a token that holders hold now (an issued total
+ * of the account, not zero) and DefaultRipple is off. New lines of holders then block transfers between holders.
+ *
+ * No warning when DefaultRipple is not known (no account details), and none for an account that only holds: an
+ * account without an issued total has issued nothing, also when other accounts made lines to it.
+ *
+ * @param defaultRipple the DefaultRipple flag of the account (undefined: not known)
+ * @param lines         the rows of the account; only the issued totals (`obligation`) count. A Realm collection
+ *                      is queried for them (an issuer can have thousands of rows), other lists are read in full.
+ */
+type IssuedTotalRow = { obligation?: boolean; balance?: string | number };
+const issuerDefaultRippleWarning = (
+    defaultRipple: boolean | undefined,
+    lines: Iterable<IssuedTotalRow> | { filtered: (query: string) => Iterable<IssuedTotalRow> } | undefined,
+): boolean => {
+    if (defaultRipple !== false || !lines) {
+        return false;
+    }
+    const rows = 'filtered' in lines && typeof lines.filtered === 'function'
+        ? lines.filtered('obligation == true')
+        : (lines as Iterable<IssuedTotalRow>);
+    for (const line of rows) {
+        if (line.obligation && Number(line.balance ?? 0) !== 0) {
+            return true;
+        }
+    }
+    return false;
+};
+
+/**
  * What the account can spend of a line: the balance without the amount that an escrow locks (issue 718).
  *
  * The ledger gives the balance WITH the locked amount in it (`locked_balance`, Xahau token escrow). The token list
@@ -299,6 +380,9 @@ export {
     spendableLineBalance,
     trustLineSide,
     trustLineWarning,
+    issuerLineBlocksTransfers,
+    issuerRippleFixTransaction,
+    issuerDefaultRippleWarning,
     isFrozenForPayment,
     canRemoveTrustLine,
     trustLineRemoveFlags,

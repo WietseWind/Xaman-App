@@ -5,7 +5,7 @@ Feature: Tokens: a trust line from the side of the holder and from the side of t
     # 1,000,000,000 and tfSetNoRipple (issue 702).
     #
     #   holder   rippling is on at its side of the line: the warning is right, and the ledger takes the Fix.
-    #   issuer   owes the balance. Its own repair clears No Ripple with a zero limit.
+    #   issuer   owes the balance. Its own repair (issue 725) clears No Ripple on its side and keeps its own limit.
     #
     # Accounts, made for this run on Xahau Testnet (see e2e/helpers/tokenLineLedger.js):
     #   issuer   DefaultRipple, transfer fee 1 %, No Ripple at its own side of the line, owes 1234.56 ABC

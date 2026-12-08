@@ -49,8 +49,12 @@ export class Payload {
     generated!: boolean;
     /** Display-only permissions for a revoke opened from a Delegate object. Not signed. */
     revokedPermissions?: unknown[];
-    /** Display context for a locally reviewed issuer repair. Kept outside the signed transaction. */
-    issuerLineRepair?: boolean;
+    /**
+     * Display only (issue 725): the app made this transaction as a repair for a token issuer. line = a TrustSet that
+     * clears No Ripple on the issuer side of a line to a holder; defaultRipple = an AccountSet that sets
+     * DefaultRipple. The review explains it. Not signed.
+     */
+    issuerRepair?: 'line' | 'defaultRipple';
     risk!: { __warn_user: boolean } & { [key: string]: number | boolean };
 
     /**
