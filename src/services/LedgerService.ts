@@ -717,18 +717,15 @@ class LedgerService extends EventEmitter {
         onComplete?: () => void,
     ): Promise<AccountLinesTrustline[]> => {
         let marker: string | undefined;
-        let ledgerIndex: number | undefined;
         const seen = new Set<string>();
         const pages: AccountLinesTrustline[][] = [];
         do {
-            const resp = await this.getAccountObjects(account, {
-                marker, type: 'state', ledger_index: ledgerIndex ?? 'validated',
-            });
+            // the same request as before for each page (the last validated ledger)
+            const resp = await this.getAccountObjects(account, { marker, type: 'state' });
             if ('error' in resp) {
                 this.logger.error('Unable to get account objects state', resp.error);
                 break;
             }
-            ledgerIndex = resp.ledger_index;
             const page: AccountLinesTrustline[] = [];
             for (const node of resp.account_objects as RippleState[]) {
                 const flag = node.HighLimit.issuer === account ? 'lsfHighReserve' : 'lsfLowReserve';

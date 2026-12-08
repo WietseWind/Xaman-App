@@ -73,6 +73,105 @@ it('preserves hidden order slots and omits synthetic and concurrently deleted ro
     ]);
     const storedRows = [a, hidden, b];
     expect(homeTokenRows(storedRows, owner, index(100))).toEqual([a, b]);
-    expect(homeTokenRows(storedRows, owner, index(99))).toHaveLength(3);
+    // 99 holders, and the list of holders does not have rHidden: its row stays on Home (with the zero total)
+    expect(homeTokenRows(storedRows, owner, index(99))).toHaveLength(4);
+    expect(homeTokenRows(storedRows, owner, index(99)).slice(0, 3)).toEqual([a, hidden, b]);
     expect(storedRows.map(row => row.order)).toEqual([0, 1, 4]);
+});
+
+/* Review fixes (issue 726, second round) ==================================================================== */
+describe('no row is lost: a stored line of a holder leaves Home only where the app has a way to it', () => {
+    const total = stored(owner, 'USD', { obligation: true, balance: '-3' });
+    const holderLine = (peer: string, fields: Partial<TrustLine> = {}) =>
+        stored(peer, 'USD', { balance: '-1', limit: '0', limit_peer: '100', ...fields });
+
+    it('fewer than 100 holders: a line that the list of holders has leaves Home, one that it lacks stays', () => {
+        const groups = index(3);
+        const listed = holderLine('rHolder1');
+        const notListed = holderLine('rNotInTheIndex');
+        expect(homeTokenRows([total, listed, notListed], owner, groups)).toEqual([total, notListed]);
+    });
+
+    it('a stored line of a holder of a currency that the index does not have stays on Home', () => {
+        const groups = index(3, 'EUR');
+        const line = holderLine('rHolder1');
+        const rows = homeTokenRows([total, line], owner, groups);
+        expect(rows.slice(0, 2)).toEqual([total, line]);
+        // the zero total of EUR (3 holders, no total) is added at the end, as before
+        expect(rows).toHaveLength(3);
+        expect(rows[2].currency.currencyCode).toBe('EUR');
+    });
+
+    it('100 or more holders: a line that the account froze stays on Home (Unfreeze), the others leave', () => {
+        for (const count of [100, 101, 2000]) {
+            const groups = index(count);
+            const frozen = holderLine('rHolder7', { freeze: true });
+            const plain = holderLine('rHolder8');
+            expect(homeTokenRows([total, frozen, plain], owner, groups)).toEqual([total, frozen]);
+        }
+    });
+
+    it('fewer than 100 holders: a frozen line leaves Home too (it is in the list of holders)', () => {
+        const groups = index(3);
+        const frozen = holderLine('rHolder2', { freeze: true });
+        expect(homeTokenRows([total, frozen], owner, groups)).toEqual([total]);
+        expect(holderRows(groups.get('USD')!, [total, frozen], owner)[2]).toBe(frozen);
+    });
+
+    it('an account that only holds tokens: the same rows in the same order, with a complete index', () => {
+        const own = [stored('rG1', 'USD'), stored('rG2', 'EUR', { order: 3 }), stored('rG3', 'XYZ', { balance: '0' })];
+        expect(homeTokenRows(own, 'rHolderAccount', new Map())).toEqual(own);
+        expect(homeTokenRows(own, 'rHolderAccount')).toEqual(own);
+    });
+});
+
+describe('the holder index and the stored row agree on which lines are lines of a holder', () => {
+    // a stored row from the same ledger line, as AccountService stores it, with the flags of the account
+    const asRow = (line: AccountLinesTrustline, defaultRipple: boolean) => stored(line.account, line.currency, {
+        balance: String(line.balance), limit: String(line.limit), limit_peer: String(line.limit_peer),
+        no_ripple: !!line.no_ripple, freeze: !!line.freeze, quality_in: line.quality_in ?? 0,
+        quality_out: line.quality_out ?? 0, obligation: false,
+        owners: [{ flagsString: JSON.stringify({ defaultRipple }), flags: { defaultRipple } }] as any,
+    });
+    const shapes: Array<[string, Partial<AccountLinesTrustline>]> = [
+        ['the account owes a balance', { balance: '-5', limit_peer: '100' }],
+        ['zero balance, only the peer has a limit', { balance: '0', limit_peer: '100' }],
+        ['zero balance, both have a limit (unclear side)', { balance: '0', limit: '1', limit_peer: '100' }],
+        ['zero balance, own freeze (unclear side)', { balance: '0', limit_peer: '100', freeze: true }],
+        ['zero balance, own quality (unclear side)', { balance: '0', limit_peer: '100', quality_in: 5 }],
+        ['zero balance, own No Ripple against the default', { balance: '0', limit_peer: '100', no_ripple: true }],
+        ['the account holds a balance', { balance: '5', limit: '100' }],
+        ['an LP token line', { balance: '-1', limit_peer: '100', currency: `03${'1'.repeat(38)}` }],
+    ];
+
+    it.each(shapes)('%s', (_name, fields) => {
+        for (const defaultRipple of [true, false]) {
+            const line = { ...raw(1), no_ripple: !defaultRipple, ...fields } as AccountLinesTrustline;
+            const groups: IssuerHolders = new Map();
+            addIssuerHolder(groups, line, defaultRipple);
+            const counted = (groups.get(line.currency)?.count ?? 0) === 1;
+            const row = asRow(line, defaultRipple);
+            expect(counted).toBe(row.isIssuerSide() && !row.hasAmbiguousPeer());
+            // and the row leaves Home exactly when it is in the list of holders
+            expect(homeTokenRows([row], owner, groups).includes(row)).toBe(!counted);
+        }
+    });
+});
+
+describe('saving the order of an account without hidden rows: as before', () => {
+    it('each row gets its position in the list, also when the stored order has gaps', () => {
+        const a = stored('rA', 'USD', { order: 5 });
+        const b = stored('rB', 'EUR', { order: 7 });
+        const c = stored('rC', 'XYZ', { order: 9 });
+        expect(reorderedPositions([a, b, c], [c, a, b])).toEqual([
+            { id: c.id, order: 0 }, { id: a.id, order: 1 }, { id: b.id, order: 2 },
+        ]);
+    });
+
+    it('a row that is gone from the store is not written; the others keep their place in the list', () => {
+        const a = stored('rA', 'USD', { order: 0 });
+        const b = stored('rB', 'EUR', { order: 1 });
+        const gone = stored('rGone', 'CHF', { order: 2 });
+        expect(reorderedPositions([a, b], [b, gone, a])).toEqual([{ id: b.id, order: 0 }, { id: a.id, order: 2 }]);
+    });
 });

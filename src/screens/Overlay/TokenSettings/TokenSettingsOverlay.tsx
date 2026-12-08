@@ -1120,7 +1120,9 @@ class TokenSettingsOverlay extends Component<Props, State> {
     };
 
     canSend = () => {
-        const { token } = this.props;
+        const { token, displayOnly } = this.props;
+        // a row only for the list of holders (not a stored line of the account): nothing to send from here
+        if (displayOnly) return false;
         return Number(token.balance) >= 0.00000001 || token.obligation;
     };
 
