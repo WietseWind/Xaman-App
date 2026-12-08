@@ -10,6 +10,7 @@ import { CoreRepository } from '@store/repositories';
 import { CoreModel } from '@store/models';
 
 import { changePasscode } from '@common/libs/passcodeChange';
+import { isPasscodeCheckBusyError } from '@common/libs/passcodeScheme';
 import { Navigator } from '@common/helpers/navigator';
 import { Prompt, Toast } from '@common/helpers/interface';
 import { AndroidWindowSurroundContext } from '@common/helpers/androidWindowContext';
@@ -153,6 +154,9 @@ class ChangePasscodeView extends Component<Props, State> {
                 this.changeStep(Steps.ENTER_NEW_PASSCODE);
             })
             .catch((e) => {
+                // a check runs already: its answer comes, this entry is dropped
+                if (isPasscodeCheckBusyError(e)) return;
+
                 this.cleanPinInput();
                 Alert.alert(Localize.t('global.error'), e.toString(), [{ text: 'OK', onPress: this.focusPinInput }], {
                     cancelable: false,

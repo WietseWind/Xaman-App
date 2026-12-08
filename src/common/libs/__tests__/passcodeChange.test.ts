@@ -186,3 +186,49 @@ it('retains recovery copies until every primary is restored, then removes all re
     }
     expect(blobs.has(PASSCODE_CHANGE_JOURNAL)).toBe(false);
 });
+
+describe('the marker of the passcode scheme (issue 621)', () => {
+    it('commits the hash with the marker of its scheme, after the vault rekey', async () => {
+        const { service, deps, vault } = setup();
+        deps.hash.mockResolvedValueOnce({ hash: 'new', scheme: 'marker of new' } as any);
+        vault.reKeyBatch.mockImplementationOnce(async (names: string[], oldKey: string, newKey: string) => {
+            expect(deps.writeHash).not.toHaveBeenCalled();
+            expect([oldKey, newKey]).toEqual(['old', 'new']);
+            return true;
+        });
+        await service.change('123456');
+        expect(deps.writeHash).toHaveBeenCalledTimes(1);
+        expect(deps.writeHash).toHaveBeenCalledWith('new', 'marker of new');
+    });
+
+    it('commits a hash without a marker with no marker (scheme 1)', async () => {
+        const { service, deps } = setup();
+        await service.change('123456');
+        expect(deps.writeHash).toHaveBeenCalledWith('new', undefined);
+
+        const second = setup();
+        second.deps.hash.mockResolvedValueOnce({ hash: 'new' } as any);
+        await second.service.change('123456');
+        expect(second.deps.writeHash).toHaveBeenCalledWith('new', undefined);
+    });
+
+    it('keeps the marker out of the journal: it holds the two vault keys and the names only', async () => {
+        const { service, deps, vault, blobs } = setup();
+        deps.hash.mockResolvedValueOnce({ hash: 'new', scheme: 'marker of new' } as any);
+        let journal = '';
+        vault.reKeyBatch.mockImplementationOnce(async () => {
+            journal = blobs.get(PASSCODE_CHANGE_JOURNAL)!.data;
+            throw new Error('stop');
+        });
+        await expect(service.change('123456')).rejects.toThrow('stop');
+        expect(JSON.parse(journal)).toEqual({ version: 1, oldKey: 'old', newKey: 'new', names: ['A', 'B'] });
+    });
+
+    it('rejects an empty hash with a marker without changing a vault', async () => {
+        const { service, deps, vault } = setup();
+        deps.hash.mockResolvedValueOnce({ hash: '', scheme: 'marker' } as any);
+        await expect(service.change('123456')).rejects.toThrow('Unable to store');
+        expect(vault.reKeyBatch).not.toHaveBeenCalled();
+        expect(deps.writeHash).not.toHaveBeenCalled();
+    });
+});

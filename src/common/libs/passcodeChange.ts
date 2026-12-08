@@ -10,8 +10,10 @@ type Journal = { version: 1; oldKey: string; newKey: string; names: string[] };
 type Dependencies = {
     vault: Pick<typeof Vault, 'exist' | 'open' | 'create' | 'purge' | 'reKeyBatch' | 'getStorageEncryptionKey'>;
     readHash: () => string;
-    writeHash: (hash: string) => void;
-    hash: (passcode: string) => Promise<string>;
+    // the hash and the marker of its scheme (no marker: scheme 1) are committed in one write
+    writeHash: (hash: string, scheme?: string) => void;
+    // the hash of the NEW passcode: a text (a hash without a marker), or the hash with the marker of its scheme
+    hash: (passcode: string) => Promise<string | { hash: string; scheme?: string }>;
     names: () => string[];
 };
 
@@ -79,7 +81,10 @@ export const createPasscodeChange = ({ vault, readHash, writeHash, hash, names }
     const change = async (passcode: string) => {
         await recover();
         const oldKey = readHash();
-        const newKey = await hash(passcode);
+        const made = await hash(passcode);
+        // The journal holds the two vault keys only. The marker of the new hash is not in it: recovery never makes
+        // a hash, it reads the committed one from the settings, where the hash and its marker change together.
+        const { hash: newKey, scheme } = typeof made === 'string' ? { hash: made, scheme: undefined } : made;
         if (!oldKey || !newKey) throw new Error('Unable to store the passcode');
         if (oldKey === newKey) return;
         const journal: Journal = { version: 1, oldKey, newKey, names: [...new Set(names())] };
@@ -88,7 +93,7 @@ export const createPasscodeChange = ({ vault, readHash, writeHash, hash, names }
         // Native create verifies its write. No account/settings mutation precedes it.
         try {
             await vault.reKeyBatch(journal.names, oldKey, newKey);
-            writeHash(newKey);
+            writeHash(newKey, scheme);
             if (readHash() !== newKey) throw new Error('Passcode commit did not persist');
         } catch (error) {
             // Failure to restore leaves the durable journal for the next launch/retry.
@@ -106,8 +111,9 @@ export const createPasscodeChange = ({ vault, readHash, writeHash, hash, names }
 const passcodeChange = createPasscodeChange({
     vault: Vault,
     readHash: () => CoreRepository.getSettings().passcode || '',
-    writeHash: (hash) => CoreRepository.savePasscodeHash(hash),
-    hash: (passcode) => CoreRepository.hashPasscode(passcode),
+    writeHash: (hash, scheme) => CoreRepository.savePasscodeHash(hash, scheme),
+    // a changed passcode is a new passcode: scheme 2 with a new salt (scheme 1 when the device can not do scheme 2)
+    hash: (passcode) => CoreRepository.createPasscodeHash(passcode),
     names: () =>
         AccountRepository.findBy('encryptionLevel', EncryptionLevels.Passcode).map((account) => account.publicKey),
 });
