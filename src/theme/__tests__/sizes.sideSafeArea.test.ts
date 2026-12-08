@@ -384,6 +384,53 @@ describe('iPad (issues 553 and 706): one phone layout, the same in portrait and 
             expect(now.padLayout).toBeUndefined();
         });
     });
+
+    it('a phone: the window of the native side (issue 716) changes no number, whatever it is', () => {
+        // an iPhone gets {0, 0}; Android gets no value. Also a size there changes nothing: only an iPad reads it.
+        [{ width: 0, height: 0 }, { width: 516, height: 1376 }].forEach((padWindow) => {
+            PHONES.forEach((phone) => {
+                const now = sizesFor({
+                    ...phone,
+                    pad: { isPadDevice: false, padLayout: { width: 0, height: 0 }, padWindow },
+                });
+                expect(withoutNew(numbersOf(now))).toEqual(numbersOf(sizesBefore(phone)));
+                expect(now.padLayout).toBeUndefined();
+            });
+            // iPhone Duo: closed, open, open and turned a quarter (issue 544): every number as without the value
+            const duo = { name: 'iPhone Duo', os: 'ios' as const, insets: { top: 20, bottom: 34, left: 0, right: 84 } };
+            [
+                { ...duo, width: 466, height: 678 },
+                { ...duo, width: 951, height: 669, screen: { width: 466, height: 678 } },
+                {
+                    ...duo,
+                    width: 669,
+                    height: 951,
+                    screen: { width: 466, height: 678 },
+                    insets: { top: 20, bottom: 34 },
+                },
+            ].forEach((state) => {
+                const now = sizesFor({ ...state, pad: { isPadDevice: false, padLayout: { width: 0, height: 0 } } });
+                const withValue = sizesFor({
+                    ...state,
+                    pad: { isPadDevice: false, padLayout: { width: 0, height: 0 }, padWindow },
+                });
+                expect(numbersOf(withValue)).toEqual(numbersOf(now));
+                expect(withValue.padLayout).toBeUndefined();
+            });
+        });
+    });
+
+    it('an iPad with a window of its own: the window of the native side, not the screen React Native gives', () => {
+        // React Native gives the screen as the window (no key window yet); the native side gives the window
+        const start = { ...PRO, width: 1032, height: 1376 };
+        expect(sizesFor(start).padLayout).toEqual({ width: 430, height: 764 });
+        const now = sizesFor({ ...start, pad: { ...PRO.pad, padWindow: { width: 516, height: 1376 } } });
+        expect(now.padLayout).toEqual({ width: 430, height: 853 });
+        const phone: Phone = { name: 'phone', os: 'ios', width: 430, height: 853, insets: { top: 47, bottom: 34 } };
+        const expected: any = numbersOf(sizesBefore(phone));
+        expected['screen.screenHeight'] = 1376;
+        expect(withoutNew(numbersOf(now))).toEqual(expected);
+    });
 });
 
 describe('Android fold native layout', () => {

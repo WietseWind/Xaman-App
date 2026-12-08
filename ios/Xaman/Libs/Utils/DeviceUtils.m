@@ -92,7 +92,11 @@ static const CGFloat XamanPadShortSideMin = 600.0;
 
 + (CGSize)padLayoutSize
 {
-  return [DeviceUtilsModule padLayoutSizeForPad:[DeviceUtilsModule isPadDevice] screen:UIScreen.mainScreen.bounds.size];
+  // An iPhone stops here, before the screen is read: the same steps as before issue 716.
+  if (![DeviceUtilsModule isPadDevice]) {
+    return CGSizeZero;
+  }
+  return [DeviceUtilsModule padLayoutSizeForPad:YES screen:UIScreen.mainScreen.bounds.size];
 }
 
 + (CGSize)padLayoutSizeForPad:(BOOL)isPad screen:(CGSize)screen

@@ -189,6 +189,32 @@ describe('an iPad with a window of its own (iPadOS 27)', () => {
         expect(GetUsableWindowWidth()).toBe(390);
     });
 
+    it('only an iPad with a layout size reads it: no iPhone, no Android, no iPad with a phone screen', () => {
+        [
+            { platform: 'ios', isPad: false, pad: { width: 0, height: 0 } },
+            // a native part that sends a layout size without the iPad mark: still no iPad
+            { platform: 'ios', isPad: false, pad: { width: 430, height: 932 } },
+            { platform: 'android', isPad: undefined, pad: undefined },
+            { platform: 'android', isPad: true, pad: { width: 430, height: 932 } },
+            // iPadOS 27 "Full Screen Apps", older iPadOS
+            { platform: 'ios', isPad: true, pad: { width: 0, height: 0 } },
+        ].forEach((device) => {
+            apply({ ...device, window: { width: 390, height: 844 } });
+            const read = jest.fn(() => ({ width: 516, height: 1376 }));
+            Object.defineProperty(NativeModules.DeviceUtilsModule, 'padWindow', { configurable: true, get: read });
+            expect(GetPadLayout()).toBeUndefined();
+            expect(GetUsableWindowWidth()).toBe(390);
+            expect(read).not.toHaveBeenCalled();
+            delete NativeModules.DeviceUtilsModule.padWindow;
+        });
+        // the iPad with a window of its own does read it (so the spy above can see a read)
+        apply({ ...PRO, window: { width: 1032, height: 1376 } });
+        const read = jest.fn(() => ({ width: 516, height: 1376 }));
+        Object.defineProperty(NativeModules.DeviceUtilsModule, 'padWindow', { configurable: true, get: read });
+        expect(GetPadLayout()).toEqual({ width: 430, height: 853 });
+        expect(read).toHaveBeenCalled();
+    });
+
     it('is never taken for a fold phone, however wide its window is', () => {
         apply({ ...PRO, window: { width: 516, height: 1376 }, screen: { width: 390, height: 844 } });
         expect(IsFoldPhone()).toBe(false);
