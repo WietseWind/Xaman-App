@@ -14,7 +14,12 @@ import { Navigator } from '@common/helpers/navigator';
 import * as DeviceHelpers from '@common/helpers/device';
 import Preferences from '@common/libs/preferences';
 import Vault from '@common/libs/vault';
-import { changePasscode, PASSCODE_CHANGE_JOURNAL } from '@common/libs/passcodeChange';
+import {
+    changePasscode as changePasscodeOfTheApp,
+    createPasscodeChange,
+    passcodeChangeDependencies,
+    PASSCODE_CHANGE_JOURNAL,
+} from '@common/libs/passcodeChange';
 import {
     PASSCODE_ARGON2ID_COST,
     PasscodeScheme2,
@@ -30,6 +35,7 @@ import {
 } from '@common/libs/__tests__/passcodeTestKit';
 
 import AuthenticationService, { PASSCODE_CHECK_LIMIT_MS } from '@services/AuthenticationService';
+import LoggerService from '@services/LoggerService';
 import Localize from '@locale';
 
 import CoreRepository from '../../repositories/core';
@@ -94,7 +100,13 @@ const setDevice = (os: string, id: string) => {
 const settings = () => CoreRepository.getSettings();
 const storedMarker = () => settings().passcodeScheme;
 
+// One app process has one passcode change (one change runs at a time, see passcodeChange.ts). A test that ends
+// the "app" during a change and starts it again gets a new one, made of the same parts as the one of the app.
+let processChange = createPasscodeChange(passcodeChangeDependencies);
+const changePasscode = (passcode: string) => processChange.change(passcode);
+
 const start = async () => {
+    processChange = createPasscodeChange(passcodeChangeDependencies);
     storage = new DataStorage();
     await storage.initialize();
     return storage;
@@ -374,24 +386,38 @@ describe('set-up: a new passcode', () => {
     });
 
     it.each([
-        ['the native function is not there', () => removeFakeArgon2id()],
-        ['the native function fails', () => argon!.argon2id.mockRejectedValue(new Error('no memory'))],
-        ['the native function gives two values', () => argon!.argon2id.mockResolvedValueOnce('ab'.repeat(32))],
-        ['there are no random bytes', () => argon!.randomBytes.mockRejectedValue(new Error('no generator'))],
-    ])('%s: the new passcode gets scheme 1, as before', async (_name, arrange) => {
-        await start();
-        arrange();
-        const hash = await CoreRepository.setPasscode(OLD);
-        await flush(5);
+        ['the native function is not there', 'no function', () => removeFakeArgon2id()],
+        ['the native function fails', 'no hash', () => argon!.argon2id.mockRejectedValue(new Error('no memory'))],
+        [
+            'the native function gives two values',
+            'no hash',
+            () => argon!.argon2id.mockResolvedValueOnce('ab'.repeat(32)),
+        ],
+        ['there are no random bytes', 'no salt', () => argon!.randomBytes.mockRejectedValue(new Error('no generator'))],
+    ])(
+        '%s: the new passcode gets scheme 1, as before, and the log has the reason "%s"',
+        async (_name, reason, arrange) => {
+            await start();
+            arrange();
+            const warn = jest.fn();
+            jest.spyOn(LoggerService, 'createLogger').mockReturnValue({ warn } as any);
+            const hash = await CoreRepository.setPasscode(OLD);
+            await flush(5);
 
-        expect(hash).toBe(OLD_SCHEME_1_HASH);
-        expect(settings().passcode).toBe(OLD_SCHEME_1_HASH);
-        expect(storedMarker()).toBeNull();
+            // one line with a fixed reason word, and nothing of the passcode or the hash
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn).toHaveBeenCalledWith(`New passcode: scheme 1, scheme 2 was not possible (${reason})`);
+            (LoggerService.createLogger as jest.Mock).mockRestore();
 
-        await addAccounts(hash);
-        await restart();
-        expect(await expectEverythingOpens(OLD)).toBe(OLD_SCHEME_1_HASH);
-    });
+            expect(hash).toBe(OLD_SCHEME_1_HASH);
+            expect(settings().passcode).toBe(OLD_SCHEME_1_HASH);
+            expect(storedMarker()).toBeNull();
+
+            await addAccounts(hash);
+            await restart();
+            expect(await expectEverythingOpens(OLD)).toBe(OLD_SCHEME_1_HASH);
+        },
+    );
 });
 
 describe('unlock: the same rules for scheme 1 and scheme 2', () => {
@@ -905,4 +931,149 @@ describe('"Change passcode" through the journal', () => {
             );
         },
     );
+});
+
+describe('two passcode changes at the same time (one app process)', () => {
+    const prepare = async (from: string) => {
+        await start();
+        if (from === 'scheme 1') {
+            await seedScheme1();
+        } else {
+            await CoreRepository.setPasscode(OLD);
+            await flush(5);
+        }
+        await addAccounts(settings().passcode!);
+    };
+
+    const journalWrites = () =>
+        vault.calls.filter((call) => call.operation === 'create' && call.args[0] === PASSCODE_CHANGE_JOURNAL);
+
+    it.each(['scheme 1', 'scheme 2'])(
+        'from %s, the same new passcode two times: one change, both get its answer',
+        async (from) => {
+            await prepare(from);
+            vault.calls.length = 0;
+            argon!.randomBytes.mockClear();
+
+            // the change of the app itself (the one that the screen calls)
+            const first = changePasscodeOfTheApp(NEW);
+            const second = changePasscodeOfTheApp(NEW);
+            await Promise.all([first, second]);
+
+            // one salt, one journal, one re-key
+            expect(argon!.randomBytes).toHaveBeenCalledTimes(1);
+            expect(journalWrites()).toHaveLength(1);
+            expect(vault.calls.filter((call) => call.operation === 'reKeyBatch')).toHaveLength(1);
+
+            // vaults, settings and marker agree, and no journal stays
+            expect(parsePasscodeScheme(storedMarker()).scheme).toBe(2);
+            expect(vault.blobs.has(PASSCODE_CHANGE_JOURNAL)).toBe(false);
+            expectNoLeftovers();
+
+            // the next start passes, and everything opens with the new passcode
+            await restart();
+            await expectEverythingOpens(NEW);
+            expect((await unlockError(OLD)).message).toBe(Localize.t('global.invalidPasscode'));
+
+            // and the next change of the app works (the first one is not "running" any more)
+            await changePasscodeOfTheApp(THIRD);
+            await restart();
+            await expectEverythingOpens(THIRD);
+        },
+    );
+
+    it('another new passcode while a change runs is refused before any vault call; the first change wins', async () => {
+        await prepare('scheme 1');
+        vault.calls.length = 0;
+
+        const first = changePasscodeOfTheApp(NEW);
+        await expect(changePasscodeOfTheApp(THIRD)).rejects.toThrow('A passcode change runs already');
+        await first;
+
+        expect(journalWrites()).toHaveLength(1);
+        expect(vault.blobs.has(PASSCODE_CHANGE_JOURNAL)).toBe(false);
+        await restart();
+        await expectEverythingOpens(NEW);
+        expectNoLeftovers();
+    });
+
+    it('a change that failed does not keep the next one out', async () => {
+        await prepare('scheme 2');
+        (NativeModules.VaultManagerModule.reKeyBatchVaults as jest.Mock).mockRejectedValueOnce(new Error('injected'));
+        await expect(changePasscodeOfTheApp(NEW)).rejects.toThrow('injected');
+        await changePasscodeOfTheApp(NEW);
+        await restart();
+        await expectEverythingOpens(NEW);
+        expectNoLeftovers();
+    });
+});
+
+describe('a journal that is not of the committed passcode (the state that two changes at once could leave)', () => {
+    /** vaults and settings on the committed passcode NEW; a journal of another change (old hash → a third hash) */
+    const leaveStaleJournal = async () => {
+        await start();
+        const old = await seedScheme1();
+        await addAccounts(old);
+        await changePasscode(NEW);
+        const committed = settings().passcode!;
+        const other = fakeArgon2idValue({
+            password: Buffer.from(NEW).toString('hex'),
+            salt: 'ee'.repeat(16),
+            ...PASSCODE_ARGON2ID_COST,
+        });
+        expect(other).not.toBe(committed);
+        const storageKey = (await Vault.getStorageEncryptionKey()).toString('hex');
+        vault.blobs.set(PASSCODE_CHANGE_JOURNAL, {
+            data: JSON.stringify({
+                version: 1,
+                oldKey: old,
+                newKey: other,
+                names: ACCOUNTS.map((account) => account.publicKey),
+            }),
+            key: storageKey,
+        });
+        return { old, committed, other };
+    };
+
+    it('every vault opens with the committed hash: the start passes and the journal is removed', async () => {
+        const { committed } = await leaveStaleJournal();
+        // leftovers of the other change go with it
+        vault.blobs.set(`${ACCOUNTS[0].publicKey}_RECOVER`, { data: ACCOUNTS[0].secret, key: committed });
+
+        await restart();
+
+        expect(vault.blobs.has(PASSCODE_CHANGE_JOURNAL)).toBe(false);
+        expect(settings().passcode).toBe(committed);
+        expect(await expectEverythingOpens(NEW)).toBe(committed);
+        expectNoLeftovers();
+
+        // and a change works again
+        await changePasscode(THIRD);
+        await restart();
+        await expectEverythingOpens(THIRD);
+    });
+
+    it.each([
+        ['is on the old key of the journal', (state: any) => state.old],
+        ['is on the new key of the journal', (state: any) => state.other],
+        ['is gone', () => undefined],
+    ])('one vault %s: the start still stops, and nothing is changed', async (_name, keyOf) => {
+        const state = await leaveStaleJournal();
+        const name = ACCOUNTS[1].publicKey;
+        const key = keyOf(state);
+        if (key) {
+            vault.blobs.set(name, { data: ACCOUNTS[1].secret, key });
+        } else {
+            vault.blobs.delete(name);
+        }
+        const before = JSON.stringify([...vault.blobs.entries()]);
+        storage!.close();
+        vault.restart();
+
+        const error = await startError();
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toBe('Passcode recovery hash mismatch');
+        expect(JSON.stringify([...vault.blobs.entries()])).toBe(before);
+        expect(vault.blobs.has(PASSCODE_CHANGE_JOURNAL)).toBe(true);
+    });
 });

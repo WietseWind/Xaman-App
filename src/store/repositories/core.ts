@@ -3,6 +3,8 @@ import Realm from 'realm';
 
 import { Platform } from 'react-native';
 
+import LoggerService from '@services/LoggerService';
+
 import { AppConfig } from '@common/constants';
 import { GetDeviceUniqueId } from '@common/helpers/device';
 import { SHA512, HMAC256 } from '@common/libs/crypto';
@@ -10,6 +12,7 @@ import {
     PasscodeHash,
     PasscodeSchemeNotSupportedError,
     createPasscodeScheme2,
+    passcodeScheme2Reason,
     hashPasscodeScheme2,
     parsePasscodeScheme,
 } from '@common/libs/passcodeScheme';
@@ -231,8 +234,11 @@ class CoreRepository extends BaseRepository<CoreModel> {
     createPasscodeHash = async (passcode: string): Promise<PasscodeHash> => {
         try {
             return await createPasscodeScheme2(passcode);
-        } catch {
-            // scheme 1 below
+        } catch (error) {
+            // Scheme 1 below. The reason is a fixed word (no value of the passcode, the salt or the hash).
+            LoggerService.createLogger('CoreRepository').warn(
+                `New passcode: scheme 1, scheme 2 was not possible (${passcodeScheme2Reason(error)})`,
+            );
         }
         return { hash: await this.hashPasscode(passcode), scheme: undefined };
     };

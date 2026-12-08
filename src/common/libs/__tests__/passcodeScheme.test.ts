@@ -7,7 +7,10 @@ import {
     PASSCODE_ARGON2ID_COST,
     PASSCODE_SALT_BYTES,
     PasscodeScheme2,
+    PASSCODE_ARGON2ID_NATIVE_LIMITS,
     createPasscodeScheme2,
+    isInsideArgon2idLimits,
+    passcodeScheme2Reason,
     hashPasscodeScheme2,
     isPasscodeArgon2idAvailable,
     isPasscodeCheckBusyError,
@@ -310,5 +313,100 @@ describe('the busy error', () => {
         expect(isPasscodeCheckBusyError(new PasscodeCheckBusyError())).toBe(true);
         expect(isPasscodeCheckBusyError(new Error('A passcode check runs already'))).toBe(false);
         expect(isPasscodeCheckBusyError(undefined)).toBe(false);
+    });
+});
+
+describe('the limits of the native Argon2id function', () => {
+    it('are the values of the native code of both platforms', () => {
+        expect(PASSCODE_ARGON2ID_NATIVE_LIMITS).toEqual({
+            minMemoryKiBPerLane: 8,
+            maxMemoryKiB: 65536,
+            maxIterations: 64,
+            maxParallelism: 16,
+            maxWork: 1048576,
+            minLength: 4,
+            maxLength: 1024,
+            minSaltBytes: 8,
+        });
+        const read = (file: string) => fs.readFileSync(path.join(__dirname, '../../../..', file), 'utf8');
+        const java = read('android/app/src/main/java/libs/security/crypto/CryptoPrimitives.java');
+        expect(java).toContain('ARGON2_MAX_MEMORY_KIB = 64 * 1024;');
+        expect(java).toContain('ARGON2_MAX_ITERATIONS = 64;');
+        expect(java).toContain('ARGON2_MAX_PARALLELISM = 16;');
+        expect(java).toContain('ARGON2_MAX_WORK = 1_048_576;');
+        expect(java).toContain('KDF_MAX_OUTPUT = 1024;');
+        expect(java).toContain('in.integer("memoryKiB", 8L * parallelism, ARGON2_MAX_MEMORY_KIB)');
+        expect(java).toContain('in.integer("length", 4, KDF_MAX_OUTPUT)');
+        const swift = read('ios/Xaman/Libs/Security/Crypto/CryptoPrimitives.swift');
+        expect(swift).toContain('argon2MaxMemoryKiB = 64 * 1024');
+        expect(swift).toContain('argon2MaxIterations = 64');
+        expect(swift).toContain('argon2MaxParallelism = 16');
+        expect(swift).toContain('argon2MaxWork = 1_048_576');
+        expect(swift).toContain('kdfMaxOutput = 1024');
+        expect(swift).toContain('input.integer("memoryKiB", 8 * parallelism, argon2MaxMemoryKiB)');
+        expect(swift).toContain('input.integer("length", 4, kdfMaxOutput)');
+    });
+
+    it('hold the cost of a new passcode and its salt', () => {
+        expect(isInsideArgon2idLimits({ ...PASSCODE_ARGON2ID_COST, salt: '00'.repeat(PASSCODE_SALT_BYTES) })).toBe(
+            true,
+        );
+        expect(PASSCODE_SALT_BYTES).toBeGreaterThanOrEqual(PASSCODE_ARGON2ID_NATIVE_LIMITS.minSaltBytes);
+    });
+
+    it.each([
+        ['at the limits', { memoryKiB: 65536, iterations: 16, parallelism: 16, length: 1024 }, true],
+        ['the smallest values', { memoryKiB: 8, iterations: 1, parallelism: 1, length: 4 }, true],
+        ['too much memory', { memoryKiB: 65537 }, false],
+        ['too little memory for the lanes', { memoryKiB: 31, parallelism: 4 }, false],
+        ['too many passes', { iterations: 65, memoryKiB: 8 }, false],
+        ['too much work (passes x memory)', { iterations: 17, memoryKiB: 65536 }, false],
+        ['too many lanes', { parallelism: 17 }, false],
+        ['a hash that is too short', { length: 3 }, false],
+        ['a hash that is too long', { length: 1025 }, false],
+    ])('%s', (_name, change, inside) => {
+        const value = { ...stored, ...change };
+        expect(isInsideArgon2idLimits(value)).toBe(inside);
+        installFakeArgon2id();
+        // a stored marker outside the limits stops at the start of the app, not at each passcode entry
+        expect(passcodeSchemeProblem(JSON.stringify(value))).toBe(
+            inside ? undefined : 'scheme 2 values outside the limits of the native function',
+        );
+    });
+});
+
+describe('why a new passcode did not get scheme 2', () => {
+    const reasonOf = async (passcode = '123456') =>
+        passcodeScheme2Reason(await failure(() => createPasscodeScheme2(passcode)));
+
+    it('no function', async () => {
+        expect(await reasonOf()).toBe('no function');
+    });
+
+    it('no passcode', async () => {
+        installFakeArgon2id();
+        expect(await reasonOf('')).toBe('no passcode');
+    });
+
+    it('no salt', async () => {
+        const kit = installFakeArgon2id();
+        kit.randomBytes.mockRejectedValueOnce(new Error('no generator'));
+        expect(await reasonOf()).toBe('no salt');
+        kit.randomBytes.mockResolvedValueOnce('ab');
+        expect(await reasonOf()).toBe('no salt');
+    });
+
+    it('no hash', async () => {
+        const kit = installFakeArgon2id();
+        kit.argon2id.mockRejectedValueOnce(new Error('no memory'));
+        expect(await reasonOf()).toBe('no hash');
+        kit.argon2id.mockResolvedValueOnce('cd'.repeat(32));
+        expect(await reasonOf()).toBe('no hash');
+    });
+
+    it('an error of another kind has no reason word', () => {
+        expect(passcodeScheme2Reason(new Error('123456'))).toBe('unknown');
+        expect(passcodeScheme2Reason(Object.assign(new Error('x'), { reason: '123456' }))).toBe('unknown');
+        expect(passcodeScheme2Reason(undefined)).toBe('unknown');
     });
 });

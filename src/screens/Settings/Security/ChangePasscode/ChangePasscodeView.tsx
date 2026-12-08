@@ -60,6 +60,9 @@ class ChangePasscodeView extends Component<Props, State> {
         };
     }
 
+    // a passcode change was started from this screen and has no answer yet
+    private changeRuns = false;
+
     constructor(props: Props) {
         super(props);
 
@@ -131,6 +134,8 @@ class ChangePasscodeView extends Component<Props, State> {
     };
 
     onChangePasscodeError = () => {
+        // the change ended without a new passcode: the user can try again
+        this.changeRuns = false;
         Alert.alert(Localize.t('global.error'), Localize.t('global.unexpectedErrorOccurred'));
     };
 
@@ -212,8 +217,21 @@ class ChangePasscodeView extends Component<Props, State> {
             return;
         }
 
+        // The pad keeps its digits while the change runs, so the same entry can finish a second time (delete one
+        // digit, type it again): one change only. After a change that worked this screen closes.
+        if (this.changeRuns) {
+            return;
+        }
+        this.changeRuns = true;
+
         // change passcode if everything looks good
-        await this.changePasscode();
+        try {
+            await this.changePasscode();
+        } catch (error) {
+            // the overlay with the change could not be started: nothing runs
+            this.changeRuns = false;
+            throw error;
+        }
     };
 
     onPasscodeEntered = (passcode: string) => {

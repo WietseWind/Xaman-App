@@ -41,6 +41,13 @@ The code is `src/common/libs/passcodeScheme.ts` (the schemes), `CoreRepository` 
   schemes.
 - A passcode change writes the new hash and its marker in one datastore write, as the commit of the change
   journal (`src/common/libs/passcodeChange.ts`). The journal holds vault keys only.
+- One passcode change runs at a time in one app process (each change has its own random salt, so two at once
+  would not agree). A journal whose two keys are both not the committed hash is removed at the start only when
+  every vault that it names opens with the committed hash; if not, the start stops as before.
+- A stored marker with values outside the limits of the native Argon2id (`PASSCODE_ARGON2ID_NATIVE_LIMITS`, the
+  values of "Limits" below) is a scheme that the build can not use: the update-needed screen at the start.
+- When a new passcode gets scheme 1 because scheme 2 was not possible, the log has one line with a reason word
+  (`no function`, `no salt`, `no values`, `no hash`, `no passcode`).
 
 ## Rules
 

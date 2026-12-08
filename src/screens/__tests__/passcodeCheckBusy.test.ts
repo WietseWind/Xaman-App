@@ -164,3 +164,42 @@ describe.each(screens)('$name', ({ make }) => {
         expect(screen.clear).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('"Change passcode": the confirm entry can finish two times (issue 621)', () => {
+    const make = () => {
+        const { Navigator } = require('@common/helpers/navigator');
+        Navigator.showOverlay = jest.fn();
+        const ChangePasscodeView = require('../Settings/Security/ChangePasscode/ChangePasscodeView').default;
+        const view: any = new ChangePasscodeView({});
+        view.state = { ...view.state, newPasscode: '958347' };
+        view.changeStep = jest.fn();
+        return { view, showOverlay: Navigator.showOverlay as jest.Mock };
+    };
+
+    it('starts one change for the same entry, also when the pad finishes again', async () => {
+        const { view, showOverlay } = make();
+        await view.checkConfirmPasscode('958347');
+        await view.checkConfirmPasscode('958347');
+        await view.checkConfirmPasscode('958347');
+        expect(showOverlay).toHaveBeenCalledTimes(1);
+        expect(showOverlay.mock.calls[0][1].task).toBe(view.processChangePasscode);
+    });
+
+    it('lets the user try again after a change that failed', async () => {
+        const { view, showOverlay } = make();
+        await view.checkConfirmPasscode('958347');
+        showOverlay.mock.calls[0][1].onError();
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+        await view.checkConfirmPasscode('958347');
+        expect(showOverlay).toHaveBeenCalledTimes(2);
+    });
+
+    it('starts no change for a confirm entry that is not the new passcode', async () => {
+        const { view, showOverlay } = make();
+        await view.checkConfirmPasscode('111111');
+        expect(showOverlay).not.toHaveBeenCalled();
+        // and the flag is not set: the correct entry starts the change
+        await view.checkConfirmPasscode('958347');
+        expect(showOverlay).toHaveBeenCalledTimes(1);
+    });
+});

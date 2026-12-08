@@ -44,6 +44,41 @@ export const PASSCODE_ARGON2ID_COST: Readonly<PasscodeCost> = Object.freeze({
 // the random salt of a new passcode, in bytes
 export const PASSCODE_SALT_BYTES = 16;
 
+/**
+ * The limits of the native Argon2id function, the same on iOS (CryptoPrimitives.swift) and Android
+ * (CryptoPrimitives.java); docs/crypto-module.md, "Limits". A native build refuses values outside them, so a
+ * stored marker outside them is a scheme that this build can not use. Change them together with the native code.
+ */
+export const PASSCODE_ARGON2ID_NATIVE_LIMITS = Object.freeze({
+    // memoryKiB: from this value times the lanes
+    minMemoryKiBPerLane: 8,
+    maxMemoryKiB: 65536,
+    maxIterations: 64,
+    maxParallelism: 16,
+    // iterations x memoryKiB
+    maxWork: 1048576,
+    minLength: 4,
+    maxLength: 1024,
+    minSaltBytes: 8,
+});
+
+/** Are these values inside the limits of the native Argon2id function? */
+export const isInsideArgon2idLimits = (value: PasscodeCost & { salt?: string }): boolean => {
+    const limits = PASSCODE_ARGON2ID_NATIVE_LIMITS;
+    return (
+        value.iterations >= 1 &&
+        value.iterations <= limits.maxIterations &&
+        value.parallelism >= 1 &&
+        value.parallelism <= limits.maxParallelism &&
+        value.memoryKiB >= limits.minMemoryKiBPerLane * value.parallelism &&
+        value.memoryKiB <= limits.maxMemoryKiB &&
+        value.iterations * value.memoryKiB <= limits.maxWork &&
+        value.length >= limits.minLength &&
+        value.length <= limits.maxLength &&
+        (value.salt === undefined || value.salt.length >= limits.minSaltBytes * 2)
+    );
+};
+
 const NOT_SUPPORTED = 'PASSCODE_SCHEME_NOT_SUPPORTED';
 const CHECK_FAILED = 'PASSCODE_CHECK_FAILED';
 const CHECK_BUSY = 'PASSCODE_CHECK_BUSY';
@@ -218,10 +253,29 @@ export const passcodeSchemeProblem = (marker: unknown): string | undefined => {
     if (!isPasscodeArgon2idAvailable()) {
         return 'scheme 2 without the native function';
     }
+    // the native function refuses these values at every passcode entry: stop at the start, not there
+    if (!isInsideArgon2idLimits(parsed)) {
+        return 'scheme 2 values outside the limits of the native function';
+    }
     return undefined;
 };
 
 /* Scheme 2 ==================================================================== */
+// Why a new passcode did not get scheme 2. A fixed word, never a value: it goes to the log.
+export type PasscodeScheme2Reason = 'no passcode' | 'no function' | 'no salt' | 'no values' | 'no hash' | 'unknown';
+
+const SCHEME_2_REASONS: PasscodeScheme2Reason[] = ['no passcode', 'no function', 'no salt', 'no values', 'no hash'];
+
+const noScheme2 = (reason: PasscodeScheme2Reason): Error => {
+    return Object.assign(new Error(`No scheme 2 passcode hash: ${reason}`), { reason });
+};
+
+/** The reason code of an error of createPasscodeScheme2. */
+export const passcodeScheme2Reason = (error: unknown): PasscodeScheme2Reason => {
+    const reason = (error as any)?.reason;
+    return SCHEME_2_REASONS.includes(reason) ? reason : 'unknown';
+};
+
 const toHex = (text: string): string => {
     return Buffer.from(text, 'utf8').toString('hex');
 };
@@ -269,24 +323,44 @@ export const hashPasscodeScheme2 = async (passcode: string, params: PasscodeSche
  *
  * The hash is made two times, each time from the marker as it will be read back from the datastore, and the two
  * values must be the same: the value that is stored is one that this device makes again from the stored marker.
- * Throws when anything is not as expected; the caller then uses scheme 1.
+ * Throws when anything is not as expected, with a reason code (`passcodeScheme2Reason`); the caller then uses
+ * scheme 1.
  */
 export const createPasscodeScheme2 = async (passcode: string): Promise<Required<PasscodeHash>> => {
-    const salt = await CryptoPrimitives.randomBytes({ length: PASSCODE_SALT_BYTES });
+    if (typeof passcode !== 'string' || passcode.length === 0) {
+        throw noScheme2('no passcode');
+    }
+    if (!isPasscodeArgon2idAvailable()) {
+        throw noScheme2('no function');
+    }
+
+    let salt: unknown;
+    try {
+        salt = await CryptoPrimitives.randomBytes({ length: PASSCODE_SALT_BYTES });
+    } catch {
+        throw noScheme2('no salt');
+    }
     if (typeof salt !== 'string' || !new RegExp(`^[0-9a-fA-F]{${PASSCODE_SALT_BYTES * 2}}$`).test(salt)) {
-        throw new Error('No random salt');
+        throw noScheme2('no salt');
     }
 
     const scheme = serializePasscodeScheme({ scheme: 2, salt: salt.toLowerCase(), ...PASSCODE_ARGON2ID_COST });
     const stored = parsePasscodeScheme(scheme);
-    if (stored.scheme !== 2) {
-        throw new Error('The passcode scheme marker can not be read back');
+    // the marker reads back, and its values are ones that the native function takes
+    if (stored.scheme !== 2 || !isInsideArgon2idLimits(stored)) {
+        throw noScheme2('no values');
     }
 
-    const hash = await hashPasscodeScheme2(passcode, stored);
-    const again = await hashPasscodeScheme2(passcode, stored);
+    let hash: string;
+    let again: string;
+    try {
+        hash = await hashPasscodeScheme2(passcode, stored);
+        again = await hashPasscodeScheme2(passcode, stored);
+    } catch {
+        throw noScheme2('no hash');
+    }
     if (!hash || hash !== again) {
-        throw new Error('The passcode hash is not the same in a second run');
+        throw noScheme2('no hash');
     }
 
     return { hash, scheme };
