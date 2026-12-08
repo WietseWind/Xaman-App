@@ -80,6 +80,13 @@ const until = async (check, limitMs, what) => {
 };
 
 const openSheet = async (peer) => {
+    // The issuer in the app (issue 726): the lines to its holders are not in the main token list, they are in the
+    // list of holders behind the "Holders" button on the row of the issued total.
+    if (peer !== 'issuer') {
+        const button = `holders-button-${CURRENCY}`;
+        await until(() => has(button, 2000), 90000, 'the "Holders" button on the issued total');
+        await tap(button);
+    }
     await until(() => has(rowOf(peer), 2000), 90000, `the token row of the line to the ${peer}`);
     await tap(rowOf(peer));
     await until(() => has(SHEET), 15000, 'the token sheet');
@@ -308,6 +315,8 @@ Then('I open the token sheet of its line to the {string} until it has "Unfreeze"
         }
     });
 
+// Since issue 726 the main token list of an issuer has no row of a holder at all (with fewer than 100 holders
+// they are in the list behind "Holders"): the check is that the row does not come back on Home.
 Given('the line to the {string} should leave the token list', { timeout: 3 * 60 * 1000 }, async (peer) => {
     await until(async () => !(await has(rowOf(peer), 800)), 120000, `the row of the line to the ${peer} to go away`);
     takeNamedScreenshot('unfreeze-token-list-after-the-line-left');

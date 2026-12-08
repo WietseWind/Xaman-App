@@ -164,3 +164,4 @@ Feature: Tokens: a trust line from the side of the holder and from the side of t
     Scenario: At one hundred holders the total explains the list limit
         Then the token reaches one hundred holders
         Then the total explains why its hundred holders are not listed
+        Then the line that the issuer froze stays in the token list, with "Unfreeze"

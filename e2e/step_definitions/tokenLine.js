@@ -320,3 +320,16 @@ Then('the same payment between holders succeeds', { timeout: 90000 }, async () =
     assert.strictEqual(line.limit, '0');
     await holderPayment(issuer, holder, state.extraHolders[0], ['tesSUCCESS']);
 });
+
+// With 100 or more holders there is no list of holders: a line that the issuer itself froze stays in the main
+// token list, so that its "Unfreeze" (issue 746) stays reachable.
+Then('the line that the issuer froze stays in the token list, with "Unfreeze"', { timeout: 180000 }, async () => {
+    const [, frozenHolder] = state.extraHolders;
+    const row = `${frozenHolder.address}.${CURRENCY}`;
+    await until(() => has(row, 2000), 90000, 'the row of the frozen line in the token list');
+    await tap(row);
+    await until(() => has(SHEET), 15000, 'the token sheet');
+    await until(() => has('token-unfreeze-button'), 10000, 'Unfreeze on the frozen line');
+    takeNamedScreenshot('issuer-frozen-line-one-hundred-holders');
+    await closeSheet();
+});

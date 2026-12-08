@@ -35,7 +35,6 @@ interface Props {
     saturate?: boolean;
     subPrice?: string | number;
     onPress: (token: TrustLineModel, index: number) => void;
-    defaultRipple?: boolean;
     fitContainer?: boolean;
     onHoldersPress?: (token: TrustLineModel) => void;
     onMoveTopPress?: (token: TrustLineModel, index: number) => void;
@@ -135,15 +134,16 @@ class TokenItem extends PureComponent<Props, State> {
     };
 
     getTokenAvatarBadge = () => {
-        const { token, defaultRipple } = this.props;
+        const { token } = this.props;
         const { balance, favorite, no_ripple, limit } = this.state;
 
+        // show alert on top of avatar if rippling set, or the limit is zero: only on the holding side of a
+        // line (the state values are the ones the row was drawn with)
         if (
             !token.obligation &&
             !token.isLiquidityPoolToken() &&
             !token?.isMPToken() &&
-            trustLineWarning({ balance, limit, limit_peer: token.limit_peer, no_ripple, freeze: token.freeze,
-                quality_in: token.quality_in, quality_out: token.quality_out }, defaultRipple)
+            trustLineWarning({ balance, limit, limit_peer: token.limit_peer, no_ripple })
         ) {
             return <Icon name="ImageTriangle" size={15} />;
         }

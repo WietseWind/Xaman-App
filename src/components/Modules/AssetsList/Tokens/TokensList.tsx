@@ -331,10 +331,13 @@ class TokensList extends Component<Props, State> {
 
     onTrustLineUpdate = (updatedToken: TrustLineModel, changes: Partial<TrustLineModel>) => {
         // update the token in the list if token favorite changed
-        if (has(changes, 'favorite') || has(changes, 'order')) {
-            const { groups } = this.state;
-            if (groups?.size) this.setState({ groups: undefined });
-            else this.forceUpdate();
+        // An issuer's list is keyed on the account sequence (see getDerivedStateFromProps): rebuild it for a
+        // change of the order too. Each other account: as before.
+        const { groups } = this.state;
+        if (groups?.size && (has(changes, 'favorite') || has(changes, 'order'))) {
+            this.setState({ groups: undefined });
+        } else if (has(changes, 'favorite')) {
+            this.forceUpdate();
         }
     };
 
@@ -600,7 +603,6 @@ class TokensList extends Component<Props, State> {
                 reorderEnabled={reorderEnabled}
                 discreetMode={discreetMode}
                 subPrice={assetPricesInList ? this.getTokenPrice(tokenPrices, item) : undefined}
-                defaultRipple={account.flags?.defaultRipple}
                 subPrefix={asset}
                 saturate={experimentalUI}
                 selfIssued={item.currency.issuer === account.address}
