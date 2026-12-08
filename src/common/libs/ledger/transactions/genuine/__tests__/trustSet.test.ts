@@ -64,6 +64,58 @@ describe('TrustSet tx', () => {
             });
         });
 
+        // issue 804: a sign request is not on the ledger yet, so there is no result to read. The label is then
+        // from the lines of the account: a limit for a token without a line adds the token.
+        describe('getEventsLabel() of a transaction that is not on the ledger yet', () => {
+            const line = { currency: { issuer: tx.LimitAmount.issuer, currencyCode: tx.LimitAmount.currency } };
+            const label = (json: any, lines?: any[]) =>
+                new TrustSetInfo(new Mixed(json), { address: tx.Account, lines } as any).getEventsLabel();
+
+            it('adds the token when the account has no line for it', () => {
+                expect(label(tx, [])).toEqual(Localize.t('events.addATrustLine'));
+                expect(label(tx, undefined)).toEqual(Localize.t('events.addATrustLine'));
+            });
+
+            it('a line of another issuer or another code is not the line of this token', () => {
+                const otherIssuer = { currency: { issuer: tx.Account, currencyCode: tx.LimitAmount.currency } };
+                const otherCode = { currency: { issuer: tx.LimitAmount.issuer, currencyCode: 'ABC' } };
+                expect(label(tx, [otherIssuer, otherCode])).toEqual(Localize.t('events.addATrustLine'));
+            });
+
+            it('changes the token when the account has the line', () => {
+                expect(label(tx, [line])).toEqual(Localize.t('events.updatedATrustLine'));
+            });
+
+            it('a limit of zero adds no token', () => {
+                const zero = { ...tx, LimitAmount: { ...tx.LimitAmount, value: '0' } };
+                expect(label(zero, [])).toEqual(Localize.t('events.updatedATrustLine'));
+            });
+
+            it('lines that can not be read: the label as it was', () => {
+                const account = { address: tx.Account };
+                Object.defineProperty(account, 'lines', { get: () => { throw new Error('no store'); } });
+                expect(new TrustSetInfo(new Mixed(tx), account as any).getEventsLabel())
+                    .toEqual(Localize.t('events.updatedATrustLine'));
+            });
+
+            it('reads the result when the ledger has the transaction (the answer without meta is not kept)', () => {
+                const signed: any = new Mixed(tx);
+                const signedInfo = new TrustSetInfo(signed, { address: tx.Account, lines: [] } as any);
+                expect(signedInfo.getEventsLabel()).toEqual(Localize.t('events.addATrustLine'));
+                expect(signed.OwnerCountChange(tx.Account)).toBeUndefined();
+                // what `verify` does after the ledger took the transaction
+                signed._meta = meta;
+                expect(signed.OwnerCountChange(tx.Account)).toBeDefined();
+                expect(signedInfo.getEventsLabel()).toEqual(Localize.t('events.addedATrustLine'));
+            });
+
+            it('a transaction with meta and no owner count change: the label as it was, also without a line', () => {
+                const noOwnerChange = new Mixed(tx, { TransactionResult: 'tesSUCCESS', AffectedNodes: [] } as any);
+                expect(new TrustSetInfo(noOwnerChange, { address: tx.Account, lines: [] } as any).getEventsLabel())
+                    .toEqual(Localize.t('events.updatedATrustLine'));
+            });
+        });
+
         describe('getParticipants()', () => {
             it('should return the expected participants', () => {
                 expect(info.getParticipants()).toStrictEqual({

@@ -1,3 +1,5 @@
+import { isEmpty } from 'lodash';
+
 import Localize from '@locale';
 
 import { AccountModel } from '@store/models';
@@ -32,7 +34,25 @@ class TrustSetInfo extends ExplainerAbstract<TrustSet, MutationsMixinType> {
             }
             return Localize.t('events.removedATrustLine');
         }
+        // Not on the ledger yet (the review of a sign request): there is no result to read. A limit for a
+        // token that the account has no line for adds that token; with a line, the transaction changes it.
+        if (isEmpty(this.item.MetaData) && this.item.Limit > 0 && !this.accountHasLine()) {
+            return Localize.t('events.addATrustLine');
+        }
         return Localize.t('events.updatedATrustLine');
+    }
+
+    // the lines of the account as the app has them: the same lookup as the review of a TrustSet
+    private accountHasLine(): boolean {
+        const { Issuer, Currency } = this.item;
+        try {
+            return !!this.account.lines?.find(
+                (line) => line.currency?.issuer === Issuer && line.currency?.currencyCode === Currency,
+            );
+        } catch {
+            // no answer: the label that was there before
+            return true;
+        }
     }
 
     generateDescription(): string {

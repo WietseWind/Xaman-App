@@ -1,3 +1,4 @@
+import { isEmpty } from 'lodash';
 import BigNumber from 'bignumber.js';
 
 import NetworkService from '@services/NetworkService';
@@ -172,8 +173,11 @@ export function MutationsMixin<TBase extends Constructor>(Base: TBase) {
                 .parseOwnerCountChanges()
                 .find((change) => change.address === owner);
 
-            // memorize owner count changes
-            this._OwnerCountChanges.set(owner, ownerChanges);
+            // Memorize owner count changes. Not for a transaction without meta (not on the ledger yet): the
+            // meta comes when the ledger has the transaction, and the answer is then another one.
+            if (!isEmpty(this._meta)) {
+                this._OwnerCountChanges.set(owner, ownerChanges);
+            }
 
             return ownerChanges;
         }
