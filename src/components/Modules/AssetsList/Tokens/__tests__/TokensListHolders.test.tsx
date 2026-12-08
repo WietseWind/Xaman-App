@@ -58,10 +58,10 @@ const total = (currency: string, balance: string) => row(ISSUER, currency, { obl
 const holderOf = (peer: string, currency = 'USD', fields: Partial<TrustLine> = {}) =>
     row(peer, currency, { balance: '-1', limit: '0', limit_peer: '100', ...fields });
 // the holder index as AccountService builds it from the ledger pages
-const indexOf = (holders: Record<string, string[]>): IssuerHolders => {
+const indexOf = (holders: Record<string, string[]>, balance = '-1'): IssuerHolders => {
     const groups: IssuerHolders = new Map();
     Object.entries(holders).forEach(([currency, peers]) => peers.forEach((peer) => addIssuerHolder(groups, {
-        account: peer, currency, balance: '-1', limit: '0', limit_peer: '100', no_ripple: false,
+        account: peer, currency, balance, limit: '0', limit_peer: '100', no_ripple: false,
         quality_in: 0, quality_out: 0,
     }, true)));
     return groups;
@@ -70,7 +70,7 @@ const peers = (count: number) => Array.from({ length: count }, (_, i) => `rHolde
 
 const account = (lines: TrustLine[], address = ISSUER) => ({
     address, balance: 100, ownerCount: 3, sequence: 7, isValid: () => true, getStateVersion: () => 1,
-    lines: { sorted: () => lines },
+    lines: { sorted: jest.fn(() => lines) },
 }) as any;
 
 let tree: renderer.ReactTestRenderer;
@@ -189,8 +189,8 @@ describe('an account that issues a token', () => {
         });
     });
 
-    it('holders but no issued total: a zero total for the list (display only), at the end', () => {
-        jest.mocked(AccountService.getIssuerHolders).mockReturnValue(indexOf({ ABC: peers(2) }));
+    it('holders at zero and no issued total: a zero total for the list (display only), at the end', () => {
+        jest.mocked(AccountService.getIssuerHolders).mockReturnValue(indexOf({ ABC: peers(2) }, '0'));
         const list = mount(account([row('rGateA', 'EUR')]));
         expect(list.state.dataSource).toHaveLength(2);
         const zero = list.state.dataSource[1];
@@ -208,5 +208,83 @@ describe('an account that issues a token', () => {
         jest.mocked(AccountService.getIssuerHolders).mockReturnValue(indexOf({ USD: peers(3) }));
         act(() => list.onHoldersUpdate(ISSUER));
         expect(ids(list)).toEqual([`${ISSUER}.USD`, 'rGateA.EUR', 'rOtherUsdIssuer.USD']);
+    });
+
+    it('holders with a balance and no issued total (the request for the totals failed): no total "0", ' +
+        'each line stays', () => {
+        jest.mocked(AccountService.getIssuerHolders).mockReturnValue(indexOf({ USD: peers(3) }));
+        const lines = stored.slice(1);
+        const list = mount(account(lines));
+        expect(list.state.dataSource).toBe(lines);
+    });
+});
+
+/* Fix round (issue 726, third round) ==================================================================== */
+describe('redraws: an account that only holds tokens as before, an issuer builds its rows again', () => {
+    const own = () => [row('rGateA', 'USD'), row('rGateB', 'EUR', { balance: '0' }), row('rGateC', 'XYZ')];
+
+    it.each([['no index yet', undefined], ['a complete index without holders', new Map()]])(
+        'only holds tokens, %s: the list is the stored rows themselves (each redraw reads them again)',
+        (_name, groups) => {
+            jest.mocked(AccountService.getIssuerHolders).mockReturnValue(groups as any);
+            const lines = own();
+            const owner = account(lines, 'rOnlyHolds');
+            const list = mount(owner);
+            expect(list.state.dataSource).toBe(lines);
+            // a change of a token's details: a redraw, as before
+            const redraw = jest.spyOn(list, 'forceUpdate');
+            act(() => list.onCurrencyDetailsUpdate());
+            expect(redraw).toHaveBeenCalledTimes(1);
+            expect(list.state.dataSource).toBe(lines);
+        },
+    );
+
+    it('only holds tokens: the first complete index (empty) does not build the list again', () => {
+        jest.mocked(AccountService.getIssuerHolders).mockReturnValue(undefined);
+        const owner = account(own(), 'rOnlyHolds');
+        const list = mount(owner);
+        const builds = jest.mocked(owner.lines.sorted).mock.calls.length;
+        const render = jest.spyOn(list, 'render');
+        jest.mocked(AccountService.getIssuerHolders).mockReturnValue(new Map());
+        act(() => list.onHoldersUpdate('rOnlyHolds'));
+        expect(owner.lines.sorted).toHaveBeenCalledTimes(builds);
+        expect(render).not.toHaveBeenCalled();
+    });
+
+    describe('an issuer', () => {
+        const issued = () => [
+            total('USD', '-3'), holderOf('rHolder0'), row('rGateA', 'EUR'),
+        ].map((item, order) => Object.assign(item, { order }));
+
+        it('a change of a token\'s details builds the rows again and draws them', () => {
+            const groups = indexOf({ USD: peers(3), ABC: peers(1) }, '0');
+            jest.mocked(AccountService.getIssuerHolders).mockReturnValue(groups);
+            const list = mount(account(issued()));
+            const before = list.state.dataSource;
+            const zeroBefore = before.find((item) => item.currency.currencyCode === 'ABC');
+            const render = jest.spyOn(list, 'render');
+            act(() => list.onCurrencyDetailsUpdate());
+            expect(render).toHaveBeenCalled();
+            expect(list.state.dataSource).not.toBe(before);
+            expect(list.state.dataSource.find((item) => item.currency.currencyCode === 'ABC')).not.toBe(zeroBefore);
+            expect(ids(list)).toEqual(before.map((item) => item.id));
+        });
+
+        it.each([['favorite', { favorite: true }], ['order', { order: 4 }]])(
+            'a change of the %s builds the rows again and draws them',
+            (_name, changes) => {
+                jest.mocked(AccountService.getIssuerHolders).mockReturnValue(indexOf({ USD: peers(3) }));
+                const lines = issued();
+                const owner = account(lines);
+                const list = mount(owner);
+                const before = list.state.dataSource;
+                const builds = jest.mocked(owner.lines.sorted).mock.calls.length;
+                const render = jest.spyOn(list, 'render');
+                act(() => list.onTrustLineUpdate(lines[2], changes as any));
+                expect(owner.lines.sorted).toHaveBeenCalledTimes(builds + 1);
+                expect(list.state.dataSource).not.toBe(before);
+                expect(render).toHaveBeenCalledTimes(1);
+            },
+        );
     });
 });

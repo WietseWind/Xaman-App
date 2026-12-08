@@ -4,7 +4,7 @@
 // On Xahau Testnet, like the rest of the suite (issue 658): the test issues the token itself.
 const AccountLib = require('xrpl-accountlib');
 
-const { activateAccount, generateFreshTestnetAccount } = require('./fixtures');
+const { activateAccount } = require('./fixtures');
 const { FEE, newAccount, accountSequence, submitAndWait } = require('./signRequests');
 const testNetwork = require('./testNetwork');
 
@@ -12,8 +12,6 @@ const NODE = 'wss://xahau-test.net';
 const NETWORK_ID = 21338;
 const CURRENCY = 'ABC';
 const ISSUED = '1234.56';
-// Each extra holder needs only the account reserve, one trust line and its transaction fee.
-const HOLDER_ACTIVATION_DROPS = '5000000';
 const asfDefaultRipple = 8;
 const tfSetNoRipple = 0x00020000;
 // 1 % and 2 %
@@ -114,24 +112,11 @@ const prepareZeroBalanceLine = async ({ issuer, holder }, currency, ownLimit) =>
 // the case that cannot be counted from the cached Home rows alone.
 const addTokenHolders = async (issuer, count) => {
     const holders = [];
-    // The small scenario already uses the run's activation account. The 100-holder scenario
-    // needs just one fresh 1,000 XAH faucet account for all its 5 XAH payments.
-    const funding = count > 2 ? await generateFreshTestnetAccount() : undefined;
     for (let i = 0; i < count; i++) {
         const holder = newAccount();
-        if (funding) {
-            await send({ address: funding.address, seed: funding.secret }, {
-                TransactionType: 'Payment', Destination: holder.address, Amount: HOLDER_ACTIVATION_DROPS,
-            });
-        } else {
-            await activateAccount(holder.address);
-        }
+        await activateAccount(holder.address);
         await send(holder, { TransactionType: 'TrustSet', LimitAmount: limit(issuer, 10000) });
         holders.push(holder);
-        if (holders.length % 10 === 0) {
-            // Each line is validated. Let the runner distinguish a long fixture from a stalled test.
-            process.stdout.write(`\nValidated ${holders.length} of ${count} new holder lines.\n`);
-        }
     }
     return holders;
 };

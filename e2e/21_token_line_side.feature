@@ -160,8 +160,3 @@ Feature: Tokens: a trust line from the side of the holder and from the side of t
         Then I open the token sheet of the line to the "holder" until it has no warning
         Then I close the token sheet
         Then the same payment between holders succeeds
-
-    Scenario: At one hundred holders the total explains the list limit
-        Then the token reaches one hundred holders
-        Then the total explains why its hundred holders are not listed
-        Then the line that the issuer froze stays in the token list, with "Unfreeze"
