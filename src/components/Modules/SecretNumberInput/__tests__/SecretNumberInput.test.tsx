@@ -81,3 +81,15 @@ describe('[SecretNumberInput] font of the digits', () => {
         });
     });
 });
+
+// The rows are 80 % as wide as the view around them. That view must take the full width of its parent:
+// without it the bars of the rows shrink and the row letter is not in the centre.
+describe('[SecretNumberInput] width of the rows that are shown', () => {
+    it('gives the view around the rows the full width of its parent', () => {
+        const tree = renderer.create(<SecretNumberInput secretNumbers={SECRET} currentRow={0} readonly />);
+
+        const sensitive = tree.root.findByType(SensitiveAccessibilityView);
+        expect(StyleSheet.flatten(sensitive.props.style)).toMatchObject({ alignSelf: 'stretch' });
+    });
+});
+
