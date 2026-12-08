@@ -126,11 +126,20 @@ public class LaunchActivity extends NavigationActivity {
     @Override
     public void onNewIntent(Intent intent) {
         if (!starts.add(intent)) {
+            // Nothing to open, or a link / message id beyond the limits of PendingStartQueue: not kept. The
+            // intent goes on as it came, as before issue 739.
             super.onNewIntent(intent);
             return;
         }
         setIntent(starts.liveIntent(getIntent()));
         if (legacyStartReader) {
+            // JavaScript that calls startIntentRead and has no peekPendingStart, on this binary: it does not
+            // exist in a store build. Each store build has its own over-the-air runtime version, so this
+            // binary only runs JavaScript made with it (which has the reader), and older JavaScript never
+            // gets this binary. In that mix a tap before the first startIntentRead would be taken off the
+            // intent with no reader, and later entries would stay in the list (the limits of
+            // PendingStartQueue keep it small). The branch only keeps such a mix on the path of the
+            // library; do not build on it.
             super.onNewIntent(intent);
         } else {
             // Firebase otherwise consumes its persisted notification here, even if the JS has no

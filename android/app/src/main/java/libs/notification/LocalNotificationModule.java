@@ -69,9 +69,7 @@ public class LocalNotificationModule extends ReactContextBaseJavaModule {
                 // (in front, in the background, process ended) and the JavaScript gets "notification opened"
                 // for this message. A broadcast can not do that: it can not bring the app to the front
                 // (issue 728).
-                PendingIntent pendingActionIntent = PendingIntent.getActivity(this.context, 0,
-                        NotificationOpen.launchIntent(this.context, notificationId),
-                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                PendingIntent pendingActionIntent = NotificationOpen.tapIntent(this.context, notificationId);
 
                 NotificationCompat.Builder builder = new NotificationCompat.Builder(
                         this.context,

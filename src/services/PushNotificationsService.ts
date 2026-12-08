@@ -23,7 +23,7 @@ import { AppScreens } from '@common/constants';
 import { Payload, PayloadOrigin, XAppOrigin } from '@common/libs/payload';
 
 import LoggerService, { LoggerInstance } from '@services/LoggerService';
-import NavigationService, { ComponentTypes } from '@services/NavigationService';
+import NavigationService, { ComponentTypes, RootType } from '@services/NavigationService';
 import NetworkService from '@services/NetworkService';
 
 import { StringTypeCheck } from '@common/utils/string';
@@ -89,6 +89,15 @@ class PushNotificationsService extends EventEmitter {
             if (start.url) await LinkingService.handleDeepLink({ url: start.url });
             return messageRead;
         },
+        // Not during the set-up of the app (and not before a root is there): as before this reader,
+        // a link or a tap that comes then waits for the main screens. LinkingService listens for
+        // links on the same root.
+        mainRoot: () => NavigationService.getCurrentRoot() === RootType.DefaultRoot,
+        nextRoot: () =>
+            new Promise<void>((resolve) => {
+                NavigationService.once('setRoot', () => resolve());
+            }),
+        onError: (step, error) => this.logger.error(`pending Android start: ${step}`, error),
     });
 
     /**

@@ -12,6 +12,7 @@ import { AppScreens } from '@common/constants';
 import { setUserInApp } from '@common/helpers/lockGate';
 import { Navigator } from '@common/helpers/navigator';
 import LinkingService from '../LinkingService';
+import NavigationService, { RootType } from '../NavigationService';
 import { Payload, PayloadOrigin } from '@common/libs/payload';
 
 import PushNotificationsService from '../PushNotificationsService';
@@ -52,8 +53,11 @@ describe('the notification that started the app (issue 728)', () => {
     let payloadFrom: jest.SpyInstance;
     let showModal: jest.SpyInstance;
     let alert: jest.SpyInstance;
+    let root: jest.SpyInstance;
 
     beforeEach(() => {
+        // the main screens are the root (the set-up: pendingStartSetUp.test.ts)
+        root = jest.spyOn(NavigationService, 'getCurrentRoot').mockReturnValue(RootType.DefaultRoot);
         payloadFrom = jest.spyOn(Payload, 'from').mockImplementation(async (uuid: any) => {
             const payload = new Payload();
             // @ts-ignore (the test reads back which request the review got)
@@ -71,6 +75,7 @@ describe('the notification that started the app (issue 728)', () => {
     afterEach(() => {
         setUserInApp(true);
         startedBy(null);
+        root.mockRestore();
         payloadFrom.mockRestore();
         showModal.mockRestore();
         alert.mockRestore();

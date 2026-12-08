@@ -10,24 +10,64 @@ interface Reader {
     peek: () => Promise<PendingStart | null>;
     finish: (key: string, messageRead: boolean) => Promise<void>;
     handle: (start: PendingStart) => Promise<boolean>;
+    /**
+     * The main screens are the root of the app (not the set-up, not "no root yet"). While this is
+     * false nothing is read and nothing is handled: the entries stay on the native side.
+     */
+    mainRoot?: () => boolean;
+    /** Resolves at the next change of the root (the reader then asks `mainRoot` again). */
+    nextRoot?: () => Promise<void>;
+    onError?: (step: 'handle' | 'finish', error: unknown) => void;
 }
 
 // Root changes, returning to the foreground and tapping a notification can wake the same reader.
 // Serialize those requests, including a wake delivered while the final empty peek is in flight.
-export function pendingStartReader({ peek, finish, handle }: Reader) {
+export function pendingStartReader({ peek, finish, handle, mainRoot, nextRoot, onError }: Reader) {
     let running: Promise<void> | undefined;
     let requested = false;
+
+    // A link or an opened notification is handled only over the main screens, with the user in the
+    // unlocked app. The lock gate is open during the set-up (there is no passcode yet), so the gate
+    // alone is not enough: an entry that comes during the set-up is kept until the main screens are
+    // the root, then it is handled one time, in its order.
+    const canHandle = () => isUserInApp() && (!mainRoot || mainRoot());
+    const untilCanHandle = async () => {
+        while (!canHandle()) {
+            if (!isUserInApp()) {
+                // eslint-disable-next-line no-await-in-loop
+                await whenUserInApp();
+            } else if (nextRoot) {
+                // eslint-disable-next-line no-await-in-loop
+                await nextRoot();
+            } else {
+                return;
+            }
+        }
+    };
+
     const run = async () => {
         do {
             requested = false;
-            if (!isUserInApp()) await whenUserInApp();
+            await untilCanHandle();
             const attempted = new Set<string>();
             let start = await peek();
             while (start && !attempted.has(start.key)) {
                 attempted.add(start.key);
-                if (!isUserInApp()) await whenUserInApp();
-                const messageRead = await handle(start);
-                await finish(start.key, messageRead);
+                await untilCanHandle();
+                // An entry whose handling fails is finished as "read": it must not keep its place at
+                // the head, where every later entry (also after a restart) would wait behind it.
+                let messageRead = true;
+                try {
+                    messageRead = await handle(start);
+                } catch (error) {
+                    onError?.('handle', error);
+                }
+                try {
+                    await finish(start.key, messageRead);
+                } catch (error) {
+                    // (the same head comes at the next peek: `attempted` ends this round)
+                    onError?.('finish', error);
+                }
                 start = await peek();
             }
         } while (requested);

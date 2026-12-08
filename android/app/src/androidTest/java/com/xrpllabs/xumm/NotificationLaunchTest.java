@@ -83,9 +83,41 @@ public class NotificationLaunchTest {
         assertNull(starts.liveIntent(nfc).getData());
     }
 
+    // the PendingIntent that LocalNotificationModule.complete gives to the notification it shows
     private PendingIntent tap(String id) {
-        return PendingIntent.getActivity(context, 0, NotificationOpen.launchIntent(context, id),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return NotificationOpen.tapIntent(context, id);
+    }
+
+    @Test public void savedStateKeepsTheReadsWithoutAMessageAndTheLimits() {
+        Intent main = new Intent(Intent.ACTION_MAIN);
+        PendingStartIntents starts = new PendingStartIntents();
+        starts.restore(NotificationOpen.launchIntent(context, "lost"), null);
+        String key = starts.first().getString("key");
+        // the JavaScript reads the key, the link and the message id; the count stays on the native side
+        assertFalse(starts.first().containsKey("misses"));
+        for (int read = 1; read < PendingStartQueue.MAX_MESSAGE_MISSES; read++) {
+            starts.deferMessage(key);
+            PendingStartIntents restored = new PendingStartIntents();
+            restored.restore(main, saved(starts));
+            starts = restored;
+            assertEquals(key, starts.first().getString("key"));
+            assertEquals("lost", starts.liveIntent(main).getStringExtra(NotificationOpen.KEY_MESSAGE_ID));
+        }
+        starts.deferMessage(key);
+        assertNull(starts.first());
+        assertFalse(starts.liveIntent(main).hasExtra(NotificationOpen.KEY_MESSAGE_ID));
+
+        char[] longLink = new char[PendingStartQueue.MAX_URL + 1];
+        java.util.Arrays.fill(longLink, 'a');
+        assertFalse(starts.add(link("xumm://" + new String(longLink))));
+        for (int i = 0; i < PendingStartQueue.MAX_ENTRIES + 3; i++) {
+            assertTrue(starts.add(NotificationOpen.launchIntent(context, "m" + i)));
+        }
+        PendingStartIntents restored = new PendingStartIntents();
+        restored.restore(main, saved(starts));
+        assertEquals("m3", restored.first().getString("messageId"));
+        java.util.ArrayList<Bundle> records = saved(starts).getParcelableArrayList("xaman.pendingStarts");
+        assertEquals(PendingStartQueue.MAX_ENTRIES, records.size());
     }
 
     @Test public void notificationIdentityUsesTheWholeMessageIdWithoutProducingALink() {

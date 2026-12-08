@@ -3,84 +3,80 @@ package com.xrpllabs.xumm;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.UUID;
+import java.util.List;
 import libs.notification.NotificationOpen;
 
-/** Accessed on the activity thread. Keep only the fields read by Linking and Firebase. */
+/**
+ * Accessed on the activity thread. Keep only the fields read by Linking and Firebase.
+ * The rules (what is kept, the order, the limits) are in PendingStartQueue, which has no Android type.
+ */
 final class PendingStartIntents {
     private static final String STATE = "xaman.pendingStarts";
     private static final String LEGACY_READ = "xaman.startIntentRead";
-    private final ArrayDeque<Bundle> pending = new ArrayDeque<>();
+    private final PendingStartQueue queue = new PendingStartQueue();
 
     void restore(Intent initial, Bundle state) {
-        if (state != null && state.containsKey(STATE)) {
-            ArrayList<Bundle> saved = state.getParcelableArrayList(STATE);
-            if (saved != null) pending.addAll(saved);
-        } else if (state == null || !state.getBoolean(LEGACY_READ, false)) {
-            add(initial);
+        List<PendingStartQueue.Entry> saved = null;
+        boolean legacyRead = false;
+        if (state != null) {
+            try {
+                if (state.containsKey(STATE)) {
+                    saved = new ArrayList<>();
+                    ArrayList<Bundle> records = state.getParcelableArrayList(STATE);
+                    if (records != null) {
+                        for (Bundle record : records) {
+                            if (record != null) saved.add(fromRecord(record));
+                        }
+                    }
+                }
+                legacyRead = state.getBoolean(LEGACY_READ, false);
+            } catch (RuntimeException ignored) {
+                // A saved state that can not be read: what could be read stays, and the first intent of the
+                // task is not queued a second time.
+                if (saved == null) saved = new ArrayList<>();
+            }
         }
+        queue.restore(saved, state != null, legacyRead, fromIntent(initial));
     }
 
     void save(Bundle state) {
-        state.putParcelableArrayList(STATE, new ArrayList<>(pending));
+        ArrayList<Bundle> records = new ArrayList<>();
+        for (PendingStartQueue.Entry entry : queue.entries()) {
+            Bundle record = toBundle(entry);
+            record.putInt("misses", entry.misses);
+            records.add(record);
+        }
+        state.putParcelableArrayList(STATE, records);
     }
 
     boolean add(Intent intent) {
-        if (intent == null) return false;
-        try {
-            Bundle extras = intent.getExtras();
-            Object id = extras == null ? null : extras.get(NotificationOpen.KEY_MESSAGE_ID);
-            if (!(id instanceof String) && extras != null) id = extras.get(NotificationOpen.KEY_MESSAGE_ID_OLD);
-            String action = intent.getAction();
-            boolean link = (Intent.ACTION_VIEW.equals(action) ||
-                    android.nfc.NfcAdapter.ACTION_NDEF_DISCOVERED.equals(action)) && intent.getData() != null;
-            boolean notification = id instanceof String && !((String) id).isEmpty();
-            if (!StartIntent.carriesSomethingToOpen(action, intent.getData() != null, id, null)) return false;
-            Bundle record = new Bundle();
-            record.putString("key", UUID.randomUUID().toString());
-            if (link) {
-                record.putString("action", action);
-                record.putString("url", intent.getDataString());
-            }
-            if (notification) record.putString("messageId", (String) id);
-            pending.add(record);
-            return true;
-        } catch (RuntimeException ignored) {
-            // A malformed parcel cannot replace a tap already waiting for unlock.
-            return false;
-        }
+        return queue.add(fromIntent(intent));
     }
 
+    /** The head, as the JavaScript reads it: `key`, and `url` + `action` and / or `messageId`. */
     Bundle first() {
-        return pending.peek();
+        PendingStartQueue.Entry head = queue.first();
+        return head == null ? null : toBundle(head);
     }
 
     boolean read(String key) {
-        if (first() == null || !first().getString("key").equals(key)) return false;
-        pending.remove();
-        return true;
+        return queue.read(key);
     }
 
     void deferMessage(String key) {
-        Bundle head = first();
-        if (!read(key)) return;
-        // The link (if present) was delivered. Firebase has no message for this id yet.
-        head.remove("action");
-        head.remove("url");
-        pending.add(head);
+        queue.deferMessage(key);
     }
 
     // The messaging library resolves a message by id from the live intent. Give it only the head.
     Intent liveIntent(Intent original) {
         Intent live = withoutOpenFields(original);
-        Bundle head = first();
+        PendingStartQueue.Entry head = queue.first();
         if (head != null) {
-            if (head.containsKey("messageId")) live.putExtra(NotificationOpen.KEY_MESSAGE_ID, head.getString("messageId"));
-            if (head.containsKey("url")) {
-                live.setAction(head.getString("action"));
-                live.setData(Uri.parse(head.getString("url")));
+            if (head.messageId != null) live.putExtra(NotificationOpen.KEY_MESSAGE_ID, head.messageId);
+            if (head.url != null) {
+                live.setAction(head.action);
+                live.setData(Uri.parse(head.url));
             }
         }
         return live;
@@ -100,5 +96,34 @@ final class PendingStartIntents {
         } catch (RuntimeException ignored) {
             return new Intent();
         }
+    }
+
+    private static PendingStartQueue.Entry fromIntent(Intent intent) {
+        if (intent == null) return null;
+        try {
+            Bundle extras = intent.getExtras();
+            Object id = extras == null ? null : extras.get(NotificationOpen.KEY_MESSAGE_ID);
+            Object idOld = extras == null ? null : extras.get(NotificationOpen.KEY_MESSAGE_ID_OLD);
+            return PendingStartQueue.from(intent.getAction(), intent.getDataString(), id, idOld);
+        } catch (RuntimeException ignored) {
+            // A malformed parcel cannot replace a tap already waiting for unlock.
+            return null;
+        }
+    }
+
+    private static PendingStartQueue.Entry fromRecord(Bundle record) {
+        return new PendingStartQueue.Entry(record.getString("key"), record.getString("action"),
+                record.getString("url"), record.getString("messageId"), record.getInt("misses", 0));
+    }
+
+    private static Bundle toBundle(PendingStartQueue.Entry entry) {
+        Bundle record = new Bundle();
+        record.putString("key", entry.key);
+        if (entry.url != null) {
+            record.putString("action", entry.action);
+            record.putString("url", entry.url);
+        }
+        if (entry.messageId != null) record.putString("messageId", entry.messageId);
+        return record;
     }
 }

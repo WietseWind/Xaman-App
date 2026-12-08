@@ -25,8 +25,13 @@ public final class StartIntent {
         // (the library takes the first key when it holds a string, also an empty one; else the second key)
         Object id = messageId instanceof String ? messageId : messageIdOld;
         boolean notification = id instanceof String && !((String) id).isEmpty();
-        boolean link = hasData && (ACTION_VIEW.equals(action) || ACTION_NDEF_DISCOVERED.equals(action));
+        boolean link = hasData && isLinkAction(action);
         return notification || link;
+    }
+
+    /** React Native's Linking reads the data of an intent only for these actions. */
+    static boolean isLinkAction(String action) {
+        return ACTION_VIEW.equals(action) || ACTION_NDEF_DISCOVERED.equals(action);
     }
 
 }
