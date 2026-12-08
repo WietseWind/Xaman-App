@@ -8,6 +8,7 @@ import { TrustLineModel } from '@store/models';
 import { TrustSet } from '@common/libs/ledger/transactions';
 
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
+import { isSameCurrencyCode } from '@common/utils/currencyCode';
 import { isIssuerRippleFixShape } from '@common/utils/trustLineSide';
 
 import { AmountText, InfoMessage } from '@components/General';
@@ -71,7 +72,8 @@ class TrustSetTemplate extends Component<Props, State> {
         // check if trustLine is setting to the default state
         const line = source.lines?.find(
             (token: TrustLineModel) =>
-                token.currency.issuer === transaction.Issuer && token.currency.currencyCode === transaction.Currency,
+                token.currency.issuer === transaction.Issuer &&
+                isSameCurrencyCode(token.currency.currencyCode, transaction.Currency),
         );
 
         if (!line) {

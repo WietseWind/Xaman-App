@@ -2,9 +2,10 @@
  * The token of a review as a block: its icon, its currency code and its name (issue 804).
  *
  * The code is from the transaction and shows at once. The icon and the name are what Xaman knows for this
- * code of this issuer: first from the tokens the app has already, else from the token list of the backend.
- * A token that Xaman does not know shows the code and the icon for an unknown token. The name is never shown
- * in place of the code: the code is what the transaction has.
+ * code of this issuer: what the app has already shows first, then the token list of the backend is asked and
+ * its answer wins (a token that left the list loses its name and icon). A token that Xaman does not know
+ * shows the code and the icon for an unknown token. The name is never shown in place of the code: the code
+ * is what the transaction has.
  */
 import React, { PureComponent } from 'react';
 import { InteractionManager, Text, View } from 'react-native';
@@ -15,6 +16,7 @@ import StyleService from '@services/StyleService';
 import CurrencyRepository from '@store/repositories/currency';
 
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
+import { canonicalCurrencyCode, isCurrencyCodeForm, isSameCurrencyCode } from '@common/utils/currencyCode';
 
 import { Avatar } from '@components/General';
 
@@ -30,6 +32,10 @@ interface State {
     name?: string;
     avatar?: string;
 }
+
+/* Constants ==================================================================== */
+// the form of a classic address (the characters of the address alphabet only)
+const ACCOUNT_ADDRESS = /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/;
 
 /* Component ==================================================================== */
 class TokenDetails extends PureComponent<Props, State> {
@@ -50,36 +56,59 @@ class TokenDetails extends PureComponent<Props, State> {
         this.mounted = false;
     }
 
-    // what the app has for this token already (a token of one of the accounts, or a token it showed before)
+    // What the app has for this token already (a token of one of the accounts, or a token it showed before).
+    // It shows at once; the answer of the token list comes after it and wins.
     fromStore = (): State | undefined => {
-        const { issuer, currency } = this.props;
+        const { issuer } = this.props;
+        const code = this.getCode();
+        // the store query is made from these two texts: only an address and a code in a form that can be signed
+        if (!ACCOUNT_ADDRESS.test(issuer) || !isCurrencyCodeForm(code)) {
+            return undefined;
+        }
         try {
-            const known = CurrencyRepository.findOne({ issuer, currencyCode: currency });
+            const known = CurrencyRepository.findOne({ issuer, currencyCode: code });
             if (known?.name || known?.avatarUrl) {
                 return { name: known.name || undefined, avatar: known.avatarUrl || undefined };
             }
         } catch {
-            // no answer from the store: ask the backend
+            // no answer from the store: the token list is asked in each case
         }
         return undefined;
     };
 
-    // the token list of the backend, for this issuer. Only the entry with this code AND this issuer counts.
+    /**
+     * The token list of the backend, for this issuer. Only the entry with this code AND this issuer counts.
+     * An answer without such an entry is an answer too (the token is not in the list): no name, no icon.
+     * Undefined when there is no answer (no connection): what the store had stays.
+     */
     fromBackend = async (): Promise<State | undefined> => {
-        const { issuer, currency } = this.props;
+        const { issuer } = this.props;
+        const code = this.getCode();
         try {
             const { details } = await BackendService.getCuratedIOUs({ issuer });
-            for (const party of Object.values(details ?? {})) {
-                for (const [code, token] of Object.entries(party?.currencies ?? {})) {
-                    if (token?.issuer === issuer && (code === currency || token?.currency === currency)) {
+            if (!details || typeof details !== 'object') {
+                return undefined;
+            }
+            for (const party of Object.values(details)) {
+                for (const [key, token] of Object.entries(party?.currencies ?? {})) {
+                    if (
+                        token?.issuer === issuer &&
+                        (isSameCurrencyCode(key, code) || isSameCurrencyCode(token?.currency, code))
+                    ) {
                         return { name: token.name || undefined, avatar: token.avatar || undefined };
                     }
                 }
             }
+            return { name: undefined, avatar: undefined };
         } catch {
-            // no details: the code and the icon for an unknown token stay
+            return undefined;
         }
-        return undefined;
+    };
+
+    // the code in one form: a three character code can come as 40 hex characters
+    getCode = (): string => {
+        const { currency } = this.props;
+        return canonicalCurrencyCode(currency);
     };
 
     loadDetails = async () => {
@@ -89,10 +118,14 @@ class TokenDetails extends PureComponent<Props, State> {
             return;
         }
 
-        const found = this.fromStore() ?? (await this.fromBackend());
+        const stored = this.fromStore();
+        if (stored && this.mounted) {
+            this.setState(stored);
+        }
 
-        if (found && this.mounted) {
-            this.setState(found);
+        const listed = await this.fromBackend();
+        if (listed && this.mounted) {
+            this.setState(listed);
         }
     };
 
