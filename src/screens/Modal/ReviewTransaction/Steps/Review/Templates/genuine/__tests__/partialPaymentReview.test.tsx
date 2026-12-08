@@ -178,6 +178,23 @@ describe('Send Max row of an issuer (issue 729)', () => {
         expect(availableShown(tree)).toBe(false);
     });
 
+    // low point of the review of PR 781: the line of the held token did not show
+    it('keeps the available balance of an issuer that also holds that code of another issuer', () => {
+        const { tree } = render({
+            Amount: { currency: 'USD', value: '7', issuer: OWNER },
+            SendMax: { currency: 'USD', value: '8', issuer: OWNER },
+            Destination: OTHER, DeliverMin: undefined, Flags: 0,
+        }, {}, [
+            { currency: { currencyCode: 'USD', issuer: OTHER }, balance: '-5', getFormattedCurrency: () => 'USD' },
+            { currency: { currencyCode: 'USD', issuer: ISSUER }, balance: '12', getFormattedCurrency: () => 'USD' },
+        ]);
+        expect(availableShown(tree)).toBe(true);
+        // what it holds of the code (not what it issued)
+        const available = elements(tree).find(el => el.type === Text &&
+            React.Children.toArray(el.props.children)[0] === Localize.t('global.available'));
+        expect(elements(available.props.children).find(el => el.type === AmountText).props.value).toBe(12);
+    });
+
     it('keeps the available balance of a holder that pays with any issuer of a code', () => {
         const { tree } = render({
             Amount: { currency: 'USD', value: '7', issuer: ISSUER },

@@ -213,6 +213,20 @@ class PushNotificationsService extends EventEmitter {
     };
 
     /**
+     * The token, or undefined when it is not there within `waitMs` (issue 729: the Finish screen of the set-up,
+     * which sends the token to the backend). Without `waitMs` it waits as long as the token takes, as `getToken`.
+     * A token that comes late is sent later: the ping after each unlock sends the token of that moment.
+     */
+    getTokenWithin = async (waitMs?: number): Promise<string | undefined> => {
+        const token = await this.tokenWithin(waitMs);
+        if (token === TOKEN_LATE) {
+            this.logger.warn('getTokenWithin: no push token in time, the set-up goes on');
+            return undefined;
+        }
+        return token;
+    };
+
+    /**
      * Check if we have right notification permissions && We are able to get the FCM token
      *
      * @param options.tokenWaitMs - the set-up screens (issue 729): wait at most this long for the token. The
