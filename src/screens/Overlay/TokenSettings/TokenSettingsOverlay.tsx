@@ -25,6 +25,8 @@ import {
     TrustLineWarning,
     issuerLineBlocksTransfers,
     issuerRippleFixTransaction,
+    issuerRepairExposedLines,
+    issuerRepairReserve,
     issuerDefaultRippleWarning,
     canRemoveTrustLine,
     canUnfreezeTrustLine,
@@ -72,6 +74,13 @@ import {
     DepositAuthorizedRequest,
     DepositAuthorizedResponse,
 } from '@common/libs/ledger/types/methods';
+
+/** The facts of the Fix of an issuer as the ledger has them (issue 725, readIssuerLineFacts). */
+type IssuerLineFacts = {
+    line?: AccountLinesTrustline;
+    defaultRipple: boolean;
+    notes: NonNullable<Payload['issuerRepairNotes']>;
+};
 
 /* Component ==================================================================== */
 class TokenSettingsOverlay extends Component<Props, State> {
@@ -1080,59 +1089,105 @@ class TokenSettingsOverlay extends Component<Props, State> {
     };
 
     /**
-     * Issue 725: the line of the account to the holder of this row, and the DefaultRipple flag of the account, as
-     * the ledger has them now. The own side of an issuer without DefaultRipple is in its default state WITH No
-     * Ripple, so the line is read also when the own side is in the default state. undefined when the node gives
-     * no answer (or the network changed meanwhile).
+     * Issue 725: the facts of the Fix of an issuer, as the ledger has them now.
+     *  - line: the line of the account to the holder of this row. It is read also when the own side is in its
+     *    default state: the own side of an issuer without DefaultRipple is in that state WITH No Ripple.
+     *  - defaultRipple: the flag of the account.
+     *  - notes: the other lines of the account with the same currency code that the Fix exposes, and the owner
+     *    reserve that the Fix adds (with "the balance is too low for it").
+     * undefined when a node gives no full answer, or the network changed meanwhile: the app then tells nothing.
      */
-    readIssuerLineFacts = async (): Promise<{ line?: AccountLinesTrustline; defaultRipple: boolean } | undefined> => {
+    readIssuerLineFacts = async (): Promise<IssuerLineFacts | undefined> => {
         const { account, token } = this.props;
         const network = NetworkService.getNetwork()?.id?.toString();
+        const currency = token.currency.currencyCode;
+        const holder = token.currency.issuer;
 
-        const [result, info] = await Promise.all([
-            LedgerService.getFilteredAccountLineState(
-                account.address,
-                { issuer: token.currency.issuer, currency: token.currency.currencyCode },
-                false,
-            ),
+        let allLines = false;
+        let exposedLines = false;
+
+        const [result, info, ownedLines] = await Promise.all([
+            LedgerService.getFilteredAccountLineState(account.address, { issuer: holder, currency }, false),
             LedgerService.getAccountInfo(account.address),
+            // every line of the account; the result holds the lines whose own side holds a reserve
+            LedgerService.getFilteredAccountLines(
+                account.address,
+                (line) => {
+                    if (!exposedLines && issuerRepairExposedLines([line], currency, holder)) {
+                        exposedLines = true;
+                    }
+                },
+                () => {
+                    allLines = true;
+                },
+            ),
         ]);
 
         if (!network || network !== NetworkService.getNetwork()?.id?.toString()) {
             return undefined;
         }
-        if (result.state === 'unknown' || !info || 'error' in info || !info.account_flags) {
+        if (
+            !allLines ||
+            result.state === 'unknown' ||
+            !info ||
+            'error' in info ||
+            !info.account_flags ||
+            !info.account_data
+        ) {
             return undefined;
         }
 
+        const defaultRipple = !!info.account_flags.defaultRipple;
+        const { BaseReserve, OwnerReserve } = NetworkService.getNetworkReserve();
+        const reserve = issuerRepairReserve({
+            defaultRipple,
+            ownReserve: ownedLines.some((line) => line.account === holder && line.currency === currency),
+            balanceDrops: info.account_data.Balance,
+            ownerCount: info.account_data.OwnerCount,
+            baseReserve: BaseReserve,
+            ownerReserve: OwnerReserve,
+        });
+
         return {
             line: result.state === 'line' ? result.line : undefined,
-            defaultRipple: !!info.account_flags.defaultRipple,
+            defaultRipple,
+            notes: {
+                exposedLines,
+                reserve: reserve.adds ? `${OwnerReserve} ${NetworkService.getNativeAsset()}` : undefined,
+                reserveTooLow: reserve.tooLow,
+            },
         };
     };
 
     /**
-     * The explanation of the Fix of an issuer (issue 725), with Back / Fix. `defaultRipple` is the flag of the
-     * account as the ledger had it when the dialog shows: without DefaultRipple the repaired line holds a reserve,
-     * and the dialog tells that. Fix gets the facts that this dialog told.
+     * The dialog of the Fix of an issuer (issue 725), with Back / Fix: what the Fix changes and why, that payments
+     * of others can then also go between this line and the other lines of the account with this currency code (in
+     * a strong form when such a line holds or accepts the token of another account), and the reserve that the Fix
+     * adds. Fix gets the facts that this dialog told.
      */
-    showIssuerRepairDialog = (defaultRipple: boolean) => {
+    showIssuerRepairDialog = (facts: IssuerLineFacts) => {
         const { token } = this.props;
+        const { notes } = facts;
+        const code = NormalizeCurrencyCode(token.currency.currencyCode);
 
-        const explanation = [
-            Localize.t('asset.issuerLineBlocksTransfersExplanation', {
-                token: NormalizeCurrencyCode(token.currency.currencyCode),
-            }),
-        ];
-        if (!defaultRipple) {
-            explanation.push(Localize.t('asset.issuerLineRepairReserve'));
+        const text: string[] = [];
+        if (notes.exposedLines) {
+            text.push(Localize.t('asset.issuerLineRepairOtherLinesRisk', { token: code }));
+        }
+        text.push(Localize.t('asset.issuerLineBlocksTransfersExplanation', { token: code }));
+        text.push(Localize.t('asset.issuerLineRepairOtherLines', { token: code }));
+        if (notes.reserve) {
+            text.push(Localize.t('asset.issuerLineRepairReserve', { reserve: notes.reserve }));
+        }
+        if (notes.reserveTooLow) {
+            text.push(Localize.t('asset.issuerLineRepairReserveTooLow'));
         }
 
         Navigator.showAlertModal({
             testID: 'issuer-line-repair-alert',
-            type: 'warning',
+            type: notes.exposedLines ? 'error' : 'warning',
             title: Localize.t('global.warning'),
-            text: explanation.join('\n\n'),
+            text: text.join('\n\n'),
             buttons: [
                 {
                     text: Localize.t('global.back'),
@@ -1142,7 +1197,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
                 {
                     testID: 'token-configuration-fix-button',
                     text: 'Fix',
-                    onPress: () => this.repairIssuerLine(defaultRipple),
+                    onPress: () => this.repairIssuerLine(facts),
                     light: false,
                 },
             ],
@@ -1150,8 +1205,16 @@ class TokenSettingsOverlay extends Component<Props, State> {
     };
 
     /**
-     * The line as the ledger has it now, before the dialog of an issuer shows. When the line does not block
-     * transfers (any more) the sheet drops the warning: there is nothing to sign.
+     * The ledger shows nothing to repair (any more): the sheet tells this and drops the warning; nothing to sign.
+     */
+    showIssuerLineNothingToRepair = () => {
+        this.setState({ issuerLineRepaired: true });
+        Alert.alert(Localize.t('global.notice'), Localize.t('asset.issuerLineNothingToRepair'));
+    };
+
+    /**
+     * The facts of the ledger now, before the dialog of an issuer shows. When the line does not block transfers
+     * (any more) the user is told so: there is nothing to sign.
      */
     onIssuerRepairPress = async () => {
         const { isLoading } = this.state;
@@ -1177,19 +1240,20 @@ class TokenSettingsOverlay extends Component<Props, State> {
         }
 
         if (!facts.line || !issuerLineBlocksTransfers(facts.line)) {
-            this.setState({ issuerLineRepaired: true });
+            this.showIssuerLineNothingToRepair();
             return;
         }
 
-        this.showIssuerRepairDialog(facts.defaultRipple);
+        this.showIssuerRepairDialog(facts);
     };
 
     /**
-     * The Fix of an issuer into the review screen (issue 725). The line is read from the ledger again: the
+     * The Fix of an issuer into the review screen (issue 725). The facts are read from the ledger again: the
      * TrustSet comes from that one line (`issuerRippleFixTransaction`: only tfClearNoRipple, the own limit of now).
-     * When DefaultRipple is not what the dialog told, the dialog shows again with the facts of now.
+     * When a fact differs from what the dialog told (DefaultRipple, the exposed lines, the reserve), the dialog shows
+     * again with the facts of now.
      */
-    repairIssuerLine = async (shownDefaultRipple: boolean) => {
+    repairIssuerLine = async (told: IssuerLineFacts) => {
         const { account, token } = this.props;
         const { isLoading } = this.state;
 
@@ -1223,18 +1287,22 @@ class TokenSettingsOverlay extends Component<Props, State> {
             });
 
         if (!transaction) {
-            this.setState({ issuerLineRepaired: true });
+            this.showIssuerLineNothingToRepair();
             return;
         }
 
-        if (facts.defaultRipple !== shownDefaultRipple) {
-            this.showIssuerRepairDialog(facts.defaultRipple);
+        if (
+            facts.defaultRipple !== told.defaultRipple ||
+            JSON.stringify(facts.notes) !== JSON.stringify(told.notes)
+        ) {
+            this.showIssuerRepairDialog(facts);
             return;
         }
 
         const payload = Payload.build(transaction);
-        // display only: the review explains the repair of the issuer (not signed)
+        // display only: the review explains the repair of the issuer and tells what the dialog told (not signed)
         payload.issuerRepair = 'line';
+        payload.issuerRepairNotes = facts.notes;
 
         await this.dismiss();
 

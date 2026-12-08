@@ -121,7 +121,8 @@ describe('Review templates', () => {
         const originalRate = LedgerService.getAccountTransferRate;
         const rate = jest.fn().mockResolvedValue(1);
         LedgerService.getAccountTransferRate = rate;
-        const transaction = { Issuer: Holder, Currency: 'ABC', Limit: 0, Flags: { tfClearNoRipple: true } };
+        const transaction = { Issuer: Holder, Currency: 'ABC', Limit: 0, Flags: { tfClearNoRipple: true },
+            JsonRaw: { Flags: 0x00040000 } };
         const source = { address: Issuer, flags: { defaultRipple: true },
             lines: [{ currency: { issuer: Holder, currencyCode: 'ABC' } }] };
         const props = { source, transaction, payload: { issuerRepair: issuerLineRepair ? 'line' : undefined } } as any;
@@ -142,6 +143,65 @@ describe('Review templates', () => {
         } finally {
             act(() => tree?.unmount());
             LedgerService.getAccountTransferRate = originalRate;
+        }
+    });
+
+    // issue 725: the review of the Fix of an issuer, from the TrustSet and the notes of the dialog (display only)
+    const renderRepair = async (raw: object, payload: object) => {
+        const originalRate = LedgerService.getAccountTransferRate;
+        LedgerService.getAccountTransferRate = jest.fn().mockResolvedValue(0);
+        const transaction = { Issuer: Holder, Currency: 'ABC', Limit: 0, Flags: {}, JsonRaw: raw };
+        const source = { address: Issuer, flags: { defaultRipple: false }, lines: [] };
+        let tree!: ReactTestRenderer;
+        await act(async () => {
+            tree = renderer.create(React.createElement(TrustSetTemplate, { source, transaction, payload } as any));
+        });
+        LedgerService.getAccountTransferRate = originalRate;
+        const byId = (testID: string) => tree.root.findAll((node) => node.props?.testID === testID);
+        return { tree, byId };
+    };
+
+    it.each([
+        ['another flag too (tfSetFreeze)', { Flags: 0x00140000 }],
+        ['a quality field', { Flags: 0x00040000, QualityIn: 990000000 }],
+        ['tfSetNoRipple', { Flags: 0x00020000 }],
+    ])('the mark of the app alone is not enough: no explanation for a TrustSet with %s', async (_name, raw) => {
+        const { tree, byId } = await renderRepair(raw, { issuerRepair: 'line' });
+        try {
+            expect(byId('issuer-repair-explanation')).toHaveLength(0);
+            expect(byId('issuer-repair-holder-label')).toHaveLength(0);
+        } finally {
+            act(() => tree.unmount());
+        }
+    });
+
+    it('tells what the dialog told: the short caution always; the strong caution, reserve and balance', async () => {
+        const plain = await renderRepair({ Flags: 0x00040000 }, {
+            issuerRepair: 'line', issuerRepairNotes: { exposedLines: false, reserveTooLow: false },
+        });
+        try {
+            expect(plain.byId('issuer-repair-exposed-lines')).toHaveLength(0);
+            const { label } = plain.byId('issuer-repair-explanation')[0].props;
+            expect(label).toContain('your other lines of ABC');
+            expect(label).not.toContain('owner reserve');
+        } finally {
+            act(() => plain.tree.unmount());
+        }
+
+        const told = await renderRepair({ Flags: 0x00040000 }, {
+            issuerRepair: 'line',
+            issuerRepairNotes: { exposedLines: true, reserve: '0.2 XAH', reserveTooLow: true },
+        });
+        try {
+            const [strong] = told.byId('issuer-repair-exposed-lines');
+            expect(strong.props.type).toBe('warning');
+            expect(strong.props.label).toContain('ABC of another issuer');
+            const { label } = told.byId('issuer-repair-explanation')[0].props;
+            expect(label).toContain('your other lines of ABC');
+            expect(label).toContain('0.2 XAH');
+            expect(label).toContain('the fee is lost');
+        } finally {
+            act(() => told.tree.unmount());
         }
     });
 

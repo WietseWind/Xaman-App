@@ -8,6 +8,7 @@ import { TrustLineModel } from '@store/models';
 import { TrustSet } from '@common/libs/ledger/transactions';
 
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
+import { isIssuerRippleFixShape } from '@common/utils/trustLineSide';
 
 import { AmountText, InfoMessage } from '@components/General';
 import { AccountElement } from '@components/Modules';
@@ -48,10 +49,13 @@ class TrustSetTemplate extends Component<Props, State> {
         });
     }
 
-    /** issue 725: the app made this TrustSet as the repair of an issuer (it clears No Ripple on the issuer side) */
+    /**
+     * issue 725: the app made this TrustSet as the repair of an issuer (it clears No Ripple on the issuer side): the
+     * mark of the app AND exactly the shape of that Fix (only tfClearNoRipple, no quality field)
+     */
     isIssuerLineRepair = () => {
-        const { payload } = this.props;
-        return payload?.issuerRepair === 'line';
+        const { payload, transaction } = this.props;
+        return payload?.issuerRepair === 'line' && isIssuerRippleFixShape(transaction.JsonRaw ?? {});
     };
 
     setTokenDefaultState = () => {
@@ -107,21 +111,38 @@ class TrustSetTemplate extends Component<Props, State> {
     };
 
     render() {
-        const { transaction } = this.props;
+        const { transaction, payload } = this.props;
         const { isLoadingIssuerFee, issuerFee, isSetDefaultState } = this.state;
 
         const issuerLineRepair = this.isIssuerLineRepair();
+        // what the dialog of the Fix told (display only, issue 725)
+        const notes = issuerLineRepair ? payload?.issuerRepairNotes : undefined;
+        const token = NormalizeCurrencyCode(transaction.Currency);
 
         return (
             <>
                 {issuerLineRepair && (
                     <View style={styles.signersContainer}>
+                        {notes?.exposedLines && (
+                            <InfoMessage
+                                testID="issuer-repair-exposed-lines"
+                                type="warning"
+                                containerStyle={styles.extraFieldsWarning}
+                                label={Localize.t('asset.issuerLineRepairOtherLinesRisk', { token })}
+                            />
+                        )}
                         <InfoMessage
                             testID="issuer-repair-explanation"
                             type="info"
-                            label={Localize.t('asset.issuerLineRepairReview', {
-                                token: NormalizeCurrencyCode(transaction.Currency),
-                            })}
+                            label={[
+                                Localize.t('asset.issuerLineRepairReview', { token }),
+                                Localize.t('asset.issuerLineRepairOtherLines', { token }),
+                                notes?.reserve &&
+                                    Localize.t('asset.issuerLineRepairReserve', { reserve: notes.reserve }),
+                                notes?.reserveTooLow && Localize.t('asset.issuerLineRepairReserveTooLow'),
+                            ]
+                                .filter(Boolean)
+                                .join('\n\n')}
                         />
                     </View>
                 )}

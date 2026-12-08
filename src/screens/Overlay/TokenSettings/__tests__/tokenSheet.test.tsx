@@ -96,11 +96,18 @@ jest.mock('@services/LedgerService', () => ({
         getAccountTransferRate: jest.fn(() => Promise.resolve(0)),
         getAccountInfo: jest.fn(),
         getGatewayBalances: jest.fn(),
+        getFilteredAccountLines: jest.fn(),
     },
 }));
 jest.mock('@services/NetworkService', () => ({
     __esModule: true,
-    default: { hasSwap: () => false, send: jest.fn(), getNetwork: jest.fn(), getNativeAsset: () => 'XAH' },
+    default: {
+        hasSwap: () => false,
+        send: jest.fn(),
+        getNetwork: jest.fn(),
+        getNativeAsset: () => 'XAH',
+        getNetworkReserve: () => ({ BaseReserve: 1, OwnerReserve: 0.2 }),
+    },
 }));
 jest.mock('@services/BackendService', () => ({ __esModule: true, default: { action: jest.fn() } }));
 jest.mock('@locale', () => ({
@@ -327,6 +334,7 @@ describe('the issuing side of a line with No Ripple on its side (issue 725)', ()
     // the line of the issuer as the ledger has it: the other account is a holder, the balance is below zero
     const issuerLine = (values: object = {}) => ({
         account: HOLDER,
+        currency: 'USD',
         balance: '-10',
         limit: '0',
         limit_peer: '1000',
@@ -340,11 +348,26 @@ describe('the issuing side of a line with No Ripple on its side (issue 725)', ()
         balance: '-10',
         currency: { issuer: HOLDER, currencyCode: 'USD', xappIdentifier: undefined },
     };
-    const accountInfo = (defaultRipple: boolean) => ({ account_flags: { defaultRipple } });
+    // 100 XAH, 3 owned objects
+    const accountInfo = (defaultRipple: boolean, data: object = {}) => ({
+        account_flags: { defaultRipple },
+        account_data: { Balance: '100000000', OwnerCount: 3, ...data },
+    });
+    /** every line of the account (as the ledger pages give them); `owned` = the lines with an own reserve */
+    const accountLines = (lines: object[], owned: object[] = [], complete = true) => {
+        (LedgerService.getFilteredAccountLines as jest.Mock).mockImplementation(
+            async (_address: string, visit: (line: any) => void, done: () => void) => {
+                lines.forEach(visit);
+                if (complete) done();
+                return owned;
+            },
+        );
+    };
 
-    const openIssuerSheet = async (line: object = {}, defaultRipple = true) => {
+    const openIssuerSheet = async (line: object = {}, defaultRipple = true, data: object = {}) => {
         (NetworkService.getNetwork as jest.Mock).mockReturnValue({ id: 'network-1' });
-        (LedgerService.getAccountInfo as jest.Mock).mockResolvedValue(accountInfo(defaultRipple));
+        (LedgerService.getAccountInfo as jest.Mock).mockResolvedValue(accountInfo(defaultRipple, data));
+        accountLines([issuerLine(line)]);
         return openSheet({ token: issuerRow, line: issuerLine(line) });
     };
 
@@ -360,6 +383,10 @@ describe('the issuing side of a line with No Ripple on its side (issue 725)', ()
         await fix.onPress();
         await flush();
     };
+    const reviewPayload = () => (Navigator.showModal as jest.Mock).mock.calls.at(-1)?.[1].payload;
+    const SHORT = 'asset.issuerLineRepairOtherLines {"token":"USD"}';
+    const STRONG = 'asset.issuerLineRepairOtherLinesRisk {"token":"USD"}';
+    const RESERVE = 'asset.issuerLineRepairReserve {"reserve":"0.2 XAH"}';
 
     it('its own warning, the dialog after a look at the ledger, the Fix: tfClearNoRipple, same limit', async () => {
         const sheet = await openIssuerSheet();
@@ -384,39 +411,114 @@ describe('the issuing side of a line with No Ripple on its side (issue 725)', ()
                 Flags: tfClearNoRipple,
             }),
         );
-        const [screen, props] = (Navigator.showModal as jest.Mock).mock.calls.at(-1);
+        const [screen] = (Navigator.showModal as jest.Mock).mock.calls.at(-1);
         expect(screen).toBe('ReviewTransaction');
-        expect(props.payload.issuerRepair).toBe('line');
+        expect(reviewPayload().issuerRepair).toBe('line');
         // the holder Fix (gateway balances, limit 1,000,000,000) is not used
         expect(LedgerService.getGatewayBalances).not.toHaveBeenCalled();
     });
 
-    it('DefaultRipple off: the dialog tells that the repaired line holds a reserve', async () => {
+    it('the short caution about the other lines of this code: always, in the dialog and the review', async () => {
+        const sheet = await openIssuerSheet();
+        await pressWarning(sheet);
+        expect(lastDialog().type).toBe('warning');
+        expect(lastDialog().text.split('\n\n')).toEqual([
+            'asset.issuerLineBlocksTransfersExplanation {"token":"USD"}',
+            SHORT,
+        ]);
+        await pressFix();
+        expect(reviewPayload().issuerRepairNotes).toEqual({
+            exposedLines: false, reserve: undefined, reserveTooLow: false,
+        });
+    });
+
+    it.each([
+        ['holds USD of another issuer', { account: 'rOtherIssuer', currency: 'USD', balance: '5', limit: '100' }],
+        ['has a mutual-credit line', { account: 'rH2', currency: 'USD', balance: '-3', limit: '25' }],
+    ])('the strong caution first, as an error dialog, when the account %s', async (_name, other) => {
+        const sheet = await openIssuerSheet();
+        accountLines([issuerLine(), other]);
+        await pressWarning(sheet);
+        expect(lastDialog().type).toBe('error');
+        const parts = lastDialog().text.split('\n\n');
+        expect(parts[0]).toBe(STRONG);
+        expect(parts).toContain(SHORT);
+        await pressFix();
+        expect(reviewPayload().issuerRepairNotes.exposedLines).toBe(true);
+    });
+
+    it('no strong caution for other holders of the own token, another code, or a limit on this line', async () => {
+        const sheet = await openIssuerSheet({ limit: '25' });
+        accountLines([
+            issuerLine({ limit: '25' }),
+            { account: 'rH2', currency: 'USD', balance: '-3', limit: '0' },
+            { account: 'rOtherIssuer', currency: 'EUR', balance: '5', limit: '100' },
+        ]);
+        await pressWarning(sheet);
+        expect(lastDialog().type).toBe('warning');
+        expect(lastDialog().text).not.toContain('asset.issuerLineRepairOtherLinesRisk');
+        expect(lastDialog().text).toContain(SHORT);
+    });
+
+    it('DefaultRipple off and no reserve on the own side: the dialog and the review tell the amount', async () => {
         const sheet = await openIssuerSheet({}, false);
         await pressWarning(sheet);
-        expect(lastDialog().text).toContain('asset.issuerLineRepairReserve');
+        expect(lastDialog().text).toContain(RESERVE);
+        expect(lastDialog().text).not.toContain('asset.issuerLineRepairReserveTooLow');
         await pressFix();
         expect(builtJson()).toMatchObject({ Flags: tfClearNoRipple });
+        expect(reviewPayload().issuerRepairNotes).toEqual({
+            exposedLines: false, reserve: '0.2 XAH', reserveTooLow: false,
+        });
     });
 
-    it('a limit of the issuer, quality values and a freeze: the limit text stays, no other field or flag', async () => {
-        const sheet = await openIssuerSheet({
-            limit: '250.5', freeze: true, deep_freeze: true, quality_in: 990000000, quality_out: 980000000,
-        });
+    it('DefaultRipple off, but the own side holds a reserve already: no reserve sentence', async () => {
+        const sheet = await openIssuerSheet({ limit: '25' }, false);
+        accountLines([issuerLine({ limit: '25' })], [issuerLine({ limit: '25' })]);
         await pressWarning(sheet);
+        expect(lastDialog().text).not.toContain('asset.issuerLineRepairReserve');
+    });
+
+    it('a balance too low for the reserve: the ledger refuses it, and the Fix stays possible', async () => {
+        // 3 owned objects: the ledger asks 1 + 4 x 0.2 = 1.8 XAH
+        const sheet = await openIssuerSheet({}, false, { Balance: '1799999' });
+        await pressWarning(sheet);
+        expect(lastDialog().text).toContain(RESERVE);
+        expect(lastDialog().text).toContain('asset.issuerLineRepairReserveTooLow');
         await pressFix();
-        expect(builtJson()).toEqual({
-            TransactionType: 'TrustSet',
-            Account: ACCOUNT,
-            LimitAmount: { currency: 'USD', issuer: HOLDER, value: '250.5' },
-            Flags: tfClearNoRipple,
+        expect(reviewPayload().issuerRepairNotes).toEqual({
+            exposedLines: false, reserve: '0.2 XAH', reserveTooLow: true,
         });
     });
 
-    it('the ledger has no No Ripple on the own side now: no dialog, nothing to sign, no warning', async () => {
+    it('enough balance, or fewer than 2 owned objects: no warning about the balance', async () => {
+        for (const data of [{ Balance: '1800000' }, { Balance: '10', OwnerCount: 1 }]) {
+            jest.clearAllMocks();
+            // eslint-disable-next-line no-await-in-loop
+            const sheet = await openIssuerSheet({}, false, data);
+            // eslint-disable-next-line no-await-in-loop
+            await pressWarning(sheet);
+            expect(lastDialog().text).toContain(RESERVE);
+            expect(lastDialog().text).not.toContain('asset.issuerLineRepairReserveTooLow');
+        }
+    });
+
+    it('the ledger shows nothing to repair: a short message, nothing to sign, no warning', async () => {
         const sheet = await openIssuerSheet({ no_ripple: false });
         await pressWarning(sheet);
         expect(Navigator.showAlertModal).not.toHaveBeenCalled();
+        expect(Alert.alert).toHaveBeenCalledWith('global.notice', 'asset.issuerLineNothingToRepair');
+        expect(Payload.build).not.toHaveBeenCalled();
+        expect(byTestId(sheet.render(), 'token-configuration-warning')).toHaveLength(0);
+    });
+
+    it('Fix pressed, and the ledger shows nothing to repair now: the same message, nothing to sign', async () => {
+        const sheet = await openIssuerSheet();
+        await pressWarning(sheet);
+        const repaired = issuerLine({ no_ripple: false });
+        (LedgerService.getFilteredAccountLineState as jest.Mock).mockResolvedValue({ state: 'line', line: repaired });
+        await pressFix();
+        expect(Alert.alert).toHaveBeenCalledWith('global.notice', 'asset.issuerLineNothingToRepair');
         expect(Payload.build).not.toHaveBeenCalled();
         expect(byTestId(sheet.render(), 'token-configuration-warning')).toHaveLength(0);
     });
@@ -428,14 +530,31 @@ describe('the issuing side of a line with No Ripple on its side (issue 725)', ()
         await pressFix();
         expect(Payload.build).not.toHaveBeenCalled();
         expect(Navigator.showAlertModal).toHaveBeenCalledTimes(2);
-        expect(lastDialog().text).toContain('asset.issuerLineRepairReserve');
+        expect(lastDialog().text).toContain(RESERVE);
     });
 
-    it('no answer of the node: an error and nothing is built', async () => {
+    it('a line of this code exposed after the dialog: the dialog again, with the strong caution', async () => {
         const sheet = await openIssuerSheet();
-        (LedgerService.getAccountInfo as jest.Mock).mockResolvedValue({ error: 'noNetwork' });
         await pressWarning(sheet);
-        expect(Alert.alert).toHaveBeenCalled();
+        accountLines([issuerLine(), { account: 'rOtherIssuer', currency: 'USD', balance: '5', limit: '100' }]);
+        await pressFix();
+        expect(Payload.build).not.toHaveBeenCalled();
+        expect(Navigator.showAlertModal).toHaveBeenCalledTimes(2);
+        expect(lastDialog().text.split('\n\n')[0]).toBe(STRONG);
+    });
+
+    const noAccount = () => (LedgerService.getAccountInfo as jest.Mock).mockResolvedValue({ error: 'noNetwork' });
+    it.each([
+        ['no answer for the account', noAccount],
+        ['not all lines of the account read', () => accountLines([], [], false)],
+    ])('%s: an error and nothing is built', async (_name, fault) => {
+        const sheet = await openIssuerSheet();
+        fault();
+        await pressWarning(sheet);
+        expect(Alert.alert).toHaveBeenCalledWith(
+            'global.error',
+            'global.unableToConnectToXRPLNodePleaseCheckYourConnection',
+        );
         expect(Navigator.showAlertModal).not.toHaveBeenCalled();
         expect(Payload.build).not.toHaveBeenCalled();
     });
@@ -453,7 +572,8 @@ describe('the issuing side of a line with No Ripple on its side (issue 725)', ()
         });
         expect(LedgerService.getFilteredAccountLineState).not.toHaveBeenCalled();
         expect(LedgerService.getAccountInfo).not.toHaveBeenCalled();
-        expect((Navigator.showModal as jest.Mock).mock.calls.at(-1)[1].payload.issuerRepair).toBeUndefined();
+        expect(LedgerService.getFilteredAccountLines).not.toHaveBeenCalled();
+        expect(reviewPayload().issuerRepair).toBeUndefined();
     });
 });
 

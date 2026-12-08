@@ -57,6 +57,8 @@ export interface State {
     pushAvailable: boolean;
     pushEnabled: boolean;
     accountCanSign: boolean;
+    // issue 725: the AccountSet of DefaultRipple is being read / built
+    enablingDefaultRipple?: boolean;
 }
 
 const CardDetails = ({ cardId, onIdentify }: { cardId: string; onIdentify: () => void }) => {
@@ -122,6 +124,8 @@ class AccountSettingsView extends Component<Props, State> {
     static screenName = AppScreens.Account.Edit.Settings;
     private backupAlive = true;
     private backupMenuOpen = false;
+    // issue 725: one AccountSet of DefaultRipple at a time (a second tap while the first one reads the ledger)
+    private enablingDefaultRipple = false;
 
     static options() {
         return {
@@ -550,7 +554,9 @@ class AccountSettingsView extends Component<Props, State> {
     enableDefaultRipple = async () => {
         const { account, accountCanSign } = this.state;
         const network = NetworkService.getNetwork();
-        if (!accountCanSign || !network) return;
+        if (!accountCanSign || !network || this.enablingDefaultRipple) return;
+        this.enablingDefaultRipple = true;
+        this.setState({ enablingDefaultRipple: true });
         try {
             const info = await LedgerService.getAccountInfo(account.address);
             const currentNetwork = NetworkService.getNetwork()?.id?.toString();
@@ -573,11 +579,16 @@ class AccountSettingsView extends Component<Props, State> {
                 Alert.alert(Localize.t('global.error'),
                     Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'));
             }
+        } finally {
+            this.enablingDefaultRipple = false;
+            if (this.backupAlive) this.setState({ enablingDefaultRipple: false });
         }
     };
 
     render() {
-        const { account, fetchingPushState, pushAvailable, pushEnabled, accountCanSign } = this.state;
+        const {
+            account, fetchingPushState, pushAvailable, pushEnabled, accountCanSign, enablingDefaultRipple,
+        } = this.state;
         if (!account?.isValid()) return null;
         // The cards in the app that have this card as their back-up card. The regular key of an account is not a
         // field of the database (it comes from the details of the account on the network that is in use), so every
@@ -622,7 +633,9 @@ class AccountSettingsView extends Component<Props, State> {
                                     testID="enable-default-ripple"
                                     label={Localize.t('account.turnOnDefaultRipple')}
                                     onPress={this.enableDefaultRipple}
-                                />
+                                >
+                                    {enablingDefaultRipple && <LoadingIndicator />}
+                                </SettingsRow>
                             )}
                         </SettingsSection>
                     )}

@@ -55,6 +55,13 @@ export class Payload {
      * DefaultRipple. The review explains it. Not signed.
      */
     issuerRepair?: 'line' | 'defaultRipple';
+    /**
+     * Display only (issue 725), with issuerRepair 'line': what the dialog of the Fix told, so the review tells the
+     * same. exposedLines = the account has another line with the same currency code that holds or accepts a token
+     * of another account; reserve = the owner reserve that the Fix adds (amount + asset); reserveTooLow = the
+     * ledger will refuse the Fix for the reserve.
+     */
+    issuerRepairNotes?: { exposedLines: boolean; reserve?: string; reserveTooLow?: boolean };
     risk!: { __warn_user: boolean } & { [key: string]: number | boolean };
 
     /**

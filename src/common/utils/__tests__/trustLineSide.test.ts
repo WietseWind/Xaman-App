@@ -29,6 +29,9 @@ import {
     trustLineWarning,
     issuerLineBlocksTransfers,
     issuerRippleFixTransaction,
+    isIssuerRippleFixShape,
+    issuerRepairExposedLines,
+    issuerRepairReserve,
     issuerDefaultRippleWarning,
     isFrozenForPayment,
     canRemoveTrustLine,
@@ -783,8 +786,12 @@ describe('the Fix of an issuer: the exact TrustSet (issue 725)', () => {
         // G: both trust each other; the account owes 50 and has a limit of 500 for the other account
         expect(fixOf('xahau', 'before', 'HOLD', 'MUT', 'H2').fix?.LimitAmount.value).toBe('500');
         expect(fixOf('xahau', 'before', 'H2', 'MUU', 'HOLD').fix?.LimitAmount.value).toBe('300');
-        const precise = fixOf('xahau', 'before', 'ISS', 'ABC', 'HOLD', { limit: '1234567.123456789012345' });
-        expect(precise.fix?.LimitAmount.value).toBe('1234567.123456789012345');
+        // 16 digits: the most that the ledger holds
+        const precise = fixOf('xahau', 'before', 'ISS', 'ABC', 'HOLD', { limit: '1234567.123456789' });
+        expect(precise.fix?.LimitAmount.value).toBe('1234567.123456789');
+        // the exponent form of a node, as it is (the codec test: issuerRippleFixSigned.test.ts)
+        const large = fixOf('xahau', 'before', 'ISS', 'ABC', 'HOLD', { limit: '1000000000000000e-4' });
+        expect(large.fix?.LimitAmount.value).toBe('1000000000000000e-4');
         expect(fixOf('xahau', 'before', 'ISS', 'ABC', 'HOLD', { limit: 25 }).fix?.LimitAmount.value).toBe('25');
     });
 
@@ -885,5 +892,68 @@ describe('the warning of the account: DefaultRipple off (issue 725)', () => {
         expect(issuerDefaultRippleWarning(false, { filtered })).toBe(true);
         expect(filtered).toHaveBeenCalledWith('obligation == true');
         expect(issuerDefaultRippleWarning(false, { filtered: () => [] })).toBe(false);
+    });
+});
+
+describe('the Fix of an issuer: other lines with the same currency code (issue 725)', () => {
+    const HOLDER = 'rTheHolderOfTheFix';
+    const line = (values: object) => ({ account: 'rOther', currency: 'USD', balance: '0', limit: '0', ...values });
+
+    it.each([
+        ['holds USD of another issuer', line({ balance: '5', limit: '100' }), true],
+        ['accepts USD of another account (own limit, nothing held yet)', line({ limit: '100' }), true],
+        ['mutual credit: owes USD to another holder and trusts it for 25', line({ balance: '-3', limit: '25' }), true],
+        ['another holder of its own USD (owes, own limit zero)', line({ balance: '-3' }), false],
+        ['a line of another account without balance and own limit', line({ limit_peer: '100' }), false],
+        ['holds another currency code', line({ currency: 'EUR', balance: '5', limit: '100' }), false],
+        ['the line of the Fix itself, with an own limit', line({ account: HOLDER, balance: '-3', limit: '25' }), false],
+    ])('%s: %s', (_name, other, exposed) => {
+        expect(issuerRepairExposedLines([other], 'USD', HOLDER)).toBe(exposed);
+    });
+
+    it('one exposed line among others is enough; an empty list exposes nothing', () => {
+        const others = [line({ balance: '-3' }), line({ currency: 'EUR', balance: '5' }), line({ balance: '1' })];
+        expect(issuerRepairExposedLines(others, 'USD', HOLDER)).toBe(true);
+        expect(issuerRepairExposedLines([], 'USD', HOLDER)).toBe(false);
+    });
+});
+
+describe('the owner reserve of the Fix of an issuer (issue 725)', () => {
+    // a network with a base reserve of 1 and an owner reserve of 0.2
+    const facts = (values: object) => ({
+        defaultRipple: false, ownReserve: false, balanceDrops: '100000000', ownerCount: 3,
+        baseReserve: 1, ownerReserve: 0.2, ...values,
+    });
+
+    it('adds a reserve only with DefaultRipple off and no reserve on the own side now', () => {
+        expect(issuerRepairReserve(facts({}))).toEqual({ adds: true, tooLow: false });
+        expect(issuerRepairReserve(facts({ defaultRipple: true }))).toEqual({ adds: false, tooLow: false });
+        expect(issuerRepairReserve(facts({ ownReserve: true }))).toEqual({ adds: false, tooLow: false });
+    });
+
+    it('too low as the ledger checks it: from 2 owned objects, the reserve with one object more', () => {
+        // 3 owned objects: 1 + 4 x 0.2 = 1.8 (1,800,000 drops)
+        expect(issuerRepairReserve(facts({ balanceDrops: '1800000' })).tooLow).toBe(false);
+        expect(issuerRepairReserve(facts({ balanceDrops: '1799999' })).tooLow).toBe(true);
+        // fewer than 2 owned objects: the ledger does not check the reserve
+        expect(issuerRepairReserve(facts({ ownerCount: 1, balanceDrops: '10' })))
+            .toEqual({ adds: true, tooLow: false });
+        // no reserve added: nothing to check
+        expect(issuerRepairReserve(facts({ ownReserve: true, balanceDrops: '10' })).tooLow).toBe(false);
+    });
+});
+
+describe('the review knows the Fix of an issuer only by its exact shape (issue 725)', () => {
+    it.each([
+        [{ Flags: 0x00040000 }, true],
+        [{ Flags: '262144' }, true],
+        [{ Flags: 0x80040000 }, true],
+        [{ Flags: 0x00140000 }, false],
+        [{ Flags: 0x00020000 }, false],
+        [{}, false],
+        [{ Flags: 0x00040000, QualityIn: 990000000 }, false],
+        [{ Flags: 0x00040000, QualityOut: 0 }, false],
+    ])('%j: %s', (json, shape) => {
+        expect(isIssuerRippleFixShape(json)).toBe(shape);
     });
 });
