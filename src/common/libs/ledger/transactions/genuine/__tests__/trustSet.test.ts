@@ -149,6 +149,74 @@ describe('TrustSet tx', () => {
             });
         });
 
+        // One object less for the account is not always a line less. An issuer that only clears No Ripple on its
+        // side of the line of a holder gets its owner count down by one, and the line stays: the ledger changes
+        // the line (ModifiedNode). A real removal deletes it (DeletedNode).
+        describe('a transaction that lowers the owner count of the account', () => {
+            const ISSUER = 'rhr8s3nSVJUFwkApgLP32XyYQXZ28Xphfc';
+            const HOLDER = 'razqQKzJRdB4UxFPWf5NEpEG3WMkmwgcXA';
+            const clearNoRipple = {
+                TransactionType: 'TrustSet',
+                Account: ISSUER,
+                Flags: 0x00040000, // tfClearNoRipple
+                LimitAmount: { currency: 'USD', issuer: HOLDER, value: '0' },
+            };
+            const line = {
+                Balance: { currency: 'USD', issuer: 'rrrrrrrrrrrrrrrrrrrrBZbvji', value: '-10' },
+                LowLimit: { currency: 'USD', issuer: ISSUER, value: '0' },
+                HighLimit: { currency: 'USD', issuer: HOLDER, value: '1000' },
+            };
+            const ownerCountDown = {
+                ModifiedNode: {
+                    LedgerEntryType: 'AccountRoot',
+                    LedgerIndex: '7A5C344F34A4F509CA0F211A23B076D9153061ABE9A4CF1C68D359EC7E9443D4',
+                    PreviousFields: { Sequence: 10, OwnerCount: 1, Balance: '31000000' },
+                    FinalFields: { Flags: 0x00800000, Sequence: 11, OwnerCount: 0, Balance: '30999988', Account: ISSUER },
+                },
+            };
+            const lineNode = (diffType: string, fields: object) => ({
+                [diffType]: {
+                    LedgerEntryType: 'RippleState',
+                    LedgerIndex: '5DCC9786FDDEC880D7D60FAF0218BB3A534257E2D5F4247DB1CEACF136EE62C5',
+                    ...fields,
+                },
+            });
+            const infoOf = (json: any, nodes: any[]) =>
+                new TrustSetInfo(
+                    new Mixed(json, { TransactionResult: 'tesSUCCESS', TransactionIndex: 1, AffectedNodes: nodes } as any),
+                    { address: ISSUER } as any,
+                );
+
+            // before: reserve + No Ripple on both sides (0x00330000); after: only on the side of the holder
+            const lineStays = [
+                lineNode('ModifiedNode', { FinalFields: { ...line, Flags: 0x00220000 }, PreviousFields: { Flags: 0x00330000 } }),
+                ownerCountDown,
+            ];
+            const lineGone = [
+                lineNode('DeletedNode', { FinalFields: { ...line, Flags: 0 }, PreviousFields: { Flags: 0x00010000 } }),
+                ownerCountDown,
+            ];
+
+            it('the line stays on the ledger: "Token Updated", not "Removed a token"', () => {
+                const stays = infoOf(clearNoRipple, lineStays);
+                expect(stays.getEventsLabel()).toEqual(Localize.t('events.updatedATrustLine'));
+                expect(stays.generateDescription()).toEqual(
+                    `It establishes 0 as the maximum amount of USD from ${HOLDER} that ${ISSUER} is willing to hold.`,
+                );
+            });
+
+            it('the ledger deleted the line: "Removed a token", as before', () => {
+                const gone = infoOf(clearNoRipple, lineGone);
+                expect(gone.getEventsLabel()).toEqual(Localize.t('events.removedATrustLine'));
+                expect(gone.generateDescription()).toEqual(`It removed TrustLine currency USD to ${HOLDER}`);
+            });
+
+            it('a result that does not tell what became of the line: "Removed a token", as before', () => {
+                expect(infoOf(clearNoRipple, [ownerCountDown]).getEventsLabel())
+                    .toEqual(Localize.t('events.removedATrustLine'));
+            });
+        });
+
         describe('getParticipants()', () => {
             it('should return the expected participants', () => {
                 expect(info.getParticipants()).toStrictEqual({

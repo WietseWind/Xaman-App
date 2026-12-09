@@ -13,6 +13,8 @@ import TrustSet from './TrustSet.class';
 import { MutationsMixinType } from '@common/libs/ledger/mixin/types';
 import { ExplainerAbstract } from '@common/libs/ledger/factory/types';
 import { OperationActions } from '@common/libs/ledger/parser/types';
+import { LedgerEntryTypes } from '@common/libs/ledger/types/enums';
+import { DiffType } from '@common/libs/ledger/types/transaction';
 
 /* Constants ==================================================================== */
 // the flag of a transaction that is inside a Batch
@@ -37,6 +39,12 @@ class TrustSetInfo extends ExplainerAbstract<TrustSet, MutationsMixinType> {
             if (ownerCountChange.action === OperationActions.INC) {
                 return Localize.t('events.addedATrustLine');
             }
+            // One object less for the account is not always a line less: the line stays when the other side
+            // still has a reason for it (an issuer that only clears No Ripple on its side of the line of a
+            // holder; a holder that sets a limit of zero while the other side has a setting).
+            if (this.lineStaysOnLedger()) {
+                return Localize.t('events.updatedATrustLine');
+            }
             return Localize.t('events.removedATrustLine');
         }
         // Not on the ledger yet (the review of a sign request): there is no result to read. A limit for a
@@ -52,6 +60,25 @@ class TrustSetInfo extends ExplainerAbstract<TrustSet, MutationsMixinType> {
             return Localize.t('events.addATrustLine');
         }
         return Localize.t('events.updatedATrustLine');
+    }
+
+    /**
+     * Is the line still on the ledger after this transaction? From the result: the ledger changed the line
+     * (ModifiedNode) and did not delete it (DeletedNode). False when the result does not tell it: the label
+     * then stays as it was.
+     */
+    private lineStaysOnLedger(): boolean {
+        try {
+            const nodes = this.item.MetaData?.AffectedNodes;
+            if (!Array.isArray(nodes)) {
+                return false;
+            }
+            const lineIn = (diffType: DiffType) =>
+                nodes.some((node) => node?.[diffType]?.LedgerEntryType === LedgerEntryTypes.RippleState);
+            return lineIn(DiffType.ModifiedNode) && !lineIn(DiffType.DeletedNode);
+        } catch {
+            return false;
+        }
     }
 
     private isInnerOfBatch(): boolean {
@@ -86,7 +113,7 @@ class TrustSetInfo extends ExplainerAbstract<TrustSet, MutationsMixinType> {
     generateDescription(): string {
         const ownerCountChange = this.item.OwnerCountChange(this.account.address);
 
-        if (ownerCountChange && ownerCountChange.action === OperationActions.DEC) {
+        if (ownerCountChange && ownerCountChange.action === OperationActions.DEC && !this.lineStaysOnLedger()) {
             return Localize.t('events.itRemovedTrustLineCurrencyTo', {
                 currency: NormalizeCurrencyCode(this.item.Currency),
                 issuer: this.item.Issuer,
