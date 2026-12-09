@@ -22,6 +22,7 @@ import com.reactnativenavigation.views.bottomtabs.BottomTabsContainer;
 
 import com.facebook.react.bridge.ReactContext;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
+import libs.notification.PushNotificationDisplay;
 import libs.security.authentication.Biometric.BiometricModule;
 
 import java.util.Locale;
@@ -201,6 +202,8 @@ public class LaunchActivity extends NavigationActivity {
     protected void onResume() {
         super.onResume();
         wakeStartReader();
+        // (the app is in front: a summary of the notification group with no notification left goes away)
+        PushNotificationDisplay.removeSummaryWithoutMessages(this);
         AndroidWindowLayout.refreshWindowState(this);
     }
 

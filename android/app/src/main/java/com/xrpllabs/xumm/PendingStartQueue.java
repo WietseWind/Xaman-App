@@ -10,6 +10,9 @@ import java.util.UUID;
  * JVM tests in PendingStartQueueTest. PendingStartIntents reads the fields from an intent and keeps the entries
  * in the saved state of the activity.
  *
+ * A third kind of entry has no link and no message id: a tap on the group of the notifications of the app
+ * (`groupOpened`, NotificationOpen.KEY_GROUP_OPENED). It waits and is read as every other entry.
+ *
  * Every field here comes from outside the app, and the saved state of an activity must stay small:
  * - at most MAX_ENTRIES entries wait; one more drops the oldest;
  * - a message id for which the messaging library has no message leaves after MAX_MESSAGE_MISSES reads;
@@ -41,13 +44,23 @@ final class PendingStartQueue {
         int misses;
         /** From the intent that started the task, which the system gives again after the end of the process. */
         boolean fromInitial;
+        /**
+         * A tap on the group of the notifications of the app (no link, no message id): the JavaScript shows
+         * the list of the requests.
+         */
+        final boolean group;
 
         Entry(String key, String action, String url, String messageId, int misses) {
+            this(key, action, url, messageId, misses, false);
+        }
+
+        Entry(String key, String action, String url, String messageId, int misses, boolean group) {
             this.key = key;
             this.action = action;
             this.url = url;
             this.messageId = messageId;
             this.misses = misses;
+            this.group = group;
         }
 
         /** Small enough for the saved state of the activity. */
@@ -61,6 +74,7 @@ final class PendingStartQueue {
             boolean link = url != null;
             boolean notification = messageId != null && !messageId.isEmpty();
             if (!validKey(key)) return false;
+            if (group) return url == null && messageId == null && action == null && misses == 0;
             if (!link && !notification) return false;
             if (link && !StartIntent.isLinkAction(action)) return false;
             if (!link && action != null) return false;
@@ -92,6 +106,11 @@ final class PendingStartQueue {
         boolean link = url != null && StartIntent.isLinkAction(action);
         return new Entry(UUID.randomUUID().toString(), link ? action : null, link ? url : null,
                 notification ? (String) id : null, 0);
+    }
+
+    /** A tap on the group of the notifications of the app: an entry with no link and no message id. */
+    static Entry groupOpened() {
+        return new Entry(UUID.randomUUID().toString(), null, null, null, 0, true);
     }
 
     /**
