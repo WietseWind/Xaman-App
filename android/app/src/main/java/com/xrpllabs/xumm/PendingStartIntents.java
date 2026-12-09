@@ -114,14 +114,12 @@ final class PendingStartIntents {
             Bundle extras = intent.getExtras();
             Object id = extras == null ? null : extras.get(NotificationOpen.KEY_MESSAGE_ID);
             Object idOld = extras == null ? null : extras.get(NotificationOpen.KEY_MESSAGE_ID_OLD);
-            PendingStartQueue.Entry entry =
-                    PendingStartQueue.from(intent.getAction(), intent.getDataString(), id, idOld);
-            // A tap on the group of the notifications of the app: only when the intent has nothing else.
-            if (entry == null && extras != null
-                    && Boolean.TRUE.equals(extras.get(NotificationOpen.KEY_GROUP_OPENED))) {
-                entry = PendingStartQueue.groupOpened();
-            }
-            return entry;
+            // A tap on the group of the notifications of the app: only when the intent has nothing else, and
+            // not from an intent that the system gives again for a start from the list of recent apps.
+            Object groupMark = extras == null ? null : extras.get(NotificationOpen.KEY_GROUP_OPENED);
+            boolean fromHistory = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+            return PendingStartQueue.from(intent.getAction(), intent.getDataString(), id, idOld,
+                    groupMark, fromHistory);
         } catch (RuntimeException ignored) {
             // A malformed parcel cannot replace a tap already waiting for unlock.
             return null;

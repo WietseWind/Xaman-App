@@ -1,5 +1,6 @@
 package libs.notification;
 
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
@@ -7,6 +8,7 @@ import android.content.res.Resources;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
+import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -45,6 +47,14 @@ public final class PushNotificationDisplay {
     /** The first API level with one group of the app and a summary (Android 15). */
     static final int ONE_GROUP_FROM_API = 35;
 
+    private static final String TAG = "XamanPush";
+    /**
+     * One at a time: the post of a notification with its summary (`show`), and the check that takes a summary
+     * without notifications away (`removeSummaryWithoutMessages`). Without it, a notification posted between
+     * the read and the cancel of that check loses its summary.
+     */
+    private static final Object POSTS = new Object();
+
     private PushNotificationDisplay() {}
 
     /** One group of the app with its own summary (true), or each notification on its own (false). */
@@ -59,7 +69,10 @@ public final class PushNotificationDisplay {
      *                of each of the two cases is the look it had before this class: in front as `complete`
      *                made it, else as the messaging SDK made it (the text of the message can be expanded,
      *                and the visibility on the lock screen is the one of the message, if it gives one).
-     * @throws IllegalArgumentException the message has no notification part or no id
+     * @throws IllegalArgumentException the message has no notification part or no id. Nothing throws after
+     *                                  the notification of the message is posted: PushMessagingService gives
+     *                                  a message to the SDK when this method throws, and the SDK would show
+     *                                  a posted message a second time.
      */
     public static void show(Context context, RemoteMessage message, boolean inFront) {
         RemoteMessage.Notification notification = message.getNotification();
@@ -103,12 +116,33 @@ public final class PushNotificationDisplay {
             builder.setGroup(GROUP + "." + messageId);
         }
 
-        manager.notify(TAG_PREFIX + messageId, 0, builder.build());
+        Notification ofMessage = builder.build();
+        // (made before anything is posted; null when it can not be made)
+        Notification ofGroup = oneGroup() ? summaryOrNull(context, channel) : null;
 
-        if (oneGroup()) {
+        synchronized (POSTS) {
+            manager.notify(TAG_PREFIX + messageId, 0, ofMessage);
             // Directly after the first notification of the group: a group without a summary is taken
             // into a group of the system after some seconds.
-            manager.notify(SUMMARY_TAG, 0, summary(context, channel).build());
+            if (ofGroup != null) postSummary(manager, ofGroup);
+        }
+    }
+
+    private static Notification summaryOrNull(Context context, String channel) {
+        try {
+            return summary(context, channel).build();
+        } catch (Throwable error) {
+            Log.w(TAG, "no summary for the group of notifications", error);
+            return null;
+        }
+    }
+
+    /** After the notification of the message: a failure here stays here (see `show`). */
+    private static void postSummary(NotificationManager manager, Notification summary) {
+        try {
+            manager.notify(SUMMARY_TAG, 0, summary);
+        } catch (Throwable error) {
+            Log.w(TAG, "the summary of the group of notifications was not posted", error);
         }
     }
 
@@ -140,14 +174,16 @@ public final class PushNotificationDisplay {
         try {
             NotificationManager manager =
                     (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            boolean summary = false;
-            boolean message = false;
-            for (StatusBarNotification shown : manager.getActiveNotifications()) {
-                if (!GROUP.equals(shown.getNotification().getGroup())) continue;
-                if (SUMMARY_TAG.equals(shown.getTag())) summary = true;
-                else message = true;
+            synchronized (POSTS) {
+                boolean summary = false;
+                boolean message = false;
+                for (StatusBarNotification shown : manager.getActiveNotifications()) {
+                    if (!GROUP.equals(shown.getNotification().getGroup())) continue;
+                    if (SUMMARY_TAG.equals(shown.getTag())) summary = true;
+                    else message = true;
+                }
+                if (summary && !message) manager.cancel(SUMMARY_TAG, 0);
             }
-            if (summary && !message) manager.cancel(SUMMARY_TAG, 0);
         } catch (RuntimeException ignored) {
             // (a summary that stays is a row with the name of the app; its tap shows the list of requests)
         }

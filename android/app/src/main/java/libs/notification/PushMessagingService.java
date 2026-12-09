@@ -12,7 +12,6 @@ import android.util.Log;
 
 import com.google.firebase.messaging.RemoteMessage;
 
-import java.util.ArrayDeque;
 import java.util.List;
 
 import io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService;
@@ -60,9 +59,8 @@ public class PushMessagingService extends ReactNativeFirebaseMessagingService {
     private static final String KEY_NO_UI = "gcm.n.noui";
     private static final String KEY_NO_UI_OLD = "gcm.notification.noui";
 
-    /** The ids of the last messages that this class showed (the SDK keeps the same number of ids). */
-    private static final int SHOWN_IDS = 10;
-    private static final ArrayDeque<String> shownIds = new ArrayDeque<>(SHOWN_IDS);
+    /** The ids of the last messages with a notification part that came here, in front or not. */
+    private static final PushMessageIds seenIds = new PushMessageIds(PushMessageIds.LIMIT);
 
     @Override
     public void handleIntent(Intent intent) {
@@ -92,15 +90,18 @@ public class PushMessagingService extends ReactNativeFirebaseMessagingService {
         if (!"1".equals(extras.getString(KEY_NOTIFICATION))
                 && !"1".equals(extras.getString(KEY_NOTIFICATION_OLD))) return null;
         if (isTrue(extras.getString(KEY_NO_UI)) || isTrue(extras.getString(KEY_NO_UI_OLD))) return null;
-        if (appInFront()) return null;
 
         RemoteMessage message = new RemoteMessage(extras);
         String messageId = message.getMessageId();
         // (no id: no tag for the notification and no message for its tap)
         if (TextUtils.isEmpty(messageId) || message.getNotification() == null) return null;
 
-        // A message that comes a second time (the SDK drops it in its duplicate check) is not shown again.
-        if (firstTime(messageId)) PushNotificationDisplay.show(this, message, false);
+        // The id is recorded for every such message, before the check "in front": a message that came while
+        // the app was in front (the JavaScript handled it) and is delivered a second time while the app is
+        // not in front is not shown, as the SDK did not show it (its duplicate check drops the message).
+        boolean firstTime = seenIds.firstTime(messageId);
+        if (appInFront()) return null;
+        if (firstTime) PushNotificationDisplay.show(this, message, false);
 
         Intent withoutNotification = new Intent(intent);
         withoutNotification.removeExtra(KEY_NOTIFICATION);
@@ -110,15 +111,6 @@ public class PushMessagingService extends ReactNativeFirebaseMessagingService {
 
     private static boolean isTrue(String value) {
         return "1".equals(value) || Boolean.parseBoolean(value);
-    }
-
-    private static boolean firstTime(String messageId) {
-        synchronized (shownIds) {
-            if (shownIds.contains(messageId)) return false;
-            if (shownIds.size() >= SHOWN_IDS) shownIds.remove();
-            shownIds.add(messageId);
-            return true;
-        }
     }
 
     /**

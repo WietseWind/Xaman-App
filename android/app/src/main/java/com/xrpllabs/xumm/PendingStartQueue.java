@@ -108,6 +108,21 @@ final class PendingStartQueue {
                 notification ? (String) id : null, 0);
     }
 
+    /**
+     * What an intent gives to open, with the tap on the group of the notifications of the app: the mark of
+     * that tap counts only when the intent has nothing else to open, and not when the system gives the intent
+     * again for a start of the task from the list of recent apps (that start is not a new tap on the group).
+     *
+     * @param groupMark   the extra NotificationOpen.KEY_GROUP_OPENED, of any type, or null
+     * @param fromHistory the intent has Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY
+     */
+    static Entry from(String action, String url, Object messageId, Object messageIdOld,
+                      Object groupMark, boolean fromHistory) {
+        Entry entry = from(action, url, messageId, messageIdOld);
+        if (entry != null) return entry;
+        return Boolean.TRUE.equals(groupMark) && !fromHistory ? groupOpened() : null;
+    }
+
     /** A tap on the group of the notifications of the app: an entry with no link and no message id. */
     static Entry groupOpened() {
         return new Entry(UUID.randomUUID().toString(), null, null, null, 0, true);

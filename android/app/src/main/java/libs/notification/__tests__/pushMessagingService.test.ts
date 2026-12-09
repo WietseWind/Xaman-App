@@ -111,7 +111,7 @@ describe('PushMessagingService', () => {
             'if (isTrue(extras.getString(KEY_NO_UI)) || isTrue(extras.getString(KEY_NO_UI_OLD))) return null;',
         );
         expect(show).toContain('if (appInFront()) return null;');
-        expect(show).toContain('if (firstTime(messageId)) PushNotificationDisplay.show(this, message, false);');
+        expect(show).toContain('if (firstTime) PushNotificationDisplay.show(this, message, false);');
         // the checks come before the notification, and the SDK gets a copy without the mark
         expect(show.indexOf('if (appInFront()) return null;')).toBeLessThan(
             show.indexOf('PushNotificationDisplay.show('),
@@ -119,6 +119,24 @@ describe('PushMessagingService', () => {
         expect(show).toContain('Intent withoutNotification = new Intent(intent);');
         expect(show).toContain('withoutNotification.removeExtra(KEY_NOTIFICATION);');
         expect(show).toContain('withoutNotification.removeExtra(KEY_NOTIFICATION_OLD);');
+    });
+
+    it('records the id of every notification message, also one that comes while the app is in front', () => {
+        const show = service.slice(
+            service.indexOf('private Intent showInApp('),
+            service.indexOf('private static boolean isTrue('),
+        );
+        // (a second delivery while the app is not in front is then not shown; PushMessageIdsTest has the rule)
+        expect(show).toContain('boolean firstTime = seenIds.firstTime(messageId);');
+        expect(show.indexOf('seenIds.firstTime(messageId)')).toBeLessThan(
+            show.indexOf('if (appInFront()) return null;'),
+        );
+        expect(show.match(/seenIds\.firstTime\(/g)).toHaveLength(1);
+        expect(show.match(/PushNotificationDisplay\.show\(/g)).toHaveLength(1);
+        expect(service).toContain('seenIds = new PushMessageIds(PushMessageIds.LIMIT);');
+        const ids = oneLine(read('libs/notification/PushMessageIds.java'));
+        expect(ids).toContain('static final int LIMIT = 10;');
+        expect(ids).toContain('synchronized boolean firstTime(String messageId) {');
     });
 
     it('has the rule of the SDK for "the app is in front"', () => {
@@ -135,7 +153,8 @@ describe('PushNotificationDisplay', () => {
 
     it('each message has its own notification, and the tap carries the id of the message', () => {
         expect(display).toContain('TAG_PREFIX = "FCM-Notification:"');
-        expect(display).toContain('manager.notify(TAG_PREFIX + messageId, 0, builder.build());');
+        expect(display).toContain('Notification ofMessage = builder.build();');
+        expect(display).toContain('manager.notify(TAG_PREFIX + messageId, 0, ofMessage);');
         expect(display).toContain('.setContentIntent(NotificationOpen.tapIntent(context, messageId))');
         expect(display).toContain('.setAutoCancel(true)');
     });
@@ -148,14 +167,44 @@ describe('PushNotificationDisplay', () => {
                 'builder.setGroup(GROUP).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN); } ' +
                 'else { builder.setGroup(GROUP + "." + messageId); }',
         );
+        expect(display).toContain('Notification ofGroup = oneGroup() ? summaryOrNull(context, channel) : null;');
         expect(display).toContain(
-            'if (oneGroup()) { manager.notify(SUMMARY_TAG, 0, summary(context, channel).build()); }',
+            'synchronized (POSTS) { manager.notify(TAG_PREFIX + messageId, 0, ofMessage); ' +
+                'if (ofGroup != null) postSummary(manager, ofGroup); }',
         );
         const summary = display.slice(display.indexOf('private static NotificationCompat.Builder summary('));
         expect(summary).toContain(
             '.setGroup(GROUP) .setGroupSummary(true) .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)',
         );
         expect(summary).toContain('.setContentIntent(NotificationOpen.groupTapIntent(context))');
+    });
+
+    it('nothing throws after the notification of the message is posted (no second one from the SDK)', () => {
+        const show = display.slice(
+            display.indexOf('public static void show('),
+            display.indexOf('private static Notification summaryOrNull('),
+        );
+        // the post of the message is the last step of `show` that can throw
+        expect(show.slice(show.indexOf('manager.notify(TAG_PREFIX + messageId, 0, ofMessage);'))).toBe(
+            'manager.notify(TAG_PREFIX + messageId, 0, ofMessage); ' +
+                'if (ofGroup != null) postSummary(manager, ofGroup); } } ',
+        );
+        expect(display).toContain(
+            'try { return summary(context, channel).build(); } catch (Throwable error) {',
+        );
+        expect(display).toContain('try { manager.notify(SUMMARY_TAG, 0, summary); } catch (Throwable error) {');
+    });
+
+    it('the post of a notification and the check for a summary alone do not run at the same time', () => {
+        expect(display).toContain('private static final Object POSTS = new Object();');
+        const remove = display.slice(
+            display.indexOf('public static void removeSummaryWithoutMessages('),
+            display.indexOf('public static void keepDisplayInApp('),
+        );
+        const locked = remove.slice(remove.indexOf('synchronized (POSTS) {'));
+        expect(locked).toContain('manager.getActiveNotifications()');
+        expect(locked).toContain('if (summary && !message) manager.cancel(SUMMARY_TAG, 0);');
+        expect(remove.slice(0, remove.indexOf('synchronized (POSTS) {'))).not.toContain('getActiveNotifications');
     });
 
     it('a summary with no notification left goes away when the app comes to the front', () => {
@@ -196,10 +245,19 @@ describe('the tap on the group', () => {
     it('waits in the list of the launch activity as a link or a tap on one notification does', () => {
         const starts = oneLine(read('com/xrpllabs/xumm/PendingStartIntents.java'));
         expect(starts).toContain(
-            'if (entry == null && extras != null ' +
-                '&& Boolean.TRUE.equals(extras.get(NotificationOpen.KEY_GROUP_OPENED))) { ' +
-                'entry = PendingStartQueue.groupOpened(); }',
+            'Object groupMark = extras == null ? null : extras.get(NotificationOpen.KEY_GROUP_OPENED);',
         );
+        // not from an intent that the system gives again for a start from the list of recent apps
+        expect(starts).toContain(
+            'boolean fromHistory = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;',
+        );
+        expect(starts).toContain(
+            'return PendingStartQueue.from(intent.getAction(), intent.getDataString(), id, idOld, ' +
+                'groupMark, fromHistory);',
+        );
+        // (PendingStartQueueTest has the rule)
+        const queue = oneLine(read('com/xrpllabs/xumm/PendingStartQueue.java'));
+        expect(queue).toContain('return Boolean.TRUE.equals(groupMark) && !fromHistory ? groupOpened() : null;');
         expect(starts).toContain('if (entry.group) record.putBoolean("group", true);');
         expect(starts).toContain('copy.removeExtra(NotificationOpen.KEY_GROUP_OPENED);');
     });

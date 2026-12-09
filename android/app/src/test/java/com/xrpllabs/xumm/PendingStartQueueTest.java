@@ -118,6 +118,31 @@ public class PendingStartQueueTest {
     }
 
     @Test
+    public void theMarkOfAGroupTapCountsOnlyAloneAndNotFromTheListOfRecentApps() {
+        PendingStartQueue.Entry group = PendingStartQueue.from(MAIN, null, null, null, true, false);
+        assertTrue(group.group);
+        assertTrue(group.valid());
+        // the system gives the intent of the task again (start from the list of recent apps): not a new tap
+        assertNull(PendingStartQueue.from(MAIN, null, null, null, true, true));
+        // only the value that the app puts there
+        assertNull(PendingStartQueue.from(MAIN, null, null, null, null, false));
+        assertNull(PendingStartQueue.from(MAIN, null, null, null, false, false));
+        assertNull(PendingStartQueue.from(MAIN, null, null, null, "true", false));
+        assertNull(PendingStartQueue.from(MAIN, null, null, null, 1, false));
+        // a message id or a link in the same intent wins, with and without the history flag (as before)
+        PendingStartQueue.Entry message = PendingStartQueue.from(MAIN, null, "0:1", null, true, false);
+        assertFalse(message.group);
+        assertEquals("0:1", message.messageId);
+        assertEquals("0:1", PendingStartQueue.from(MAIN, null, "0:1", null, true, true).messageId);
+        PendingStartQueue.Entry link = PendingStartQueue.from(VIEW, "xumm://a", null, null, true, false);
+        assertFalse(link.group);
+        assertEquals("xumm://a", link.url);
+        // no mark: the same as the method without the two arguments
+        assertNull(PendingStartQueue.from(MAIN, null, null, null, null, true));
+        assertEquals("0:2", PendingStartQueue.from(MAIN, null, "0:2", null, null, true).messageId);
+    }
+
+    @Test
     public void aSavedGroupEntryWithAnotherFieldIsNotTaken() {
         assertFalse(new PendingStartQueue.Entry("k", VIEW, "xumm://a", null, 0, true).valid());
         assertFalse(new PendingStartQueue.Entry("k", null, null, "0:1", 0, true).valid());
