@@ -11,6 +11,7 @@ import {
     Linking,
     BackHandler,
     NativeEventSubscription,
+    Platform,
 } from 'react-native';
 
 import {
@@ -685,6 +686,9 @@ class ScanModal extends Component<Props, State> {
         // (https://xaman.app.evil.example/ must not pass)
         if (content && isTrustedXamanUrl(content) && StringTypeCheck.isValidURL(content)) {
             Linking.openURL(content);
+            // The browser has the page now. The scanner closes, as after each other read that leaves it:
+            // before, it stayed open and did not read again (no answer from the camera or the clipboard).
+            this.onClose();
             return;
         }
 
@@ -877,6 +881,10 @@ class ScanModal extends Component<Props, State> {
         } catch {
             // no access to the clipboard: the same answer as for an empty one, below
         }
+
+        // Android: a clipboard item without text (a picture) comes from the native side as the text "null".
+        // That is an empty clipboard for us: the same answer as for an empty one, below.
+        if (Platform.OS === 'android' && clipboardContent === 'null') clipboardContent = '';
 
         // the system question about the paste can still be on its way out (iOS)
         await this.waitUntilAppIsActive();
