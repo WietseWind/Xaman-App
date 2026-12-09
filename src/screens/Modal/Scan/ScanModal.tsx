@@ -28,7 +28,7 @@ import { AccountRepository, CoreRepository, NetworkRepository } from '@store/rep
 
 import { AppScreens } from '@common/constants';
 
-import { VibrateHapticFeedback, Prompt } from '@common/helpers/interface';
+import { VibrateHapticFeedback, Prompt, Toast } from '@common/helpers/interface';
 import { Announce } from '@common/helpers/accessibility';
 import { AppScreenKeys, Navigator } from '@common/helpers/navigator';
 import { Clipboard } from '@common/helpers/clipboard';
@@ -723,7 +723,10 @@ class ScanModal extends Component<Props, State> {
                 Navigator.dismissModal();
                 onRead(content);
             } else {
-                // if detected in black list just return and enable reading after 1 sec
+                // a type that the caller does not take. The camera reads on without a word (the code
+                // stays in view); a tap on the clipboard button gets an answer.
+                if (clipboard) Toast(Localize.t('scan.theClipboardDataIsNotWhatWeExpect'));
+                // enable reading after 1 sec
                 this.shouldReadTimeout = setTimeout(() => {
                     this.setShouldRead(true);
                 }, 1000);
@@ -840,24 +843,29 @@ class ScanModal extends Component<Props, State> {
     checkClipboardContent = async () => {
         if (!this.canUseCamera() || !this.shouldRead) return;
         const generation = this.readGeneration;
-        let clipboardContent: string;
+        let clipboardContent = '';
         try {
             clipboardContent = await Clipboard.getString();
         } catch {
+            // no access to the clipboard: the same answer as for an empty one, below
+        }
+
+        // the reply came too late (the scanner closed, the app locked, another read started)
+        if (!this.canUseCamera() || !this.shouldRead ||
+            generation !== this.readGeneration || AppState.currentState !== 'active') return;
+
+        // nothing to import: tell the user, a tap on the button must not end without an answer.
+        // The scanner reads on: the user can copy something and tap again.
+        if (typeof clipboardContent !== 'string' || !clipboardContent.trim()) {
+            Toast(Localize.t('scan.clipboardHasNothingToImport'));
             return;
         }
 
-        if (clipboardContent) {
-            // return if we don't need to read again
-            if (!this.canUseCamera() || !this.shouldRead ||
-                generation !== this.readGeneration || AppState.currentState !== 'active') return;
+        // should not read anymore until we decide about detect value
+        this.setShouldRead(false);
 
-            // should not read anymore until we decide about detect value
-            this.setShouldRead(false);
-
-            // handle the content
-            this.handle(clipboardContent, true);
-        }
+        // handle the content
+        this.handle(clipboardContent, true);
     };
 
     onHasTorchChange = (hasTorch: boolean) => {
