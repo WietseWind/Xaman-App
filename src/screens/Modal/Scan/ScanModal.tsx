@@ -840,6 +840,34 @@ class ScanModal extends Component<Props, State> {
         }
     };
 
+    /**
+     * iOS asks "Allow Paste" in a system dialog. The app is 'inactive' while that dialog is open, and
+     * the reply of the clipboard can reach us before the app is active again: without this wait the
+     * reply was dropped and the tap got no answer at all. The wait is short, and only for 'inactive':
+     * a reply for an app that went to the background is still of no use.
+     */
+    waitUntilAppIsActive = (timeoutMs = 2000) =>
+        new Promise<void>((resolve) => {
+            if (AppState.currentState !== 'inactive') {
+                resolve();
+                return;
+            }
+            let done = false;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            let subscription: { remove: () => void } | undefined;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                if (timer) clearTimeout(timer);
+                if (subscription) subscription.remove();
+                resolve();
+            };
+            subscription = AppState.addEventListener('change', (state) => {
+                if (state !== 'inactive') finish();
+            });
+            timer = setTimeout(finish, timeoutMs);
+        });
+
     checkClipboardContent = async () => {
         if (!this.canUseCamera() || !this.shouldRead) return;
         const generation = this.readGeneration;
@@ -849,6 +877,9 @@ class ScanModal extends Component<Props, State> {
         } catch {
             // no access to the clipboard: the same answer as for an empty one, below
         }
+
+        // the system question about the paste can still be on its way out (iOS)
+        await this.waitUntilAppIsActive();
 
         // the reply came too late (the scanner closed, the app locked, another read started)
         if (!this.canUseCamera() || !this.shouldRead ||
