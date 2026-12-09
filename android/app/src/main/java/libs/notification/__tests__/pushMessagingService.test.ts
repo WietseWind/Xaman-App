@@ -165,7 +165,11 @@ describe('PushNotificationDisplay', () => {
             activity.indexOf('protected void onResume()'),
             activity.indexOf('public void onConfigurationChanged('),
         );
-        expect(resume).toContain('PushNotificationDisplay.removeSummaryWithoutMessages(this);');
+        expect(resume).toContain('removeEmptyNotificationGroup();');
+        const remove = activity.slice(activity.indexOf('private void removeEmptyNotificationGroup()'));
+        expect(remove.slice(0, remove.indexOf('}'))).toContain(
+            'PushNotificationDisplay.removeSummaryWithoutMessages(this);',
+        );
     });
 
     it('a push that comes while the app is in front has the same notification', () => {

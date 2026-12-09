@@ -155,6 +155,11 @@ public class LaunchActivity extends NavigationActivity {
         setIntent(starts.liveIntent(getIntent()));
     }
 
+    /** The app is in front: a summary of the notification group with no notification left goes away. */
+    private void removeEmptyNotificationGroup() {
+        PushNotificationDisplay.removeSummaryWithoutMessages(this);
+    }
+
     private void wakeStartReader() {
         ReactNativeHost host = ((ReactApplication) getApplication()).getReactNativeHost();
         if (!host.hasInstance() || starts.first() == null) return;
@@ -202,8 +207,7 @@ public class LaunchActivity extends NavigationActivity {
     protected void onResume() {
         super.onResume();
         wakeStartReader();
-        // (the app is in front: a summary of the notification group with no notification left goes away)
-        PushNotificationDisplay.removeSummaryWithoutMessages(this);
+        removeEmptyNotificationGroup();
         AndroidWindowLayout.refreshWindowState(this);
     }
 
