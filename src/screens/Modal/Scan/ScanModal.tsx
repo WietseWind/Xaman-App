@@ -685,7 +685,10 @@ class ScanModal extends Component<Props, State> {
         // Knowledge Base / site QRs: match hostname, not a URL prefix
         // (https://xaman.app.evil.example/ must not pass)
         if (content && isTrustedXamanUrl(content) && StringTypeCheck.isValidURL(content)) {
-            Linking.openURL(content);
+            Linking.openURL(content).catch(() => {
+                // the system has nothing that opens the address: say so (the scanner is closed by then)
+                Toast(Localize.t('global.cannotOpenLink'));
+            });
             // The browser has the page now. The scanner closes, as after each other read that leaves it:
             // before, it stayed open and did not read again (no answer from the camera or the clipboard).
             this.onClose();

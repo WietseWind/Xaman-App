@@ -378,9 +378,23 @@ describe('an address of xaman.app that goes to the browser', () => {
         expect(closeCallback).toHaveBeenCalledTimes(1);
         expect(scanner().props.visible).toBe(false);
         expect(Alert.alert).not.toHaveBeenCalled();
+        expect(Toast).not.toHaveBeenCalled();
         // a read that is still on its way from the camera opens no second page
         act(() => scanner().props.onRead(page));
         expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    it('the system can not open the address: a message, no error without a handler, the scanner closes', async () => {
+        const open = jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no app for this address'));
+        mount(); appear();
+        handle.mockRestore();
+        act(() => scanner().props.onRead(page));
+        await flush();
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(Toast).toHaveBeenCalledTimes(1);
+        expect(Toast).toHaveBeenCalledWith(Localize.t('global.cannotOpenLink'));
+        expect(Navigator.dismissModal).toHaveBeenCalledTimes(1);
+        expect(closeCallback).toHaveBeenCalledTimes(1);
     });
 
     it('an address of another host stays in the scanner: the dialog, as before', () => {
