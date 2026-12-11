@@ -31,6 +31,7 @@ import {
 import Localize from '@locale';
 import { issuerDefaultRippleWarning } from '@common/utils/trustLineSide';
 import NetworkService from '@services/NetworkService';
+import { opensTokensXApp } from '@services/tokensXApp';
 import { ASSETS_CATEGORY } from '@screens/Overlay/SwitchAssetCategory/types';
 
 import BigNumber from 'bignumber.js';
@@ -100,6 +101,9 @@ const holderGroups = (account: AccountModel, network: Props['network']) => {
 /* Component ==================================================================== */
 class TokensList extends Component<Props, State> {
     private readonly dragSortableRef: React.RefObject<SortableFlatList>;
+    // the "Add a token" button: the route of one tap is being asked
+    private addTokenRouteAsked = false;
+    private unmounted = false;
 
     constructor(props: Props) {
         super(props);
@@ -186,6 +190,7 @@ class TokensList extends Component<Props, State> {
     }
 
     componentWillUnmount(): void {
+        this.unmounted = true;
         AccountService.off('issuerHoldersUpdated', this.onHoldersUpdate);
         // remove trustLine update listener
         TrustLineRepository.off('trustLineUpdate', this.onTrustLineUpdate);
@@ -367,15 +372,42 @@ class TokensList extends Component<Props, State> {
         }
     };
 
-    onTokenAddButtonPress = () => {
-        const { account } = this.state;
+    /**
+     * The "Add a token" button (list header and empty list). The tokens xApp, when it can open on the connected
+     * network (services/tokensXApp has the rule); else the "Add a token" panel of the app. The swap switch of the
+     * network alone is not enough: on a network without the xApp the button ended on the stop screen of the xApp.
+     */
+    onTokenAddButtonPress = async () => {
         const { addTokenPress } = this.props;
 
-        if (NetworkService.hasSwap() && addTokenPress) {
+        // one route per tap: a second tap while the answer is not there opens nothing more
+        if (this.addTokenRouteAsked) {
+            return;
+        }
+
+        let toXApp = false;
+        if (addTokenPress) {
+            this.addTokenRouteAsked = true;
+            try {
+                toXApp = await opensTokensXApp();
+            } catch {
+                toXApp = false;
+            } finally {
+                this.addTokenRouteAsked = false;
+            }
+        }
+
+        // the list is gone (another screen, another account list): open nothing
+        if (this.unmounted) {
+            return;
+        }
+
+        if (toXApp && addTokenPress) {
             addTokenPress();
             return;
         }
 
+        const { account } = this.state;
         Navigator.showOverlay<AddTokenOverlayProps>(AppScreens.Overlay.AddToken, { account });
     };
 
