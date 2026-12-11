@@ -140,13 +140,18 @@ class NFTokenElement extends PureComponent<Props, State> {
         return { uri: image };
     };
 
+    // The placeholder has the outer size of the loaded card: the same container style, picture and text
+    // column, and the token ID itself (known before the look-up) behind the bar, so that the ID takes the
+    // same number of lines in both states. The content below the card does not move when the card loads.
     renderPlaceHolder = () => {
+        const { containerStyle, truncate } = this.props;
+
         return (
-            <View style={styles.container}>
+            <View style={[styles.container, containerStyle]}>
                 <Animated.View style={[styles.tokenImageContainer, { opacity: this.animatedPlaceholder }]}>
                     <Avatar source={Images.ImageBlankNFTLight} border size={35} />
                 </Animated.View>
-                <View style={[AppStyles.flex4, AppStyles.leftAligned]}>
+                <View style={[AppStyles.flex1, AppStyles.leftAligned]}>
                     <Animated.Text
                         style={[styles.label, styles.labelPlaceholder, { opacity: this.animatedPlaceholder }]}
                         numberOfLines={1}
@@ -159,10 +164,12 @@ class NFTokenElement extends PureComponent<Props, State> {
                             styles.descriptionPlaceholder,
                             { opacity: this.animatedPlaceholder },
                         ]}
-                        numberOfLines={1}
+                        numberOfLines={truncate ? 1 : 3}
+                        // the text has the colour of the bar: it only gives the bar its size
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
                     >
-                        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-                        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+                        {this.getTokenId()}
                     </Animated.Text>
                 </View>
             </View>
