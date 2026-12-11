@@ -101,7 +101,10 @@ describe('DepositPreauth', () => {
                     },
                     meta,
                 );
-                expect(new DepositPreauthInfo(empty, {} as any).getEventsLabel()).toEqual('Deposit Preauth');
+                expect(new DepositPreauthInfo(empty, {} as any).getEventsLabel()).toEqual(
+                    Localize.t('events.depositPreauth'),
+                );
+                expect(Localize.t('events.depositPreauth')).toEqual('Deposit preauth');
             });
         });
 

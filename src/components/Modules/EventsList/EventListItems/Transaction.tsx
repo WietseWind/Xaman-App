@@ -41,7 +41,7 @@ import trustLine from '@store/repositories/trustLine';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
 
 import { ContactAddressSource, createContactAddressFanout } from './contactAddressFanout';
-import { hasOwnEffect, thirdPartyTitle } from './thirdParty';
+import { hasOwnEffect, hasRightColumnContent, thirdPartyTitle } from './thirdParty';
 
 // One subscription for the whole list. Rows compare the address themselves.
 const contactAddressChanges = createContactAddressFanout(ContactRepository as unknown as ContactAddressSource);
@@ -510,6 +510,15 @@ class TransactionItem extends Component<Props, State> {
             batchInfo.signerCount = item.BatchSigners?.length || 0;
         }
 
+        // The right column (amount, failed texts, rejected icon, Batch count) has its width only when it has
+        // something to show: in a row without it (a third party transaction) the title has the full width.
+        const showRightColumn = hasRightColumnContent({
+            isFeeTransaction,
+            isRejected,
+            hasOwnEffect: hasBalanceChanges,
+            batchTxCount: batchInfo.txCount,
+        });
+
         const press = typeof onPress === 'undefined' ? this.onPress : onPress;
 
         return (
@@ -547,7 +556,10 @@ class TransactionItem extends Component<Props, State> {
                         </View>
                     )}
                 </View>
-                <View style={[AppStyles.flex3, AppStyles.centerContent, opacity]}>
+                <View
+                    testID="transaction-row-title-column"
+                    style={[showRightColumn ? AppStyles.flex3 : AppStyles.flex5, AppStyles.centerContent, opacity]}
+                >
                     { !isFeeTransaction && hasBalanceChanges && vaultInfo && (
                         <Text numberOfLines={1} ellipsizeMode="tail" style={styles.boldTitle}>
                             {NormalizeCurrencyCode(vaultInfo.asset?.currency || '')}
@@ -595,60 +607,65 @@ class TransactionItem extends Component<Props, State> {
                         </View>
                     )}
                     { !isFeeTransaction && participant?.blocked && (
-                        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.feeTxText}>
+                        <Text numberOfLines={2} ellipsizeMode="tail" style={styles.feeTxText}>
                             {Localize.t('global.unusualTransaction')}
                         </Text>
                     )}
                 </View>
-                <View style={[AppStyles.flex2, AppStyles.rightAligned, AppStyles.centerContent, opacity]}>
-                    { isFeeTransaction && (
-                        <Text style={[ styles.requestTimeText, styles.naturalColor, styles.currency ]}>
-                            { feeText }
-                        </Text>
-                    )}
-                    {!isFeeTransaction && !isRejected && hasBalanceChanges && batchInfo.txCount === 0 && (
-                        notFound || isReplayed ? (
-                            <>
+                {showRightColumn && (
+                    <View
+                        testID="transaction-row-right-column"
+                        style={[AppStyles.flex2, AppStyles.rightAligned, AppStyles.centerContent, opacity]}
+                    >
+                        { isFeeTransaction && (
+                            <Text style={[ styles.requestTimeText, styles.naturalColor, styles.currency ]}>
+                                { feeText }
+                            </Text>
+                        )}
+                        {!isFeeTransaction && !isRejected && hasBalanceChanges && batchInfo.txCount === 0 && (
+                            notFound || isReplayed ? (
+                                <>
+                                    <Text style={[
+                                        AppStyles.pbold,
+                                        isReplayed
+                                            ? AppStyles.colorOrange
+                                            : AppStyles.colorRed,
+                                    ]}>{
+                                        isReplayed
+                                            ? Localize.t('global.failed')
+                                            : Localize.t('global.failed')
+                                        }</Text>
+                                    {!isReplayed && (
+                                        <Text style={[
+                                            AppStyles.smalltext,
+                                            AppStyles.colorRed,
+                                        ]}>{Localize.t('global.notFound')}</Text>
+                                    )}
+                                    {isReplayed && (
+                                        <Text style={[
+                                            AppStyles.smalltext,
+                                            AppStyles.colorOrange,
+                                        ]}>{Localize.t('global.foreign')}</Text>
+                                    )}
+                                </>
+                            ) : (
+                                <Blocks.MonetaryBlock explainer={explainer} />
+                            )
+                        )}
+                        { !isFeeTransaction && isRejected && batchInfo.txCount === 0 && (
+                            <Icon name="IconAlertTriangle" size={20} style={styles.iconHookRejcted} />
+                        )}
+                        {!isFeeTransaction && !isRejected && batchInfo.txCount > 0 && (
+                            <View style={[
+                                styles.batchCountCircle,
+                            ]}>
                                 <Text style={[
-                                    AppStyles.pbold,
-                                    isReplayed
-                                        ? AppStyles.colorOrange
-                                        : AppStyles.colorRed,
-                                ]}>{
-                                    isReplayed
-                                        ? Localize.t('global.failed')
-                                        : Localize.t('global.failed')
-                                    }</Text>
-                                {!isReplayed && (
-                                    <Text style={[
-                                        AppStyles.smalltext,
-                                        AppStyles.colorRed,
-                                    ]}>{Localize.t('global.notFound')}</Text>
-                                )}
-                                {isReplayed && (
-                                    <Text style={[
-                                        AppStyles.smalltext,
-                                        AppStyles.colorOrange,
-                                    ]}>{Localize.t('global.foreign')}</Text>
-                                )}
-                            </>
-                        ) : (
-                            <Blocks.MonetaryBlock explainer={explainer} />
-                        )
-                    )}
-                    { !isFeeTransaction && isRejected && batchInfo.txCount === 0 && (
-                        <Icon name="IconAlertTriangle" size={20} style={styles.iconHookRejcted} />
-                    )}
-                    {!isFeeTransaction && !isRejected && batchInfo.txCount > 0 && (
-                        <View style={[
-                            styles.batchCountCircle,
-                        ]}>
-                            <Text style={[
-                                styles.batchCountText,
-                            ]}>{batchInfo.txCount}</Text>
-                        </View>
-                    )}
-                </View>
+                                    styles.batchCountText,
+                                ]}>{batchInfo.txCount}</Text>
+                            </View>
+                        )}
+                    </View>
+                )}
             </TouchableDebounce>
         );
     }

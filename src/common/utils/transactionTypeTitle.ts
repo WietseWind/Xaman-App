@@ -11,9 +11,9 @@ import Localize from '@locale';
 // A type name of the ledger: letters and digits only.
 const TYPE_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
 
-// Words of a type name. "XChain" and "NFToken" are one word each; a run of capitals before a new word
+// Words of a type name. "XChain", "NFToken" and "MPToken" are one word each; a run of capitals before a new word
 // ("URI" in "URIToken", "MPT" in "ConfidentialMPTSend") stays together.
-const TYPE_WORDS = /XChain|NFToken|[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+/g;
+const TYPE_WORDS = /XChain|NFToken|MPToken|[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+/g;
 
 /**
  * Split the name of a transaction type into words: `XChainCreateBridge` → `XChain Create Bridge`.

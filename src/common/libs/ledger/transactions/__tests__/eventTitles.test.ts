@@ -1,3 +1,4 @@
+/* eslint-disable max-len */
 import Localize from '@locale';
 
 import { ExplainerFactory, TransactionFactory } from '@common/libs/ledger/factory';
@@ -5,8 +6,15 @@ import { MixingTypes } from '@common/libs/ledger/mixin/types';
 import { InstanceTypes, PseudoTransactionTypes, TransactionTypes } from '@common/libs/ledger/types/enums';
 
 import { getEventTitle, getTransactionTypeTitle, splitTransactionTypeName } from '@common/utils/transactionTypeTitle';
+import { hasOwnEffect } from '@components/Modules/EventsList/EventListItems/thirdParty';
 
 import networkTypes from './fixtures/networkTransactionTypes.json';
+import offerCreateCases from './fixtures/OfferCreateThirdPartyCases.json';
+import trustSetCases from './fixtures/TrustSetThirdPartyCases.json';
+import uriTokenOfferCase from './fixtures/URITokenOfferAcceptedCase.json';
+import paymentFixtures from '../genuine/__tests__/fixtures/PaymentTx.json';
+import uriTokenMintFixture from '../genuine/__tests__/fixtures/URITokenMintTx.json';
+import nfTokenCreateOfferFixtures from '../genuine/__tests__/fixtures/NFTokenCreateOfferTx.json';
 
 jest.mock('@services/NetworkService');
 
@@ -153,5 +161,78 @@ describe('a title for every transaction type', () => {
 
         expect(item.InstanceType).toBe(InstanceTypes.FallbackTransaction);
         expect(title).toBe('XChain Future Thing');
+    });
+});
+
+// The label of these explainers depends on the account that looks at the transaction. A row of a transaction of
+// another account shows that label (the account is not the sender and its balance does not change), so in that
+// view the label must state nothing that is not true for the account. Real transactions with their real results
+// where the result decides the label.
+describe('the third party view of the explainers with a label that depends on the viewer', () => {
+    // an account that no transaction of the fixtures names
+    const NOBODY = 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh';
+    const entryOf = (tx: any, meta: any, more: object = {}) => ({ tx: { ...tx, ...more }, meta });
+
+    const { issuer, holder } = trustSetCases;
+    const uriMint = uriTokenMintFixture as any;
+    const nftSell = nfTokenCreateOfferFixtures.sellOffer as any;
+    const nftBuy = nfTokenCreateOfferFixtures.buyOffer as any;
+    const payment = paymentFixtures.XRP2XRP as any;
+    const SELLER = 'rrrrrrrrrrrrrrrrrrrrrholvtp';
+
+    const cases: [string, string, { tx: any; meta: any }, string, string][] = [
+        // type, what, transaction, viewer, the key of the label that is true for the viewer
+        ['Payment', 'of two other accounts', payment, NOBODY, 'global.payment'],
+
+        ['OfferCreate', 'only removes an offer of the viewer', offerCreateCases.removesOnly, offerCreateCases.removesOnly.viewerRemoved, 'events.createOffer'],
+        ['OfferCreate', 'trades with another account, removes an offer of the viewer', offerCreateCases.tradesAndRemoves, offerCreateCases.tradesAndRemoves.viewerRemoved, 'events.createOffer'],
+        ['OfferCreate', 'of other accounts', offerCreateCases.removesOnly, NOBODY, 'events.createOffer'],
+
+        ['TrustSet', 'the holder makes the line, the issuer looks', trustSetCases.create, issuer, 'events.incomingTrustLineAdded'],
+        ['TrustSet', 'the issuer sets a freeze (limit 0), the holder looks', trustSetCases.freeze, holder, 'events.updatedATrustLine'],
+        ['TrustSet', 'the issuer clears the freeze (limit 0), the holder looks', trustSetCases.clearFreeze, holder, 'events.updatedATrustLine'],
+        ['TrustSet', 'the holder changes its limit, the issuer looks', trustSetCases.raise, issuer, 'events.updatedATrustLine'],
+        ['TrustSet', 'the holder sets limit 0 and the line stays, the issuer looks', trustSetCases.giveUp, issuer, 'events.updatedATrustLine'],
+        ['TrustSet', 'the ledger deletes the line, the other side looks', trustSetCases.remove, trustSetCases.remove.tx.LimitAmount.issuer, 'events.incomingTrustLineRemoved'],
+
+        ['URITokenMint', 'of other accounts', uriMint, NOBODY, 'events.mintURIToken'],
+        ['URITokenMint', 'with an amount, for the viewer (an offer)', uriMint, uriMint.tx.Destination, 'events.uriTokenOfferedToYou'],
+        ['URITokenMint', 'without an amount, for the viewer (a delivery)', entryOf(uriMint.tx, uriMint.meta, { Amount: undefined }), uriMint.tx.Destination, 'events.uriTokenSentToYou'],
+
+        ['URITokenCreateSellOffer', 'for the viewer', uriTokenOfferCase.sellOffer, uriTokenOfferCase.account, 'events.uriTokenOfferedToYou'],
+        ['URITokenCreateSellOffer', 'of other accounts', uriTokenOfferCase.sellOffer, NOBODY, 'events.createURITokenSellOffer'],
+
+        ['NFTokenCreateOffer', 'a sell offer for the viewer', entryOf(nftSell.tx, nftSell.meta, { Account: SELLER, Destination: NOBODY }), NOBODY, 'events.nftOfferedToYou'],
+        ['NFTokenCreateOffer', 'a sell offer for another account', entryOf(nftSell.tx, nftSell.meta, { Account: SELLER, Destination: issuer }), NOBODY, 'events.createNFTOffer'],
+        ['NFTokenCreateOffer', 'a buy offer on a token of the viewer', entryOf(nftBuy.tx, nftBuy.meta, { Account: SELLER, Owner: NOBODY }), NOBODY, 'events.offerOnYouNFT'],
+        ['NFTokenCreateOffer', 'a buy offer on a token of another account', entryOf(nftBuy.tx, nftBuy.meta, { Account: SELLER, Owner: issuer }), NOBODY, 'events.createNFTOffer'],
+    ];
+
+    it('has a case for every such explainer', () => {
+        expect([...new Set(cases.map(([type]) => type))].sort()).toEqual([
+            'NFTokenCreateOffer',
+            'OfferCreate',
+            'Payment',
+            'TrustSet',
+            'URITokenCreateSellOffer',
+            'URITokenMint',
+        ]);
+    });
+
+    it.each(cases)('%s %s', (type, _what, entry, viewer, key) => {
+        const item: any = TransactionFactory.getTransaction(entry.tx, entry.meta, [MixingTypes.Mutation]);
+
+        expect(item.Type).toBe(type);
+        // the view of an account that is not the sender and has no balance change
+        expect(item.Account).not.toBe(viewer);
+        const changes = item.BalanceChange(viewer);
+        expect([...changes.INC, ...changes.DEC]).toEqual([]);
+        // The row is a third party row, but not for the other side of a trust line: that row is a full row
+        // (the label is in its second line), and it was one before the third party row had a label.
+        expect(hasOwnEffect(item, viewer)).toBe(type === 'TrustSet');
+
+        const label = ExplainerFactory.fromTransaction(item, { address: viewer } as any).getEventsLabel();
+        expect(label).toBe(Localize.t(key));
+        expect(englishTexts.has(label!)).toBe(true);
     });
 });

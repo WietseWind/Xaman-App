@@ -40,3 +40,28 @@ export const thirdPartyTitle = (item: any, account: any, explainer?: { getEvents
         return getEventTitle(item);
     }
 };
+
+/**
+ * Does the right column of a transaction row have something to show? One rule for the row: the right column is
+ * there with its width when this is true, and the title column takes that width when it is false.
+ *
+ *  - a service fee row: the fee;
+ *  - a rejected transaction (tecHOOK_REJECTED): the warning icon, not for a Batch;
+ *  - a Batch: the count of its transactions;
+ *  - a transaction with an effect for the account: the amount, or the failed / not found / foreign texts;
+ *  - a third party transaction (none of these): nothing.
+ */
+export const hasRightColumnContent = (row: {
+    isFeeTransaction?: boolean;
+    isRejected?: boolean;
+    hasOwnEffect: boolean;
+    batchTxCount: number;
+}): boolean => {
+    if (row.isFeeTransaction) {
+        return true;
+    }
+    if (row.isRejected) {
+        return row.batchTxCount === 0;
+    }
+    return row.batchTxCount > 0 || row.hasOwnEffect;
+};

@@ -3,6 +3,8 @@
 import Localize from '@locale';
 
 import { MutationsMixin } from '@common/libs/ledger/mixin';
+import { MixingTypes } from '@common/libs/ledger/mixin/types';
+import { ExplainerFactory, TransactionFactory } from '@common/libs/ledger/factory';
 
 import { URITokenCreateSellOffer, URITokenCreateSellOfferInfo } from '../URITokenCreateSellOffer';
 
@@ -50,6 +52,20 @@ describe('URITokenCreateSellOffer tx', () => {
                 const forOther = new URITokenCreateSellOfferInfo(instance, { address: 'rOtherxxxxxxxxxxxxxxxxxxxxxxxxxxx' } as any);
                 expect(forOther.getEventsLabel()).toEqual(Localize.t('events.createURITokenSellOffer'));
                 expect(new URITokenCreateSellOfferInfo(instance, {} as any).getEventsLabel()).toEqual(
+                    Localize.t('events.createURITokenSellOffer'),
+                );
+            });
+
+            // The "Type" line of the review and of the result of a sign request: the explainer of the request
+            // for the account that signs (Account = signer, no result of the ledger yet).
+            it('is "create sell offer" for the signer of a normal sign request', () => {
+                const SIGNER = tx.Account;
+                const request = TransactionFactory.getTransaction({ ...tx, Account: SIGNER }, undefined, [
+                    MixingTypes.Sign,
+                    MixingTypes.Mutation,
+                ]);
+                expect(request.Destination).toBeDefined();
+                expect(ExplainerFactory.fromInstance(request as any, { address: SIGNER } as any)!.getEventsLabel()).toEqual(
                     Localize.t('events.createURITokenSellOffer'),
                 );
             });

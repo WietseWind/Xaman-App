@@ -1,7 +1,5 @@
 import Localize from '@locale';
 
-import { getTransactionTypeTitle } from '@common/utils/transactionTypeTitle';
-
 import { AccountModel } from '@store/models';
 
 import DepositPreauth from './DepositPreauth.class';
@@ -34,7 +32,7 @@ class DepositPreauthInfo extends ExplainerAbstract<DepositPreauth, MutationsMixi
             return Localize.t('events.unauthorizeDeposit');
         }
 
-        return getTransactionTypeTitle(this.item.Type);
+        return Localize.t('events.depositPreauth');
     }
 
     generateDescription(): string {
