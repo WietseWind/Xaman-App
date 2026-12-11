@@ -1177,13 +1177,27 @@ class RecipientStep extends Component<Props, State> {
         let { exist } = advisory;
         let blocksOffers = advisory.disallowIncomingNFTokenOffer;
         let blocksTransfers = advisory.disallowIncomingRemit;
+        let blackHole = Advisory.shouldWarnBlackHole(advisory);
+        let requireTag = advisory.requireDestinationTag;
         if (exist && blocksOffers === undefined && blocksTransfers === undefined) {
+            // The advisory gave no answer, so it also said nothing about a black hole or a tag. An NFT
+            // that goes to an account that no one can sign for is lost: the ledger says both.
             const info: any = await LedgerService.getAccountInfo(destination.address).catch(() => undefined);
+            // the address itself can be one that no one has a key for
+            blackHole = blackHole || Advisory.checkBlackHoleAccount({ Account: destination.address } as any);
             if (info?.error === 'actNotFound') {
                 exist = false;
             } else if (info?.account_flags) {
                 blocksOffers = info.account_flags.disallowIncomingNFTokenOffer === true;
                 blocksTransfers = info.account_flags.disallowIncomingRemit === true;
+                blackHole = blackHole || Advisory.checkBlackHoleAccount(info.account_data, info.account_flags);
+                requireTag = requireTag ?? info.account_flags.requireDestinationTag === true;
+            } else if (directTransfer) {
+                // Nothing is known about the recipient, and a direct transfer can not be taken back: the
+                // NFT does not go to an account that was not checked. (An offer can go on: the ledger
+                // decides, and the sender can cancel it.)
+                Toast(Localize.t('send.unableGetRecipientAccountInfoPleaseTryAgain'));
+                return false;
             }
         }
 
@@ -1204,10 +1218,10 @@ class RecipientStep extends Component<Props, State> {
             kind: nft.kind,
             action: nft.action,
             exist,
-            blackHole: Advisory.shouldWarnBlackHole(advisory),
+            blackHole,
             blocksOffers,
             blocksTransfers,
-            requireTag: advisory.requireDestinationTag,
+            requireTag,
             hasTag: !!destination.tag && Number(destination.tag) !== 0,
             depositAuthorized,
             devMode: isDevMode,
@@ -1279,6 +1293,7 @@ class RecipientStep extends Component<Props, State> {
     };
 
     goNext = async () => {
+        const { nft } = this.props;
         const { goNext, setIssuerFee, source, destination, token } = this.context;
 
         // double check, this should not be happening
@@ -1310,6 +1325,13 @@ class RecipientStep extends Component<Props, State> {
         } catch (e) {
             this.setState({ isLoading: false });
             Toast(Localize.t('send.unableToSetFeesPleaseTryAgain'));
+        } finally {
+            // An NFT (issue 829): the step stays on the screen under the review. A user who closes the
+            // review is on this step again and must be able to use it, also after the tag dialog (which
+            // calls this function itself). In Send the next step replaces this one.
+            if (nft) {
+                this.setState({ isLoading: false });
+            }
         }
     };
 

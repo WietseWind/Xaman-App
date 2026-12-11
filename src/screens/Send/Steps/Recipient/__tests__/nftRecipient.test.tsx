@@ -10,6 +10,7 @@
 import { Alert } from 'react-native';
 
 import { Navigator } from '@common/helpers/navigator';
+import { Toast } from '@common/helpers/interface';
 import { NFTAction } from '@common/utils/nft';
 import { LedgerService, NetworkService, ResolverService } from '@services';
 
@@ -224,6 +225,24 @@ describe('a direct transfer on a URIToken network (Send)', () => {
         expect(context.goNext).toHaveBeenCalledTimes(1);
     });
 
+    it('after the tag dialog the step is usable again: the review opens over it and the user closes it', async () => {
+        const { step, context } = makeStep(URITOKEN_SEND, { requireDestinationTag: true });
+
+        await next(step);
+        const [, props] = (Navigator.showOverlay as jest.Mock).mock.calls[0];
+        props.onFinish('4711');
+        await jest.advanceTimersByTimeAsync(100);
+
+        expect(context.goNext).toHaveBeenCalledTimes(1);
+        // the Next button shows no spinner and takes a tap; the rows take a tap
+        expect(step.state.isLoading).toBe(false);
+
+        // a second Next (the user closed the review) goes on again
+        await next(step);
+        expect(context.goNext).toHaveBeenCalledTimes(2);
+        expect(step.state.isLoading).toBe(false);
+    });
+
     it('does not ask for a tag that the recipient already has', async () => {
         const { step, context } = makeStep(
             URITOKEN_SEND,
@@ -366,7 +385,61 @@ describe('without an answer of the advisory', () => {
         expect(context.goNext).not.toHaveBeenCalled();
     });
 
-    it('goes on when the ledger gives no answer either: the ledger decides at the transaction', async () => {
+    it('a black holed account is found from the ledger: no NFT goes to it without the warning', async () => {
+        (LedgerService.getAccountInfo as jest.Mock).mockResolvedValue({
+            account_data: { Account: DESTINATION, RegularKey: 'rrrrrrrrrrrrrrrrrrrrBZbvji' },
+            account_flags: { disableMasterKey: true },
+        });
+        const { step, context } = makeStep(URITOKEN_SEND, new Error('no advisory'));
+
+        await next(step);
+
+        expect(alert().type).toBe('error');
+        expect(alert().text).toBe('nft.recipientBlackHole');
+        expect(alertButtons()).toEqual(['global.back']);
+        expect(context.goNext).not.toHaveBeenCalled();
+    });
+
+    it('an address that no one has a key for is found without any answer', async () => {
+        (LedgerService.getAccountInfo as jest.Mock).mockRejectedValue(new Error('offline'));
+        const { step, context } = makeStep(NFTOKEN_SEND, new Error('no advisory'), {
+            destination: { address: 'rrrrrrrrrrrrrrrrrrrrBZbvji' },
+        });
+
+        await next(step);
+
+        expect(alert().text).toBe('nft.recipientBlackHole');
+        expect(context.goNext).not.toHaveBeenCalled();
+    });
+
+    it('the tag setting of the account is read from the ledger', async () => {
+        (LedgerService.getAccountInfo as jest.Mock).mockResolvedValue({
+            account_data: { Account: DESTINATION },
+            account_flags: { requireDestinationTag: true },
+        });
+        const { step, context } = makeStep(URITOKEN_SEND, new Error('no advisory'));
+
+        await next(step);
+
+        expect(Navigator.showAlertModal).not.toHaveBeenCalled();
+        expect(Navigator.showOverlay).toHaveBeenCalledTimes(1);
+        expect(context.goNext).not.toHaveBeenCalled();
+    });
+
+    it('a direct transfer does not go on when the ledger gives no answer either: it cannot be taken back', async () => {
+        (LedgerService.getAccountInfo as jest.Mock).mockRejectedValue(new Error('offline'));
+        const { step, context } = makeStep(URITOKEN_SEND, new Error('no advisory'));
+
+        await next(step);
+
+        expect(Toast).toHaveBeenCalledWith('send.unableGetRecipientAccountInfoPleaseTryAgain');
+        expect(Navigator.showAlertModal).not.toHaveBeenCalled();
+        expect(context.goNext).not.toHaveBeenCalled();
+        // the user can try again
+        expect(step.state.isLoading).toBe(false);
+    });
+
+    it('an offer goes on when the ledger gives no answer either: the ledger decides at the transaction', async () => {
         (LedgerService.getAccountInfo as jest.Mock).mockRejectedValue(new Error('offline'));
         const { step, context } = makeStep(NFTOKEN_SEND, new Error('no advisory'));
 
@@ -401,6 +474,15 @@ describe('the rules that an NFT shares with a payment', () => {
 });
 
 describe('a payment (no NFT): the step is as before', () => {
+    it('the step stays busy after it went on: the next step of Send replaces it', async () => {
+        const { step, context } = makeStep(undefined, {}, { context: { amount: '5' } });
+
+        await step.goNext();
+
+        expect(context.goNext).toHaveBeenCalledTimes(1);
+        expect(step.state.isLoading).toBe(true);
+    });
+
     it('an account that does not exist and an amount below the reserve: the text of a payment', async () => {
         const { step, context } = makeStep(undefined, { exist: false }, { context: { amount: '0.5' } });
 
