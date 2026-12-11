@@ -93,6 +93,12 @@ export interface State {
     ownedNFTs?: { account: string; count: number; more: boolean; kind: NFTKind };
 }
 
+/** The count of the NFTs for the "Owned" tab, with the network that gave it. */
+type OwnedNFTsAnswer = { networkKey: string; ownedNFTs: State['ownedNFTs'] };
+
+/** How long the list of the "Owned" tab waits for the count of the NFTs, so the two come together. */
+const OWNED_NFTS_WAIT_MS = 1000;
+
 enum EventSections {
     ALL = 'ALL',
     PLANNED = 'PLANNED',
@@ -285,29 +291,35 @@ class EventsView extends Component<Props, State> {
      * The count of the NFTs of the account for the block on the "Owned" tab (issue 829): one request to
      * the ledger. An answer for another account or network than the one on screen now is dropped.
      */
-    loadOwnedNFTs = () => {
+    loadOwnedNFTs = (): Promise<OwnedNFTsAnswer | undefined> => {
         const { account } = this.state;
 
         if (!account?.isValid()) {
-            return;
+            return Promise.resolve(undefined);
         }
 
         const { address } = account;
         const network = NetworkService.getNetwork();
         const kind = nftKindOfNetwork(network);
 
-        LedgerService.getAccountNFTCount(address)
-            .then((result) => {
-                const { account: current } = this.state;
-                const sameAccount = current?.isValid() && current.address === address;
-                if (!sameAccount || NetworkService.getNetwork()?.key !== network.key) {
-                    return;
-                }
-                this.setState({ ownedNFTs: result ? { account: address, kind, ...result } : undefined });
-            })
+        return LedgerService.getAccountNFTCount(address)
+            .then((result) => ({
+                networkKey: network.key,
+                ownedNFTs: result ? { account: address, kind, ...result } : undefined,
+            }))
             .catch(() => {
                 // not known: no block
+                return undefined;
             });
+    };
+
+    /** The answer is for the account and the network that are on the screen now. */
+    isOwnedNFTsAnswerCurrent = (answer: OwnedNFTsAnswer, address: string): boolean => {
+        const { account: current } = this.state;
+
+        const sameAccount = !!current?.isValid() && current.address === address;
+
+        return sameAccount && NetworkService.getNetwork()?.key === answer.networkKey;
     };
 
     /** To the NFTs of the account on Home. */
@@ -1031,9 +1043,18 @@ class EventsView extends Component<Props, State> {
 
         BackendService.ping();
 
-        if (activeSection === EventSections.OWNED) {
-            this.loadOwnedNFTs();
-        }
+        // The block of the NFTs (issue 829) comes on the screen together with the list: a block that
+        // comes after the list moves the list down. An answer that takes long does not hold the list: it
+        // shows its block when it is there.
+        const { account: countedAccount } = this.state;
+        const countedAddress = countedAccount?.isValid() ? countedAccount.address : '';
+        let ownedLate = false;
+        const ownedCount = activeSection === EventSections.OWNED ? this.loadOwnedNFTs() : undefined;
+        ownedCount?.then((answer) => {
+            if (ownedLate && answer && this.isOwnedNFTsAnswerCurrent(answer, countedAddress)) {
+                this.setState({ ownedNFTs: answer.ownedNFTs });
+            }
+        });
 
         switch (activeSection) {
             case EventSections.ALL:
@@ -1086,7 +1107,26 @@ class EventsView extends Component<Props, State> {
             }
         }
 
-        this.setState({ isLoading: false });
+        let owned: Pick<State, 'ownedNFTs'> | undefined;
+        if (ownedCount) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const answer = await Promise.race([
+                ownedCount,
+                new Promise<'late'>((resolve) => {
+                    timer = setTimeout(() => resolve('late'), OWNED_NFTS_WAIT_MS);
+                }),
+            ]);
+            if (timer) {
+                clearTimeout(timer);
+            }
+            if (answer === 'late') {
+                ownedLate = true;
+            } else if (answer && this.isOwnedNFTsAnswerCurrent(answer, countedAddress)) {
+                owned = { ownedNFTs: answer.ownedNFTs };
+            }
+        }
+
+        this.setState({ isLoading: false, ...owned });
 
         // apply any new search and filter to the new sources
         if (searchText) {
@@ -1592,7 +1632,8 @@ class EventsView extends Component<Props, State> {
         const showOwnedNFTs =
             activeSection === EventSections.OWNED &&
             !!ownedNFTs &&
-            ownedNFTs.count > 0 &&
+            // more without a count: the account has NFTs, their number is not known
+            (ownedNFTs.count > 0 || ownedNFTs.more) &&
             account.isValid() &&
             ownedNFTs.account === account.address;
 

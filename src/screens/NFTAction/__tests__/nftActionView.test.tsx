@@ -9,6 +9,7 @@ import { Navigator } from '@common/helpers/navigator';
 import { Toast } from '@common/helpers/interface';
 import { Payload } from '@common/libs/payload';
 import { NFTAction } from '@common/utils/nft';
+import LedgerService from '@services/LedgerService';
 import NetworkService from '@services/NetworkService';
 
 import NFTActionView from '../NFTActionView';
@@ -41,6 +42,10 @@ jest.mock('@common/libs/payload', () => ({ Payload: { build: jest.fn((json) => (
 jest.mock('@services/NetworkService', () => ({
     __esModule: true,
     default: { getNativeAsset: jest.fn(), getNetworkReserve: jest.fn(), on: jest.fn(), off: jest.fn() },
+}));
+jest.mock('@services/LedgerService', () => ({
+    __esModule: true,
+    default: { getAccountNFTSellOffers: jest.fn(() => Promise.resolve(undefined)) },
 }));
 jest.mock('@components/General', () => ({
     Avatar: 'Avatar',
@@ -404,6 +409,72 @@ describe('the NFT action screen', () => {
         it('no text about an open offer without one', () => {
             mount({ action: NFTAction.Sell, kind: 'URIToken', offers: [] });
             expect(has('nft-sell-open-offer')).toBe(false);
+        });
+    });
+
+    describe('open offers that the dialog did not know', () => {
+        const answer = (offers: any) =>
+            (LedgerService.getAccountNFTSellOffers as jest.Mock).mockReturnValueOnce(Promise.resolve(offers));
+        const settle = async () => {
+            await act(async () => {
+                await Promise.resolve();
+                await Promise.resolve();
+            });
+        };
+
+        it('Sell on an NFToken network asks the ledger and then says that the older offer stays valid', async () => {
+            answer([{ amount: '5000000', index: 'A' }]);
+            const { account, nft } = mount({ action: NFTAction.Sell, kind: 'NFToken' });
+
+            expect(LedgerService.getAccountNFTSellOffers).toHaveBeenCalledWith(account.address, nft.token);
+            expect(has('nft-sell-open-offer')).toBe(false);
+            await settle();
+
+            expect(find('nft-sell-open-offer').props.label).toBe('nft.sellKeepsOffers');
+        });
+
+        it('Send on an NFToken network: the same text above the recipient', async () => {
+            answer([{ amount: '5000000', index: 'A' }]);
+            mount({ action: NFTAction.Send, kind: 'NFToken' });
+            await settle();
+
+            expect(find('nft-recipient-open-offer').props.label).toBe('nft.sellKeepsOffers');
+        });
+
+        it('Sell on a URIToken network: says that the new offer replaces the open one', async () => {
+            answer([{ amount: '5000000' }]);
+            mount({ action: NFTAction.Sell, kind: 'URIToken' });
+            await settle();
+
+            expect(find('nft-sell-open-offer').props.label).toBe('nft.sellReplacesOffer');
+        });
+
+        it('no text when the ledger has no offer, or gives no answer', async () => {
+            answer([]);
+            mount({ action: NFTAction.Sell, kind: 'NFToken' });
+            await settle();
+            expect(has('nft-sell-open-offer')).toBe(false);
+            act(() => tree!.unmount());
+
+            (LedgerService.getAccountNFTSellOffers as jest.Mock).mockReturnValueOnce(Promise.reject(new Error('no')));
+            mount({ action: NFTAction.Sell, kind: 'NFToken' });
+            await settle();
+            expect(has('nft-sell-open-offer')).toBe(false);
+        });
+
+        it('does not ask again for offers that the dialog gave, also an empty list', () => {
+            mount({ action: NFTAction.Sell, kind: 'NFToken', offers: [] });
+
+            expect(LedgerService.getAccountNFTSellOffers).not.toHaveBeenCalled();
+        });
+
+        it('an answer after the screen closed changes nothing', async () => {
+            answer([{ amount: '5000000', index: 'A' }]);
+            mount({ action: NFTAction.Sell, kind: 'NFToken' });
+            act(() => tree!.unmount());
+            tree = undefined;
+
+            await expect(settle()).resolves.toBeUndefined();
         });
     });
 

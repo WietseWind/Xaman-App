@@ -7,7 +7,7 @@
  * through. The user signs there, or goes back.
  */
 import React, { Component } from 'react';
-import { Keyboard, Text, View } from 'react-native';
+import { EmitterSubscription, Keyboard, Platform, Text, View } from 'react-native';
 import { OptionsModalPresentationStyle } from 'react-native-navigation';
 
 import { AppScreens } from '@common/constants';
@@ -21,6 +21,7 @@ import { Destination } from '@common/libs/ledger/parser/types';
 import {
     NFTAction,
     NFTActionStep,
+    hasOwnNFTImage,
     nftActionIsDirectTransfer,
     nftActionSteps,
     nftActionTransaction,
@@ -29,6 +30,7 @@ import {
 
 import { TrustLineModel } from '@store/models';
 
+import LedgerService from '@services/LedgerService';
 import NetworkService from '@services/NetworkService';
 import StyleService from '@services/StyleService';
 
@@ -60,26 +62,81 @@ class NFTActionView extends Component<Props, State> {
         };
     }
 
+    private keyboardShowListener: EmitterSubscription | undefined;
+    private keyboardHideListener: EmitterSubscription | undefined;
+    private mounted = false;
+
     constructor(props: Props) {
         super(props);
 
         this.state = {
+            keyboardOpen: false,
             currentStep: nftActionSteps(props.action, true)[0],
             toAnyone: true,
             priceToken: NetworkService.getNativeAsset(),
             priceValue: '',
             destination: undefined,
             destinationInfo: undefined,
+            offers: props.offers,
         };
     }
 
     componentDidMount() {
+        this.mounted = true;
+
         NetworkService.on('networkChange', this.onNetworkChange);
+        this.loadOpenOffers();
+
+        this.keyboardShowListener = Keyboard.addListener(
+            Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+            this.onKeyboardShow,
+        );
+        this.keyboardHideListener = Keyboard.addListener(
+            Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+            this.onKeyboardHide,
+        );
     }
 
     componentWillUnmount() {
+        this.mounted = false;
+
         NetworkService.off('networkChange', this.onNetworkChange);
+
+        this.keyboardShowListener?.remove();
+        this.keyboardHideListener?.remove();
     }
+
+    /**
+     * The open sell offers of the account for the NFT, when the dialog did not know them (the user was
+     * faster than the answer of the ledger, or there was none): the screens say what a new offer does
+     * with an open one.
+     */
+    loadOpenOffers = () => {
+        const { account, nft } = this.props;
+        const { offers } = this.state;
+
+        if (offers !== undefined) {
+            return;
+        }
+
+        LedgerService.getAccountNFTSellOffers(account.address, nft.token)
+            .then((found) => {
+                if (this.mounted && found) {
+                    this.setState({ offers: found });
+                }
+            })
+            .catch(() => {
+                // not known: no text about an open offer
+            });
+    };
+
+    onKeyboardShow = () => {
+        this.setState({ keyboardOpen: true });
+    };
+
+    onKeyboardHide = () => {
+        this.setState({ keyboardOpen: false });
+    };
 
     /** The NFT is of the network that the screen was opened on: on another network the screen closes. */
     onNetworkChange = () => {
@@ -196,7 +253,8 @@ class NFTActionView extends Component<Props, State> {
 
     /** What the choice of a recipient means, above the search field of the recipient step. */
     renderRecipientNotice = () => {
-        const { action, kind, offers } = this.props;
+        const { action, kind } = this.props;
+        const { offers } = this.state;
 
         if (action === NFTAction.Sell) {
             return (
@@ -249,7 +307,7 @@ class NFTActionView extends Component<Props, State> {
         return (
             <View testID="nft-action-summary" style={styles.summary}>
                 <Avatar
-                    source={nft.image ? { uri: nft.image } : StyleService.getImage('ImageBlankNFT')}
+                    source={hasOwnNFTImage(nft.image) ? { uri: nft.image } : StyleService.getImage('ImageBlankNFT')}
                     border
                     size={35}
                 />
@@ -266,8 +324,8 @@ class NFTActionView extends Component<Props, State> {
     };
 
     renderStep = () => {
-        const { account, nft, action, kind, offers } = this.props;
-        const { currentStep, toAnyone, priceToken, priceValue, destination, destinationInfo } = this.state;
+        const { account, nft, action, kind } = this.props;
+        const { currentStep, toAnyone, priceToken, priceValue, destination, destinationInfo, offers } = this.state;
 
         if (currentStep === NFTActionStep.Price) {
             return (
@@ -315,6 +373,12 @@ class NFTActionView extends Component<Props, State> {
     };
 
     render() {
+        const { currentStep, keyboardOpen } = this.state;
+
+        // on a low screen the search results of the recipient step go below the keyboard: while the user
+        // types a recipient, the room of the summary goes to the results
+        const hideSummary = keyboardOpen && currentStep === NFTActionStep.Recipient;
+
         return (
             <View onResponderRelease={() => Keyboard.dismiss()} testID="nft-action-screen" style={styles.container}>
                 <Header
@@ -325,7 +389,7 @@ class NFTActionView extends Component<Props, State> {
                     }}
                     centerComponent={{ text: this.getTitle(), extraComponent: <NetworkLabel type="both" /> }}
                 />
-                {this.renderSummary()}
+                {!hideSummary && this.renderSummary()}
                 {this.renderStep()}
             </View>
         );

@@ -61,6 +61,37 @@ describe('the ledger calls of the NFT actions', () => {
             expect(send).toHaveBeenCalledTimes(1);
         });
 
+        it('URIToken network: a page with few URITokens and a marker is not the whole list', async () => {
+            network(true);
+            // the node counts the objects it looked at against the limit, not the URITokens
+            send.mockResolvedValueOnce({ account_objects: [], marker: 'm1' });
+            send.mockResolvedValueOnce({ account_objects: [{ index: 'A' }], marker: 'm2' });
+            send.mockResolvedValueOnce({ account_objects: [{ index: 'B' }, { index: 'C' }] });
+
+            expect(await LedgerService.getAccountNFTCount(ACCOUNT)).toEqual({ count: 3, more: false });
+            expect(send).toHaveBeenCalledTimes(3);
+            expect(send.mock.calls.map(([request]) => request.marker)).toEqual([undefined, 'm1', 'm2']);
+            expect(send.mock.calls.every(([request]) => request.type === 'uri_token' && request.limit === 400)).toBe(
+                true,
+            );
+        });
+
+        it('URIToken network: not more than five requests; then NFTs without a known number', async () => {
+            network(true);
+            send.mockResolvedValue({ account_objects: [], marker: 'again' });
+
+            expect(await LedgerService.getAccountNFTCount(ACCOUNT)).toEqual({ count: 0, more: true });
+            expect(send).toHaveBeenCalledTimes(5);
+        });
+
+        it('URIToken network: a later page that fails leaves a lower limit', async () => {
+            network(true);
+            send.mockResolvedValueOnce({ account_objects: [{ index: 'A' }, { index: 'B' }], marker: 'm1' });
+            send.mockResolvedValueOnce({ error: 'slowDown' });
+
+            expect(await LedgerService.getAccountNFTCount(ACCOUNT)).toEqual({ count: 2, more: true });
+        });
+
         it.each([false, true])('no NFT (URIToken network: %s)', async (uri) => {
             network(uri);
             send.mockResolvedValueOnce({ account_nfts: [], account_objects: [] });

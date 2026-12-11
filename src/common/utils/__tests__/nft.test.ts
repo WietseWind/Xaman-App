@@ -18,6 +18,7 @@ import {
     nftAmountField,
     nftCancelOffersTransaction,
     nftCountLabel,
+    countNFTPages,
     nftHolderCanTransfer,
     nftKindOfNetwork,
     nftOfferAmount,
@@ -160,6 +161,11 @@ describe('a price', () => {
         expect(isNFTPriceValid({ value: '-1' })).toBe(false);
         expect(isNFTPriceValid({ value: 'abc' })).toBe(false);
         expect(isNFTPriceValid({ value: '0.0000001' })).toBe(false);
+        // more decimals than a drop has: not rounded to another price, no price
+        expect(isNFTPriceValid({ value: '1.0000001' })).toBe(false);
+        expect(isNFTPriceValid({ value: '2.1234567' })).toBe(false);
+        expect(isNFTPriceValid({ value: '1.000001' })).toBe(true);
+        expect(isNFTPriceValid({ value: '1.500000' })).toBe(true);
         expect(isNFTPriceValid({ value: '0', currency: 'USD', issuer: ISSUER })).toBe(false);
     });
 
@@ -472,6 +478,20 @@ describe('the open sell offers of the account', () => {
         expect(nftokenOpenOffers(undefined, ACCOUNT)).toEqual([]);
     });
 
+    it('an NFToken offer past its expiration is not an open offer', () => {
+        // 2026-01-01T00:00:00Z in seconds of the ledger epoch (2000-01-01)
+        const ledgerNow = 820454400;
+        const now = (ledgerNow + 946684800) * 1000;
+        const answer = [
+            { amount: '5', flags: 1, nft_offer_index: 'PAST', owner: ACCOUNT, expiration: ledgerNow - 1 },
+            { amount: '6', flags: 1, nft_offer_index: 'NOW', owner: ACCOUNT, expiration: ledgerNow },
+            { amount: '7', flags: 1, nft_offer_index: 'LATER', owner: ACCOUNT, expiration: ledgerNow + 60 },
+            { amount: '8', flags: 1, nft_offer_index: 'NEVER', owner: ACCOUNT },
+        ];
+
+        expect(nftokenOpenOffers(answer, ACCOUNT, now).map((offer) => offer.index)).toEqual(['LATER', 'NEVER']);
+    });
+
     it('an amount for a text: whole units of the native asset, or the token', () => {
         expect(nftOfferAmount('5000000', 'XAH')).toEqual({ value: '5', currency: 'XAH' });
         expect(nftOfferAmount('1', 'XRP')).toEqual({ value: '0.000001', currency: 'XRP' });
@@ -635,6 +655,59 @@ describe('texts', () => {
         expect(ownedNFTsTitle(400, true)).toEqual({ single: false, count: '400+' });
         // one counted, but more are there: not "1 NFT"
         expect(ownedNFTsTitle(1, true)).toEqual({ single: false, count: '1+' });
+        // none counted, but the account has NFTs: a title without a number
+        expect(ownedNFTsTitle(0, true)).toEqual({ single: false });
+    });
+});
+
+describe('the count over the pages of a list with other objects', () => {
+    const pages = (answers: Array<{ count: number; marker?: string } | undefined>) => {
+        const asked: unknown[] = [];
+        const nextPage = jest.fn(async (marker?: unknown) => {
+            asked.push(marker);
+            return answers[asked.length - 1];
+        });
+        return { nextPage, asked };
+    };
+
+    it('one page without a marker: the exact count, one request', async () => {
+        const { nextPage } = pages([{ count: 7 }]);
+
+        expect(await countNFTPages(nextPage, 400, 5)).toEqual({ count: 7, more: false });
+        expect(nextPage).toHaveBeenCalledTimes(1);
+    });
+
+    it('a page with fewer NFTs than the limit and a marker: the next page is read, with that marker', async () => {
+        const { nextPage, asked } = pages([{ count: 0, marker: 'm1' }, { count: 3, marker: 'm2' }, { count: 2 }]);
+
+        expect(await countNFTPages(nextPage, 400, 5)).toEqual({ count: 5, more: false });
+        expect(asked).toEqual([undefined, 'm1', 'm2']);
+    });
+
+    it('enough NFTs: no more requests, the count is a lower limit', async () => {
+        const { nextPage } = pages([{ count: 400, marker: 'm1' }, { count: 400, marker: 'm2' }]);
+
+        expect(await countNFTPages(nextPage, 400, 5)).toEqual({ count: 400, more: true });
+        expect(nextPage).toHaveBeenCalledTimes(1);
+    });
+
+    it('not more requests than the maximum; no NFT counted and more pages: NFTs without a number', async () => {
+        const { nextPage } = pages(Array.from({ length: 9 }, (_, index) => ({ count: 0, marker: `m${index}` })));
+
+        expect(await countNFTPages(nextPage, 400, 5)).toEqual({ count: 0, more: true });
+        expect(nextPage).toHaveBeenCalledTimes(5);
+    });
+
+    it('a later page without an answer: what was counted is a lower limit', async () => {
+        const { nextPage } = pages([{ count: 4, marker: 'm1' }, undefined]);
+
+        expect(await countNFTPages(nextPage, 400, 5)).toEqual({ count: 4, more: true });
+    });
+
+    it('not known when the first page gives no answer', async () => {
+        const { nextPage } = pages([undefined]);
+
+        expect(await countNFTPages(nextPage, 400, 5)).toBeUndefined();
     });
 
     it('an id for a tile: the first and the last characters', () => {

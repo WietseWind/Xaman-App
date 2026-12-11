@@ -55,7 +55,7 @@ const setup = async (section: string, answer: any, uriToken = true) => {
         callback?.();
     });
     if (section === 'OWNED') {
-        view.loadOwnedNFTs();
+        await view.updateDataSource([]);
         await flush();
     }
     return { view, count };
@@ -145,12 +145,103 @@ describe('the block of the NFTs on the "Owned" tab', () => {
         const { view } = await setup('OWNED', { count: 3, more: false });
         Object.assign(view.state, { ownedNFTs: undefined });
 
-        view.loadOwnedNFTs();
+        const done = view.updateDataSource([]);
         // the user changed the account before the answer came
         view.state.account = { address: OTHER, isValid: () => true } as any;
+        await done;
         await flush();
 
         expect(view.state.ownedNFTs).toBeUndefined();
+    });
+
+    it('drops the count of a network that is not on screen any more', async () => {
+        const { view } = await setup('OWNED', { count: 3, more: false });
+        Object.assign(view.state, { ownedNFTs: undefined });
+
+        const done = view.updateDataSource([]);
+        (NetworkService.getNetwork as jest.Mock).mockReturnValue({ key: 'TESTNET', isFeatureEnabled: () => false });
+        await done;
+        await flush();
+
+        expect(view.state.ownedNFTs).toBeUndefined();
+    });
+
+    it('NFTs that the ledger did not count: the block has no number', async () => {
+        const { view } = await setup('OWNED', { count: 0, more: true });
+
+        expect(titleOf(block(view))).toBe('NFTs (URIToken)');
+        const list = renderer.create(view.render()).root.findByType(EventsList as any);
+        expect(list.props.hideEmptyText).toBe(true);
+    });
+});
+
+describe('the block and the list come on the screen together (the list does not move)', () => {
+    it('the count is set in the same change that ends the loading of the list', async () => {
+        const { view } = await setup('OWNED', { count: 3, more: false });
+        (view.setState as jest.Mock).mockClear();
+        Object.assign(view.state, { ownedNFTs: undefined });
+
+        await view.updateDataSource([]);
+
+        const changes = (view.setState as jest.Mock).mock.calls.map(([change]) => change);
+        const withCount = changes.filter((change) => change && 'ownedNFTs' in change);
+        expect(withCount).toEqual([
+            { isLoading: false, ownedNFTs: { account: ACCOUNT, count: 3, more: false, kind: 'URIToken' } },
+        ]);
+    });
+
+    it('a slow answer does not hold the list; its block comes when the answer is there', async () => {
+        jest.useFakeTimers();
+        try {
+            const { view, count } = await setup('ALL', undefined);
+            let answer: (value: any) => void = () => undefined;
+            count.mockReturnValue(
+                new Promise((resolve) => {
+                    answer = resolve;
+                }),
+            );
+            Object.assign(view.state, { activeSection: 'OWNED', isLoading: true });
+
+            const done = view.updateDataSource([]);
+            await jest.advanceTimersByTimeAsync(999);
+            expect(view.state.isLoading).toBe(true);
+            await jest.advanceTimersByTimeAsync(2);
+            await done;
+            expect(view.state.isLoading).toBe(false);
+            expect(block(view)).toBeUndefined();
+
+            answer({ count: 5, more: false });
+            await jest.advanceTimersByTimeAsync(1);
+
+            expect(titleOf(block(view))).toBe('5 NFTs (URIToken)');
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it('a slow answer for an account that is not on screen any more shows no block', async () => {
+        jest.useFakeTimers();
+        try {
+            const { view, count } = await setup('ALL', undefined);
+            let answer: (value: any) => void = () => undefined;
+            count.mockReturnValue(
+                new Promise((resolve) => {
+                    answer = resolve;
+                }),
+            );
+            Object.assign(view.state, { activeSection: 'OWNED' });
+
+            const done = view.updateDataSource([]);
+            await jest.advanceTimersByTimeAsync(1001);
+            await done;
+            view.state.account = { address: OTHER, isValid: () => true } as any;
+            answer({ count: 5, more: false });
+            await jest.advanceTimersByTimeAsync(1);
+
+            expect(view.state.ownedNFTs).toBeUndefined();
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     it('does not show the count of another account', async () => {

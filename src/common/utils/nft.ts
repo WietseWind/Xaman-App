@@ -154,8 +154,9 @@ const isNFTPriceValid = (price?: NFTPrice): price is NFTPrice => {
     if (price.issuer || price.currency) {
         return !!price.issuer && !!price.currency;
     }
-    // the native asset: at least one drop
-    return value.isGreaterThanOrEqualTo('0.000001');
+    // the native asset: whole drops (six decimals), at least one. A value with more decimals is not
+    // rounded to another price than the user typed: it is no price.
+    return value.isGreaterThanOrEqualTo('0.000001') && (value.decimalPlaces() ?? 0) <= 6;
 };
 
 /** The Amount field: drops for the native asset, else the issued amount. */
@@ -425,13 +426,23 @@ const uriTokenOpenOffers = (node: any, account: string): NFTOpenOffer[] => {
     return [{ amount: node.Amount, destination: node.Destination || undefined }];
 };
 
-/** The sell offers of the account in the answer of `nft_sell_offers`. */
-const nftokenOpenOffers = (offers: any, account: string): NFTOpenOffer[] => {
+/** The seconds between the Unix epoch and the epoch of the ledger (2000-01-01). */
+const LEDGER_EPOCH_OFFSET = 946684800;
+
+/**
+ * The sell offers of the account in the answer of `nft_sell_offers`.
+ *
+ * An offer past its expiration is still an object of the ledger, but no one can accept it: it is not an
+ * open offer. `now` is in milliseconds (the clock of the phone, as for a Check or an Escrow).
+ */
+const nftokenOpenOffers = (offers: any, account: string, now: number = Date.now()): NFTOpenOffer[] => {
     if (!Array.isArray(offers)) {
         return [];
     }
+    const ledgerNow = Math.floor(now / 1000) - LEDGER_EPOCH_OFFSET;
     return offers
         .filter((offer) => offer && offer.owner === account && typeof offer.nft_offer_index === 'string')
+        .filter((offer) => !(typeof offer.expiration === 'number' && offer.expiration <= ledgerNow))
         .map((offer) => ({
             amount: offer.amount ?? '0',
             destination: offer.destination || undefined,
@@ -459,13 +470,53 @@ const nftCountLabel = (count: number, more: boolean): string => (more ? `${count
 
 /**
  * The title of the "Owned" block: nothing without an NFT; "1 NFT" for one; else the count, with a plus
- * when the account has more than were counted.
+ * when the account has more than were counted. `count` undefined: the account has NFTs, but the ledger
+ * gave none of them in the pages that were read (the title then has no number).
  */
-const ownedNFTsTitle = (count: number, more: boolean): { single: boolean; count: string } | undefined => {
-    if (!Number.isFinite(count) || count < 1) {
+const ownedNFTsTitle = (count: number, more: boolean): { single: boolean; count?: string } | undefined => {
+    if (!Number.isFinite(count) || count < 0) {
         return undefined;
     }
+    if (count < 1) {
+        return more ? { single: false } : undefined;
+    }
     return { single: count === 1 && !more, count: nftCountLabel(count, more) };
+};
+
+/**
+ * The count of the NFTs of an account from the pages of a list that also has other objects (URIToken:
+ * `account_objects` with a type). A node can count the objects that it looked at against the limit, not
+ * the ones that match: a page then has fewer NFTs than the account holds, or none, and a marker.
+ *
+ * `nextPage(marker)` reads one page (undefined: no answer). The pages are read until one of: no more
+ * pages, `enough` NFTs (the count is then shown as "N+"), `maxPages` requests.
+ * @returns undefined when the first page gave no answer
+ */
+const countNFTPages = async (
+    nextPage: (marker?: unknown) => Promise<{ count: number; marker?: unknown } | undefined>,
+    enough: number,
+    maxPages: number,
+): Promise<{ count: number; more: boolean } | undefined> => {
+    let count = 0;
+    let marker: unknown;
+
+    for (let page = 0; page < maxPages; page++) {
+        // eslint-disable-next-line no-await-in-loop
+        const answer = await nextPage(marker);
+        if (!answer) {
+            // a later page gave no answer: what was counted is a lower limit
+            return page === 0 ? undefined : { count, more: true };
+        }
+        count += answer.count;
+        marker = answer.marker;
+        if (!marker) {
+            return { count, more: false };
+        }
+        if (count >= enough) {
+            break;
+        }
+    }
+    return { count, more: true };
 };
 
 /** The first and the last characters of an id, for a tile: "00080000…0628CF". */
@@ -511,6 +562,7 @@ export {
     nftOfferAmount,
     nftCountLabel,
     ownedNFTsTitle,
+    countNFTPages,
     shortNFTId,
     hasOwnNFTImage,
 };

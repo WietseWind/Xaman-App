@@ -56,7 +56,7 @@ import { LedgerEntryTypes } from '@common/libs/ledger/types/enums';
 import { SimulateRequest } from '@common/libs/ledger/types/methods/submit';
 import { TransactionJson } from '@common/libs/ledger/types/transaction';
 import { DecodeMPTokenIssuanceToIssuer } from '@common/utils/codec';
-import { NFTOpenOffer, nftokenOpenOffers, uriTokenOpenOffers } from '@common/utils/nft';
+import { NFTOpenOffer, countNFTPages, nftokenOpenOffers, uriTokenOpenOffers } from '@common/utils/nft';
 
 /* Types  ==================================================================== */
 export type LedgerServiceEvent = {
@@ -344,21 +344,33 @@ class LedgerService extends EventEmitter {
     };
 
     /**
-     * The count of the NFTs of an account from ONE page of the ledger (issue 829).
+     * The count of the NFTs of an account for the block on the "Owned" tab (issue 829).
      *
-     * `more`: the account has more NFTs than this page, so `count` is a lower limit. A count is no reason
-     * for a call per page (an account can hold thousands of NFTs).
+     * `more`: the account has more NFTs than were counted, so `count` is a lower limit. A count is no
+     * reason for a call per page (an account can hold thousands of NFTs): one page for NFTokens. For
+     * URITokens a page of `account_objects` can hold fewer NFTs than the limit, or none, while the account
+     * has more (the node counts the objects it looked at): a few pages are read then, see `countNFTPages`.
      * @returns undefined when the node gave no list
      */
     getAccountNFTCount = async (account: string): Promise<{ count: number; more: boolean } | undefined> => {
         const network = NetworkService.getNetwork();
 
         if (network.isFeatureEnabled('URIToken')) {
-            const resp = await this.getAccountObjects(account, { type: 'uri_token', limit: 400 });
-            if (!resp || 'error' in resp || !Array.isArray(resp.account_objects)) {
-                return undefined;
-            }
-            return { count: resp.account_objects.length, more: !!resp.marker };
+            return countNFTPages(
+                async (marker) => {
+                    const resp = await this.getAccountObjects(account, {
+                        type: 'uri_token',
+                        limit: 400,
+                        ...(marker ? { marker: marker as string } : {}),
+                    });
+                    if (!resp || 'error' in resp || !Array.isArray(resp.account_objects)) {
+                        return undefined;
+                    }
+                    return { count: resp.account_objects.length, marker: resp.marker };
+                },
+                400,
+                5,
+            );
         }
 
         const resp = await NetworkService.send<AccountNFTsRequest, AccountNFTsResponse>({

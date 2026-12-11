@@ -17,6 +17,8 @@ export interface Props {
 }
 
 export interface State {
+    /** the keyboard is on the screen */
+    keyboardOpen: boolean;
     currentStep: NFTActionStep;
     /** Sell: the offer is for any account, not for one recipient */
     toAnyone: boolean;
@@ -25,4 +27,6 @@ export interface State {
     priceValue: string;
     destination?: Destination;
     destinationInfo?: AccountAdvisoryResolveType;
+    /** the open sell offers of the account for the NFT: from the dialog, else asked here; undefined: not known */
+    offers?: NFTOpenOffer[];
 }

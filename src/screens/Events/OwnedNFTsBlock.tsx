@@ -67,6 +67,16 @@ class OwnedNFTsBlock extends PureComponent<Props> {
             return null;
         }
 
+        let text: string;
+        if (title.count === undefined) {
+            // the account has NFTs, their number is not known
+            text = `${Localize.t('global.nfts')} (${kind})`;
+        } else if (title.single) {
+            text = Localize.t('nft.ownedTitleOne', { kind });
+        } else {
+            text = Localize.t('nft.ownedTitle', { count: title.count, kind });
+        }
+
         return (
             <TouchableDebounce
                 testID="owned-nfts-block"
@@ -77,9 +87,7 @@ class OwnedNFTsBlock extends PureComponent<Props> {
             >
                 <View style={styles.texts}>
                     <Text testID="owned-nfts-title" style={styles.title} numberOfLines={1}>
-                        {title.single
-                            ? Localize.t('nft.ownedTitleOne', { kind })
-                            : Localize.t('nft.ownedTitle', { count: title.count, kind })}
+                        {text}
                     </Text>
                     <Text style={styles.subtitle} numberOfLines={2}>
                         {Localize.t('nft.viewOnHomeScreen')}
