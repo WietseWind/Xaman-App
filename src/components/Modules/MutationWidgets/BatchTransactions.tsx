@@ -62,8 +62,9 @@ class BatchTransactions extends PureComponent<Props, State> {
         this.state = {
             parentTransaction: undefined,
             innerTransactions: undefined,
-            loadingParent: false,
-            loadingInner: false,
+            // a look-up follows for each of these: the first render already has the spinner with its height
+            loadingParent: !!(props.item as any)?.MetaData?.ParentBatchID,
+            loadingInner: ((props.item as any)?.RawTransactions || []).length > 0,
         };
     }
 

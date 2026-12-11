@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import renderer, { act, ReactTestRenderer } from 'react-test-renderer';
-import { Animated, InteractionManager, Text, ViewStyle } from 'react-native';
+import { Animated, InteractionManager, StyleSheet, Text, ViewStyle } from 'react-native';
 
 import LedgerService from '@services/LedgerService';
 import BackendService from '@services/BackendService';
@@ -70,6 +70,15 @@ const loaded = async (props: Case, flags = 0) => {
     return { json, texts };
 };
 
+// every testID of a rendered tree
+const testIds = (json: any): string[] =>
+    [json]
+        .flat()
+        .flatMap((item: any) =>
+            !item || typeof item === 'string' ? [] : [item.props?.testID, ...testIds(item.children)],
+        )
+        .filter(Boolean);
+
 beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
@@ -122,13 +131,25 @@ describe('the URIToken card: the placeholder has the size of the loaded card', (
         expect(before.texts[1]).toBe(Id);
     });
 
-    it('the ID behind the bar is not read by a screen reader', async () => {
+    it('the ID in the bar is not drawn and not read by a screen reader', async () => {
         ledgerEntry.mockReturnValue(never());
         await render({ truncate: false });
-        const idLine = tree.root.findAllByType(Text)[1];
+        const [nameLine, idLine] = tree.root.findAllByType(Text);
+        // a text in the colour of the bar is not enough: the pulse (opacity) makes it readable on Android
+        expect(StyleSheet.flatten(idLine.props.style).color).toBe('transparent');
         expect(idLine.props.accessibilityElementsHidden).toBe(true);
         expect(idLine.props.importantForAccessibility).toBe('no');
+        // the name line is a run of spaces: it has nothing to draw
+        expect([nameLine.props.children].flat().join('').trim()).toBe('');
         act(() => tree.unmount());
+    });
+
+    it('test IDs tell the placeholder from the loaded card (both hold the token ID)', async () => {
+        const before = await loading({ truncate: false });
+        const after = await loaded({ truncate: false });
+
+        expect(testIds(before.json)).toEqual(['uritoken-element-placeholder']);
+        expect(testIds(after.json)).toEqual(['uritoken-element-id']);
     });
 
     it('the "issuer can burn" message is not reserved: it comes below a card of the same size', async () => {

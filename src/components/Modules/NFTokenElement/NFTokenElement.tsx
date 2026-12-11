@@ -141,13 +141,13 @@ class NFTokenElement extends PureComponent<Props, State> {
     };
 
     // The placeholder has the outer size of the loaded card: the same container style, picture and text
-    // column, and the token ID itself (known before the look-up) behind the bar, so that the ID takes the
+    // column, and the token ID itself (known before the look-up) in the bar, so that the ID takes the
     // same number of lines in both states. The content below the card does not move when the card loads.
     renderPlaceHolder = () => {
         const { containerStyle, truncate } = this.props;
 
         return (
-            <View style={[styles.container, containerStyle]}>
+            <View testID="nftoken-element-placeholder" style={[styles.container, containerStyle]}>
                 <Animated.View style={[styles.tokenImageContainer, { opacity: this.animatedPlaceholder }]}>
                     <Avatar source={Images.ImageBlankNFTLight} border size={35} />
                 </Animated.View>
@@ -165,7 +165,7 @@ class NFTokenElement extends PureComponent<Props, State> {
                             { opacity: this.animatedPlaceholder },
                         ]}
                         numberOfLines={truncate ? 1 : 3}
-                        // the text has the colour of the bar: it only gives the bar its size
+                        // the text is transparent (no glyph is drawn): it only gives the bar its size
                         accessibilityElementsHidden
                         importantForAccessibility="no"
                     >
@@ -193,7 +193,7 @@ class NFTokenElement extends PureComponent<Props, State> {
                     <Text style={styles.label} numberOfLines={1}>
                         {this.getTokenName()}
                     </Text>
-                    <Text style={styles.description} numberOfLines={truncate ? 1 : 3}>
+                    <Text testID="nftoken-element-id" style={styles.description} numberOfLines={truncate ? 1 : 3}>
                         {this.getTokenId()}
                     </Text>
                 </View>

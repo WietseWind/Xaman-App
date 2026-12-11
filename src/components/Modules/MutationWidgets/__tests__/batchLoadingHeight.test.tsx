@@ -66,6 +66,15 @@ describe('the Batch widget keeps the height of its rows while it loads', () => {
         expect(rows(loaded)).toHaveLength(1);
     });
 
+    it('the first render has the spinner already: the flags come from the transaction', () => {
+        expect(byTestId(widgetFor(batch, {}), 'batch-inner-loading')).toHaveLength(1);
+        expect(byTestId(widgetFor({ MetaData: { ParentBatchID: 'AB' } }, {}), 'batch-parent-loading')).toHaveLength(1);
+
+        const plain = widgetFor({}, {});
+        expect(plain.state.loadingInner).toBe(false);
+        expect(plain.state.loadingParent).toBe(false);
+    });
+
     it('a row component without a fixed height: nothing is reserved', () => {
         const Plain = () => null;
         const widget = widgetFor(batch, { loadingInner: true }, Plain);
