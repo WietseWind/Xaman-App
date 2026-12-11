@@ -18,6 +18,8 @@ import { AppScreens } from '@common/constants';
 import { glassTabBarHeight } from '@common/helpers/glassTabBar';
 import { Toast } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
+import { requestAssetsCategory } from '@common/helpers/assetsCategoryRequest';
+import { NFTKind, nftKindOfNetwork } from '@common/utils/nft';
 
 // Parses
 import type { AccountTxTransaction } from '@common/libs/ledger/types/methods/accountTx';
@@ -57,8 +59,11 @@ import { EventsFilterModalProps } from '@screens/Modal/FilterEvents';
 
 import { DataSourceItem, RowItemType } from '@components/Modules/EventsList/EventsList';
 
+import { ASSETS_CATEGORY } from '@screens/Overlay/SwitchAssetCategory/types';
+
 import { AppSizes, AppStyles } from '@theme';
 import styles from './styles';
+import OwnedNFTsBlock from './OwnedNFTsBlock';
 import { isRegularKeyForDestination, shouldLookupAdvisorySender } from './shouldHideAdvisoryEvent';
 import { shouldFetchNextEventPage } from './loadMoreGuard';
 
@@ -84,6 +89,8 @@ export interface State {
     pendingRequests: Array<Payload | NFTokenOffer>;
     dataSource: Array<DataSourceItem>;
     isFiltering: boolean;
+    /** issue 829: the NFTs of the account, for the block on the "Owned" tab; undefined: not known */
+    ownedNFTs?: { account: string; count: number; more: boolean; kind: NFTKind };
 }
 
 enum EventSections {
@@ -183,10 +190,12 @@ class EventsView extends Component<Props, State> {
             filters,
             activeSection,
             plannedTransactions,
+            ownedNFTs,
         } = this.state;
         const { timestamp } = this.props;
 
         return (
+            !isEqual(nextState.ownedNFTs, ownedNFTs) ||
             !isEqual(nextState.dataSource, dataSource) ||
             !isEqual(nextState.isLoading, isLoading) ||
             !isEqual(nextState.isLoadingMore, isLoadingMore) ||
@@ -266,9 +275,45 @@ class EventsView extends Component<Props, State> {
                 lastMarker: undefined,
                 canLoadMore: true,
                 isLoading: true,
+                ownedNFTs: undefined,
             },
             this.updateDataSource,
         );
+    };
+
+    /**
+     * The count of the NFTs of the account for the block on the "Owned" tab (issue 829): one request to
+     * the ledger. An answer for another account or network than the one on screen now is dropped.
+     */
+    loadOwnedNFTs = () => {
+        const { account } = this.state;
+
+        if (!account?.isValid()) {
+            return;
+        }
+
+        const { address } = account;
+        const network = NetworkService.getNetwork();
+        const kind = nftKindOfNetwork(network);
+
+        LedgerService.getAccountNFTCount(address)
+            .then((result) => {
+                const { account: current } = this.state;
+                const sameAccount = current?.isValid() && current.address === address;
+                if (!sameAccount || NetworkService.getNetwork()?.key !== network.key) {
+                    return;
+                }
+                this.setState({ ownedNFTs: result ? { account: address, kind, ...result } : undefined });
+            })
+            .catch(() => {
+                // not known: no block
+            });
+    };
+
+    /** To the NFTs of the account on Home. */
+    onOwnedNFTsPress = () => {
+        requestAssetsCategory(ASSETS_CATEGORY.NFTs);
+        Navigator.navigateToTab('Home');
     };
 
     onCoreSettingsUpdate = (_coreSettings: CoreModel, changes: Partial<CoreModel>) => {
@@ -986,6 +1031,10 @@ class EventsView extends Component<Props, State> {
 
         BackendService.ping();
 
+        if (activeSection === EventSections.OWNED) {
+            this.loadOwnedNFTs();
+        }
+
         switch (activeSection) {
             case EventSections.ALL:
                 sourceTypes = [DataSourceType.TRANSACTIONS, DataSourceType.PENDING_REQUESTS];
@@ -1530,6 +1579,7 @@ class EventsView extends Component<Props, State> {
             isLoadingMoreDebounced,
             canLoadMore,
             isFiltering,
+            ownedNFTs,
             // filters,
         } = this.state;
         const { timestamp } = this.props;
@@ -1537,6 +1587,14 @@ class EventsView extends Component<Props, State> {
         if (!account) {
             return this.renderEmptyAccount();
         }
+
+        // issue 829: the NFTs of this account, on the "Owned" tab only
+        const showOwnedNFTs =
+            activeSection === EventSections.OWNED &&
+            !!ownedNFTs &&
+            ownedNFTs.count > 0 &&
+            account.isValid() &&
+            ownedNFTs.account === account.address;
 
         return (
             <View testID="events-tab-view" style={AppStyles.tabContainer}>
@@ -1583,6 +1641,14 @@ class EventsView extends Component<Props, State> {
                 ]}>
                     {this.renderListHeader()}
                 </View>
+                {showOwnedNFTs && (
+                    <OwnedNFTsBlock
+                        count={ownedNFTs.count}
+                        more={ownedNFTs.more}
+                        kind={ownedNFTs.kind}
+                        onPress={this.onOwnedNFTsPress}
+                    />
+                )}
                 <EventsList
                     account={account}
                     key={`eventsview-eventslist-${timestamp}`}
@@ -1590,6 +1656,8 @@ class EventsView extends Component<Props, State> {
                     dataSource={dataSource}
                     isLoading={isLoading}
                     isFiltering={activeSection === EventSections.AUTHORISATIONS ? false : isFiltering}
+                    // the block of the NFTs is information: no "nothing to show" under it
+                    hideEmptyText={showOwnedNFTs}
                     // forceFullLoader={isFiltering && dataSource.length === 0}
                     isVisible={this.isScreenVisible}
                     isLoadingMore={isLoadingMore || (isLoadingMoreDebounced && canLoadMore)}
