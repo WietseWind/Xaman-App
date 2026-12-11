@@ -10,10 +10,17 @@ import { AccountModel } from '@store/models';
 import { AccountRepository } from '@store/repositories';
 import { AccessLevels, AccountTypes, EncryptionLevels } from '@store/types';
 import { DefaultDerivationPaths, GetSignOptions, GetWalletDerivedPublicKey } from '@common/utils/tangem';
-import { startTangemOfflineSession, TangemCard } from '@common/utils/tangemSession';
+import {
+    isTangemCardNotRead,
+    isTangemWrongCard,
+    startTangemOfflineSession,
+    TangemCard,
+} from '@common/utils/tangemSession';
 import { waitForTangemIdentifyCleanup } from '@common/utils/tangemIdentifyNavigation';
 import { Navigator } from '@common/helpers/navigator';
 import { NormalizeFeeDataSet, PrepareTxForHookFee } from '@common/utils/fee';
+import { assertSignedAsShown, namesWithOtherDetails } from '@common/libs/ledger/utils/signedAsShown';
+import { DefinitionsCheck } from '@common/libs/ledger/utils/checkDefinitions';
 import {
     backupCardSerial,
     savedBackupCard,
@@ -34,7 +41,19 @@ export const backupNetwork = (): BackupNetwork => {
     };
 };
 
+// every name of the transaction of this flow (the change of the regular key), and of its signature
+const KEY_CHANGE = {
+    TransactionType: 'SetRegularKey', Account: '', RegularKey: '', Fee: '', Sequence: 0, LastLedgerSequence: 0,
+    NetworkID: 0, SigningPubKey: '', TxnSignature: '',
+};
+
 /** Uses the normal codec and native signing primitives, with the original card as the only signer. */
+// the card was not read (no answer, or no card in time): the back-up screen has a text for it
+const notReadOr = (error: unknown) => (isTangemCardNotRead(error) ? new TangemBackupError('cardNotRead') : error);
+const notRead = (error: unknown): never => {
+    throw notReadOr(error);
+};
+
 export const nativeBackupDependencies = (source: AccountModel, valid: () => boolean): BackupDependencies => {
     const card = JSON.parse(JSON.stringify(savedBackupCard(source) || {})) as Card;
     const definitions = NetworkService.getNetworkDefinitions();
@@ -57,9 +76,18 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
     const check = () => {
         if (!current()) throw new TangemBackupError('contextChanged');
     };
+    // This flow has no review of the transaction where a warning can stand: a transaction that uses a name
+    // for which the node gives other details than the app has is not signed here.
+    const otherDetails = (json: Record<string, any>) =>
+        DefinitionsCheck.mode !== 'log' && namesWithOtherDetails(json, definitions).length > 0;
     return {
         network: backupNetwork,
         valid: current,
+        // No back-up on a node whose definitions do not agree with the built-in table, or that gives other
+        // details for a name of the transaction of this flow: nothing is signed there, so the flow stops
+        // before it asks for a card.
+        blocked: () => (NetworkService.hasRejectedDefinitions?.() || otherDetails(KEY_CHANGE)
+            ? 'nodeDefinitions' : undefined),
         accounts: () => Array.from(AccountRepository.getAccounts()),
         root: async (address) => {
             check();
@@ -91,7 +119,8 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
             await startTangemOfflineSession({ defaultDerivationPaths: DefaultDerivationPaths });
         },
         stop: RNTangemSdk.stopSession,
-        scan: () => TangemCard.scanCard({ initialMessage: { body: Localize.t('account.tangemScanHint') } }),
+        scan: () =>
+            TangemCard.scanCard({ initialMessage: { body: Localize.t('account.tangemScanHint') } }).catch(notRead),
         confirmImport: (_scanned, empty) =>
             new Promise<boolean>((resolve, reject) => {
                 const finish = (confirmed: boolean) => resolve(confirmed && current());
@@ -136,6 +165,9 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
                 cardId: backupCardSerial(scanned),
                 curve,
                 initialMessage: { body: Localize.t('tangemBackup.backupTitle') },
+            }).catch((error) => {
+                // not the card of the scan before: no wallet was made on it
+                throw isTangemWrongCard(error) ? new TangemBackupError('cardChanged') : notReadOr(error);
             });
             check();
             if (String(result.cardId).toUpperCase() !== backupCardSerial(scanned)) {
@@ -191,13 +223,20 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
         },
         sign: async (original, transaction) => {
             check();
+            // no signature on a node whose definitions do not agree with the built-in table (issue 627)
+            if (NetworkService.hasRejectedDefinitions?.()) throw new TangemBackupError('nodeDefinitions');
             const publicKey = GetWalletDerivedPublicKey(original);
             if (utils.deriveAddress(publicKey) !== source.address) throw new TangemBackupError('cardChanged');
+            assertSignedAsShown(transaction, definitions);
+            if (otherDetails(transaction)) throw new TangemBackupError('nodeDefinitions');
             const prepared = rawSigning.prepare(transaction, publicKey, false, definitions);
             const result = await TangemCard.sign({
                 ...GetSignOptions(original, prepared.hashToSign),
                 hashes: [prepared.hashToSign],
                 initialMessage: { body: Localize.t('tangemBackup.sourceTitle') },
+            }).catch((error) => {
+                // another card than the original card: the session is over, the screen names the right card
+                throw isTangemWrongCard(error) ? new TangemBackupError('wrongSource') : notReadOr(error);
             });
             check();
             if (String(result.cardId).toUpperCase() !== backupCardSerial(original)) {

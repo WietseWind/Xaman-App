@@ -27,7 +27,7 @@ import {
 import { AccountService, BackendService, LoggerService, StyleService } from '@services';
 import NetworkService from '@services/NetworkService';
 import { HomeWarningBanner } from '@components/Modules/HomeWarningBanner';
-import { showTangemBackupWarning } from '@common/utils/tangemBackup';
+import { showTangemBackupWarning, tangemBackupWarningNamesNetwork } from '@common/utils/tangemBackup';
 import { getDegenInfo } from '@common/utils/degenSecret';
 import DegenSecrets from '@common/libs/degenSecrets';
 
@@ -85,7 +85,8 @@ export interface State {
     selectedNetwork: NetworkModel;
     developerMode: boolean;
     discreetMode: boolean;
-    experimentalUI?: boolean;
+    // "Simplicity UI" (issue 745): `undefined` while loading, then always `false`
+    experimentalUI?: false;
     NFCSupported: boolean;
     NFCEnabled: boolean;
     hapticFeedback: boolean;
@@ -149,18 +150,15 @@ class HomeView extends Component<Props, State> {
         // update account status
         InteractionManager.runAfterInteractions(this.updateAccountStatus);
 
-        // get experimental status
-        Preferences.get(Preferences.keys.EXPERIMENTAL_SIMPLICITY_UI)
-            .then((experimentalUI) => {
-                this.setState({
-                    experimentalUI: experimentalUI === 'true',
-                });
-            })
-            .catch(() => {
-                this.setState({
-                    experimentalUI: false,
-                });
+        // "Simplicity UI" is off for everybody (issue 745): the stored value is not used, also not a
+        // stored 'true'. The read stays, so that `experimentalUI` goes from `undefined` (loading) to `false`
+        // at the same moment as before.
+        const simplicityOff = () => {
+            this.setState({
+                experimentalUI: false,
             });
+        };
+        Preferences.get(Preferences.keys.EXPERIMENTAL_SIMPLICITY_UI).then(simplicityOff).catch(simplicityOff);
 
 
         InteractionManager.runAfterInteractions(() => {
@@ -448,7 +446,7 @@ class HomeView extends Component<Props, State> {
             hapticFeedback,
         } = this.state;
 
-        if ((account?.details || []).length === 0 || account.getStateVersion() === 0) {
+        if (!account?.hasLedgerDetails()) {
             // No account information loaded/cached yet, so not saying "not activated"
             return (
                 <View style={[AppStyles.flex1, glassTabBarClearance]}>
@@ -528,7 +526,7 @@ class HomeView extends Component<Props, State> {
     };
 
     renderButtons = () => {
-        const { isSpendable, experimentalUI, isSignable } = this.state;
+        const { isSpendable, isSignable } = this.state;
 
         if (isSpendable) {
             return (
@@ -563,17 +561,15 @@ class HomeView extends Component<Props, State> {
                     <RaisedButton
                         small
                         testID="request-button"
-                        containerStyle={
-                            experimentalUI ? styles.requestButtonContainerClean : styles.requestButtonContainer
-                        }
+                        containerStyle={styles.requestButtonContainer}
                         icon="IconV2Request"
                         iconSize={18}
                         iconStyle={[
                             styles.iconRotateX,
-                            experimentalUI ? styles.requestButtonIconClean : styles.requestButtonIcon,
+                            styles.requestButtonIcon,
                         ]}
                         label={Localize.t('global.request')}
-                        textStyle={experimentalUI ? styles.requestButtonTextClean : styles.requestButtonText}
+                        textStyle={styles.requestButtonText}
                         onPress={this.onShowAccountQRPress}
                     />
                 </View>
@@ -717,8 +713,12 @@ class HomeView extends Component<Props, State> {
         const { account } = this.state;
 
         if (!account) return null;
-        if (showTangemBackupWarning(account, NetworkService.getNetwork().key)) {
+        const networkKey = NetworkService.getNetwork().key;
+        if (showTangemBackupWarning(account, networkKey)) {
+            // On Xahau the title names the network when that fits on one line (issue 567)
             return <HomeWarningBanner variant="orange" title={Localize.t('tangemBackup.warningTitle')}
+                longTitle={tangemBackupWarningNamesNetwork(networkKey)
+                    ? Localize.t('tangemBackup.warningTitleNetwork') : undefined}
                 subtitle={Localize.t('tangemBackup.warningBody')}
                 onPress={() => { Navigator.push(AppScreens.Account.Edit.BackupTangemCard, { account }); }} />;
         }

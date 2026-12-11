@@ -23,8 +23,12 @@ E2E_AVD=<avd name> E2E_IOS_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-26-5 s
 ```
 
 `--only ios|android` runs one platform, `--rounds 3` runs everything three times to show that the result repeats,
-`-- e2e/01_setup.feature e2e/02_generate_account.feature` runs some features (a feature needs the ones before it
-that it builds on: at least 01 and 02). The round's outcome is in `~/Code/e2e-runs/results/<name>/outcome.txt`.
+`-- e2e/01_setup.feature e2e/02_generate_account.feature` runs some features. A feature needs the ones before it
+that it builds on: at least 01 and 02, and feature 05 also needs 04 (02 and 03 add a token, 04 removes it, 05 adds
+it again). `e2e/support/featureOrder.js` has these rules; a selection that breaks one stops before anything is
+built or started, with a text that names the missing feature (`E2E_FEATURE_ORDER_CHECK=no` turns the check off,
+for an app that is already in the state those features leave). The round's outcome is in
+`~/Code/e2e-runs/results/<name>/outcome.txt`.
 
 ### Throwaway runs
 `scripts/e2e/run-throwaway.sh ios|android [--debug] [--cleanup] [-- ./e2e/03_import_account.feature]`
@@ -95,6 +99,7 @@ whose result counts.
 |---|---|
 | `DETOX_CONFIGURATION` | `ios.e2e+xaman.ios`, `android.e2e+xaman.android.arm64` (Release) or `android.e2e+xaman.android.debug.arm64` (Debug + Metro) |
 | `ANDROID_SERIAL` | the emulator to use. Android configs match only this serial, and every adb call in the helpers uses it |
+| `E2E_USB_SERIAL` | the adb serial of the USB phone for the device `android.attached.usb` (a Debug build that is on the phone already). Not set: that device matches no phone, so a run with it finds no device. No serial is kept in the repository. The throwaway runner does not read it: it takes the phone from `--usb SERIAL` |
 | `E2E_IOS_SIMULATOR` | simulator name for `ios.e2e` (default `Xaman-e2e`) |
 | `DETOX_REINSTALL=yes` | install the freshly built app first |
 | `DETOX_REUSE=yes` | keep the installed app and its state (split runs). After feature 05 also set `E2E_PASSCODE=958347` |
@@ -102,6 +107,7 @@ whose result counts.
 | `E2E_CRED_FILE` | faucet account file (default: one per artifacts directory, in the temp directory) |
 | `E2E_RETRY` | attempts after the first for a failed scenario (default 1) |
 | `E2E_RERUN_FAILED=no` | no rerun of the story after a failed run |
+| `E2E_FEATURE_ORDER_CHECK=no` | no check that the selected features have the features before them that they need |
 | `E2E_TAP_REPEAT=no`, `E2E_TAP_CHECK=no` | Android: never send a tap twice / do not look at the screen around taps |
 | `E2E_PARALLEL=yes` | do not wait for another run on this machine |
 
@@ -132,3 +138,65 @@ import './.cosmos/cosmos.app';
 
 - Comment out all other lines and Start your application again
 
+## Screens on regular iPhones, old against new
+
+For a change that touches sizes, spacing or the layout of every screen (as the iPhone Duo work did): proof that
+nothing moved on the phones that were right before. The same set-up flow runs with two builds on a freshly erased
+simulator; each screen is saved and then compared pixel by pixel.
+
+```bash
+# once: two simulators for this (they are erased at each run), and WebDriverAgent for the simulator
+xcrun simctl create cmp-se "iPhone SE (3rd generation)" com.apple.CoreSimulator.SimRuntime.iOS-27-2
+xcrun simctl create cmp-max "iPhone 17 Pro Max" com.apple.CoreSimulator.SimRuntime.iOS-27-2
+(cd "$E2E_WORK/wda" && xcodebuild build-for-testing -project package/WebDriverAgent.xcodeproj \
+    -scheme WebDriverAgentRunner -destination "generic/platform=iOS Simulator" -derivedDataPath dd-sim \
+    CODE_SIGNING_ALLOWED=NO)
+
+# two Release simulator builds: one of the commit before the change, one of the change
+#   xcodebuild -workspace ios/Xaman.xcworkspace -scheme Xaman -configuration Release -sdk iphonesimulator \
+#       -derivedDataPath ios/build
+for sim in cmp-se cmp-max; do
+    scripts/e2e/compare-screens.py $sim old <old checkout>/ios/build/Build/Products/Release-iphonesimulator/Xaman.app
+    scripts/e2e/compare-screens.py $sim new <new checkout>/ios/build/Build/Products/Release-iphonesimulator/Xaman.app
+    scripts/e2e/compare-screens-diff.py $sim   # exit code 1 and diff-*.png when a screen differs
+done
+```
+
+The flow: onboarding, the passcode screens (with the pin pad), the terms, the home screen with the tab bar, and
+settings. The clock of the status bar is fixed, so two runs of the same build give the same pictures. Run it on a
+machine that does nothing else: a busy machine makes the tap tool time out. `compare-screens-diff.py` needs Pillow.
+
+**More than one WebDriverAgent on a machine.** `compare-screens.py` and `ipad-walk.py` start a WebDriverAgent for
+their simulator on the port `$E2E_WDA_PORT` (default 8100). A WebDriverAgent that is started without a port and
+finds 8100 taken listens on the next free port and says nothing; a script that then asks on 8100 gets the answer
+of the other agent, and its taps go to the simulator of that agent. So the scripts stop at their start (before
+the simulator is erased) when something answers on the port already, they start the agent with that port, they
+stop when the process of the agent has ended, and they take the agent for ready only when its own log tells
+that port (`scripts/e2e/wda_simulator.py`; its tests: `python3 scripts/e2e/__tests__/wda_simulator_test.py`).
+Give each run on one machine its own port: `E2E_WDA_PORT=8131 scripts/e2e/compare-screens.py …`.
+
+Result for the iPhone Duo change (pull request 549, with pull request 551): 9 screens on each of the two simulators,
+0 differing pixels against the 5.4.0 build.
+Result for the iPad change (issue 553): the same, 0 differing pixels against the 5.4.0 build.
+
+## The app on an iPad: a walk with a picture of each step
+
+The app is an iPhone app that an iPad runs in a window (`docs/ipad.md`). For a change that touches the layout, the
+orientation or the window: the same walk with two builds, on a simulator that is erased first.
+
+```bash
+xcrun simctl create walk-ipad "iPad (A16)" com.apple.CoreSimulator.SimRuntime.iOS-27-2
+xcrun simctl create walk-ipad-pro "iPad Pro 13-inch (M5)" com.apple.CoreSimulator.SimRuntime.iOS-27-2
+for sim in walk-ipad walk-ipad-pro; do
+    # old, and then the new build installed over it (an update keeps the window of the app)
+    scripts/e2e/ipad-walk.py $sim old <old checkout>/ios/build/Build/Products/Release-iphonesimulator/Xaman.app \
+        <new checkout>/ios/build/Build/Products/Release-iphonesimulator/Xaman.app
+    scripts/e2e/ipad-walk.py $sim new <new checkout>/ios/build/Build/Products/Release-iphonesimulator/Xaman.app
+done
+```
+
+The walk: fresh install, set-up, the lock screen, the window as small and as large as the system lets it be (with a
+start of the app in the small one), landscape while the app runs, a start in landscape, and the lock screen while
+the iPad turns. It needs WebDriverAgent as above. Look at the pictures: there is no pixel comparison here, because
+the old build is wrong on an iPad on purpose. One walk takes about 10 minutes (the lock screen only comes after the
+lock time of 1 minute, four times).

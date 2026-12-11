@@ -13,6 +13,7 @@
  */
 import * as AccountLib from 'xrpl-accountlib';
 import { verify } from 'ripple-keypairs';
+import { Text } from 'react-native';
 import RNTangemSdk from 'tangem-sdk-react-native';
 
 import NetworkService from '@services/NetworkService';
@@ -66,6 +67,7 @@ jest.mock('@common/helpers/navigator', () => ({
 jest.mock('@components/General', () => ({
     Button: 'Button', Icon: 'Icon', Spacer: 'Spacer', InfoMessage: 'InfoMessage',
 }));
+jest.mock('@components/Modules/AccountElement', () => ({ AccountElement: 'AccountElement' }));
 jest.mock('@screens/Modal/ReviewTransaction/Shared', () => ({ ReviewHeader: 'ReviewHeader' }));
 jest.mock('@screens/Overlay/Vault/Methods', () => ({
     PasscodeMethod: 'PasscodeMethod', PassphraseMethod: 'PassphraseMethod', TangemMethod: 'TangemMethod',
@@ -671,17 +673,25 @@ describe('multi sign request that nobody in the app can sign: the review stops a
         }
         throw new Error('the review went on');
     };
+    // what the message says, in order: its texts and the addresses of its account blocks (issue 617)
     const screenText = (data: any) => {
         const step = new PreflightStep({});
         (step as any).context = { transaction: accountSet(), coreSettings: {} };
         step.state = { ...step.state, requiredAction: 'MULTI_SIGN_SIGNER' as any, requiredActionData: data };
-        const find = (node: any): any => {
-            if (Array.isArray(node)) return node.map(find).find(Boolean);
-            if (!node || typeof node !== 'object') return undefined;
-            if (node.type === 'InfoMessage') return node.props.label;
-            return find(node.props?.children);
+        const parts: string[] = [];
+        const walk = (node: any, inMessage: boolean): void => {
+            if (Array.isArray(node)) {
+                node.forEach((child) => walk(child, inMessage));
+                return;
+            }
+            if (!node || typeof node !== 'object') return;
+            const message = inMessage || node.props?.testID === 'preflight-accounts-message';
+            if (message && Array.isArray(node.props?.accounts)) parts.push(...node.props.accounts);
+            if (message && node.type === Text) parts.push([node.props.children].flat().join(''));
+            if (node.type !== Text) walk(node.props?.children, message);
         };
-        return find(step.render());
+        walk(step.render(), false);
+        return parts;
     };
 
     it('only A in the app, no forced signers, signer list known: names the signers', async () => {
@@ -690,10 +700,12 @@ describe('multi sign request that nobody in the app can sign: the review stops a
         expect(data).toStrictEqual({
             action: 'MULTI_SIGN_SIGNER', account: address('A'), signers: [address('S'), address('M')],
         });
-        expect(screenText(data)).toBe(
-            `This request can only be signed by \n\n${address('S')}\n${address('M')}\n\n` +
-                'This accounts are not present with signing access.',
-        );
+        expect(screenText(data)).toStrictEqual([
+            'This request can only be signed by',
+            address('S'),
+            address('M'),
+            'This accounts are not present with signing access.',
+        ]);
     });
 
     it('accounts in the app, none of them in the signer list: names the signers', async () => {
@@ -714,10 +726,11 @@ describe('multi sign request that nobody in the app can sign: the review stops a
         const data = await stopped({ accounts: [model('A')], multisign: true });
 
         expect(data).toStrictEqual({ action: 'MULTI_SIGN_SIGNER', account: address('A'), signers: [] });
-        expect(screenText(data)).toBe(
-            `This is a multi sign request for \n\n${address('A')}\n\n` +
-                'Only the signers of this account can sign it, and none of them is present with signing access.',
-        );
+        expect(screenText(data)).toStrictEqual([
+            'This is a multi sign request for',
+            address('A'),
+            'Only the signers of this account can sign it, and none of them is present with signing access.',
+        ]);
     });
 
     it('A has no signer list on the ledger: nobody can multi sign for it', async () => {
@@ -897,7 +910,7 @@ describe('issue 533: the signed blob of a Batch keeps an empty SigningPubKey whe
             }
         });
 
-        it('the id of the signed object is the hash of the blob, and the public key is that of the signer', async () => {
+        it('the id of the signed object is the hash of the blob, the public key is that of the signer', async () => {
             const result = await signRequest({
                 accounts: [model('A'), model(signer)], multisign: true, transaction: batch(), signerList: [signer],
             });
@@ -929,7 +942,7 @@ describe('issue 533: the signed blob of a Batch keeps an empty SigningPubKey whe
                 ...fields,
             } as any);
 
-        it('more inner signers, an inner account signs: its BatchSigner only, no SigningPubKey, no TxnSignature', async () => {
+        it('more inner signers, an inner account signs: only its BatchSigner, no SigningPubKey', async () => {
             const result = await signRequest({ accounts: [model(signer)], multisign: false, transaction: ownBatch() });
 
             expect(result.source).toBe(signer);
@@ -945,7 +958,7 @@ describe('issue 533: the signed blob of a Batch keeps an empty SigningPubKey whe
         });
     });
 
-    it('unchanged: the last stage, the Batch Account signs: a normal signed transaction with the BatchSigners', async () => {
+    it('unchanged: the last stage, the Batch Account signs: a normal transaction with the BatchSigners', async () => {
         const collected = [batchSignerOf('X'), batchSignerOf('M')];
         const result = await signRequest({
             accounts: [model('A')], multisign: false, transaction: batch({ BatchSigners: collected }),
@@ -955,6 +968,141 @@ describe('issue 533: the signed blob of a Batch keeps an empty SigningPubKey whe
         expect(result.json.SigningPubKey).toBe(publicKey('A'));
         expect(hasField(result.json, 'TxnSignature')).toBe(true);
         expect(result.json.BatchSigners).toHaveLength(2);
+    });
+});
+
+describe('issue 733: a request with signers, through the review and the vault overlay', () => {
+    const { classicAddressToXAddress, decodeAccountID } = AccountLib.libraries.rippleAddressCodec;
+    const fields = () => ({ TransactionType: 'AccountSet', Account: address('A'), Sequence: 7, Fee: '200' });
+    // the entry of a signer with a key, made by the signing library alone
+    const entryOf = (name: keyof typeof keys) => (AccountLib.binary.decode(AccountLib.sign(
+        { ...fields(), SigningPubKey: '' },
+        AccountLib.derive.privatekey(String(keys[name].keypair.privateKey)).signAs(address(name)),
+    ).signedTransaction) as any).Signers[0];
+    // the number of the account id: the order of the ledger (not the compare of the code)
+    const idNumber = (account: string) => BigInt(`0x${Buffer.from(decodeAccountID(account)).toString('hex')}`);
+    const lowToHigh = (accounts: string[]) =>
+        [...accounts].sort((left, right) => (idNumber(left) < idNumber(right) ? -1 : 1));
+    const allValid = (json: any) => json.Signers.every(({ Signer }: any) => verify(
+        AccountLib.binary.encodeForMultisigning(json, Signer.Account), Signer.TxnSignature, Signer.SigningPubKey,
+    ));
+
+    it.each(['S', 'C', 'D'] as const)(
+        'an entry of the request without a valid account is left out, the signer before stays: %s signs',
+        async (name) => {
+            const before = entryOf('M');
+            const transaction = new MixedAccountSet({
+                ...fields(),
+                SigningPubKey: '',
+                Signers: [
+                    { Signer: { Account: address('X'), SourceTag: 5, SigningPubKey: 'AB', TxnSignature: 'CD' } },
+                    before,
+                ],
+            } as any);
+            const result = await signRequest({
+                accounts: [model(name)], multisign: true, signers: [name], transaction,
+            });
+
+            const accounts = result.json.Signers.map((item: any) => item.Signer.Account);
+            expect(accounts).toStrictEqual(lowToHigh([address('M'), address(name)]));
+            expect(accounts).not.toContain(address('X'));
+            expect(result.json.Signers).toContainEqual(before);
+            expect(allValid(result.json)).toBe(true);
+            expect(result.signedObject.id).toBe(AccountLib.utils.computeBinaryTransactionHash(result.blob));
+            // the transaction itself is the transaction of the request
+            expect(result.json).toMatchObject({ ...fields(), SigningPubKey: '' });
+            expect(result.json.LastLedgerSequence).toBeUndefined();
+        },
+    );
+
+    // `fixtures/multiSignVaultSameBytes.json`: the signed transaction and its id of each of these requests, as the
+    // review and the vault overlay gave them before the changes of issue 733 (release/5.5.0 at f9998648d). The
+    // keys are fixed and the signatures are deterministic. Never update the fixture to make this test pass.
+    it('the signed bytes of valid requests are the bytes of before, for a key and for a card', async () => {
+        const invalid = { Signer: { Account: address('X'), SourceTag: 5, SigningPubKey: 'AB', TxnSignature: 'CD' } };
+        const withSigners = (Signers?: any[]) => new MixedAccountSet({
+            ...fields(), SigningPubKey: '', ...(Signers ? { Signers } : {}),
+        } as any);
+        const requests: Record<string, () => Request> = {
+            'a key, no signers': () => ({ accounts: [model('S')], multisign: true, signers: ['S'] }),
+            'a key, one signer before': () => ({
+                accounts: [model('S')], multisign: true, signers: ['S'], transaction: withSigners([entryOf('M')]),
+            }),
+            'a key, two signers before': () => ({
+                accounts: [model('S')], multisign: true, transaction: withSigners([entryOf('X'), entryOf('M')]),
+            }),
+            'a regular key, one signer before': () => ({
+                accounts: [model('S', { regularKey: 'K', readonly: true }), model('K')], multisign: true,
+                signers: ['S'], transaction: withSigners([entryOf('M')]),
+            }),
+            'a key, an entry that is left out': () => ({
+                accounts: [model('S')], multisign: true, transaction: withSigners([invalid, entryOf('M')]),
+            }),
+            'a secp256k1 card, no signers': () => ({ accounts: [model('C')], multisign: true, signers: ['C'] }),
+            'a secp256k1 card, two signers before': () => ({
+                accounts: [model('C')], multisign: true, transaction: withSigners([entryOf('M'), entryOf('X')]),
+            }),
+            'an ed25519 card, one signer before': () => ({
+                accounts: [model('D')], multisign: true, transaction: withSigners([entryOf('M')]),
+            }),
+            'a card as regular key, one signer before': () => ({
+                accounts: [model('S', { regularKey: 'C', readonly: true }), model('C')], multisign: true,
+                signers: ['S'], transaction: withSigners([entryOf('M')]),
+            }),
+            'given A with regular key S': () => ({
+                accounts: [model('A', { regularKey: 'S' }), model('S')], multisign: true, giveVault: 'A',
+                pickKey: 'S', transaction: withSigners([entryOf('M')]),
+            }),
+        };
+        const now: Record<string, { id: string; signedTransaction: string }> = {};
+        for (const [name, request] of Object.entries(requests)) {
+            // eslint-disable-next-line no-await-in-loop
+            const { signedObject } = await signRequest(request());
+            now[name] = { id: signedObject.id, signedTransaction: signedObject.signedTransaction };
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+        expect(now).toStrictEqual(require('./fixtures/multiSignVaultSameBytes.json'));
+    });
+
+    describe.each([
+        ['without a tag', false, {}],
+        ['with a tag', 44, { SourceTag: 44 }],
+    ] as const)('the transaction Account as an X-address %s is the same account', (_label, tag, tagField) => {
+        const withXAddress = () => new MixedAccountSet({
+            ...fields(), Account: classicAddressToXAddress(address('A'), tag, false),
+        } as any);
+
+        it('the review: A is not offered, the signer list of A is asked with its classic address', async () => {
+            const accounts = [model('A'), model('S'), model('X')];
+            const result = await signRequest({
+                accounts, multisign: true, signerList: ['S', 'M'], transaction: withXAddress(),
+            });
+
+            expect(signerListLookup).toHaveBeenCalledWith(address('A'));
+            expect(result.offered).toStrictEqual(['S']);
+            expect(result).toMatchObject({ source: 'S', signerAccount: 'S', key: 'S', signatureValid: true });
+            expect(result.json).toMatchObject({ Account: address('A'), ...tagField });
+        });
+
+        it('vault overlay, given A anyway: the key of its regular key S signs as S, not as A', async () => {
+            const accounts = [model('A', { regularKey: 'S' }), model('S')];
+            const result = await signRequest({
+                accounts, multisign: true, giveVault: 'A', pickKey: 'S', transaction: withXAddress(),
+            });
+
+            expect(result).toMatchObject({ signerAccount: 'S', key: 'S', signatureValid: true });
+            expect(result.json).toMatchObject({ Account: address('A'), ...tagField });
+        });
+
+        it('vault overlay, given A anyway, its regular key is a card: the card account signs as itself', async () => {
+            const accounts = [model('A', { regularKey: 'C' }), model('C')];
+            const result = await signRequest({
+                accounts, multisign: true, giveVault: 'A', pickKey: 'C', transaction: withXAddress(),
+            });
+
+            expect(result).toMatchObject({ signerAccount: 'C', key: 'C', signatureValid: true });
+        });
     });
 });
 

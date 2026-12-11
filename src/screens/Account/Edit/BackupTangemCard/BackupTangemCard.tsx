@@ -62,6 +62,11 @@ const errorKey = (error: TangemBackupErrorCode) => {
     if (['unavailable', 'failed', 'expired'].includes(error)) return 'retry';
     return error;
 };
+// the text of an error: the node of the network gives details that do not match (no signature on that node)
+const errorText = (error: TangemBackupErrorCode) =>
+    error === 'nodeDefinitions'
+        ? Localize.t('payload.nodeDefinitionsRejected')
+        : Localize.t(`tangemBackup.${errorKey(error)}`);
 
 class BackupTangemCardView extends Component<Props, State> {
     static screenName = AppScreens.Account.Edit.BackupTangemCard;
@@ -261,13 +266,21 @@ class BackupTangemCardView extends Component<Props, State> {
                 ? name
                     ? Localize.t('tangemBackup.wrongSource', { name })
                     : Localize.t('tangemBackup.sourceTitle')
-                : Localize.t(`tangemBackup.${errorKey(error)}`);
+                : error === 'cardNotRead'
+                  ? Localize.t('account.tangemCardNotReadExplain')
+                  : errorText(error);
         const warning = ['cancelled', 'feeChanged'].includes(error);
         Navigator.showAlertModal({
             testID: 'backup-error-alert',
             type: warning ? 'warning' : 'error',
             title: Localize.t(
-                error === 'wrongSource' ? 'account.tangemDifferentCard' : warning ? 'global.warning' : 'global.error',
+                error === 'wrongSource'
+                    ? 'account.tangemDifferentCard'
+                    : error === 'cardNotRead'
+                      ? 'account.tangemCardNotRead'
+                      : warning
+                        ? 'global.warning'
+                        : 'global.error',
             ),
             text: message,
             buttons: [{ text: Localize.t('global.ok'), testID: 'backup-error-ok' }],

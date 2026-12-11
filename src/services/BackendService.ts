@@ -27,7 +27,6 @@ import { InAppPurchaseReceipt } from '@common/libs/iap';
 import { LedgerObjectFactory } from '@common/libs/ledger/factory';
 import { NFTokenOffer, URIToken } from '@common/libs/ledger/objects';
 import { NFTokenOffer as LedgerNFTokenOffer, URIToken as LedgerURIToken } from '@common/libs/ledger/types/ledger';
-import { LedgerEntryTypes } from '@common/libs/ledger/types/enums';
 
 // services
 import PushNotificationsService from '@services/PushNotificationsService';
@@ -43,6 +42,7 @@ import { Props as TermOfUseViewProps } from '@screens/Settings/TermOfUse/types';
 import { AccountLinesTrustline } from '@common/libs/ledger/types/methods';
 import { AccountRepository } from '@store/repositories';
 import { EXTERNAL_ASSET_LIMIT, supportsExternalAssets } from '@common/helpers/externalAssets';
+import { isOpenOfferRequest } from '@services/offerRequest';
 
 /* Types  ==================================================================== */
 export interface RatesType {
@@ -137,7 +137,10 @@ class BackendService {
             );
 
             for (const currency of issuedCurrencies) {
-                const currencyDetails = issuerDetails?.currencies[currency.currencyCode];
+                // only the entry of this code AND this issuer: one party can have more than one issuing
+                // account, and the list has one entry per code
+                const listed = issuerDetails?.currencies[currency.currencyCode];
+                const currencyDetails = listed?.issuer === issuer ? listed : undefined;
 
                 const updatedDetails = {
                     name: currencyDetails?.name ?? '',
@@ -223,9 +226,17 @@ class BackendService {
      * Activates a device in Xaman.
      * @param {any} user - The user object.
      * @param {any} device - The device object.
+     * @param options.tokenWaitMs - the Finish screen of the set-up (issue 729): wait at most this long for the push
+     *   token. With no token in that time the device is activated without it (as on a phone with no push service),
+     *   and the ping sends the token later: one time per app process (500 ms after the first unlock or the Finish
+     *   screen, not awaited) and at each refresh of the Events list. Without it, the wait has no limit (as before).
      * @returns {Promise<string>} A promise that resolves with an access token.
      */
-    activateDevice = async (user: { uuid: string }, device: { uuid: string }): Promise<string> => {
+    activateDevice = async (
+        user: { uuid: string },
+        device: { uuid: string },
+        options?: { tokenWaitMs?: number },
+    ): Promise<string> => {
         /* eslint-disable-next-line */
         return new Promise(async (resolve, reject) => {
             ApiService.fetch(
@@ -235,7 +246,7 @@ class BackendService {
                 {
                     uniqueDeviceIdentifier: GetDeviceUniqueId(),
                     devicePlatform: Platform.OS,
-                    devicePushToken: await PushNotificationsService.getToken(),
+                    devicePushToken: await PushNotificationsService.getTokenWithin(options?.tokenWaitMs),
                 },
                 { Authorization: `${user.uuid}.${device.uuid}` },
             )
@@ -693,12 +704,9 @@ class BackendService {
 
                                     const { node } = resp;
                                     if (node) {
-                                        if (
-                                            [LedgerEntryTypes.NFTokenOffer, LedgerEntryTypes.URIToken].includes(
-                                                node.LedgerEntryType,
-                                            ) &&
-                                            ledger_close_time
-                                        ) {
+                                        // Only what is an open offer in the ledger now: a URIToken stays
+                                        // after its sell offer is accepted or cancelled.
+                                        if (isOpenOfferRequest(node, account) && ledger_close_time) {
                                             // combine ledger time with the object so we have some dates to show
                                             return Object.assign(node, {
                                                 LedgerCloseTime: ledger_close_time,

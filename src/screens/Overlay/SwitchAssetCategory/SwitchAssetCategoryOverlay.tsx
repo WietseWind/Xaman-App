@@ -3,9 +3,11 @@
  */
 
 import React, { Component } from 'react';
+import { AnimatedAndroidPaneCard } from '@components/General/AndroidPaneCard/AndroidPaneCard';
 import { Animated, Text, View } from 'react-native';
 
 import { Navigator } from '@common/helpers/navigator';
+import { SideSafeAreaFill } from '@common/helpers/sideSafeArea';
 import { AppScreens } from '@common/constants';
 
 // components
@@ -62,7 +64,7 @@ class SwitchAssetCategoryOverlay extends Component<Props, State> {
                 useNativeDriver: false,
             }),
         ]).start(() => {
-            Navigator.dismissOverlay();
+            Navigator.dismissOverlay(AppScreens.Overlay.SwitchAssetCategory);
         });
     };
 
@@ -86,7 +88,8 @@ class SwitchAssetCategoryOverlay extends Component<Props, State> {
 
         return (
             <Animated.View style={[styles.container, { backgroundColor: interpolateColor }]}>
-                <Animated.View style={[styles.visibleContent, { opacity: this.animatedOpacity }]}>
+                <SideSafeAreaFill style={{ backgroundColor: interpolateColor }} />
+                <AnimatedAndroidPaneCard style={[styles.visibleContent, { opacity: this.animatedOpacity }]}>
                     <View style={[AppStyles.row, AppStyles.centerAligned]}>
                         <View style={[AppStyles.flex1, AppStyles.paddingLeftSml, AppStyles.centerAligned]}>
                             <Text style={[AppStyles.p, AppStyles.bold]}>{Localize.t('global.select')}</Text>
@@ -118,7 +121,7 @@ class SwitchAssetCategoryOverlay extends Component<Props, State> {
                             onPress={this.onAssetPress.bind(null, ASSETS_CATEGORY.NFTs)}
                         />
                     </View>
-                </Animated.View>
+                </AnimatedAndroidPaneCard>
             </Animated.View>
         );
     }

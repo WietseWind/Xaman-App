@@ -4,13 +4,15 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
     # the Account signs (issue 504). The review asks the ledger for the signer list and offers only the
     # accounts that can sign (issue 511).
     #
-    # Accounts, made for this run. S, M and A are imported in the app with full access:
+    # Accounts, made for this run. S, M, N and A are imported in the app with full access:
     #   A  the transaction Account. Signer list: S and M (quorum 1). Regular key: S.
     #   S  signer of A, and the regular key of A
     #   M  signer of A. Its own signer list: Q.
     #   Q  not in the app
     #   B  not in the app. Signer list: A (so A signs for B, with its own key or with its regular key S)
     #   D  not in the app. Signer list: S and M, quorum 2 (both have to sign)
+    #   N  a third signer in the app (full access), only a signer of T
+    #   T  not in the app. Signer list: S, M and N, quorum 3 (all three have to sign; issue 704)
     #
     # The sign requests are real payloads of the Xaman platform API on Xahau Testnet. They need an API
     # key and secret in .e2e-xaman-api.json (see e2e/helpers/signRequests.js); without it every scenario
@@ -21,7 +23,7 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Then I leave account import if open
 
     Scenario: Prepare the accounts
-        Then I prepare the multi sign accounts "A,S,M,Q,B,D"
+        Then I prepare the multi sign accounts "A,S,M,N,Q,B,D,T"
 
     Scenario Outline: Import account <name> with its family seed
         Then I use the multi sign account "<name>"
@@ -59,6 +61,7 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
             | name | label |
             | S    | MS-S  |
             | M    | MS-M  |
+            | N    | MS-N  |
             | A    | MS-A  |
 
     Scenario: Activate A and give it the signer list and the regular key
@@ -193,6 +196,95 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Given the ledger should refuse one kept signature alone, below the quorum
         Given the ledger should accept the kept signatures combined
 
+    # Issue 704. A request for one of several signers can have the signatures of the signers before it
+    # (Signers): they stay, and the signer of the app is put next to them in the order that the ledger needs
+    # (the number of the account id). T needs all its three signers. T0, T1 and T2 are S, M and N in that
+    # order: which is which differs per run.
+    # The review of a request with signatures in it is longer: it is scrolled to its end before the slide.
+    Scenario: Three signers, quorum 3: give T its signer list
+        Then I give account "T" the signers "S,M,N" with quorum 3 on the ledger
+        Then I name the signers "S,M,N" in the order of the ledger "T0,T1,T2"
+
+    Scenario Outline: Quorum 3, the <place> signer signs a request that has the signatures of the two others
+        Then I create a multi sign request for account "T" with forced signers "<signer>" and the signatures of "<others>"
+        Then I open the sign request
+        Given I should have 'review-transaction-modal'
+        Given the review should sign as account "<signer>"
+        Then I scroll the review to the slide button
+        Given the review should show the signers "<others>"
+        Given I should see 'accept-button'
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 30 sec to see 'signed-result-view'
+        Then I tap 'close-button'
+        Given the sign request should have the signatures of accounts "T0,T1,T2", the last one of account "<signer>"
+        Given the ledger should accept the signed transaction
+
+        # the middle signer: the signing library alone put it at the end, and the ledger refused the result
+        Examples:
+            | place   | signer | others |
+            | middle  | T1     | T0,T2  |
+            | lowest  | T0     | T1,T2  |
+            | highest | T2     | T0,T1  |
+            | middle (signatures in the request not in the ledger order) | T1 | T2,T0 |
+
+    # the request has a signature of this signer already: one entry for it in the result, not two
+    Scenario: Quorum 3, a signer signs a request that has its own signature already
+        Then I create a multi sign request for account "T" with forced signers "T1" and the signatures of "T0,T1,T2"
+        Then I open the sign request
+        Given I should have 'review-transaction-modal'
+        Given the review should sign as account "T1"
+        Then I scroll the review to the slide button
+        Given I should see 'accept-button'
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 30 sec to see 'signed-result-view'
+        Then I tap 'close-button'
+        Given the sign request should have the signatures of accounts "T0,T1,T2", the last one of account "T1"
+        Given the ledger should accept the signed transaction
+
+    # One transaction goes from signer to signer: each request has the signatures of the requests before
+    Scenario: Quorum 3, the chain: the first signer signs a request without signatures
+        Then I create a multi sign request for account "T" with forced signers "T0"
+        Then I open the sign request
+        Given I should have 'review-transaction-modal'
+        Given the review should sign as account "T0"
+        Then I scroll the review to the slide button
+        Given I should see 'accept-button'
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 30 sec to see 'signed-result-view'
+        Then I tap 'close-button'
+        Given the sign request should have the signatures of accounts "T0", the last one of account "T0"
+
+    Scenario: Quorum 3, the chain: the second signer gets the signature of the first
+        Then I create a multi sign request for the signed transaction with forced signers "T2"
+        Then I open the sign request
+        Given I should have 'review-transaction-modal'
+        Given the review should sign as account "T2"
+        Then I scroll the review to the slide button
+        Given I should see 'accept-button'
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 30 sec to see 'signed-result-view'
+        Then I tap 'close-button'
+        Given the sign request should have the signatures of accounts "T0,T2", the last one of account "T2"
+
+    Scenario: Quorum 3, the chain: the third signer gets both signatures and the ledger accepts the result as it is
+        Then I create a multi sign request for the signed transaction with forced signers "T1"
+        Then I open the sign request
+        Given I should have 'review-transaction-modal'
+        Given the review should sign as account "T1"
+        Then I scroll the review to the slide button
+        Given the review should show the signers "T0,T2"
+        Given I should see 'accept-button'
+        Then I slide right 'accept-button'
+        Then I type my passcode
+        Given I should wait 30 sec to see 'signed-result-view'
+        Then I tap 'close-button'
+        Given the sign request should have the signatures of accounts "T0,T1,T2", the last one of account "T1"
+        Given the ledger should accept the signed transaction
+
     Scenario: A request that only an account outside the app can sign stops with a message
         # the signer list of M is Q, and Q is not in the app
         Then I create a multi sign request for account "M" without forced signers
@@ -207,3 +299,22 @@ Feature: Multi sign: the accounts the review offers, and what the ledger says ab
         Given the review should say that none of my accounts can sign
         Then I close the stopped review and decline the request
         Given I should have 'home-tab-view'
+
+    # Issue 617: many accounts outside the app can sign. They show as account blocks in a list that scrolls;
+    # the icon, the text and the add account button stay on screen. A sign request takes at most 32 forced
+    # signers (platform API): A and 31 accounts outside the app.
+    Scenario Outline: A request that <count> accounts outside the app can sign shows them in a list that scrolls
+        Then I prepare <count> signer accounts outside the app
+        Then I create a multi sign request for account "A" with itself and the signers outside the app as forced signers
+        Then I open the sign request
+        Given the review should say that none of my accounts can sign
+        Given the add account button and the first signer outside the app should be on screen
+        Then I scroll the account list of the stopped review to the end
+        Given the last signer outside the app and the add account button should be on screen
+        Then I close the stopped review and decline the request
+        Given I should have 'home-tab-view'
+
+        Examples:
+            | count |
+            | 8     |
+            | 31    |

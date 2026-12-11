@@ -46,7 +46,14 @@ export interface AccountAdvisoryResolveType {
     blackHole?: boolean;
     // black holed, but whitelisted and controlled by its Hook (Hooks networks only): no black hole warning needed
     blackHoleHookControlled?: boolean;
+    // the account refuses NFT offers of other accounts (NFToken networks); only set from an answer of the ledger
+    disallowIncomingNFTokenOffer?: boolean;
+    // the account refuses a Remit (URIToken networks); only set from an answer of the ledger
+    disallowIncomingRemit?: boolean;
 }
+
+/* Constants  ==================================================================== */
+export const TOKEN_DETAILS_MAX_AGE_HOURS = 1;
 
 /* Service  ==================================================================== */
 class ResolverService {
@@ -111,8 +118,11 @@ class ResolverService {
     };
 
     private onCurrencyUpsert = async (currency: CurrencyModel) => {
-        // 24 hours considered outdated
-        const isCurrencyOutdated = moment(currency.updatedAt).isBefore(moment().subtract(6, 'hours'));
+        // The details of a token (name, icon) that the app has for longer than this are read again. One hour:
+        // a change in the token list shows in the app the same day, without a long wait.
+        const isCurrencyOutdated = moment(currency.updatedAt).isBefore(
+            moment().subtract(TOKEN_DETAILS_MAX_AGE_HOURS, 'hours'),
+        );
 
         // if currency is outdated then start syncing
         if (isCurrencyOutdated) {
@@ -290,6 +300,9 @@ class ResolverService {
                 : false,
             disallowIncomingXRP: Advisory.checkDisallowIncomingXRP(accountFlags),
             requireDestinationTag: await Advisory.checkRequireDestinationTag(address, accountAdvisory, accountFlags),
+            // the account refuses NFT offers of others / a direct transfer (issue 829)
+            disallowIncomingNFTokenOffer: accountFlags?.disallowIncomingNFTokenOffer === true,
+            disallowIncomingRemit: (accountFlags as any)?.disallowIncomingRemit === true,
         };
     };
 

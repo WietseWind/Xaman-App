@@ -4,7 +4,6 @@
 
 import React, { Component } from 'react';
 import {
-    AccessibilityInfo,
     AppState,
     View,
     ImageBackground,
@@ -12,6 +11,7 @@ import {
     Linking,
     BackHandler,
     NativeEventSubscription,
+    Platform,
 } from 'react-native';
 
 import {
@@ -29,7 +29,8 @@ import { AccountRepository, CoreRepository, NetworkRepository } from '@store/rep
 
 import { AppScreens } from '@common/constants';
 
-import { VibrateHapticFeedback, Prompt } from '@common/helpers/interface';
+import { VibrateHapticFeedback, Prompt, Toast } from '@common/helpers/interface';
+import { Announce } from '@common/helpers/accessibility';
 import { AppScreenKeys, Navigator } from '@common/helpers/navigator';
 import { Clipboard } from '@common/helpers/clipboard';
 import CrashReporter from '@common/libs/crash';
@@ -137,6 +138,18 @@ class ScanModal extends Component<Props, State> {
         if (this.mounted) this.setState({ cameraVisible: false });
     }
 
+    /**
+     * A dialog of the scanner. Its buttons start the reading again. When it goes with no button (the
+     * app locks while it is open), the scanner reads again too: after the unlock.
+     */
+    prompt = (title: string, message: string, buttons: any[], options?: any) => {
+        Prompt(title, message, buttons, {
+            type: 'default',
+            ...options,
+            onDismiss: () => this.setShouldRead(true),
+        });
+    };
+
     setShouldRead = (value: boolean) => {
         this.shouldRead = value && this.mounted && !this.closing;
         if (!value) this.readGeneration++;
@@ -151,6 +164,7 @@ class ScanModal extends Component<Props, State> {
             // Invalidate work before React commits the paused camera view.
             this.readGeneration++;
             this.cameraActivityEpoch++;
+            // (a dialog of the scanner that is open goes when the app locks: see `prompt`)
             const { isLoading } = this.state;
             if (isLoading) this.shouldRead = true;
             this.setState({ cameraVisible: false, torchEnabled: false, isLoading: false });
@@ -229,7 +243,7 @@ class ScanModal extends Component<Props, State> {
                     // close scan modal
                     Navigator.dismissModal();
                 } else {
-                    Prompt(
+                    this.prompt(
                         'Error',
                         'Unable to load the translations, the request is not valid!',
                         [{ text: 'OK', onPress: () => this.setShouldRead(true) }],
@@ -240,7 +254,7 @@ class ScanModal extends Component<Props, State> {
             .catch(() => {
                 if (!this.canContinueRead(generation)) return;
                 // ignore
-                Prompt(
+                this.prompt(
                     'Error',
                     'Unable to load the translations, Please try again!',
                     [{ text: 'OK', onPress: () => this.setShouldRead(true) }],
@@ -262,7 +276,7 @@ class ScanModal extends Component<Props, State> {
             return;
         }
 
-        Prompt(
+        this.prompt(
             'Translation detected',
             'XUMM Translation Portal language file detected. Do you want to load it into the app?' +
                 '(To revert to the default translation, force quit XUMM and start XUMM again)',
@@ -312,10 +326,12 @@ class ScanModal extends Component<Props, State> {
             );
         } catch (e: any) {
             if (!this.canContinueRead(generation)) return;
-            Prompt(Localize.t('global.error'), e.message, [{ text: 'OK', onPress: () => this.setShouldRead(true) }], {
-                cancelable: false,
-                type: 'default',
-            });
+            this.prompt(
+                Localize.t('global.error'),
+                e.message,
+                [{ text: 'OK', onPress: () => this.setShouldRead(true) }],
+                { cancelable: false, type: 'default' },
+            );
             this.setState({
                 isLoading: false,
             });
@@ -419,7 +435,7 @@ class ScanModal extends Component<Props, State> {
             //
         }
 
-        Prompt(
+        this.prompt(
             Localize.t('global.error'),
             errorMsg,
             [{ text: 'OK', onPress: () => this.setShouldRead(true) }],
@@ -442,7 +458,7 @@ class ScanModal extends Component<Props, State> {
             // ignore
         }
 
-        Prompt(
+        this.prompt(
             Localize.t('global.signedTransaction'),
             Localize.t('global.signedTransactionDetectedSubmit'),
             [
@@ -497,7 +513,7 @@ class ScanModal extends Component<Props, State> {
 
             // unable to parse the address, probably not a valid address
             if (!to) {
-                Prompt(
+                this.prompt(
                     Localize.t('global.warning'),
                     Localize.t('scan.invalidQRTryNewOneOrTryAgain'),
                     [{ text: 'OK', onPress: () => this.setShouldRead(true) }],
@@ -582,7 +598,7 @@ class ScanModal extends Component<Props, State> {
 
             _continue();
         } else {
-            Prompt(
+            this.prompt(
                 Localize.t('global.error'),
                 Localize.t('global.noSpendableAccountIsAvailableForSendingPayment'),
                 [{ text: 'OK', onPress: () => this.setShouldRead(true) }],
@@ -632,7 +648,7 @@ class ScanModal extends Component<Props, State> {
 
         // Feature: allow import of Secret Numbers without Checksum
         if (feature === 'secret' && type === 'offline-secret-numbers') {
-            Prompt(
+            this.prompt(
                 Localize.t('global.warning'),
                 Localize.t('account.importSecretWithoutChecksumWarning'),
                 [
@@ -669,12 +685,18 @@ class ScanModal extends Component<Props, State> {
         // Knowledge Base / site QRs: match hostname, not a URL prefix
         // (https://xaman.app.evil.example/ must not pass)
         if (content && isTrustedXamanUrl(content) && StringTypeCheck.isValidURL(content)) {
-            Linking.openURL(content);
+            Linking.openURL(content).catch(() => {
+                // the system has nothing that opens the address: say so (the scanner is closed by then)
+                Toast(Localize.t('global.cannotOpenLink'));
+            });
+            // The browser has the page now. The scanner closes, as after each other read that leaves it:
+            // before, it stayed open and did not read again (no answer from the camera or the clipboard).
+            this.onClose();
             return;
         }
 
         // show error message base on origin
-        Prompt(
+        this.prompt(
             Localize.t('global.warning'),
             clipboard
                 ? Localize.t('scan.invalidClipboardDateTryNewOneOrTryAgain')
@@ -708,7 +730,10 @@ class ScanModal extends Component<Props, State> {
                 Navigator.dismissModal();
                 onRead(content);
             } else {
-                // if detected in black list just return and enable reading after 1 sec
+                // a type that the caller does not take. The camera reads on without a word (the code
+                // stays in view); a tap on the clipboard button gets an answer.
+                if (clipboard) Toast(Localize.t('scan.theClipboardDataIsNotWhatWeExpect'));
+                // enable reading after 1 sec
                 this.shouldReadTimeout = setTimeout(() => {
                     this.setShouldRead(true);
                 }, 1000);
@@ -758,10 +783,12 @@ class ScanModal extends Component<Props, State> {
                         : Localize.t('scan.theQRIsNotWhatWeExpect');
             }
 
-            Prompt(Localize.t('global.error'), message, [{ text: 'OK', onPress: () => this.setShouldRead(true) }], {
-                cancelable: false,
-                type: 'default',
-            });
+            this.prompt(
+                Localize.t('global.error'),
+                message,
+                [{ text: 'OK', onPress: () => this.setShouldRead(true) }],
+                { cancelable: false, type: 'default' },
+            );
             return;
         }
 
@@ -813,34 +840,74 @@ class ScanModal extends Component<Props, State> {
             }
 
             // screen readers: the code was read; never what it says (it can be a secret)
-            AccessibilityInfo.announceForAccessibility(Localize.t('accessibility.qrCodeScanned'));
+            Announce(Localize.t('accessibility.qrCodeScanned'));
 
             // handle the content
             this.handle(data);
         }
     };
 
+    /**
+     * iOS asks "Allow Paste" in a system dialog. The app is 'inactive' while that dialog is open, and
+     * the reply of the clipboard can reach us before the app is active again: without this wait the
+     * reply was dropped and the tap got no answer at all. The wait is short, and only for 'inactive':
+     * a reply for an app that went to the background is still of no use.
+     */
+    waitUntilAppIsActive = (timeoutMs = 2000) =>
+        new Promise<void>((resolve) => {
+            if (AppState.currentState !== 'inactive') {
+                resolve();
+                return;
+            }
+            let done = false;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            let subscription: { remove: () => void } | undefined;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                if (timer) clearTimeout(timer);
+                if (subscription) subscription.remove();
+                resolve();
+            };
+            subscription = AppState.addEventListener('change', (state) => {
+                if (state !== 'inactive') finish();
+            });
+            timer = setTimeout(finish, timeoutMs);
+        });
+
     checkClipboardContent = async () => {
         if (!this.canUseCamera() || !this.shouldRead) return;
         const generation = this.readGeneration;
-        let clipboardContent: string;
+        let clipboardContent = '';
         try {
             clipboardContent = await Clipboard.getString();
         } catch {
+            // no access to the clipboard: the same answer as for an empty one, below
+        }
+
+        // Android: a clipboard item without text (a picture) comes from the native side as the text "null".
+        // That is an empty clipboard for us: the same answer as for an empty one, below.
+        if (Platform.OS === 'android' && clipboardContent === 'null') clipboardContent = '';
+
+        // the system question about the paste can still be on its way out (iOS)
+        await this.waitUntilAppIsActive();
+
+        // the reply came too late (the scanner closed, the app locked, another read started)
+        if (!this.canUseCamera() || !this.shouldRead ||
+            generation !== this.readGeneration || AppState.currentState !== 'active') return;
+
+        // nothing to import: tell the user, a tap on the button must not end without an answer.
+        // The scanner reads on: the user can copy something and tap again.
+        if (typeof clipboardContent !== 'string' || !clipboardContent.trim()) {
+            Toast(Localize.t('scan.clipboardHasNothingToImport'));
             return;
         }
 
-        if (clipboardContent) {
-            // return if we don't need to read again
-            if (!this.canUseCamera() || !this.shouldRead ||
-                generation !== this.readGeneration || AppState.currentState !== 'active') return;
+        // should not read anymore until we decide about detect value
+        this.setShouldRead(false);
 
-            // should not read anymore until we decide about detect value
-            this.setShouldRead(false);
-
-            // handle the content
-            this.handle(clipboardContent, true);
-        }
+        // handle the content
+        this.handle(clipboardContent, true);
     };
 
     onHasTorchChange = (hasTorch: boolean) => {

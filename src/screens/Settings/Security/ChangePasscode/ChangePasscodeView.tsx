@@ -10,8 +10,11 @@ import { CoreRepository } from '@store/repositories';
 import { CoreModel } from '@store/models';
 
 import { changePasscode } from '@common/libs/passcodeChange';
+import { isPasscodeCheckBusyError } from '@common/libs/passcodeScheme';
 import { Navigator } from '@common/helpers/navigator';
 import { Prompt, Toast } from '@common/helpers/interface';
+import { AndroidWindowSurroundContext } from '@common/helpers/androidWindowContext';
+import { AndroidPinEntryScroll, AndroidPinEntrySlot } from '@components/General/SecurePinInput/AndroidPinEntry';
 
 import { AuthenticationService } from '@services';
 
@@ -45,6 +48,10 @@ export interface State {
 /* Component ==================================================================== */
 class ChangePasscodeView extends Component<Props, State> {
     static screenName = AppScreens.Settings.ChangePasscode;
+
+    static contextType = AndroidWindowSurroundContext;
+
+    declare context: React.ContextType<typeof AndroidWindowSurroundContext>;
     private readonly pinInput: React.RefObject<SecurePinInput>;
 
     static options() {
@@ -52,6 +59,9 @@ class ChangePasscodeView extends Component<Props, State> {
             bottomTabs: { visible: false },
         };
     }
+
+    // a passcode change was started from this screen and has no answer yet
+    private changeRuns = false;
 
     constructor(props: Props) {
         super(props);
@@ -124,6 +134,8 @@ class ChangePasscodeView extends Component<Props, State> {
     };
 
     onChangePasscodeError = () => {
+        // the change ended without a new passcode: the user can try again
+        this.changeRuns = false;
         Alert.alert(Localize.t('global.error'), Localize.t('global.unexpectedErrorOccurred'));
     };
 
@@ -147,6 +159,9 @@ class ChangePasscodeView extends Component<Props, State> {
                 this.changeStep(Steps.ENTER_NEW_PASSCODE);
             })
             .catch((e) => {
+                // a check runs already: its answer comes, this entry is dropped
+                if (isPasscodeCheckBusyError(e)) return;
+
                 this.cleanPinInput();
                 Alert.alert(Localize.t('global.error'), e.toString(), [{ text: 'OK', onPress: this.focusPinInput }], {
                     cancelable: false,
@@ -202,8 +217,21 @@ class ChangePasscodeView extends Component<Props, State> {
             return;
         }
 
+        // The pad keeps its digits while the change runs, so the same entry can finish a second time (delete one
+        // digit, type it again): one change only. After a change that worked this screen closes.
+        if (this.changeRuns) {
+            return;
+        }
+        this.changeRuns = true;
+
         // change passcode if everything looks good
-        await this.changePasscode();
+        try {
+            await this.changePasscode();
+        } catch (error) {
+            // the overlay with the change could not be started: nothing runs
+            this.changeRuns = false;
+            throw error;
+        }
     };
 
     onPasscodeEntered = (passcode: string) => {
@@ -226,6 +254,8 @@ class ChangePasscodeView extends Component<Props, State> {
 
     render() {
         const { stepDescription, coreSettings } = this.state;
+        const { context } = this;
+        const fullPane = context?.fullPane === true;
 
         return (
             <View testID="change-passcode-screen" style={styles.container}>
@@ -237,26 +267,32 @@ class ChangePasscodeView extends Component<Props, State> {
                     centerComponent={{ text: Localize.t('settings.changePasscode') }}
                 />
 
-                <View style={[AppStyles.flex1, AppStyles.flexStart, AppStyles.paddingTop]}>
-                    <Text style={[AppStyles.p, AppStyles.textCenterAligned]}>{stepDescription}</Text>
-                </View>
-                <View style={[AppStyles.flex8, AppStyles.paddingSml, AppStyles.centerAligned]}>
-                    <SecurePinInput
+                <AndroidPinEntryScroll>
+                    <View style={[AppStyles.flex1, AppStyles.flexStart, AppStyles.paddingTop,
+                    ...(fullPane ? [{ flex: 0, paddingTop: 4, paddingBottom: 4, paddingHorizontal: 8 }] : [])]}>
+                        <Text style={[AppStyles.p, AppStyles.textCenterAligned]}>{stepDescription}</Text>
+                    </View>
+                    <View style={[AppStyles.flex8, AppStyles.paddingSml, AppStyles.centerAligned,
+                    ...(fullPane ? [{ paddingTop: 8, paddingBottom: 8, paddingLeft: 8, paddingRight: 8,
+                        flex: 1, flexShrink: 0 }] : [])]}>
+                        <AndroidPinEntrySlot>{(paneLayout) => <SecurePinInput
                         ref={this.pinInput}
                         virtualKeyboard
                         onInputFinish={this.onPasscodeEntered}
                         supportBiometric={false}
                         enableHapticFeedback={coreSettings.hapticFeedback}
                         length={6}
-                    />
-                    {/* <PinInput
+                        paneLayout={paneLayout}
+                    />}</AndroidPinEntrySlot>
+                        {/* <PinInput
                         ref={this.pinInput}
                         autoFocus={false}
                         codeLength={6}
                         checkStrength={currentStep === Steps.ENTER_NEW_PASSCODE}
                         onFinish={this.onPasscodeEntered}
                     /> */}
-                </View>
+                    </View>
+                </AndroidPinEntryScroll>
             </View>
         );
     }

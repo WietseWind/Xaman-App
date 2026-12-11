@@ -16,6 +16,14 @@ export interface LocalNotificationModuleInterface extends NativeModule {
     setBadge: (badge: number) => Promise<boolean>;
 
     /**
+     * Android only: the JavaScript read what started the app (the opened notification, the link).
+     * Not in a native build from before issue 728, and not on iOS.
+     */
+    startIntentRead?: () => void;
+    peekPendingStart?: () => Promise<{ key: string; url?: string; messageId?: string } | null>;
+    finishPendingStart?: (key: string, messageRead: boolean) => Promise<void>;
+
+    /**
      * Retrieves the current badge count.
      *
      * @returns A Promise that resolves to the current badge count as a number.
@@ -80,6 +88,9 @@ export interface AppUtilsModuleInterface extends NativeModule {
      * Exits the app.
      */
     exitApp: () => void;
+    /** Closes the dialogs of the system that are on the screen; gives the number that were closed. */
+    closeOpenDialogs?(): Promise<number>;
+    refuseWebDialogs?(refuse: boolean): void;
 
     /**
      * Sets a timeout event with the specified key and delay.
@@ -96,6 +107,12 @@ export interface CryptoModuleInterface extends NativeModule {
      * @returns The generated random key as a hexadecimal string in uppercase.
      */
     randomKeySync: (length: number) => string;
+
+    /**
+     * Random bytes of the system generator, as hex or base64 text (docs/crypto-module.md). Blocking.
+     * null when a parameter is not valid or the generator failed. Not in native builds of before this method.
+     */
+    randomBytesSync?: (length: number, encoding: 'hex' | 'base64') => string | null;
 
     /**
      * Asynchronously generates a random key of the specified length and returns it as a Promise of a hexadecimal string in uppercase.
@@ -204,7 +221,34 @@ export interface DeviceUtilsModuleInterface extends NativeModule {
     layoutInsets: {
         top: number;
         bottom: number;
+        // a safe area on a side of the screen in portrait (iOS; 0 on every phone but one with a system part on a side)
+        left?: number;
+        right?: number;
     };
+        // the edge of the vertical tab bar: 1 leading, 2 trailing; 0 or nothing on a phone without one
+        verticalBarEdge?: number;
+
+    // iOS: the device is an iPad (the app is an iPhone app there, in a window of the system)
+    isPadDevice?: boolean;
+    // iPad: the size the app is laid out for; width and height 0 when it has none (every phone)
+    padLayout?: { width: number; height: number };
+    // iPad: the size of the app's own window when JS starts (issue 716); width and height 0 on every phone
+    padWindow?: { width: number; height: number };
+
+    // New Android native builds resize the same mounted screen when its window changes.
+    supportsAndroidWindowLayout?: boolean;
+    supportsAndroidMultiWindowLayout?: boolean;
+    androidWindowState?: {
+        isInMultiWindowMode: boolean; width: number; height: number; topInset?: number; revision: number;
+    };
+    getAndroidWindowState?: () => Promise<{
+        isInMultiWindowMode: boolean; width: number; height: number; topInset?: number; revision: number;
+    } | null>;
+    // Only present after positive fold hardware detection. These are layout dp, not system insets.
+    androidFoldLayout?: { width: number; height: number };
+    // Ordinary Android cold/reloaded in multi-window: full portrait size, without fold identity.
+    androidWindowLayout?: { width: number; height: number };
+    setAndroidWindowColumnWidth?: (widthDp: number) => void;
 
     /**
      * Compact tab-bar item row and full bar height (item row + home indicator).
@@ -235,6 +279,15 @@ export interface DeviceUtilsModuleInterface extends NativeModule {
      * @returns A Promise that resolves with the elapsed real-time value (e.g., '1337').
      */
     getElapsedRealtime: () => Promise<string>;
+    // not in a native build from before issue 660 (the JavaScript can be newer than the native code)
+    getBootId?: () => Promise<string | null>;
+    getFrontRecord?: () => Promise<{
+        leaves: number;
+        lastLeaveAt: number;
+        now: number;
+        asleep?: number;
+        lastLeaveAsleep?: number;
+    }>;
 
     /**
      * Checks if the device is jailBroken.
@@ -450,6 +503,10 @@ interface VaultManagerModuleInterface extends NativeModule {
  * @interface
  */
 interface KeyboardModuleInterface extends NativeModule {
+    /** Current keyboard top in measureInWindow dp; absent/unready native builds return null. */
+    getWindowGeometry?: () => Promise<{ keyboardTop: number; visible?: boolean } | null>;
+    startWindowGeometryObservation?: () => void;
+    stopWindowGeometryObservation?: () => void;
     /**
      * Starts the keyboard visibility listener.
      *

@@ -148,10 +148,70 @@ describe('native Tangem back-up adapter', () => {
             TxnSignature: expect.any(String),
         });
         expect(signed.id).toMatch(/^[A-F0-9]{64}$/);
-        expect(RNTangemSdk.sign).toHaveBeenCalledWith(
-            expect.objectContaining({ cardId: 'ORIGINAL', hashes: [expect.any(String)] }),
-        );
+        // the SDK gets no card id: another card must end the session, not start the wait of the SDK
+        expect(RNTangemSdk.sign).toHaveBeenCalledWith(expect.objectContaining({ hashes: [expect.any(String)] }));
+        expect(jest.mocked(RNTangemSdk.sign).mock.calls[0][0]).not.toHaveProperty('cardId');
     });
+    it('refuses on a node with details that do not match: its own error code, and no card signature', async () => {
+        (NetworkService as any).hasRejectedDefinitions = jest.fn(() => true);
+        const deps = nativeBackupDependencies(source, () => true);
+        expect(deps.blocked!()).toBe('nodeDefinitions');
+        await expect(deps.sign(card as any, tx)).rejects.toMatchObject({ code: 'nodeDefinitions' });
+        expect(RNTangemSdk.sign).not.toHaveBeenCalled();
+        (NetworkService as any).hasRejectedDefinitions = jest.fn(() => false);
+        expect(deps.blocked!()).toBeUndefined();
+        delete (NetworkService as any).hasRejectedDefinitions;
+    });
+
+    it('does not sign a transaction that uses a name with other details of the node (no review here)', async () => {
+        const { withBuiltInFlagNames, DefinitionsCheck } = require('@common/libs/ledger/utils/checkDefinitions');
+        const { createNetworkDefinitions, normalizeDefinitions } =
+            require('@common/libs/ledger/utils/normalizeDefinitions');
+        const data = normalizeDefinitions(binary.DEFAULT_DEFINITIONS);
+        data.FIELDS.find(([name]: [string]) => name === 'RegularKey')[1].nth = 250;
+        jest.mocked(NetworkService.getNetworkDefinitions)
+            .mockReturnValue(createNetworkDefinitions(withBuiltInFlagNames(data, 'xrpl')));
+        const deps = nativeBackupDependencies(source, () => true);
+        // the flow stops before it asks for a card: nothing is written to a card
+        expect(deps.blocked!()).toBe('nodeDefinitions');
+        await expect(deps.sign(card as any, tx)).rejects.toMatchObject({ code: 'nodeDefinitions' });
+        expect(RNTangemSdk.sign).not.toHaveBeenCalled();
+        // a transaction without that name is signed on the same node
+        jest.mocked(RNTangemSdk.sign).mockRejectedValue(new Error('the card was asked'));
+        await expect(deps.sign(card as any, { ...tx, TransactionType: 'AccountSet', RegularKey: undefined } as any))
+            .rejects.toThrow('the card was asked');
+        // in the mode that only logs, the transaction goes to the card
+        DefinitionsCheck.mode = 'log';
+        expect(deps.blocked!()).toBeUndefined();
+        await expect(deps.sign(card as any, tx)).rejects.toThrow('the card was asked');
+        DefinitionsCheck.mode = 'warn';
+        // each name of the transaction of the flow and of its signature stops the flow at its start
+        for (const name of ['Account', 'Fee', 'Sequence', 'LastLedgerSequence', 'SigningPubKey', 'TxnSignature']) {
+            const other = normalizeDefinitions(binary.DEFAULT_DEFINITIONS);
+            other.FIELDS.find(([field]: [string]) => field === name)[1].nth = 251;
+            jest.mocked(NetworkService.getNetworkDefinitions)
+                .mockReturnValue(createNetworkDefinitions(withBuiltInFlagNames(other, 'xrpl')));
+            expect([name, nativeBackupDependencies(source, () => true).blocked!()]).toEqual([name, 'nodeDefinitions']);
+        }
+        const types = normalizeDefinitions(binary.DEFAULT_DEFINITIONS);
+        [types.TRANSACTION_TYPES.SetRegularKey, types.TRANSACTION_TYPES.TrustSet] =
+            [types.TRANSACTION_TYPES.TrustSet, types.TRANSACTION_TYPES.SetRegularKey];
+        jest.mocked(NetworkService.getNetworkDefinitions)
+            .mockReturnValue(createNetworkDefinitions(withBuiltInFlagNames(types, 'xrpl')));
+        expect(nativeBackupDependencies(source, () => true).blocked!()).toBe('nodeDefinitions');
+        // definitions that agree: not stopped
+        jest.mocked(NetworkService.getNetworkDefinitions).mockReturnValue(createNetworkDefinitions(
+            withBuiltInFlagNames(normalizeDefinitions(binary.DEFAULT_DEFINITIONS), 'xrpl')));
+        expect(nativeBackupDependencies(source, () => true).blocked!()).toBeUndefined();
+    });
+
+    it('refuses a transaction that the bytes would not carry as it is made', async () => {
+        const deps = nativeBackupDependencies(source, () => true);
+        await expect(deps.sign(card as any, { ...tx, NotAFieldOfTheLedger: 'AB' } as any))
+            .rejects.toThrow('NotAFieldOfTheLedger');
+        expect(RNTangemSdk.sign).not.toHaveBeenCalled();
+    });
+
     it('signs an Ed25519 original card using the complete signing message', async () => {
         const ed = derive.privatekey(`ED${'01'.repeat(32)}`);
         const edCard = {
@@ -174,9 +234,7 @@ describe('native Tangem back-up adapter', () => {
             RegularKey: tx.RegularKey,
             SigningPubKey: ed.keypair.publicKey,
         });
-        expect(RNTangemSdk.sign).toHaveBeenCalledWith(
-            expect.objectContaining({ hashes: [message], cardId: edCard.cardId }),
-        );
+        expect(RNTangemSdk.sign).toHaveBeenCalledWith(expect.objectContaining({ hashes: [message] }));
     });
 
     it.each(['wrong serial', 'invalid signature', 'zero scalar'])(
@@ -196,6 +254,39 @@ describe('native Tangem back-up adapter', () => {
             await expect(deps.sign(card as any, tx)).rejects.toThrow();
         },
     );
+    // issue 564: another card ends the card session, and the screen names the right card ("wrongSource")
+    it.each([
+        ['a card without the wallet of the original card', { reject: '30008' }],
+        ['a card with another serial that did sign', { cardId: 'BACKUP' }],
+    ])('says "wrong source" for %s', async (_name, answer: any) => {
+        const deps = nativeBackupDependencies(source, () => true);
+        if (answer.reject) {
+            jest.mocked(RNTangemSdk.sign).mockRejectedValue(
+                Object.assign(new Error('wallet not found'), { code: answer.reject }),
+            );
+        } else {
+            jest.mocked(RNTangemSdk.sign).mockResolvedValue({
+                cardId: answer.cardId,
+                signatures: [signatureFor(tx)],
+            });
+        }
+        await expect(deps.sign(card as any, tx)).rejects.toMatchObject({ code: 'wrongSource' });
+    });
+    it('says "card changed" when the wallet would be made on another card than the scanned one', async () => {
+        const deps = nativeBackupDependencies(source, () => true);
+        jest.mocked(RNTangemSdk.createWallet).mockRejectedValue(
+            Object.assign(new Error('wrong card number'), { code: '50005' }),
+        );
+        const scanned = { cardId: 'NEW', supportedCurves: [EllipticCurve.Secp256k1], wallets: [] };
+        await expect(deps.create(scanned as any)).rejects.toMatchObject({ code: 'cardChanged' });
+        expect(RNTangemSdk.createWallet).toHaveBeenCalledWith(expect.objectContaining({ cardId: 'NEW' }));
+    });
+    it('passes every other card error of a sign on as it is', async () => {
+        const deps = nativeBackupDependencies(source, () => true);
+        const cancelled = Object.assign(new Error('The user cancelled the operation'), { code: '50002' });
+        jest.mocked(RNTangemSdk.sign).mockRejectedValue(cancelled);
+        await expect(deps.sign(card as any, tx)).rejects.toBe(cancelled);
+    });
     it('rejects an unvalidated account response', async () => {
         jest.mocked(LedgerService.getAccountInfo).mockResolvedValue({
             validated: false,

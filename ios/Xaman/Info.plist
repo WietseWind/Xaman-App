@@ -86,12 +86,14 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Xaman uses Bluetooth to exchange information, such as a wallet address, with a device near you. Only when you start this.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Enabling camera access allows you to use your camera to scan Sign Request QR-codes.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Enabling Face ID allows you quick and secure access to your account.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Enabling microphone access allows an xApp that you opened to use your microphone when you approve it, for example for video identification.</string>
+	<string>Enabling microphone access allows you to record a video with sound when you upload it in an xApp.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Enabling access to your Photo Library allows you to store your account QR code for offline use.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -152,6 +154,12 @@
 	<array>
 		<string>A000000812010208</string>
 		<string>D2760000850101</string>
+		<string>A0000006472F0001</string>
+		<string>A000000308</string>
+		<string>D27600012401</string>
+		<string>A00000080400010101</string>
+		<string>5361746F43686970</string>
+		<string>F0436F696E6B697465434152447631</string>
 	</array>
 </dict>
 </plist>

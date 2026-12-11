@@ -49,6 +49,10 @@ import styles from './styles';
 // session log (Settings > Advanced > Session log)
 const logger = LoggerService.createLogger('Settings');
 
+/* constants ==================================================================== */
+// fast taps on the version that open Developer settings (only with developer mode on)
+export const DEVELOPER_SETTINGS_TAPS = 7;
+
 /* types ==================================================================== */
 export interface Props {}
 
@@ -144,6 +148,17 @@ class AdvancedSettingsView extends Component<Props, State> {
     };
 
     reRegisterPushToken = async () => {
+        // a phone without Google Play services: the notification settings can not help
+        if (!PushNotificationsService.isAvailableOnDevice()) {
+            Alert.alert(
+                Localize.t('settings.pushNotifications'),
+                Localize.t('global.pushNotAvailableNoPlayServices'),
+                [{ text: Localize.t('global.ok') }],
+                { cancelable: true },
+            );
+            return;
+        }
+
         try {
             // get current permission status
             let hasPermission = await PushNotificationsService.checkPermission();
@@ -166,6 +181,11 @@ class AdvancedSettingsView extends Component<Props, State> {
                 );
                 return;
             }
+
+            // The permission can be there without a question from here (given in the system settings while
+            // the app runs): the listeners for notifications start now, not at the next start of the app.
+            // They start one time only: the service keeps that state.
+            PushNotificationsService.onPermissionGranted();
 
             // fetch the push token and send to backend
             const devicePushToken = await PushNotificationsService.getToken();
@@ -319,6 +339,7 @@ class AdvancedSettingsView extends Component<Props, State> {
                     },
                     type: 'continue',
                     light: true,
+                    testID: 'developer-mode-off-alert-continue-button',
                 },
             ],
         });
@@ -557,7 +578,11 @@ class AdvancedSettingsView extends Component<Props, State> {
                     </SettingsSection>
                     <SettingsSection title={Localize.t('settings.releaseInformation')}>
                         <SettingsRow label={Localize.t('global.version')}>
-                            <MultiPressDetector pressThreshold={3} onMultiPress={this.showDeveloperSettings}>
+                            <MultiPressDetector
+                                testID="app-version-taps"
+                                pressThreshold={DEVELOPER_SETTINGS_TAPS}
+                                onMultiPress={this.showDeveloperSettings}
+                            >
                                 <Text selectable style={styles.value}>
                                     {UpdateService.getAppFullVersion()}
                                 </Text>
@@ -583,6 +608,7 @@ class AdvancedSettingsView extends Component<Props, State> {
                             />
                         </SettingsRow>
                         <SettingsRow
+                            testID="session-log-button"
                             label={Localize.t('settings.sessionLog')}
                             onPress={this.showSessionLogs}
                         />

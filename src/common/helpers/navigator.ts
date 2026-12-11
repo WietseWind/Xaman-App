@@ -5,6 +5,8 @@ import LoggerService, { LogEvents } from '@services/LoggerService';
 import { Navigation, Options, LayoutTabsChildren, EventSubscription } from 'react-native-navigation';
 
 import { GetBottomTabIconDp, GetBottomTabScale, HasBottomNotch } from '@common/helpers/device';
+import { GetPadLayout } from '@common/helpers/padLayout';
+import { getAndroidFoldLayout } from '@common/helpers/androidWindow';
 import { iosGlassTabBar } from '@common/helpers/glassTabBar';
 import { runSetRootOnce, setRootLatch } from '@common/helpers/setRootLatch';
 
@@ -12,6 +14,8 @@ import { AppScreens } from '@common/constants';
 
 import Localize from '@locale';
 
+import { cancelWaitingShow, isUserInApp, showWhenUserInApp } from './lockGate';
+import { overlayFocusOptions } from './overlayFocus';
 import NavigationService, { ComponentTypes, RootType } from '@services/NavigationService';
 import StyleService from '@services/StyleService';
 
@@ -130,7 +134,10 @@ const getDefaultOptions = (): Options => {
         layout: {
             backgroundColor: StyleService.value('$background'),
             componentBackgroundColor: StyleService.value('$background'),
-            orientation: ['portrait'],
+            // Only resizable iPad windows turn with the device. Android folds
+            // request portrait too; on the inner display of a fold LaunchActivity
+            // relaxes it (no letterbox, #652); the OS controls a split window.
+            orientation: GetPadLayout() ? ['all'] : ['portrait'],
             adjustResize: false,
         },
         topBar: {
@@ -277,6 +284,30 @@ const androidIconSize = (icons: ReturnType<typeof getTabBarIcons>, tabKey: strin
     return { iconWidth: icons[tabKey].iconWidth, iconHeight: icons[tabKey].iconHeight };
 };
 
+/**
+ * The tabs with a long press, and the name of what it does (NavigationService.bottomTabLongPressedListener
+ * does it). The name is for screen readers. On Android only a tab with a name gets the long press: on the
+ * other tabs a long press stays a tap.
+ */
+const getBottomTabLongPressHint = (tab: string): string | undefined => {
+    switch (tab) {
+        case 'Home':
+            return Localize.t('account.switchAccount');
+        case 'Actions':
+            return Localize.t('global.scanAQRCode');
+        default:
+            return undefined;
+    }
+};
+
+/**
+ * The name of a tab for screen readers, for a tab that has no text of its own: the centre button is
+ * the logo of the app. The name of the app is not translated.
+ */
+const getBottomTabAccessibilityLabel = (tab: string): string | undefined => {
+    return tab === 'Actions' ? 'Xaman' : undefined;
+};
+
 const bottomTabsChildren: LayoutTabsChildren[] = [];
 
 /* Lib ==================================================================== */
@@ -308,8 +339,8 @@ const Navigator = {
         });
 
         Object.keys(AppScreens.TabBar).forEach((tab) => {
-            if (bottomTabsChildren.length > Object.keys(AppScreens.TabBar).length) {
-                // Fixes Android timing error "Too many tabs"
+            // A second cold-boot startDefault must not append. Length 5 is already the Android limit.
+            if (bottomTabsChildren.length >= Object.keys(AppScreens.TabBar).length) {
                 return;
             }
             bottomTabsChildren.push({
@@ -332,6 +363,8 @@ const Navigator = {
                             text: tab !== 'Actions' ? Localize.t(`global.${tab.toLowerCase()}`) : '',
                             ...getBottomTabIconOptions(TabBarIcons, get(AppScreens.TabBar, tab)),
                             testID: `tab-${tab}`,
+                            longPressHint: getBottomTabLongPressHint(tab),
+                            accessibilityLabel: getBottomTabAccessibilityLabel(tab),
                             ...bottomTabStyles,
                             ...androidIconSize(TabBarIcons, get(AppScreens.TabBar, tab)),
                         },
@@ -394,6 +427,42 @@ const Navigator = {
                         ],
                     },
                 },
+            });
+        });
+    },
+
+    /**
+     * The update-needed screen as the only screen of the app. The datastore is closed in this state
+     * (see app.tsx, showUpdateRequired): nothing here may read it.
+     * Rejects when the screen can not be made the root, so that the caller can say it in another way.
+     */
+    startUpdateRequired(passProps: { fileSchemaVersion?: number; codeSchemaVersion?: number }): Promise<void> {
+        const defaultOptions = getDefaultOptions();
+        Navigation.setDefaultOptions(defaultOptions);
+
+        return new Promise<void>((resolve, reject) => {
+            InteractionManager.runAfterInteractions(() => {
+                try {
+                    Promise.resolve(
+                        Navigation.setRoot({
+                            root: {
+                                stack: {
+                                    id: AppScreens.Global.UpdateRequired,
+                                    children: [
+                                        {
+                                            component: {
+                                                name: AppScreens.Global.UpdateRequired,
+                                                passProps,
+                                            },
+                                        },
+                                    ],
+                                },
+                            },
+                        }),
+                    ).then(() => resolve(), reject);
+                } catch (error) {
+                    reject(error);
+                }
             });
         });
     },
@@ -473,10 +542,17 @@ const Navigator = {
         overlay: AppScreenKeys,
         passProps: EnforcedProps<P>,
         options: Options = {},
+        now: boolean = false,
     ): Promise<string | boolean> {
-        const currentOverlay = NavigationService.getCurrentOverlay();
+        // An overlay is over every screen, also over the lock screen. While the user is not in the
+        // unlocked app it waits for the user: one per overlay, the first. The lock overlay itself and
+        // an overlay of the lock screen (`now`) show at once.
+        if (!now && overlay !== AppScreens.Overlay.Lock && !isUserInApp()) {
+            return showWhenUserInApp(`overlay ${overlay}`, () => Navigator.showOverlay(overlay, passProps, options));
+        }
 
-        if (currentOverlay !== overlay) {
+        // (also under another overlay, the lock overlay too: an id is on the screen one time)
+        if (!NavigationService.hasOverlay(overlay)) {
             return trackOverlayEntry(overlay, () => Navigation.showOverlay({
                 component: {
                     name: overlay,
@@ -486,10 +562,22 @@ const Navigator = {
                         {
                             overlay: {
                                 handleKeyboardEvents: true,
+                                // Android: a modal overlay keeps the screen reader and the key focus (the list
+                                // and the reasons per overlay: overlayFocus.ts)
+                                ...overlayFocusOptions(overlay),
                             },
                             layout: {
                                 backgroundColor: 'transparent',
                                 componentBackgroundColor: 'transparent',
+                                // iPad with a window of its own: an overlay turns as the screens do. It has to say so
+                                // itself: an overlay that is shown before the default options are set (the
+                                // lock screen at the start) never gets them.
+                                ...(GetPadLayout()
+                                    ? { orientation: ['all' as const] } : {}),
+                                // An early Android fold Lock can precede default
+                                // options too. It must keep the same portrait request.
+                                ...(getAndroidFoldLayout()
+                                    ? { orientation: ['portrait' as const] } : {}),
                             },
                             // Disable automatic splash screen dismissal
                             animations: {
@@ -518,19 +606,43 @@ const Navigator = {
     },
 
     /**
-     * Dismisses the specified overlay or current overlay.
+     * Dismisses the specified overlay or the current overlay, never the lock overlay.
      *
      * @param {AppScreenKeys} [overlay] - The overlay to dismiss. If not provided, the current overlay will be used.
      * @return {Promise<string | boolean>} - A promise that resolves to a string or boolean value.
      */
     dismissOverlay(overlay?: AppScreenKeys): Promise<string | boolean> {
-        const overlayToDismiss = overlay ?? NavigationService.getCurrentOverlay();
+        // This helper never closes the lock overlay: only the lock code does (dismissLockOverlay). A
+        // call with no id is for the caller's own overlay, and the lock overlay can come after it: the
+        // newest overlay that is not the lock overlay goes, or nothing.
+        // a show of this overlay that still waits for the user in the unlocked app is not done any more
+        if (overlay) cancelWaitingShow(`overlay ${overlay}`);
 
-        if (overlayToDismiss) {
-            return Navigation.dismissOverlay(overlayToDismiss);
+        const current = NavigationService.getCurrentOverlay();
+        const overlayToDismiss = overlay ??
+            (current === AppScreens.Overlay.Lock ? NavigationService.getCurrentOverlayUnderLock() : current);
+
+        if (overlayToDismiss && overlayToDismiss !== AppScreens.Overlay.Lock) {
+            const close = Navigation.dismissOverlay(overlayToDismiss);
+            // An overlay that is not on the screen (it went away already, or it never came): the
+            // answer is `false`, as for a call with no overlay on the screen. A close that fails for
+            // an overlay that is there is an error for the caller, as before.
+            return NavigationService.hasOverlay(overlayToDismiss)
+                ? close
+                : Promise.resolve(close).then(
+                      () => false,
+                      () => false,
+                  );
         }
 
         return Promise.resolve(false);
+    },
+
+    /**
+     * Closes the lock overlay. For the lock code only, at the unlock.
+     */
+    dismissLockOverlay(): Promise<string | boolean> {
+        return Navigation.dismissOverlay(AppScreens.Overlay.Lock);
     },
 
     pendingOverlayShows(): Promise<unknown>[] {
@@ -553,6 +665,21 @@ const Navigator = {
                 settle();
             },
         };
+    },
+
+    /**
+     * A review of a sign request can be shown now: none is on the screen, none is on its way to the
+     * screen, and no code holds the place for one. The same rule as in showModal, for a caller that
+     * must know it BEFORE it asks the backend for the request (the backend takes that question as
+     * "opened in the app").
+     */
+    canShowReview(): boolean {
+        const modal = AppScreens.Modal.ReviewTransaction;
+        return (
+            NavigationService.getCurrentModal() !== modal &&
+            !modalReservations.has(modal) &&
+            !pendingReviewShows.has(modal)
+        );
     },
 
     waitForModalReservation(modal: AppScreenKeys): Promise<void> {
@@ -579,6 +706,13 @@ const Navigator = {
             const { explainRetiredTangemBackup } = require('./retiredTangemBackup') as
                 typeof import('./retiredTangemBackup');
             return explainRetiredTangemBackup().then(() => false);
+        }
+        // A modal that code asks for while the user is not in the unlocked app waits for the user:
+        // one per modal, the first.
+        if (!isUserInApp()) {
+            return showWhenUserInApp(`modal ${modal}`, () =>
+                Navigator.showModal(modal, passProps, options, reservation),
+            );
         }
         const currentScreen = NavigationService.getCurrentModal();
         const owner = modalReservations.get(modal)?.token;
@@ -655,10 +789,14 @@ const Navigator = {
      * Displays a modal overlay with an alert message and passed props.
      *
      * @param {AlertOverlayProps} props - The props for the alert overlay.
+     * @param {boolean} now - an alert of the lock screen itself: it shows while the app is locked
      * @return {Promsie<string | boolean>}
      */
-    showAlertModal(props: AlertOverlayProps): Promise<string | boolean> {
-        return Navigator.showOverlay<AlertOverlayProps>(AppScreens.Overlay.Alert, props);
+    showAlertModal(props: AlertOverlayProps, now: boolean = false): Promise<string | boolean> {
+        // Android: while the alert shows, a screen reader and the key focus reach only the alert, not the
+        // controls of the screen behind it (that screen stays visible): rule `isolate` in overlayFocus.ts, which
+        // showOverlay applies. The alert keeps its own Back handler.
+        return Navigator.showOverlay<AlertOverlayProps>(AppScreens.Overlay.Alert, props, {}, now);
     },
 
     /**
@@ -789,6 +927,8 @@ const Navigator = {
                     bottomTab: {
                         ...currentBottomTab,
                         text: tab !== 'Actions' ? Localize.t(`global.${tab.toLowerCase()}`) : '',
+                        longPressHint: getBottomTabLongPressHint(tab),
+                        accessibilityLabel: getBottomTabAccessibilityLabel(tab),
                         ...getBottomTabIconOptions(TabBarIcons, getTab),
                         ...bottomTabStyles,
                         ...androidIconSize(TabBarIcons, getTab),

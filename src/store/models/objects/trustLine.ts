@@ -8,9 +8,12 @@
 import Realm from 'realm';
 import { EXTERNAL_ASSET_LIMIT } from '@common/helpers/externalAssets';
 
+import { ambiguousPeer } from '@common/utils/issuerHolders';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
+import { trustLineSide, trustLineWarning, TrustLineWarning } from '@common/utils/trustLineSide';
 
 import CurrencyModel from '@store/models/objects/currency';
+import type AccountDetails from './accountDetails';
 
 import { TrustLineSchema } from '@store/models/schemas/latest';
 
@@ -21,6 +24,8 @@ import Localize from '@locale';
 /* Model  ==================================================================== */
 class TrustLine extends Realm.Object<TrustLine> {
     public static schema: Realm.ObjectSchema = TrustLineSchema.schema;
+
+    public declare owners: Realm.Results<AccountDetails>;
 
     /** Balance identity scoped to account details (account/network) and currency. */
     public declare id: string;
@@ -73,6 +78,33 @@ class TrustLine extends Realm.Object<TrustLine> {
     isExternalAsset(): boolean {
         // TODO: improve this check for Extenral Asset as set in
         return this.limit === EXTERNAL_ASSET_LIMIT;
+    }
+
+    /**
+     * True when this row is one trust line and the account is on its ISSUING side: the other account of the
+     * line (`currency.issuer` of this row) is a holder of what the account issues, not the issuer.
+     * (A row with `obligation` is the total of what the account issued; it has its own handling.)
+     *
+     * @returns {boolean}
+     */
+    isIssuerSide(): boolean {
+        if (this.obligation || this.isMPToken() || this.isLiquidityPoolToken() || this.isExternalAsset()) {
+            return false;
+        }
+        return trustLineSide(this) === 'issuer';
+    }
+
+    /**
+     * The configuration warning for this row, with a "Fix" that the ledger can take. None for a row that is
+     * not a trust line of a holder.
+     *
+     * @returns {TrustLineWarning | undefined}
+     */
+    getConfigurationWarning(): TrustLineWarning | undefined {
+        if (this.obligation || this.isMPToken() || this.isLiquidityPoolToken()) {
+            return undefined;
+        }
+        return trustLineWarning(this);
     }
 
     getLpAssetPair(): string[] {
@@ -136,10 +168,29 @@ class TrustLine extends Realm.Object<TrustLine> {
         return NormalizeCurrencyCode(this.currency.currencyCode);
     }
 
-    getFormattedIssuer(owner?: string, maxLength = 11): string {
+    hasAmbiguousPeer(): boolean {
+        if (Number(this.balance) !== 0 || !(Number(this.limit_peer) > 0)) return false;
+        if (this.obligation || this.isMPToken() || this.isLiquidityPoolToken() || this.isExternalAsset()) return false;
+        const details = this.owners?.[0];
+        return ambiguousPeer(this, details?.flagsString ? !!details.flags.defaultRipple : undefined);
+    }
+
+    getFormattedIssuer(owner?: string, maxLength = 11, labeledAddressLength = maxLength): string {
         // self issued
         if (owner && this.currency.issuer === owner) {
             return Localize.t('home.selfIssued');
+        }
+
+        if (this.hasAmbiguousPeer()) {
+            const peer = Truncate(this.currency.issuerName || this.currency.issuer, labeledAddressLength);
+            return Localize.t('asset.counterpartyLabel', { counterparty: peer });
+        }
+
+        // the account is the issuer on this line: the other account is a holder
+        if (this.isIssuerSide()) {
+            return Localize.t('asset.holderLabel', {
+                holder: Truncate(this.currency.issuerName || this.currency.issuer, labeledAddressLength),
+            });
         }
 
         // issuer name + currency code

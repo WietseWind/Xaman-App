@@ -48,6 +48,23 @@ class NetworkService {
 
     public updateNetworkDefinitions = jest.fn().mockResolvedValue(undefined);
 
+    public hasRejectedDefinitions() {
+        return false;
+    }
+
+    // the ledger data of the node is fresh in tests that do not make it old (issue 571)
+    public isLedgerFresh() {
+        return true;
+    }
+
+    public whenLedgerFresh() {
+        return Promise.resolve();
+    }
+
+    public keepConnectionFor<T>(request: Promise<T>) {
+        return request;
+    }
+
     public getNetwork(): any {
         return this.network;
     }
