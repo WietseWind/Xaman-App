@@ -15,4 +15,7 @@ export interface State {
     /** the open sell offers of the account for this NFT; undefined: not known (yet) */
     offers?: NFTOpenOffer[];
     imageFailed: boolean;
+    /** the measured heights of the header and of the content under the picture (0: not measured) */
+    headerHeight: number;
+    restHeight: number;
 }

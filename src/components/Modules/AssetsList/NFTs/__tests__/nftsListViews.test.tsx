@@ -301,15 +301,30 @@ describe('the NFTs on Home', () => {
             expect(list().props.getItemLayout(undefined, 2)).toEqual({ length: row, offset: 2 * row, index: 2 });
         });
 
-        it('a tile reads its name and that it opens the NFT; the id and the picture are not read apart', async () => {
+        it('a tile is one element for a screen reader: its name, its short id, and that it opens the NFT', async () => {
             const ids = await mount(2);
             press('nft-view-grid');
 
             const [target] = byTestID(`nft-tile-open-${ids[0]}`);
+            const shortId = byTestID('nft-tile-id')[0].props.children;
             expect(target.props.accessibilityRole).toBe('button');
-            expect(target.props.accessibilityLabel).toBe('Alpha');
+            expect(target.props.accessibilityLabel).toBe(`Alpha, ${shortId}`);
             expect(target.props.accessibilityHint).toBe('nft.tileHint');
+
+            // the picture and the texts are not read apart, on iOS and on Android
             expect(byTestID('nft-tile-image')[0].props.accessible).toBe(false);
+            for (const part of ['nft-tile-picture', 'nft-tile-caption']) {
+                expect(byTestID(part)[0].props.accessibilityElementsHidden).toBe(true);
+                expect(byTestID(part)[0].props.importantForAccessibility).toBe('no-hide-descendants');
+            }
+        });
+
+        it('two tiles with the same name do not read the same', async () => {
+            const ids = await mount(2);
+            press('nft-view-grid');
+
+            const labels = ids.map((token) => byTestID(`nft-tile-open-${token}`)[0].props.accessibilityLabel);
+            expect(labels[0].split(', ')[1]).not.toBe(labels[1].split(', ')[1]);
         });
 
         it.each([

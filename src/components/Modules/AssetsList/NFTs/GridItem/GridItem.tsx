@@ -236,10 +236,17 @@ class GridItem extends PureComponent<Props, State> {
             text: StyleService.value('$textPrimary'),
         });
         const title = this.getName();
+        const shortId = shortNFTId(token, small ? 5 : 7);
 
         return (
             <View testID={`nft-tile-${token}`} style={[styles.tile, { width: size, height: size }]}>
-                <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
+                {/* a screen reader gets one element per tile: the button over it (its label has the texts) */}
+                <View
+                    testID="nft-tile-picture"
+                    pointerEvents="none"
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                >
                     {hasImage ? (
                         <Image
                             testID="nft-tile-image"
@@ -264,11 +271,14 @@ class GridItem extends PureComponent<Props, State> {
                             { top: size - captionHeight - FADE_HEIGHT, tintColor: colors.solid, opacity: TINT_OPACITY },
                         ]}
                         accessible={false}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
                     />
                 )}
                 <View
                     testID="nft-tile-caption"
                     pointerEvents="none"
+                    accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
                     style={[
                         styles.caption,
@@ -302,7 +312,7 @@ class GridItem extends PureComponent<Props, State> {
                         numberOfLines={1}
                         maxFontSizeMultiplier={1.3}
                     >
-                        {shortNFTId(token, small ? 5 : 7)}
+                        {shortId}
                     </Text>
                 </View>
                 <TouchableDebounce
@@ -310,7 +320,8 @@ class GridItem extends PureComponent<Props, State> {
                     style={styles.target}
                     activeOpacity={0.85}
                     accessibilityRole="button"
-                    accessibilityLabel={title}
+                    // with the id: two NFTs with the same name (or without one) are not the same for the ear
+                    accessibilityLabel={`${title}, ${shortId}`}
                     accessibilityHint={Localize.t('nft.tileHint')}
                     onPress={this.onPress}
                 />

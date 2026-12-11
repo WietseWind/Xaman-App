@@ -33,6 +33,16 @@ jest.mock('react-native', () => ({
     Animated: {
         View: 'AnimatedView',
         Value: class {
+            value: number;
+
+            constructor(value: number) {
+                this.value = value;
+            }
+
+            setValue(value: number) {
+                this.value = value;
+            }
+
             interpolate() {
                 return 'value';
             }
@@ -99,7 +109,13 @@ jest.mock('@locale', () => ({
         formatNumber: (value: any) => String(value),
     },
 }));
-jest.mock('../styles', () => ({ __esModule: true, default: {}, IMAGE_SIZE: 200 }));
+jest.mock('../styles', () => ({
+    __esModule: true,
+    default: { image: 'image', imageContainer: 'imageContainer', imageBlank: 'imageBlank' },
+    IMAGE_SIZE: 200,
+    CARD_MAX_HEIGHT: 600,
+    CONTENT_PADDING: 35,
+}));
 
 /* Helpers ==================================================================== */
 const ACCOUNT = 'ra95XPFduGuMfru7YjcpnHLdtvrbqfLbTn';
@@ -188,8 +204,8 @@ describe('what the dialog shows', () => {
         expect(byTestID(tree(), 'nft-actions-image').props.source).toEqual({ uri: 'https://example.org/nft.png' });
         const name = byTestID(tree(), 'nft-actions-name');
         expect(name.props.children).toBe('Proof NFT');
-        // a long name stays on one line
-        expect(name.props.numberOfLines).toBe(1);
+        // a long name has two lines, not more
+        expect(name.props.numberOfLines).toBe(2);
         expect(texts(byTestID(tree(), 'nft-actions-id'))).toBe(TRANSFERABLE);
 
         expect(byTestID(tree(), 'nft-viewer-button').props.label).toBe('nft.openViewer');
@@ -217,6 +233,49 @@ describe('what the dialog shows', () => {
         expect(byTestID(broken.tree(), 'nft-actions-image').props.source).toBe('image:ImageBlankNFT');
     });
 
+    it('the picture has its full size when there is room for it', async () => {
+        const { overlay, tree } = await open();
+        const sideOf = () => byTestID(tree(), 'nft-actions-image-box').props.style[1];
+
+        // not measured yet
+        expect(sideOf()).toEqual({ width: 200, height: 200 });
+
+        byTestID(tree(), 'nft-actions-rest').props.onLayout({ nativeEvent: { layout: { height: 250 } } });
+        findAll(tree(), (node) => node.props?.onLayout === overlay.onHeaderLayout)[0].props.onLayout({
+            nativeEvent: { layout: { height: 75 } },
+        });
+
+        // 600 for the card, 75 for its header, 250 + 35 for the rest: 240 are free
+        expect(sideOf()).toEqual({ width: 200, height: 200 });
+    });
+
+    it('on a low window the picture gives its room to the lines and buttons under it', async () => {
+        const { overlay, tree } = await open({ xahau: true, offers: [{ amount: '5000000' }] });
+        const layout = (rest: number) => {
+            byTestID(tree(), 'nft-actions-rest').props.onLayout({ nativeEvent: { layout: { height: rest } } });
+            findAll(tree(), (node) => node.props?.onLayout === overlay.onHeaderLayout)[0].props.onLayout({
+                nativeEvent: { layout: { height: 75 } },
+            });
+        };
+
+        // 600 - 75 - (340 + 35) = 150
+        layout(340);
+        expect(byTestID(tree(), 'nft-actions-image-box').props.style[1]).toEqual({ width: 150, height: 150 });
+        expect(byTestID(tree(), 'nft-actions-image').props.style[1]).toEqual({ width: 150, height: 150 });
+
+        // no room at all: the least size, the content scrolls
+        layout(480);
+        expect(byTestID(tree(), 'nft-actions-image-box').props.style[1]).toEqual({ width: 96, height: 96 });
+    });
+
+    it('the blank picture keeps its own small box', async () => {
+        const { tree } = await open({ image: '' });
+
+        byTestID(tree(), 'nft-actions-rest').props.onLayout({ nativeEvent: { layout: { height: 340 } } });
+
+        expect(byTestID(tree(), 'nft-actions-image').props.style).toBe('imageBlank');
+    });
+
     it('a text in place of a name that is not there', async () => {
         const { tree } = await open({ name: '' });
 
@@ -237,6 +296,19 @@ describe('what the dialog shows', () => {
 });
 
 describe('an account that can act', () => {
+    it('the rows of the actions are no disabled buttons for a screen reader', async () => {
+        const { tree } = await open();
+
+        for (const row of ['nft-send-row', 'nft-sell-row']) {
+            expect(byTestID(tree(), row).props.accessible).toBeUndefined();
+            expect(byTestID(tree(), row).props.accessibilityState).toBeUndefined();
+            expect(byTestID(tree(), row).props.children.props).toMatchObject({
+                accessibilityElementsHidden: false,
+                importantForAccessibility: 'auto',
+            });
+        }
+    });
+
     it('has all actions enabled and no reason text', async () => {
         const { tree } = await open();
 
@@ -311,6 +383,24 @@ describe('an account that can not send or sell', () => {
         expect(byTestID(tree(), 'nft-sell-button').props.isDisabled).toBe(true);
         // the viewer stays
         expect(byTestID(tree(), 'nft-viewer-button').props.isDisabled).toBeUndefined();
+
+        // a screen reader hears one button per action, and that it is not available
+        for (const [row, label] of [
+            ['nft-send-row', 'nft.sendFree'],
+            ['nft-sell-row', 'nft.sellOffer'],
+        ]) {
+            expect(byTestID(tree(), row).props).toMatchObject({
+                accessible: true,
+                accessibilityRole: 'button',
+                accessibilityState: { disabled: true },
+                accessibilityLabel: label,
+            });
+            // and not a second time the button in the row
+            expect(byTestID(tree(), row).props.children.props).toMatchObject({
+                accessibilityElementsHidden: true,
+                importantForAccessibility: 'no-hide-descendants',
+            });
+        }
 
         // also a press that comes through does nothing
         byTestID(tree(), 'nft-send-button').props.onPress();
@@ -499,6 +589,37 @@ describe('how the dialog closes', () => {
         overlay.startTouch(event('nft-actions-overlay'));
         await endAnimations();
         expect(Navigator.dismissOverlay).toHaveBeenCalledTimes(1);
+    });
+
+    it('a close that fails leaves a dialog that the user sees and can use', async () => {
+        const { overlay, tree } = await open();
+        (Navigator.dismissOverlay as jest.Mock).mockRejectedValueOnce(new Error('no such overlay command'));
+
+        byTestID(tree(), 'nft-send-button').props.onPress();
+        await endAnimations();
+
+        // no screen opened over a dialog that is still there, and the dialog is not left invisible
+        expect(Navigator.push).not.toHaveBeenCalled();
+        expect(overlay.animatedOpacity.value).toBe(1);
+        expect(overlay.animatedColor.value).toBe(150);
+
+        // the next tap works: the action, and so would Close or Back
+        byTestID(tree(), 'nft-send-button').props.onPress();
+        await endAnimations();
+        expect(Navigator.dismissOverlay).toHaveBeenCalledTimes(2);
+        expect(Navigator.push).toHaveBeenCalledTimes(1);
+    });
+
+    it('Close works again after a close that failed', async () => {
+        const { tree } = await open();
+        (Navigator.dismissOverlay as jest.Mock).mockRejectedValueOnce(new Error('failed'));
+
+        byTestID(tree(), 'nft-actions-close-button').props.onPress();
+        await endAnimations();
+        byTestID(tree(), 'nft-actions-close-button').props.onPress();
+        await endAnimations();
+
+        expect(Navigator.dismissOverlay).toHaveBeenCalledTimes(2);
     });
 
     it('closes one time for two closes', async () => {

@@ -13,6 +13,7 @@ import {
     BackHandler,
     GestureResponderEvent,
     Image,
+    LayoutChangeEvent,
     NativeEventSubscription,
     ScrollView,
     Text,
@@ -57,7 +58,8 @@ import { XAppBrowserModalProps } from '@screens/Modal/XAppBrowser';
 import { ReviewTransactionModalProps } from '@screens/Modal/ReviewTransaction';
 import { NFTActionViewProps } from '@screens/NFTAction';
 
-import styles from './styles';
+import { nftDialogImageSize } from './imageSize';
+import styles, { CARD_MAX_HEIGHT, CONTENT_PADDING, IMAGE_SIZE } from './styles';
 
 /* types ==================================================================== */
 import { Props, State } from './types';
@@ -72,7 +74,7 @@ class NFTActionsOverlay extends Component<Props, State> {
     private animatedOpacity: Animated.Value;
     private backHandler: NativeEventSubscription | undefined;
     private mounted = false;
-    private dismissal: Promise<void> | undefined;
+    private dismissal: Promise<boolean> | undefined;
     private leaving = false;
 
     static options() {
@@ -93,6 +95,8 @@ class NFTActionsOverlay extends Component<Props, State> {
             block: this.getBlock(kind),
             offers: undefined,
             imageFailed: false,
+            headerHeight: 0,
+            restHeight: 0,
         };
 
         this.animatedColor = new Animated.Value(0);
@@ -189,10 +193,14 @@ class NFTActionsOverlay extends Component<Props, State> {
         return true;
     };
 
-    /** Close the dialog. Every caller gets the same close: the dialog closes one time. */
-    dismiss = () => {
+    /**
+     * Close the dialog. Every caller gets the same close: the dialog closes one time. True when the dialog
+     * is gone. When the close fails the dialog is still there: it shows again and takes a next tap (a dialog
+     * that no one sees and that no tap can close would block the screen under it).
+     */
+    dismiss = (): Promise<boolean> => {
         if (!this.dismissal) {
-            this.dismissal = new Promise<void>((resolve) => {
+            this.dismissal = new Promise<boolean>((resolve) => {
                 Animated.parallel([
                     Animated.timing(this.animatedColor, {
                         toValue: 0,
@@ -205,8 +213,23 @@ class NFTActionsOverlay extends Component<Props, State> {
                         useNativeDriver: true,
                     }),
                 ]).start(async () => {
-                    await Navigator.dismissOverlay(AppScreens.Overlay.NFTActions);
-                    resolve();
+                    let closed = false;
+                    try {
+                        await Navigator.dismissOverlay(AppScreens.Overlay.NFTActions);
+                        closed = true;
+                    } catch {
+                        // the dialog is still on the screen
+                    } finally {
+                        if (!closed) {
+                            this.dismissal = undefined;
+                            this.leaving = false;
+                            if (this.mounted) {
+                                this.animatedColor.setValue(150);
+                                this.animatedOpacity.setValue(1);
+                            }
+                        }
+                        resolve(closed);
+                    }
                 });
             });
         }
@@ -214,16 +237,15 @@ class NFTActionsOverlay extends Component<Props, State> {
     };
 
     /**
-     * Close the dialog for an action. False when an action already closes it: a second tap during the
-     * close must not open a second screen.
+     * Close the dialog for an action. False when an action already closes it (a second tap during the
+     * close must not open a second screen), or when the dialog did not close.
      */
     closeForAction = async (): Promise<boolean> => {
         if (this.leaving) {
             return false;
         }
         this.leaving = true;
-        await this.dismiss();
-        return true;
+        return this.dismiss();
     };
 
     /** A tap beside the card closes the dialog. */
@@ -246,6 +268,25 @@ class NFTActionsOverlay extends Component<Props, State> {
 
     onImageError = () => {
         this.setState({ imageFailed: true });
+    };
+
+    onHeaderLayout = (event: LayoutChangeEvent) => {
+        const headerHeight = Math.ceil(event.nativeEvent.layout.height);
+        const { headerHeight: known } = this.state;
+
+        if (headerHeight !== known) {
+            this.setState({ headerHeight });
+        }
+    };
+
+    /** The content under the picture: its height says how much room the picture can have. */
+    onRestLayout = (event: LayoutChangeEvent) => {
+        const restHeight = Math.ceil(event.nativeEvent.layout.height) + CONTENT_PADDING;
+        const { restHeight: known } = this.state;
+
+        if (restHeight !== known) {
+            this.setState({ restHeight });
+        }
     };
 
     /** The viewer xApp: what a tap on the NFT opened before this dialog was there. */
@@ -392,7 +433,18 @@ class NFTActionsOverlay extends Component<Props, State> {
 
     render() {
         const { nft } = this.props;
-        const { block } = this.state;
+        const { block, imageFailed, headerHeight, restHeight } = this.state;
+
+        // the blank picture is small: at the size of the picture box it is not sharp
+        const blankImage = !hasOwnNFTImage(nft.image) || imageFailed;
+        // the picture leaves room for what is under it: the buttons stay on the screen of a low window
+        const imageSize = nftDialogImageSize({
+            max: IMAGE_SIZE,
+            cardMaxHeight: CARD_MAX_HEIGHT,
+            headerHeight,
+            restHeight,
+        });
+        const imageSide = { width: imageSize, height: imageSize };
 
         const interpolateColor = this.animatedColor.interpolate({
             inputRange: [0, 150],
@@ -414,7 +466,7 @@ class NFTActionsOverlay extends Component<Props, State> {
                 >
                     <SideSafeAreaFill style={{ backgroundColor: interpolateColor }} />
                     <AnimatedAndroidPaneCard scrollable={false} style={styles.visibleContent}>
-                        <View style={styles.headerContainer}>
+                        <View style={styles.headerContainer} onLayout={this.onHeaderLayout}>
                             <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
                                 {Localize.t('global.nft')}
                             </Text>
@@ -431,82 +483,120 @@ class NFTActionsOverlay extends Component<Props, State> {
                             contentContainerStyle={styles.contentContainer}
                             indicatorStyle={StyleService.isDarkMode() ? 'white' : 'default'}
                         >
-                            <View style={styles.imageContainer}>
+                            <View
+                                testID="nft-actions-image-box"
+                                style={[
+                                    styles.imageContainer,
+                                    blankImage ? styles.imageContainerBlank : imageSide,
+                                ]}
+                            >
                                 <Image
                                     testID="nft-actions-image"
                                     source={this.getImageSource()}
-                                    style={styles.image}
-                                    resizeMode="cover"
+                                    style={blankImage ? styles.imageBlank : [styles.image, imageSide]}
+                                    resizeMode={blankImage ? 'contain' : 'cover'}
                                     onError={this.onImageError}
                                 />
                             </View>
-                            <Text testID="nft-actions-name" style={styles.name} numberOfLines={1}>
-                                {this.getName()}
-                            </Text>
-                            <TouchableDebounce
-                                testID="nft-actions-id"
-                                accessibilityRole="button"
-                                accessibilityLabel={`${Localize.t('nft.copyId')}: ${nft.token}`}
-                                activeOpacity={0.7}
-                                style={styles.idContainer}
-                                onPress={this.copyId}
-                            >
-                                <Text style={styles.id}>{nft.token}</Text>
-                                <Icon name="IconCopy" size={18} style={styles.copyIcon} />
-                            </TouchableDebounce>
+                            <View testID="nft-actions-rest" onLayout={this.onRestLayout}>
+                                <Text testID="nft-actions-name" style={styles.name} numberOfLines={2}>
+                                    {this.getName()}
+                                </Text>
+                                <TouchableDebounce
+                                    testID="nft-actions-id"
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`${Localize.t('nft.copyId')}: ${nft.token}`}
+                                    activeOpacity={0.7}
+                                    style={styles.idContainer}
+                                    onPress={this.copyId}
+                                >
+                                    <Text style={styles.id}>{nft.token}</Text>
+                                    <Icon name="IconCopy" size={18} style={styles.copyIcon} />
+                                </TouchableDebounce>
 
-                            {this.renderOffer()}
+                                {this.renderOffer()}
 
-                            <View style={styles.buttonRow}>
-                                <RaisedButton
-                                    small
-                                    testID="nft-viewer-button"
-                                    containerStyle={styles.viewerButton}
-                                    icon="IconExternalLink"
-                                    iconSize={18}
-                                    iconStyle={styles.viewerButtonIcon}
-                                    label={Localize.t('nft.openViewer')}
-                                    textStyle={styles.viewerButtonText}
-                                    onPress={this.onViewerPress}
-                                />
-                            </View>
+                                <View style={[styles.buttonRow, styles.buttonRowContent]}>
+                                    <RaisedButton
+                                        small
+                                        testID="nft-viewer-button"
+                                        containerStyle={styles.viewerButton}
+                                        icon="IconExternalLink"
+                                        iconSize={18}
+                                        iconStyle={styles.viewerButtonIcon}
+                                        label={Localize.t('nft.openViewer')}
+                                        textStyle={styles.viewerButtonText}
+                                        onPress={this.onViewerPress}
+                                    />
+                                </View>
 
-                            {!!block && (
-                                <InfoMessage
-                                    testID="nft-actions-block"
-                                    type="neutral"
-                                    containerStyle={styles.blockMessage}
-                                    label={this.getBlockText(block)}
-                                />
-                            )}
+                                {!!block && (
+                                    <InfoMessage
+                                        testID="nft-actions-block"
+                                        type="neutral"
+                                        containerStyle={styles.blockMessage}
+                                        label={this.getBlockText(block)}
+                                    />
+                                )}
 
-                            <View style={[styles.buttonRow, !!block && styles.buttonRowBlocked]}>
-                                <RaisedButton
-                                    small
-                                    testID="nft-send-button"
-                                    isDisabled={!!block}
-                                    containerStyle={styles.sendButton}
-                                    icon="IconV2Send"
-                                    iconSize={18}
-                                    iconStyle={styles.sendButtonIcon}
-                                    label={Localize.t('nft.sendFree')}
-                                    textStyle={styles.sendButtonText}
-                                    onPress={this.onSendPress}
-                                />
-                            </View>
-                            <View style={[styles.buttonRow, !!block && styles.buttonRowBlocked]}>
-                                <RaisedButton
-                                    small
-                                    testID="nft-sell-button"
-                                    isDisabled={!!block}
-                                    containerStyle={styles.sellButton}
-                                    icon="IconCoins"
-                                    iconSize={18}
-                                    iconStyle={styles.sellButtonIcon}
-                                    label={Localize.t('nft.sellOffer')}
-                                    textStyle={styles.sellButtonText}
-                                    onPress={this.onSellPress}
-                                />
+                                <View
+                                    testID="nft-send-row"
+                                    style={[styles.buttonRow, !!block && styles.buttonRowBlocked]}
+                                    // not possible: one disabled button for a screen reader
+                                    accessible={block ? true : undefined}
+                                    accessibilityRole={block ? 'button' : undefined}
+                                    accessibilityState={block ? { disabled: true } : undefined}
+                                    accessibilityLabel={block ? Localize.t('nft.sendFree') : undefined}
+                                >
+                                    {/* the row is the element then: not also the button in it (Android) */}
+                                    <View
+                                        style={styles.buttonRowContent}
+                                        accessibilityElementsHidden={!!block}
+                                        importantForAccessibility={block ? 'no-hide-descendants' : 'auto'}
+                                    >
+                                        <RaisedButton
+                                            small
+                                            testID="nft-send-button"
+                                            isDisabled={!!block}
+                                            containerStyle={styles.sendButton}
+                                            icon="IconV2Send"
+                                            iconSize={18}
+                                            iconStyle={styles.sendButtonIcon}
+                                            label={Localize.t('nft.sendFree')}
+                                            textStyle={styles.sendButtonText}
+                                            onPress={this.onSendPress}
+                                        />
+                                    </View>
+                                </View>
+                                <View
+                                    testID="nft-sell-row"
+                                    style={[styles.buttonRow, !!block && styles.buttonRowBlocked]}
+                                    // not possible: one disabled button for a screen reader
+                                    accessible={block ? true : undefined}
+                                    accessibilityRole={block ? 'button' : undefined}
+                                    accessibilityState={block ? { disabled: true } : undefined}
+                                    accessibilityLabel={block ? Localize.t('nft.sellOffer') : undefined}
+                                >
+                                    {/* the row is the element then: not also the button in it (Android) */}
+                                    <View
+                                        style={styles.buttonRowContent}
+                                        accessibilityElementsHidden={!!block}
+                                        importantForAccessibility={block ? 'no-hide-descendants' : 'auto'}
+                                    >
+                                        <RaisedButton
+                                            small
+                                            testID="nft-sell-button"
+                                            isDisabled={!!block}
+                                            containerStyle={styles.sellButton}
+                                            icon="IconCoins"
+                                            iconSize={18}
+                                            iconStyle={styles.sellButtonIcon}
+                                            label={Localize.t('nft.sellOffer')}
+                                            textStyle={styles.sellButtonText}
+                                            onPress={this.onSellPress}
+                                        />
+                                    </View>
+                                </View>
                             </View>
                         </ScrollView>
                     </AnimatedAndroidPaneCard>
