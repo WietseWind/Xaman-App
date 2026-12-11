@@ -41,7 +41,7 @@ import trustLine from '@store/repositories/trustLine';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
 
 import { ContactAddressSource, createContactAddressFanout } from './contactAddressFanout';
-import { hasOwnEffect } from './thirdParty';
+import { hasOwnEffect, thirdPartyTitle } from './thirdParty';
 
 // One subscription for the whole list. Rows compare the address themselves.
 const contactAddressChanges = createContactAddressFanout(ContactRepository as unknown as ContactAddressSource);
@@ -402,7 +402,7 @@ class TransactionItem extends Component<Props, State> {
                 account: changesToAmmLine.currency.issuer,
                 participant: changesToAmmLine.currency.issuer,
                 title: (
-                    <Text style={styles.boldTitle}>
+                    <Text numberOfLines={1} ellipsizeMode="tail" style={styles.boldTitle}>
                         {changesToAmmLine.getFormattedCurrency()}
                         {
                             changesToAmmLine.isLiquidityPoolToken() && (
@@ -457,7 +457,7 @@ class TransactionItem extends Component<Props, State> {
                 account: item.Account,
                 participant: participant?.address,
                 title: (
-                    <Text style={styles.boldTitle}>
+                    <Text numberOfLines={1} ellipsizeMode="tail" style={styles.boldTitle}>
                         {tokenNames}
                     </Text>
                 ),
@@ -549,7 +549,7 @@ class TransactionItem extends Component<Props, State> {
                 </View>
                 <View style={[AppStyles.flex3, AppStyles.centerContent, opacity]}>
                     { !isFeeTransaction && hasBalanceChanges && vaultInfo && (
-                        <Text style={styles.boldTitle}>
+                        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.boldTitle}>
                             {NormalizeCurrencyCode(vaultInfo.asset?.currency || '')}
                         </Text>
                     )}
@@ -557,33 +557,47 @@ class TransactionItem extends Component<Props, State> {
                         cachedTokenDetails?.title
                     )}
                     { !isFeeTransaction && !hasBalanceChanges && (
-                        <Text style={[
-                            styles.feeTxText,
-                            styles.actionText,
-                            styles.label,
-                        ]}>{item.TransactionType}</Text>
+                        <Text
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
+                            style={[
+                                styles.feeTxText,
+                                styles.actionText,
+                                styles.label,
+                            ]}
+                        >{thirdPartyTitle(item, account, explainer)}</Text>
                     )}
                     { isFeeTransaction && (
-                        <Text style={styles.feeTxText}>{Localize.t('events.serviceFee')}</Text>
+                        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.feeTxText}>
+                            {Localize.t('events.serviceFee')}
+                        </Text>
                     )}
                     { !isFeeTransaction && !participant?.blocked && (
                         <View style={[AppStyles.row, AppStyles.centerAligned]}>
                             {hasBalanceChanges && vaultInfo && (
-                                <Text style={styles.actionText}>{Localize.t('vault.title')}</Text>
+                                <Text numberOfLines={1} ellipsizeMode="tail" style={styles.actionText}>
+                                    {Localize.t('vault.title')}
+                                </Text>
                             )}
                             {hasBalanceChanges && !vaultInfo && (
                                 <Blocks.ActionBlock item={item} explainer={explainer} participant={participant} />
                             )}
                             {!hasBalanceChanges && (
-                                <Text style={[
-                                    styles.actionText,
-                                ]}>{Localize.t('events.thirdPartyTx')}</Text>
+                                <Text
+                                    numberOfLines={1}
+                                    ellipsizeMode="tail"
+                                    style={[
+                                        styles.actionText,
+                                    ]}
+                                >{Localize.t('events.thirdPartyTx')}</Text>
                             )}
                             <Blocks.IndicatorIconBlock item={item} account={account} />
                         </View>
                     )}
                     { !isFeeTransaction && participant?.blocked && (
-                        <Text style={styles.feeTxText}>{Localize.t('global.unusualTransaction')}</Text>
+                        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.feeTxText}>
+                            {Localize.t('global.unusualTransaction')}
+                        </Text>
                     )}
                 </View>
                 <View style={[AppStyles.flex2, AppStyles.rightAligned, AppStyles.centerContent, opacity]}>

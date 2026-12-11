@@ -192,8 +192,10 @@ class RequestItem extends Component<Props, State> {
                     <Avatar source={{ uri: item.getApplicationIcon() }} />
                 </View>
                 <View style={[AppStyles.flex3, AppStyles.centerContent]}>
-                    <Text style={styles.label}>{item.getApplicationName()}</Text>
-                    <Text style={styles.description}>
+                    <Text numberOfLines={1} ellipsizeMode="tail" style={styles.label}>
+                        {item.getApplicationName()}
+                    </Text>
+                    <Text numberOfLines={1} ellipsizeMode="tail" style={styles.description}>
                         <Text style={styles.transactionLabel}>{transactionLabel}</Text>&nbsp; - &nbsp;
                         {description}
                     </Text>

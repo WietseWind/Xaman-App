@@ -1,4 +1,7 @@
+import { ExplainerFactory } from '@common/libs/ledger/factory';
 import { OperationActions } from '@common/libs/ledger/parser/types';
+
+import { getEventTitle } from '@common/utils/transactionTypeTitle';
 
 /**
  * Does a transaction row belong to the account it is shown for?
@@ -22,4 +25,18 @@ export const hasOwnEffect = (item: any, address: string, showDespiteThirdParty?:
             item?.Holder !== address
         ) // clawback
     );
+};
+
+/**
+ * The first line of a third party row: what the transaction is, in the language of the app.
+ *
+ * The label of the explainer when there is one (the row makes its explainer after the name lookup, so before that
+ * one is made here), else the title of the type. Never the raw type name, never empty for a known type name.
+ */
+export const thirdPartyTitle = (item: any, account: any, explainer?: { getEventsLabel: () => string }): string => {
+    try {
+        return getEventTitle(item, explainer ?? ExplainerFactory.fromTransaction(item, account));
+    } catch {
+        return getEventTitle(item);
+    }
 };
