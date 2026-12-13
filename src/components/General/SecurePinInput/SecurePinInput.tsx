@@ -60,9 +60,9 @@ interface Props {
 }
 
 type PinKeyEvent = NativeSyntheticEvent<{ key: string }>;
-const IOSPinPad = Platform.OS === 'ios'
-    ? requireNativeComponent<ViewProps & { onPinKey?: (event: PinKeyEvent) => void }>('XamanPinPadView')
-    : undefined;
+const NativePinPad = requireNativeComponent<ViewProps & { onPinKey?: (event: PinKeyEvent) => void }>(
+    'XamanPinPadView',
+);
 
 interface State {
     digits: string;
@@ -414,9 +414,8 @@ class SecurePinInput extends Component<Props, State> {
         const { digits } = this.state;
         const paneKey = this.paneKeyStyle();
 
-        // Older iOS binaries and Android keep the existing touch pad.
-        const Pad = Platform.OS === 'ios' && hardwareKeyboard && IOSPinPad &&
-            UIManager.hasViewManagerConfig('XamanPinPadView') ? IOSPinPad : View;
+        // Older binaries without the native key handler keep the existing touch pad.
+        const Pad = hardwareKeyboard && UIManager.hasViewManagerConfig('XamanPinPadView') ? NativePinPad : View;
         let props: {};
 
         // ios
