@@ -371,6 +371,7 @@ class PasscodeSetupView extends Component<Props, State> {
                     // autoFocus
                     ref={this.pinInputRef}
                     virtualKeyboard
+                    hardwareKeyboard
                     condensed
                     // checkStrength={currentStep === Steps.ENTER_PASSCODE}
                     length={6}

@@ -3,6 +3,7 @@
 #import "Libs/Utils/ScreenFacts/ScreenFactsLayoutRules.h"
 
 #import <React/RCTLinkingManager.h>
+#import <ReactNativeNavigation/RNNOverlayWindow.h>
 
 @implementation SceneDelegate
 
@@ -41,8 +42,35 @@
 
     AppDelegate *appDelegate = (AppDelegate *)UIApplication.sharedApplication.delegate;
     appDelegate.window = self.window;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(overlayDidDetach:)
+                                              name:@"RNNOverlayWindowDidDetach" object:nil];
     [appDelegate startReactNativeForScene:windowScene connectionOptions:connectionOptions];
     [self.window makeKeyAndVisible];
+}
+
+// Navigation makes the previous window key whenever an overlay closes, even if the
+// lock is still on top. Follow the return links in this scene, including a prompt over
+// the lock. A normal dismissal has no successor and needs no correction.
+- (void)overlayDidDetach:(NSNotification *)notification
+{
+    RNNOverlayWindow *closed = notification.object;
+    UIWindowScene *scene = self.window.windowScene;
+    if (!scene || ![closed isKindOfClass:RNNOverlayWindow.class] || closed.windowScene != scene) return;
+
+    NSMapTable<UIWindow *, RNNOverlayWindow *> *above = [NSMapTable strongToStrongObjectsMapTable];
+    BOOL hasLock = closed.accessibilityModal;
+    for (UIWindow *window in scene.windows) {
+        if (window.hidden || ![window isKindOfClass:RNNOverlayWindow.class]) continue;
+        RNNOverlayWindow *overlay = (RNNOverlayWindow *)window;
+        hasLock |= overlay.accessibilityModal;
+        if (overlay.previousWindow) [above setObject:overlay forKey:overlay.previousWindow];
+    }
+
+    RNNOverlayWindow *front = [above objectForKey:closed];
+    if (!hasLock || !front) return;
+    front.previousWindow = closed.previousWindow ?: self.window;
+    while ([above objectForKey:front]) front = [above objectForKey:front];
+    if (!front.isKeyWindow && front.userInteractionEnabled) [front makeKeyWindow];
 }
 
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts
