@@ -44,6 +44,9 @@ interface Props {
     // Opt in for passcodes only. The same component also accepts account secrets.
     hardwareKeyboard?: boolean;
     lockScreen?: boolean;
+    // How many entries the caller can take after this one with no question to the user. The pad keeps that many
+    // entries of the digits that come while a complete entry waits for the caller (a fast hardware keyboard).
+    typeAhead?: number;
     supportBiometric: boolean;
     condensed?: boolean;
     length: number;
@@ -71,6 +74,10 @@ const NativePinPad = requireNativeComponent<PinPadProps>('XamanPinPadView');
 
 interface State {
     digits: string;
+    // Digits that came while a complete entry waits for the caller: see the `typeAhead` prop.
+    typedAhead: string;
+    // Counts the entries that started from `typedAhead`: such an entry can equal the entry before it.
+    entry: number;
     voiceOver: boolean;
     keyboardConnected: boolean;
 }
@@ -108,6 +115,8 @@ class SecurePinInput extends Component<Props, State> {
 
         this.state = {
             digits: '',
+            typedAhead: '',
+            entry: 0,
             voiceOver: true,
             keyboardConnected: false,
         };
@@ -140,8 +149,8 @@ class SecurePinInput extends Component<Props, State> {
 
     componentDidUpdate(_: Props, previous: State) {
         const { length } = this.props;
-        const { digits } = this.state;
-        if (digits === previous.digits) return;
+        const { digits, entry } = this.state;
+        if (digits === previous.digits && entry === previous.entry) return;
 
         // Submit once per completed entry, even when React batches several presses.
         if (digits.length === length) {
@@ -215,16 +224,22 @@ class SecurePinInput extends Component<Props, State> {
     };
 
     onInput = (key: string) => {
-        const { enableHapticFeedback, length, isLoading } = this.props;
+        const { enableHapticFeedback, typeAhead, length, isLoading } = this.props;
         if (isLoading) return;
 
         if (enableHapticFeedback) {
             VibrateHapticFeedback('impactLight');
         }
 
-        this.setState(({ digits }) => {
+        this.setState(({ digits, typedAhead }) => {
+            // Backspace first takes the digit that was typed last.
+            if (key === 'Backspace' && typedAhead) return { digits, typedAhead: typedAhead.slice(0, -1) };
             const next = key === 'Backspace' ? digits.slice(0, -1) : digits + key;
-            return next.length <= length ? { digits: next } : null;
+            if (next.length <= length) return { digits: next, typedAhead };
+            // The entry is complete and the caller has not cleared it yet. A caller that asked for it gets the
+            // digit with `clearInput(true)`: it shows nothing and announces nothing.
+            if (!typeAhead || digits.length !== length) return null;
+            return { digits, typedAhead: (typedAhead + key).slice(0, typeAhead * length) };
         }, () => {
             const { digits } = this.state;
             if (key === 'Backspace' && !digits.length) this.announceProgress(0);
@@ -252,9 +267,15 @@ class SecurePinInput extends Component<Props, State> {
         this.onInput(event.nativeEvent.key);
     };
 
-    clearInput = () => {
-        this.setState({
-            digits: '',
+    // `keepTypedAhead`: the caller accepted the entry and asks for the next one, so the digits that came in the
+    // meantime start it. Each other clear (a wrong entry, an alert) drops them: nothing is entered unseen.
+    clearInput = (keepTypedAhead = false) => {
+        const { length, typeAhead } = this.props;
+        const keep = keepTypedAhead === true;
+        this.setState(({ typedAhead, entry }) => {
+            const digits = keep ? typedAhead.slice(0, length) : '';
+            const rest = keep ? typedAhead.slice(length, length + (typeAhead || 0) * length) : '';
+            return { digits, typedAhead: rest, entry: digits ? entry + 1 : entry };
         });
     };
 
