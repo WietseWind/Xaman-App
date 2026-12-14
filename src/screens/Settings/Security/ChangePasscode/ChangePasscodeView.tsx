@@ -81,13 +81,8 @@ class ChangePasscodeView extends Component<Props, State> {
     }
 
     cleanPinInput = () => {
-        requestAnimationFrame(() => {
-            if (this.pinInput.current) {
-                this.pinInput.current?.setState({
-                    digits: '',
-                });
-            }
-        });
+        // A hardware keyboard can send the next digit before the next frame.
+        this.pinInput.current?.clearInput();
     };
 
     focusPinInput = () => {
