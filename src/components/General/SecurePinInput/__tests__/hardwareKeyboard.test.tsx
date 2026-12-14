@@ -247,14 +247,42 @@ describe('Passcode keyboard', () => {
             expect(input().state).toMatchObject({ digits: '', typedAhead: '' });
             act(() => input().clearInput(true));
             expect(input().state.digits).toBe('');
-            type(...'123456', '9');
-            act(() => button('x').onLongPress());
-            act(() => input().clearInput(true));
-            expect(input().state.digits).toBe('');
-            expect(finish.mock.calls).toEqual([['123456'], ['123456']]);
+            expect(finish.mock.calls).toEqual([['123456']]);
         });
 
-        onBothPlatforms('Backspace takes the last of them first, then a digit of the entry on %s', async (os) => {
+        onBothPlatforms('takes no digit from a touch on the full pad on %s', async (os) => {
+            Platform.OS = os;
+            await act(async () => { tree = renderer.create(ahead()); });
+            type(...'12345');
+            // A double tap on the last digit, and more taps while the caller checks the entry.
+            act(() => ['6', '6', '9', '5'].forEach((key) => button(key).onPress()));
+            expect(input().state).toMatchObject({ digits: '123456', typedAhead: '' });
+            act(() => input().clearInput(true));
+            expect(input().state.digits).toBe('');
+            expect(finish.mock.calls).toEqual([['123456']]);
+        });
+
+        onBothPlatforms('does not edit the complete entry that the caller checks on %s', async (os) => {
+            Platform.OS = os;
+            await act(async () => { tree = renderer.create(ahead()); });
+            type(...'123456', 'Backspace');
+            act(() => button('x').onPress());
+            act(() => button('x').onLongPress());
+            expect(input().state.digits).toBe('123456');
+            // Long press on Delete takes all digits that came after the entry, and only those.
+            type('9', '5');
+            act(() => button('x').onLongPress());
+            expect(input().state).toMatchObject({ digits: '123456', typedAhead: '' });
+            type('7');
+            act(() => input().clearInput(true));
+            expect(input().state.digits).toBe('7');
+            // An entry that is not complete is edited as before.
+            act(() => button('x').onLongPress());
+            expect(input().state.digits).toBe('');
+            expect(finish.mock.calls).toEqual([['123456']]);
+        });
+
+        onBothPlatforms('Backspace takes the last of them, and no digit of the complete entry on %s', async (os) => {
             Platform.OS = os;
             await act(async () => { tree = renderer.create(ahead()); });
             type(...'123456', '9', '5', 'Backspace', '8', '7', 'Backspace');
@@ -263,7 +291,7 @@ describe('Passcode keyboard', () => {
             expect(input().state.digits).toBe('98');
             type(...'3456');
             type('0', 'Backspace', 'Backspace');
-            expect(input().state.digits).toBe('98345');
+            expect(input().state).toMatchObject({ digits: '983456', typedAhead: '' });
             expect(finish.mock.calls).toEqual([['123456'], ['983456']]);
         });
 

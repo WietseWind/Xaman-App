@@ -101,6 +101,13 @@ class ChangePasscodeView extends Component<Props, State> {
         });
     };
 
+    // An error alert was answered. A digit that came after the clear and before the alert had the keys is not part
+    // of the new try.
+    retryPinInput = () => {
+        this.cleanPinInput();
+        this.focusPinInput();
+    };
+
     changeStep = (step: Steps, keepTypedAhead = false) => {
         let stepDescription;
         switch (step) {
@@ -166,7 +173,7 @@ class ChangePasscodeView extends Component<Props, State> {
                 if (isPasscodeCheckBusyError(e)) return;
 
                 this.cleanPinInput();
-                Alert.alert(Localize.t('global.error'), e.toString(), [{ text: 'OK', onPress: this.focusPinInput }], {
+                Alert.alert(Localize.t('global.error'), e.toString(), [{ text: 'OK', onPress: this.retryPinInput }], {
                     cancelable: false,
                 });
             });
@@ -179,6 +186,8 @@ class ChangePasscodeView extends Component<Props, State> {
             });
             this.changeStep(Steps.CONFIRM_NEW_PASSCODE, true);
         } else {
+            // The question can close with no answer (the app lock): no entry and no typed-ahead digit stays in the pad.
+            this.cleanPinInput();
             Prompt(
                 Localize.t('setupPasscode.weakPasscode'),
                 Localize.t('setupPasscode.weakPasscodeDescription'),
@@ -214,7 +223,7 @@ class ChangePasscodeView extends Component<Props, State> {
             Alert.alert(
                 Localize.t('global.error'),
                 Localize.t('settings.newOldPasscodeNotMatch'),
-                [{ text: 'OK', onPress: this.focusPinInput }],
+                [{ text: 'OK', onPress: this.retryPinInput }],
                 { cancelable: false },
             );
             return;

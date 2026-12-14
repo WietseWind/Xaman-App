@@ -4,7 +4,7 @@
  * A step that ends with an alert takes none of them.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, UIManager } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import { Prompt } from '@common/helpers/interface';
@@ -47,7 +47,12 @@ describe('Change passcode: digits typed ahead', () => {
 
     const view = () => tree.root.findByType(ChangePasscodeView).instance;
     const pad = () => tree.root.findByType(SecurePinInput).instance;
-    const type = (digits: string) => act(() => {
+    // Hardware keys go to the native key view; a touch goes to the button of the digit.
+    const keyView = () => tree.root.findAll((node) => typeof node.type === 'string' && !!node.props.onPinKey)[0].props;
+    const type = (...keys: string[]) => act(() => {
+        for (const key of keys.join('').match(/Backspace|\d/g)!) keyView().onPinKey({ nativeEvent: { key } });
+    });
+    const touch = (digits: string) => act(() => {
         for (const key of digits) tree.root.findAllByProps({ testID: `${key}-key` })[0].props.onPress();
     });
     const settle = () => act(async () => { await Promise.resolve(); });
@@ -61,6 +66,7 @@ describe('Change passcode: digits typed ahead', () => {
     beforeEach(async () => {
         jest.clearAllMocks();
         alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+        jest.spyOn(UIManager, 'hasViewManagerConfig').mockImplementation((name) => name === 'XamanPinPadView');
         mockAuthenticate.mockImplementation(() => new Promise<void>((resolve, reject) => {
             answer = { resolve, reject };
         }));
@@ -98,6 +104,28 @@ describe('Change passcode: digits typed ahead', () => {
         expect(pad().state).toMatchObject({ digits: NEW, typedAhead: '' });
     });
 
+    it('takes no digit from a double tap on the last digit of the old passcode', async () => {
+        touch(`${OLD}${OLD.slice(-1)}`);
+        answer.resolve();
+        await settle();
+        expect(view().state.currentStep).toBe('ENTER_NEW_PASSCODE');
+        expect(pad().state).toMatchObject({ digits: '', typedAhead: '' });
+        touch(NEW);
+        touch(NEW);
+        expect(await savedPasscode()).toBe(NEW);
+    });
+
+    it('does not edit the old passcode while its check runs', async () => {
+        type(OLD, 'Backspace');
+        touch(OLD.slice(-1));
+        expect(pad().state.digits).toBe(OLD);
+        type(NEW, NEW);
+        answer.resolve();
+        await settle();
+        expect(mockAuthenticate.mock.calls).toEqual([[OLD]]);
+        expect(await savedPasscode()).toBe(NEW);
+    });
+
     it('takes no digit after a wrong old passcode', async () => {
         type(OLD + NEW + NEW);
         answer.reject(new Error('Invalid passcode'));
@@ -107,6 +135,11 @@ describe('Change passcode: digits typed ahead', () => {
         expect(pad().state).toMatchObject({ digits: '', typedAhead: '' });
         expect(mockAuthenticate).toHaveBeenCalledTimes(1);
         expect(mockShowOverlay).not.toHaveBeenCalled();
+        // A key of the burst that came before the alert had the keys: the answer to the alert takes it away.
+        type('9');
+        expect(pad().state.digits).toBe('9');
+        act(() => alertSpy.mock.calls[0][2][0].onPress());
+        expect(pad().state.digits).toBe('');
     });
 
     it('takes no digit after the question about a weak passcode', async () => {
@@ -115,6 +148,8 @@ describe('Change passcode: digits typed ahead', () => {
         await settle();
         type('123456123456');
         expect(Prompt).toHaveBeenCalledTimes(1);
+        // The question can close with no answer (the app lock): the pad is empty at once.
+        expect(pad().state).toMatchObject({ digits: '', typedAhead: '' });
         const [useAnyway, change] = jest.mocked(Prompt).mock.calls[0][2];
         act(() => useAnyway.onPress());
         expect(view().state.currentStep).toBe('CONFIRM_NEW_PASSCODE');
@@ -134,5 +169,8 @@ describe('Change passcode: digits typed ahead', () => {
         expect(view().state.currentStep).toBe('ENTER_NEW_PASSCODE');
         expect(pad().state).toMatchObject({ digits: '', typedAhead: '' });
         expect(mockShowOverlay).not.toHaveBeenCalled();
+        type('9');
+        act(() => alertSpy.mock.calls[0][2][0].onPress());
+        expect(pad().state.digits).toBe('');
     });
 });

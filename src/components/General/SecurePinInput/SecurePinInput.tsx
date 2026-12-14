@@ -45,7 +45,8 @@ interface Props {
     hardwareKeyboard?: boolean;
     lockScreen?: boolean;
     // How many entries the caller can take after this one with no question to the user. The pad keeps that many
-    // entries of the digits that come while a complete entry waits for the caller (a fast hardware keyboard).
+    // entries of the hardware key digits that come while a complete entry waits for the caller (a fast keyboard),
+    // and that complete entry is not edited: the caller must clear it.
     typeAhead?: number;
     supportBiometric: boolean;
     condensed?: boolean;
@@ -223,7 +224,7 @@ class SecurePinInput extends Component<Props, State> {
         AccessibilityInfo.announceForAccessibility(Localize.t('global.passcodeDigitsEntered', { count, length }));
     };
 
-    onInput = (key: string) => {
+    onInput = (key: string, hardwareKey = false) => {
         const { enableHapticFeedback, typeAhead, length, isLoading } = this.props;
         if (isLoading) return;
 
@@ -232,13 +233,16 @@ class SecurePinInput extends Component<Props, State> {
         }
 
         this.setState(({ digits, typedAhead }) => {
-            // Backspace first takes the digit that was typed last.
-            if (key === 'Backspace' && typedAhead) return { digits, typedAhead: typedAhead.slice(0, -1) };
+            // The caller checks a complete entry: Backspace takes only a digit that came after it.
+            if (key === 'Backspace' && typeAhead && digits.length === length) {
+                return typedAhead ? { digits, typedAhead: typedAhead.slice(0, -1) } : null;
+            }
             const next = key === 'Backspace' ? digits.slice(0, -1) : digits + key;
             if (next.length <= length) return { digits: next, typedAhead };
-            // The entry is complete and the caller has not cleared it yet. A caller that asked for it gets the
-            // digit with `clearInput(true)`: it shows nothing and announces nothing.
-            if (!typeAhead || digits.length !== length) return null;
+            // The entry is complete and the caller has not cleared it yet. A caller that asked for it gets a
+            // hardware key digit with `clearInput(true)`: it shows nothing and announces nothing. A touch on a
+            // full pad (a double tap on the last digit) is dropped.
+            if (!hardwareKey || !typeAhead || digits.length !== length) return null;
             return { digits, typedAhead: (typedAhead + key).slice(0, typeAhead * length) };
         }, () => {
             const { digits } = this.state;
@@ -247,7 +251,7 @@ class SecurePinInput extends Component<Props, State> {
     };
 
     onPinKey = ({ nativeEvent: { key } }: PinKeyEvent) => {
-        if (key === 'Backspace' || /^[0-9]$/.test(key)) this.onInput(key);
+        if (key === 'Backspace' || /^[0-9]$/.test(key)) this.onInput(key, true);
     };
 
     onKeyPress = (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
@@ -281,6 +285,13 @@ class SecurePinInput extends Component<Props, State> {
 
     // long press on delete
     clearAllInput = () => {
+        const { typeAhead, length } = this.props;
+        const { digits } = this.state;
+        // The caller checks a complete entry: only the digits that came after it go.
+        if (typeAhead && digits.length === length) {
+            this.setState({ typedAhead: '' });
+            return;
+        }
         this.clearInput();
         this.announceProgress(0);
     };
