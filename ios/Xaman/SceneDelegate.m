@@ -107,18 +107,23 @@
     [self scheduleFocusRestore];
 }
 
-// A window of the app that is shown over the lock and is the key window, e.g. the alert
-// of React Native: it keeps the key window, so its buttons answer the keyboard and the
-// pad under it gets no key. The app window and the overlays are not such a window.
-- (BOOL)keyWindowIsOver:(UIWindow *)front inScene:(UIWindowScene *)scene
+// A plain window of the app that is shown over the target and presents an alert (the alert
+// of React Native): it holds the key window, so its buttons answer the keyboard and the pad
+// under it gets no key. The app window, the overlays and the windows of the system (text
+// effects) are not such a window.
+- (UIWindow *)windowOver:(UIWindow *)target inScene:(UIWindowScene *)scene
 {
-    UIWindow *key = scene.keyWindow;
-    if (!key || key == self.window || key.hidden || key.alpha <= 0.01 ||
-        [key isKindOfClass:SceneDelegate.overlayWindowClass]) return NO;
-    if (key.windowLevel != front.windowLevel) return key.windowLevel > front.windowLevel;
-    NSUInteger keyIndex = [scene.windows indexOfObject:key];
-    NSUInteger frontIndex = [scene.windows indexOfObject:front];
-    return keyIndex != NSNotFound && frontIndex != NSNotFound && keyIndex > frontIndex;
+    NSArray<UIWindow *> *windows = scene.windows;
+    NSUInteger targetIndex = [windows indexOfObject:target];
+    for (UIWindow *window in windows.reverseObjectEnumerator) {
+        if (window == self.window || window == target || window.hidden || window.alpha <= 0.01 ||
+            !window.rootViewController || !window.canBecomeKeyWindow ||
+            [window isKindOfClass:SceneDelegate.overlayWindowClass]) continue;
+        if (![window isMemberOfClass:UIWindow.class] || !window.rootViewController.presentedViewController) continue;
+        if (window.windowLevel != target.windowLevel ? window.windowLevel > target.windowLevel
+                                                     : [windows indexOfObject:window] > targetIndex) return window;
+    }
+    return nil;
 }
 
 - (void)scheduleFocusRestore
@@ -171,7 +176,16 @@
         scene.activationState != UISceneActivationStateForegroundActive ||
         UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
         [BiometricModule isUserAuthenticating]) return;
-    if (locked && [self keyWindowIsOver:target inScene:scene]) return;
+    UIWindow *over = [self windowOver:target inScene:scene];
+    if (over) {
+        // Navigation gives the key window to the window under an overlay that closes.
+        if (!over.isKeyWindow) {
+            self.restoringFocus = YES;
+            [over makeKeyWindow];
+            self.restoringFocus = NO;
+        }
+        return;
+    }
 
     self.restoringFocus = YES;
     if (!target.isKeyWindow) [target makeKeyWindow];

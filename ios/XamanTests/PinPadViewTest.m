@@ -169,7 +169,7 @@
   [manager dismissOverlay:lock.rootViewController];
 }
 
-// A window of the app at alert level over the lock, as the alert of React Native.
+// A window of the app at alert level over the lock that presents an alert, as React Native does.
 - (void)testAWindowOverTheLockKeepsTheKeyWindowUntilItHides
 {
   RNNOverlayManager *manager = [RNNOverlayManager new];
@@ -188,6 +188,9 @@
   id observer = [center addObserverForName:UIWindowDidBecomeKeyNotification object:lock queue:nil
                                 usingBlock:^(NSNotification *note) { lockBecameKey++; }];
   [alert makeKeyAndVisible];
+  UIAlertController *error = [UIAlertController alertControllerWithTitle:@"Error" message:nil
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+  [alert.rootViewController presentViewController:error animated:NO completion:nil];
   [self waitForFocusUpdates];
   [center postNotificationName:UIApplicationDidBecomeActiveNotification object:UIApplication.sharedApplication];
   [self waitForFocusUpdates];
@@ -207,6 +210,45 @@
   XCTAssertTrue([_pad handleCharacters:@"3" code:UIKeyboardHIDUsageKeyboard3 modifiers:0]);
   XCTAssertEqual(_events.count, 2);
   [manager dismissOverlay:lock.rootViewController];
+  [self waitForFocusUpdates];
+}
+
+// The alert of React Native comes back while the lock closes: navigation gives the key
+// window to the overlay under the lock, the alert gets it back.
+- (void)testAnAlertOverAClosingLockGetsTheKeyWindowBack
+{
+  RNNOverlayManager *manager = [RNNOverlayManager new];
+  RNNOverlayWindow *prompt = [self showOverlay:manager modal:NO];
+  [prompt.rootViewController.view addSubview:_pad];
+  RNNOverlayWindow *lock = [self showOverlay:manager modal:YES];
+  [self waitForFocusUpdates];
+  [self waitForFocusUpdates];
+  XCTAssertTrue(lock.isKeyWindow);
+
+  UIWindow *alert = [[UIWindow alloc] initWithWindowScene:_window.windowScene];
+  alert.windowLevel = UIWindowLevelAlert + 1;
+  alert.rootViewController = [UIViewController new];
+  [alert makeKeyAndVisible];
+  UIAlertController *error = [UIAlertController alertControllerWithTitle:@"Error" message:nil
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+  [alert.rootViewController presentViewController:error animated:NO completion:nil];
+  [manager dismissOverlay:lock.rootViewController];
+  XCTAssertTrue(alert.isKeyWindow);
+  [self waitForFocusUpdates];
+  [self waitForFocusUpdates];
+  XCTAssertTrue(alert.isKeyWindow);
+  XCTAssertFalse(prompt.isKeyWindow);
+  XCTAssertFalse([_pad handleCharacters:@"1" code:UIKeyboardHIDUsageKeyboard1 modifiers:0]);
+
+  [alert.rootViewController dismissViewControllerAnimated:NO completion:nil];
+  alert.hidden = YES;
+  alert.windowScene = nil;
+  [self waitForFocusUpdates];
+  [self waitForFocusUpdates];
+  XCTAssertTrue(prompt.isKeyWindow);
+  XCTAssertTrue([_pad handleCharacters:@"2" code:UIKeyboardHIDUsageKeyboard2 modifiers:0]);
+  XCTAssertEqual(_events.count, 1);
+  [manager dismissOverlay:prompt.rootViewController];
   [self waitForFocusUpdates];
 }
 
