@@ -204,14 +204,9 @@ class PasscodeSetupView extends Component<Props, State> {
     };
 
     cleanPinInput = () => {
-        requestAnimationFrame(() => {
-            if (this.pinInputRef.current) {
-                this.pinInputRef.current?.setState({
-                    digits: '',
-                });    
-                this.pinInputRef.current.focus();
-            }
-        });
+        // A hardware keyboard can send the first confirmation digit before the next frame.
+        this.pinInputRef.current?.clearInput();
+        this.pinInputRef.current?.focus();
     };
 
     checkPasscode = (passcode: string) => {

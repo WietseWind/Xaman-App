@@ -60,13 +60,17 @@ interface Props {
 }
 
 type PinKeyEvent = NativeSyntheticEvent<{ key: string }>;
-const IOSPinPad = Platform.OS === 'ios'
-    ? requireNativeComponent<ViewProps & { onPinKey?: (event: PinKeyEvent) => void }>('XamanPinPadView')
-    : undefined;
+type KeyboardEvent = NativeSyntheticEvent<{ connected: boolean }>;
+type PinPadProps = ViewProps & {
+    onPinKey?: (event: PinKeyEvent) => void;
+    onHardwareKeyboardChange?: (event: KeyboardEvent) => void;
+};
+const NativePinPad = requireNativeComponent<PinPadProps>('XamanPinPadView');
 
 interface State {
     digits: string;
     voiceOver: boolean;
+    keyboardConnected: boolean;
 }
 
 const BUTTONS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Y', '0', 'X'];
@@ -103,6 +107,7 @@ class SecurePinInput extends Component<Props, State> {
         this.state = {
             digits: '',
             voiceOver: true,
+            keyboardConnected: false,
         };
 
         this.lastKeyEventTimestamp = 0;
@@ -127,6 +132,10 @@ class SecurePinInput extends Component<Props, State> {
         });
     }
 
+    onHardwareKeyboardChange = ({ nativeEvent: { connected } }: KeyboardEvent) => {
+        this.setState({ keyboardConnected: connected });
+    };
+
     componentDidUpdate(_: Props, previous: State) {
         const { length } = this.props;
         const { digits } = this.state;
@@ -134,9 +143,14 @@ class SecurePinInput extends Component<Props, State> {
 
         // Submit once per completed entry, even when React batches several presses.
         if (digits.length === length) {
-            this.onFinish(digits);
-        } else if (digits.length || previous.digits.length < length) {
-            // The caller announces a failed check when it clears a completed entry.
+            try {
+                this.onFinish(digits);
+            } catch {
+                // A failed caller must not unmount the lock or expose input in an error report.
+                this.clearInput();
+            }
+        } else if (digits.length) {
+            // A programmatic clear is silent. The caller announces a failed check.
             this.announceProgress(digits.length);
         }
     }
@@ -209,6 +223,9 @@ class SecurePinInput extends Component<Props, State> {
         this.setState(({ digits }) => {
             const next = key === 'Backspace' ? digits.slice(0, -1) : digits + key;
             return next.length <= length ? { digits: next } : null;
+        }, () => {
+            const { digits } = this.state;
+            if (key === 'Backspace' && !digits.length) this.announceProgress(0);
         });
     };
 
@@ -241,10 +258,8 @@ class SecurePinInput extends Component<Props, State> {
 
     // long press on delete
     clearAllInput = () => {
-        const { length } = this.props;
-        const { digits } = this.state;
         this.clearInput();
-        if (!digits.length || digits.length === length) this.announceProgress(0);
+        this.announceProgress(0);
     };
 
     private paneKeyStyle = (): ViewStyle | undefined => {
@@ -259,9 +274,10 @@ class SecurePinInput extends Component<Props, State> {
 
     renderNumText = (flag: number) => {
         const { supportBiometric, onBiometryPress, hardwareKeyboard } = this.props;
-        const { voiceOver } = this.state;
-        const keyRole = Platform.OS === 'ios' && (!hardwareKeyboard || voiceOver) ? 'keyboardkey' : 'button';
-        const actions = Platform.OS === 'ios' && hardwareKeyboard && !voiceOver ? ACTIVATE : undefined;
+        const { voiceOver, keyboardConnected } = this.state;
+        const navigate = Platform.OS === 'ios' && hardwareKeyboard && keyboardConnected && !voiceOver;
+        const keyRole = Platform.OS === 'ios' && !navigate ? 'keyboardkey' : 'button';
+        const actions = navigate ? ACTIVATE : undefined;
         const paneKey = this.paneKeyStyle();
 
         return BUTTONS.slice(flag, flag + 3).map((item, index) => {
@@ -414,9 +430,16 @@ class SecurePinInput extends Component<Props, State> {
         const { digits } = this.state;
         const paneKey = this.paneKeyStyle();
 
-        // Older iOS binaries and Android keep the existing touch pad.
-        const Pad = Platform.OS === 'ios' && hardwareKeyboard && IOSPinPad &&
-            UIManager.hasViewManagerConfig('XamanPinPadView') ? IOSPinPad : View;
+        // Older binaries without the native key handler keep the existing touch pad.
+        const keysOnContainer = Platform.OS === 'ios' && hardwareKeyboard && virtualKeyboard &&
+            UIManager.hasViewManagerConfig('XamanPinPadView');
+        // iOS with Full Keyboard Access: UIKit sends key presses to the item that has the focus ring and up
+        // its responder chain, not to the first responder. The first item with the ring is the row of dots,
+        // so the native key view holds the row of dots and the keys there.
+        const Container: React.ComponentType<PinPadProps & { captureShield?: boolean }> = keysOnContainer
+            ? NativePinPad
+            : SensitiveAccessibilityView;
+        const onPinKey = isLoading ? undefined : this.onPinKey;
         let props: {};
 
         // ios
@@ -433,8 +456,10 @@ class SecurePinInput extends Component<Props, State> {
         // the screen is mirrored. Secret numbers add the cover around this pad themselves.
         return (
             <TouchableWithoutFeedback testID="pin-input-container" onPress={this.focus} accessible={false}>
-                <SensitiveAccessibilityView
-                    captureShield={false}
+                <Container
+                    captureShield={keysOnContainer ? undefined : false}
+                    onPinKey={keysOnContainer ? onPinKey : undefined}
+                    onHardwareKeyboardChange={keysOnContainer ? this.onHardwareKeyboardChange : undefined}
                     style={[
                         styles.container,
                         ...(paneKey ? [PANE_CONTAINER] : []),
@@ -477,8 +502,8 @@ class SecurePinInput extends Component<Props, State> {
                     >{isLoading ? this.renderLoading() : this.renderDots()}</View>
 
                     {virtualKeyboard && (
-                        <Pad testID="virtual-keyboard"
-                            onPinKey={Pad === View || isLoading ? undefined : this.onPinKey}
+                        <View testID="virtual-keyboard"
+                            nativeID={keysOnContainer ? 'passcode-keys' : undefined}
                             style={[
                                 styles.keyboardWrap,
                                 pinPadStyle,
@@ -487,9 +512,9 @@ class SecurePinInput extends Component<Props, State> {
                             ]}
                         >
                             {this.renderNum()}
-                        </Pad>
+                        </View>
                     )}
-                </SensitiveAccessibilityView>
+                </Container>
             </TouchableWithoutFeedback>
         );
     }
