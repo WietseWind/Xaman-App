@@ -143,6 +143,7 @@
   XCTAssertEqual(_events.count, 1);
 }
 
+// The test window is under the lock (same level, made before it): its key status is repaired.
 - (void)testKeyLossIsRepairedOnceAndAHiddenWindowIsIgnored
 {
   RNNOverlayManager *manager = [RNNOverlayManager new];
@@ -166,6 +167,47 @@
   XCTAssertEqual(repairs, 1);
   XCTAssertTrue([_pad handleCharacters:@"1" code:UIKeyboardHIDUsageKeyboard1 modifiers:0]);
   [manager dismissOverlay:lock.rootViewController];
+}
+
+// A window of the app at alert level over the lock, as the alert of React Native.
+- (void)testAWindowOverTheLockKeepsTheKeyWindowUntilItHides
+{
+  RNNOverlayManager *manager = [RNNOverlayManager new];
+  RNNOverlayWindow *lock = [self showOverlay:manager modal:YES];
+  [lock.rootViewController.view addSubview:_pad];
+  [self waitForFocusUpdates];
+  [self waitForFocusUpdates];
+  XCTAssertTrue(lock.isKeyWindow);
+  XCTAssertTrue([_pad handleCharacters:@"1" code:UIKeyboardHIDUsageKeyboard1 modifiers:0]);
+
+  UIWindow *alert = [[UIWindow alloc] initWithWindowScene:_window.windowScene];
+  alert.windowLevel = UIWindowLevelAlert;
+  alert.rootViewController = [UIViewController new];
+  __block NSInteger lockBecameKey = 0;
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  id observer = [center addObserverForName:UIWindowDidBecomeKeyNotification object:lock queue:nil
+                                usingBlock:^(NSNotification *note) { lockBecameKey++; }];
+  [alert makeKeyAndVisible];
+  [self waitForFocusUpdates];
+  [center postNotificationName:UIApplicationDidBecomeActiveNotification object:UIApplication.sharedApplication];
+  [self waitForFocusUpdates];
+  [self waitForFocusUpdates];
+  XCTAssertTrue(alert.isKeyWindow);
+  XCTAssertFalse(lock.isKeyWindow);
+  XCTAssertEqual(lockBecameKey, 0);
+  XCTAssertFalse([_pad handleCharacters:@"2" code:UIKeyboardHIDUsageKeyboard2 modifiers:0]);
+
+  alert.hidden = YES;
+  [self waitForFocusUpdates];
+  [self waitForFocusUpdates];
+  [center removeObserver:observer];
+  XCTAssertTrue(lock.isKeyWindow);
+  XCTAssertEqual(lockBecameKey, 1);
+  XCTAssertTrue(_pad.isFirstResponder);
+  XCTAssertTrue([_pad handleCharacters:@"3" code:UIKeyboardHIDUsageKeyboard3 modifiers:0]);
+  XCTAssertEqual(_events.count, 2);
+  [manager dismissOverlay:lock.rootViewController];
+  [self waitForFocusUpdates];
 }
 
 - (void)testUnrelatedDismissalAndMissingReturnWindow

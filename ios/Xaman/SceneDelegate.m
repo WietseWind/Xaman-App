@@ -74,6 +74,7 @@
     [center addObserver:self selector:@selector(windowBecameKey:) name:UIWindowDidBecomeKeyNotification object:nil];
     [center addObserver:self selector:@selector(applicationActivated:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [center addObserver:self selector:@selector(applicationActivated:) name:XamanBiometricDidFinishNotification object:nil];
+    [center addObserver:self selector:@selector(windowBecameHidden:) name:UIWindowDidBecomeHiddenNotification object:nil];
     [appDelegate startReactNativeForScene:windowScene connectionOptions:connectionOptions];
     [self.window makeKeyAndVisible];
 }
@@ -98,6 +99,26 @@
 - (void)applicationActivated:(NSNotification *)notification
 {
     [self scheduleFocusRestore];
+}
+
+// The lock gets the key window back when a window over it (see below) goes.
+- (void)windowBecameHidden:(NSNotification *)notification
+{
+    [self scheduleFocusRestore];
+}
+
+// A window of the app that is shown over the lock and is the key window, e.g. the alert
+// of React Native: it keeps the key window, so its buttons answer the keyboard and the
+// pad under it gets no key. The app window and the overlays are not such a window.
+- (BOOL)keyWindowIsOver:(UIWindow *)front inScene:(UIWindowScene *)scene
+{
+    UIWindow *key = scene.keyWindow;
+    if (!key || key == self.window || key.hidden || key.alpha <= 0.01 ||
+        [key isKindOfClass:SceneDelegate.overlayWindowClass]) return NO;
+    if (key.windowLevel != front.windowLevel) return key.windowLevel > front.windowLevel;
+    NSUInteger keyIndex = [scene.windows indexOfObject:key];
+    NSUInteger frontIndex = [scene.windows indexOfObject:front];
+    return keyIndex != NSNotFound && frontIndex != NSNotFound && keyIndex > frontIndex;
 }
 
 - (void)scheduleFocusRestore
@@ -150,6 +171,7 @@
         scene.activationState != UISceneActivationStateForegroundActive ||
         UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
         [BiometricModule isUserAuthenticating]) return;
+    if (locked && [self keyWindowIsOver:target inScene:scene]) return;
 
     self.restoringFocus = YES;
     if (!target.isKeyWindow) [target makeKeyWindow];
