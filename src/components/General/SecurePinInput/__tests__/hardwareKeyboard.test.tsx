@@ -5,8 +5,8 @@ import renderer, { act } from 'react-test-renderer';
 import SecurePinInput from '../SecurePinInput';
 
 describe('Passcode keyboard', () => {
-    const originalOS = Platform.OS;
     const onBothPlatforms = it.each(['ios', 'android'] as const);
+    const originalOS = Platform.OS;
     const finish = jest.fn();
     const remove = jest.fn();
     const biometric = jest.fn();
@@ -40,6 +40,9 @@ describe('Passcode keyboard', () => {
     const nativePads = () => tree.root.findAll((node) => node.type === 'XamanPinPadView');
     const holdsDots = (node: renderer.ReactTestInstance) =>
         node.findAll((child) => /digits entered/.test(child.props.accessibilityValue?.text)).length > 0;
+    const keyboard = (connected: boolean) => act(() => {
+        keys().onHardwareKeyboardChange({ nativeEvent: { connected } });
+    });
     const button = (key: string) => tree.root.findAllByProps({ testID: `${key}-key` })[0].props;
     const type = (...input: string[]) => act(() => {
         for (const key of input) keys().onPinKey({ nativeEvent: { key } });
@@ -62,6 +65,8 @@ describe('Passcode keyboard', () => {
         await act(async () => { tree = renderer.create(pad()); });
         type('Backspace', '123456', 'a', '!', 'Tab', ' ', 'Enter', 'Escape', 'ArrowUp');
         expect(finish).not.toHaveBeenCalled();
+        expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith('0 of 6 digits entered');
+        jest.mocked(AccessibilityInfo.announceForAccessibility).mockClear();
         type('1', '2', '3', '4', '5', '6');
         const input = tree.root.findByType(SecurePinInput).instance;
         act(() => input.clearInput());
@@ -94,8 +99,19 @@ describe('Passcode keyboard', () => {
         expect(holdsDots(nativePads()[0])).toBe(false);
     });
 
+    it('only enables post-unlock key handling on the Android lock pad', async () => {
+        Platform.OS = 'android';
+        await act(async () => { tree = renderer.create(pad()); });
+        expect(keys().lockScreen).toBeUndefined();
+        act(() => tree.update(React.cloneElement(pad(), { lockScreen: true })));
+        expect(keys().lockScreen).toBe(true);
+    });
+
     it('keeps entered digits when VoiceOver switches between typing modes and focusable buttons', async () => {
         await act(async () => { tree = renderer.create(pad()); });
+        expect(button('1').accessibilityRole).toBe('keyboardkey');
+        expect(button('1').onAccessibilityAction).toBeUndefined();
+        keyboard(true);
         type('9');
         expect(button('1').accessibilityRole).toBe('button');
         expect(button('x').accessibilityRole).toBe('button');
@@ -108,12 +124,16 @@ describe('Passcode keyboard', () => {
         expect(button('1').accessibilityRole).toBe('button');
         type('0', '0', '0', '0', '0');
         expect(finish).toHaveBeenCalledWith('900000');
+        keyboard(false);
+        expect(button('1').accessibilityRole).toBe('keyboardkey');
+        expect(button('x').onAccessibilityAction).toBeUndefined();
         act(() => tree.unmount());
         expect(remove).toHaveBeenCalledTimes(1);
     });
 
     it('activates the focused digit, Delete or biometric button without a touch', async () => {
         await act(async () => { tree = renderer.create(pad()); });
+        keyboard(true);
         for (const id of ['y', '3', 'x', '2']) {
             expect(button(id).accessibilityActions).toEqual([{ name: 'activate' }]);
             act(() => button(id).onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
@@ -121,6 +141,19 @@ describe('Passcode keyboard', () => {
         expect(biometric.mock.calls).toEqual([[]]);
         type('0', '0', '0', '0', '0');
         expect(finish).toHaveBeenCalledWith('200000');
+    });
+
+    onBothPlatforms('allows retry after a synchronous failure on %s', async (os) => {
+        Platform.OS = os;
+        await act(async () => { tree = renderer.create(pad()); });
+        finish.mockImplementationOnce(() => { throw new Error('test failure'); });
+        type('1', '2', '3', '4', '5', '6');
+        expect(tree.root.findByType(SecurePinInput).instance.state.digits).toBe('');
+        type('1', '2');
+        act(() => tree.root.findByType(SecurePinInput).instance.clearInput());
+        expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledTimes(1);
+        type('6', '5', '4', '3', '2', '1');
+        expect(finish).toHaveBeenLastCalledWith('654321');
     });
 
     onBothPlatforms('drops key events while signing, including events already in flight on %s', async (os) => {

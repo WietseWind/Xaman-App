@@ -1,5 +1,15 @@
 #import <XCTest/XCTest.h>
 #import <ReactNativeNavigation/RNNOverlayManager.h>
+#import <React/UIView+React.h>
+#import "../Xaman/SceneDelegate.h"
+
+@interface SceneDelegate (Testing)
++ (Class)overlayWindowClass;
+@end
+
+@interface RNNOverlayManager (Testing)
+- (void)applyAccessibilityModal;
+@end
 #import "../Xaman/Libs/UI/PinPadView/PinPadViewManager.h"
 
 // UIKit creates UIKey objects. Test the input delivered to the responder after UIKit decodes the key.
@@ -71,36 +81,106 @@
   XCTAssertEqual(_events.count, 0);
 }
 
+- (void)testHitTestUsesTheKeysWhenTheDotsHaveFocus
+{
+  UIView *dots = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 200, 30)];
+  UIView *keys = [[UIView alloc] initWithFrame:CGRectMake(0, 110, 200, 90)];
+  keys.nativeID = @"passcode-keys";
+  [_pad addSubview:dots];
+  [_pad addSubview:keys];
+  XCTAssertTrue([_pad handleCharacters:@"1" code:UIKeyboardHIDUsageKeyboard1 modifiers:0]);
+  UIView *cover = [[UIView alloc] initWithFrame:[keys convertRect:keys.bounds toView:_pad.superview]];
+  [_pad.superview addSubview:cover];
+  XCTAssertFalse([_pad handleCharacters:@"2" code:UIKeyboardHIDUsageKeyboard2 modifiers:0]);
+  XCTAssertEqual(_events.count, 1);
+}
+
+- (RNNOverlayWindow *)showOverlay:(RNNOverlayManager *)manager modal:(BOOL)modal
+{
+  // Use the host's navigation class, even if CocoaPods linked another copy into XCTest.
+  RNNOverlayWindow *overlay = [[SceneDelegate.overlayWindowClass alloc] initWithWindowScene:_window.windowScene];
+  overlay.rootViewController = [UIViewController new];
+  [manager showOverlayWindowAsKeyWindow:overlay];
+  if (modal) {
+    overlay.accessibilityModal = YES;
+    [manager applyAccessibilityModal];
+  }
+  return overlay;
+}
+
+- (void)waitForFocusUpdates
+{
+  XCTestExpectation *settled = [self expectationWithDescription:@"Window and responder observers ran"];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_async(dispatch_get_main_queue(), ^{ [settled fulfill]; });
+  });
+  [self waitForExpectationsWithTimeout:2 handler:nil];
+}
+
 - (void)testClosingAnOlderOverlayDoesNotTakeFocusFromTheLock
 {
   RNNOverlayManager *manager = [RNNOverlayManager new];
-  RNNOverlayWindow *older = [[RNNOverlayWindow alloc] initWithWindowScene:_window.windowScene];
-  older.rootViewController = [UIViewController new];
-  [manager showOverlayWindowAsKeyWindow:older];
-  RNNOverlayWindow *lock = [[RNNOverlayWindow alloc] initWithWindowScene:_window.windowScene];
-  lock.rootViewController = [UIViewController new];
-  [manager showOverlayWindowAsKeyWindow:lock];
-  lock.accessibilityModal = YES;
-  RNNOverlayWindow *prompt = [[RNNOverlayWindow alloc] initWithWindowScene:_window.windowScene];
-  prompt.rootViewController = [UIViewController new];
-  [manager showOverlayWindowAsKeyWindow:prompt];
+  RNNOverlayWindow *older = [self showOverlay:manager modal:NO];
+  older.previousWindow = _window;
+  RNNOverlayWindow *lock = [self showOverlay:manager modal:YES];
+  XCTAssertFalse(UIApplication.sharedApplication.delegate.window.canBecomeKeyWindow);
+  lock.previousWindow = older;
+  RNNOverlayWindow *prompt = [self showOverlay:manager modal:NO];
   [manager dismissOverlay:older.rootViewController];
+  [self waitForFocusUpdates];
   XCTAssertTrue(prompt.isKeyWindow);
   [manager dismissOverlay:prompt.rootViewController];
+  [self waitForFocusUpdates];
   XCTAssertTrue(lock.isKeyWindow);
   XCTAssertEqual(lock.previousWindow, _window);
   XCTAssertFalse([_pad handleCharacters:@"2" code:UIKeyboardHIDUsageKeyboard2 modifiers:0]);
   [manager dismissOverlay:lock.rootViewController];
+  [self waitForFocusUpdates];
   XCTAssertTrue(_window.isKeyWindow);
+  XCTAssertTrue(UIApplication.sharedApplication.delegate.window.canBecomeKeyWindow);
+  XCTAssertTrue(_pad.isFirstResponder);
+  XCTAssertTrue([_pad handleCharacters:@"2" code:UIKeyboardHIDUsageKeyboard2 modifiers:0]);
+  XCTAssertEqual(_events.count, 1);
+}
 
-  XCTestExpectation *restored = [self expectationWithDescription:@"The pad receives presses again"];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    XCTAssertTrue(self->_pad.isFirstResponder);
-    XCTAssertTrue([self->_pad handleCharacters:@"2" code:UIKeyboardHIDUsageKeyboard2 modifiers:0]);
-    XCTAssertEqual(self->_events.count, 1);
-    [restored fulfill];
-  });
-  [self waitForExpectationsWithTimeout:2 handler:nil];
+- (void)testKeyLossIsRepairedOnceAndAHiddenWindowIsIgnored
+{
+  RNNOverlayManager *manager = [RNNOverlayManager new];
+  RNNOverlayWindow *lock = [self showOverlay:manager modal:YES];
+  [lock.rootViewController.view addSubview:_pad];
+  RNNOverlayWindow *hidden = [self showOverlay:manager modal:NO];
+  [manager dismissOverlay:hidden.rootViewController];
+  [self waitForFocusUpdates];
+  __block NSInteger repairs = 0;
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+  id observer = [center addObserverForName:UIWindowDidBecomeKeyNotification object:lock queue:nil
+                                usingBlock:^(NSNotification *note) { repairs++; }];
+  [_window makeKeyWindow];
+  XCTAssertTrue(_window.isKeyWindow);
+  [center postNotificationName:UIApplicationDidBecomeActiveNotification object:UIApplication.sharedApplication];
+  [self waitForFocusUpdates];
+  [self waitForFocusUpdates];
+  [center removeObserver:observer];
+  XCTAssertTrue(lock.isKeyWindow);
+  XCTAssertTrue(_pad.isFirstResponder);
+  XCTAssertEqual(repairs, 1);
+  XCTAssertTrue([_pad handleCharacters:@"1" code:UIKeyboardHIDUsageKeyboard1 modifiers:0]);
+  [manager dismissOverlay:lock.rootViewController];
+}
+
+- (void)testUnrelatedDismissalAndMissingReturnWindow
+{
+  RNNOverlayManager *manager = [RNNOverlayManager new];
+  RNNOverlayWindow *older = [self showOverlay:manager modal:NO];
+  older.previousWindow = _window;
+  RNNOverlayWindow *lock = [self showOverlay:manager modal:YES];
+  lock.previousWindow = nil;
+  [manager dismissOverlay:older.rootViewController];
+  [self waitForFocusUpdates];
+  XCTAssertTrue(lock.isKeyWindow);
+  [manager dismissOverlay:lock.rootViewController];
+  [self waitForFocusUpdates];
+  XCTAssertTrue(UIApplication.sharedApplication.delegate.window.isKeyWindow);
 }
 
 @end

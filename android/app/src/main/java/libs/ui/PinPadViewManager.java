@@ -1,5 +1,6 @@
 package libs.ui;
 
+import android.app.Activity;
 import android.graphics.Rect;
 import android.view.KeyEvent;
 import android.view.View;
@@ -23,7 +24,15 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** Listen on the passcode pad without taking focus away from its Tab/Enter buttons. */
-public class PinPadViewManager extends ViewGroupManager<ReactViewGroup> {
+public class PinPadViewManager extends ViewGroupManager<PinPadViewManager.PinPad> {
+    static final class PinPad extends ReactViewGroup {
+        boolean lockScreen;
+
+        PinPad(ThemedReactContext context) {
+            super(context);
+        }
+    }
+
     private static final String EVENT = "topPinKey";
     private final ViewCompat.OnUnhandledKeyEventListenerCompat listener = this::onKey;
 
@@ -31,8 +40,8 @@ public class PinPadViewManager extends ViewGroupManager<ReactViewGroup> {
         return "XamanPinPadView";
     }
 
-    @Override protected ReactViewGroup createViewInstance(ThemedReactContext context) {
-        return new ReactViewGroup(context);
+    @Override protected PinPad createViewInstance(ThemedReactContext context) {
+        return new PinPad(context);
     }
 
     @Override public Map<String, Object> getExportedCustomDirectEventTypeConstants() {
@@ -40,6 +49,11 @@ public class PinPadViewManager extends ViewGroupManager<ReactViewGroup> {
         if (events == null) events = new HashMap<>();
         events.put(EVENT, Collections.singletonMap("registrationName", "onPinKey"));
         return events;
+    }
+
+    @ReactProp(name = "lockScreen")
+    public void setLockScreen(PinPad pad, boolean lockScreen) {
+        pad.lockScreen = lockScreen;
     }
 
     @ReactProp(name = "onPinKey")
@@ -79,6 +93,12 @@ public class PinPadViewManager extends ViewGroupManager<ReactViewGroup> {
         ThemedReactContext context = (ThemedReactContext) pad.getContext();
         EventDispatcher dispatcher = UIManagerHelper.getEventDispatcherForReactTag(context, pad.getId());
         if (dispatcher == null) return false;
+        if (((PinPad) pad).lockScreen && !"Backspace".equals(key)) {
+            Activity activity = context.getCurrentActivity();
+            if (activity instanceof PostUnlockKeys.Host) {
+                ((PostUnlockKeys.Host) activity).postUnlockKeys().onDigit(pad, event);
+            }
+        }
         dispatcher.dispatchEvent(new PinKeyEvent(pad, key));
         return true;
     }
