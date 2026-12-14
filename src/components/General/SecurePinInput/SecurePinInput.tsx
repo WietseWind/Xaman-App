@@ -60,9 +60,8 @@ interface Props {
 }
 
 type PinKeyEvent = NativeSyntheticEvent<{ key: string }>;
-const NativePinPad = requireNativeComponent<ViewProps & { onPinKey?: (event: PinKeyEvent) => void }>(
-    'XamanPinPadView',
-);
+type PinPadProps = ViewProps & { onPinKey?: (event: PinKeyEvent) => void };
+const NativePinPad = requireNativeComponent<PinPadProps>('XamanPinPadView');
 
 interface State {
     digits: string;
@@ -415,7 +414,16 @@ class SecurePinInput extends Component<Props, State> {
         const paneKey = this.paneKeyStyle();
 
         // Older binaries without the native key handler keep the existing touch pad.
-        const Pad = hardwareKeyboard && UIManager.hasViewManagerConfig('XamanPinPadView') ? NativePinPad : View;
+        const nativeKeys = !!hardwareKeyboard && UIManager.hasViewManagerConfig('XamanPinPadView');
+        // iOS with Full Keyboard Access: UIKit sends key presses to the item that has the focus ring and up
+        // its responder chain, not to the first responder. The first item with the ring is the row of dots,
+        // so the native key view holds the row of dots and the keys there.
+        const keysOnContainer = nativeKeys && virtualKeyboard && Platform.OS === 'ios';
+        const Pad = nativeKeys && !keysOnContainer ? NativePinPad : View;
+        const Container: React.ComponentType<PinPadProps & { captureShield?: boolean }> = keysOnContainer
+            ? NativePinPad
+            : SensitiveAccessibilityView;
+        const onPinKey = isLoading ? undefined : this.onPinKey;
         let props: {};
 
         // ios
@@ -432,8 +440,9 @@ class SecurePinInput extends Component<Props, State> {
         // the screen is mirrored. Secret numbers add the cover around this pad themselves.
         return (
             <TouchableWithoutFeedback testID="pin-input-container" onPress={this.focus} accessible={false}>
-                <SensitiveAccessibilityView
-                    captureShield={false}
+                <Container
+                    captureShield={keysOnContainer ? undefined : false}
+                    onPinKey={keysOnContainer ? onPinKey : undefined}
                     style={[
                         styles.container,
                         ...(paneKey ? [PANE_CONTAINER] : []),
@@ -477,7 +486,7 @@ class SecurePinInput extends Component<Props, State> {
 
                     {virtualKeyboard && (
                         <Pad testID="virtual-keyboard"
-                            onPinKey={Pad === View || isLoading ? undefined : this.onPinKey}
+                            onPinKey={Pad === View ? undefined : onPinKey}
                             style={[
                                 styles.keyboardWrap,
                                 pinPadStyle,
@@ -488,7 +497,7 @@ class SecurePinInput extends Component<Props, State> {
                             {this.renderNum()}
                         </Pad>
                     )}
-                </SensitiveAccessibilityView>
+                </Container>
             </TouchableWithoutFeedback>
         );
     }

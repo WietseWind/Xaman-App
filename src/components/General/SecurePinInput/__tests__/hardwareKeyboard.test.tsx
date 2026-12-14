@@ -34,7 +34,12 @@ describe('Passcode keyboard', () => {
         <SecurePinInput virtualKeyboard hardwareKeyboard={hardwareKeyboard} onInputFinish={finish}
             enableHapticFeedback={false} length={6} isLoading={isLoading} onBiometryPress={biometric} />
     );
-    const keys = () => tree.root.findAllByProps({ testID: 'virtual-keyboard' })[0].props;
+    // The native key view: the keys on Android, the row of dots and the keys on iOS.
+    const keys = () => tree.root.findAll((node) => typeof node.type === 'string' &&
+        node.props.testID === (Platform.OS === 'ios' ? 'pin-input-container' : 'virtual-keyboard'))[0].props;
+    const nativePads = () => tree.root.findAll((node) => node.type === 'XamanPinPadView');
+    const holdsDots = (node: renderer.ReactTestInstance) =>
+        node.findAll((child) => /digits entered/.test(child.props.accessibilityValue?.text)).length > 0;
     const button = (key: string) => tree.root.findAllByProps({ testID: `${key}-key` })[0].props;
     const type = (...input: string[]) => act(() => {
         for (const key of input) keys().onPinKey({ nativeEvent: { key } });
@@ -63,6 +68,30 @@ describe('Passcode keyboard', () => {
         type('6', '5', '4', '3', '2', '1');
         expect(finish.mock.calls).toEqual([['123456'], ['654321']]);
         expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
+    });
+
+    // Full Keyboard Access sends key presses to the focused item and up its responder chain.
+    // The first focused item is the row of dots: it must be inside the native key view.
+    it('takes the keys for the row of dots and the pad on iOS, also while VoiceOver is on', async () => {
+        await act(async () => { tree = renderer.create(pad()); });
+        const check = () => {
+            expect(nativePads()).toHaveLength(1);
+            expect(nativePads()[0].props.onPinKey).toBeDefined();
+            expect(holdsDots(nativePads()[0])).toBe(true);
+            expect(nativePads()[0].findAllByProps({ testID: '1-key' }).length).toBeGreaterThan(0);
+            expect(tree.root.findAllByProps({ testID: 'virtual-keyboard' }).length).toBeGreaterThan(0);
+        };
+        check();
+        act(() => voiceOverChange(true));
+        check();
+    });
+
+    it('keeps the native key view on the keys on Android', async () => {
+        Platform.OS = 'android';
+        await act(async () => { tree = renderer.create(pad()); });
+        expect(nativePads()).toHaveLength(1);
+        expect(nativePads()[0].props.testID).toBe('virtual-keyboard');
+        expect(holdsDots(nativePads()[0])).toBe(false);
     });
 
     it('keeps entered digits when VoiceOver switches between typing modes and focusable buttons', async () => {
