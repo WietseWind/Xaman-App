@@ -9,6 +9,8 @@ type Offer = XamanBackend.PingResponse['deviceAttestation'];
 type Proof = { proof: string; keyId?: string };
 
 let attempted: string | undefined;
+let running = false;
+let last: { offer: Offer; device: string } | undefined;
 
 // Only the authenticated API can confirm enrollment. This local marker merely avoids repeat requests.
 const enroll = async (offer: Offer, device: string) => {
@@ -40,13 +42,20 @@ const enroll = async (offer: Offer, device: string) => {
         const challenge = result?.challenge;
         if (!current() || typeof challenge !== 'string' || !/^xaman-v1\.[A-Za-z0-9_-]{43}$/.test(challenge)) return;
 
+        // The proof covers the challenge and the access token of this registration. The server checks it with
+        // the token of the device that hands it in: a proof of this phone is worth nothing for another
+        // registration, also when something between the app and the server changed the challenge.
+        const token = ProfileRepository.getProfile()?.accessToken;
+        if (typeof token !== 'string' || token.length < 32) return;
+        const bound = `${challenge}.${token.toLowerCase()}`;
+
         let proof: Proof;
         if (platform === 'ios') {
-            proof = await native.appAttest(challenge, device);
+            proof = await native.appAttest(bound, device);
         } else {
             const project = result.cloudProjectNumber;
             if (typeof project !== 'string' || !/^[1-9][0-9]{0,17}$/.test(project)) return;
-            proof = { proof: await native.playIntegrity(challenge, project) };
+            proof = { proof: await native.playIntegrity(bound, project) };
         }
         result = await ping({ action: 'register', challenge, ...proof });
     }
@@ -58,6 +67,25 @@ const enroll = async (offer: Offer, device: string) => {
 
 // One attempt per process and device. An unsupported phone, a network failure or a missing native
 // module (older binary running an OTA update) must never interrupt unlock or leak proof data to logs.
+const run = (offer: Offer, device: string) => {
+    if (running) return;
+    running = true;
+    enroll(offer, device)
+        .catch(() => undefined)
+        .finally(() => {
+            running = false;
+        });
+};
+
 export const startDeviceAttestation = (offer: Offer, device: string) => {
-    enroll(offer, device).catch(() => undefined);
+    last = { offer, device };
+    run(offer, device);
+};
+
+// Settings > Advanced > "Re-register for push notifications": one more attempt in this process, with the
+// offer of the last ping. No offer, an enrollment on record or the wait time of the server: nothing happens.
+export const retryDeviceAttestation = () => {
+    if (!last || running) return;
+    attempted = undefined;
+    run(last.offer, last.device);
 };

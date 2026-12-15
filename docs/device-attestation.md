@@ -6,9 +6,9 @@ The enrollment runs in the background. Two small authenticated pings request a o
 
 - iOS uses DeviceCheck's DCAppAttestService. Enable the App Attest capability on the explicit app identifier and refresh signing profiles before distribution. The entitlement and the bridge use the same Xcode setting, development for Debug and production for Release. Use a physical phone for testing. The private key never leaves the Secure Enclave.
 - Android uses standard Play Integrity. The server supplies the public linked Cloud project number. Verify the Play signing certificate and API quota in the Play Console before rollout. Test with a Play-installed build on a licensed account.
-- Both platforms hash the exact UTF-8 challenge with SHA-256. Android encodes the hash as unpadded base64url. No store credential belongs in this project.
+- Both platforms hash one UTF-8 text with SHA-256: the challenge, a dot, and the access token of this registration in lower case. The server checks the proof with the token of the device that hands it in, so a proof is of use only for the registration that made it. Android encodes the hash as unpadded base64url. No store credential belongs in this project.
 
-A local preference remembers only a server acknowledgment for this API, device UUID and provider. Clearing it causes a server check. An existing enrollment is acknowledged without a new provider call. Failed attempts can retry on another launch. No attestation result relaxes any check or guarantees the origin of a future request.
+A local preference remembers only a server acknowledgment for this API, device UUID and provider. Clearing it causes a server check. An existing enrollment is acknowledged without a new provider call. Failed attempts can retry on another launch, and one time more from Settings > Advanced > "Re-register for push notifications" (with no message). The server accepts one attempt per device per day. No attestation result relaxes any check or guarantees the origin of a future request.
 
 ## Release checks
 
