@@ -451,8 +451,6 @@ public class LaunchActivity extends NavigationActivity implements PostUnlockKeys
             return;
         }
         int bottom = overlayNavInsetPx(content);
-        int background = resolveNavigatorBackgroundColor();
-        boolean paintedRoot = false;
         boolean sawRoot = false;
         for (int i = 0; i < content.getChildCount(); i++) {
             View child = content.getChildAt(i);
@@ -464,22 +462,36 @@ public class LaunchActivity extends NavigationActivity implements PostUnlockKeys
             }
             if (!sawRoot) {
                 sawRoot = true;
-                if (splashHidden && hasLaidOutContent((ViewGroup) child) && background != Color.TRANSPARENT) {
-                    paintedRoot = true;
-                    child.setBackgroundColor(background);
-                } else {
-                    child.setBackgroundColor(Color.TRANSPARENT);
-                }
+                paintNavigatorBackground((ViewGroup) child);
             } else {
                 child.setBackgroundColor(Color.TRANSPARENT);
             }
         }
-        if (paintedRoot && WindowBackground.changed(background, lastWindowBackground)) {
+        applyAndroidWindowColumn();
+        applyAndroidBottomTabRow();
+    }
+
+    /** Called on the UI thread after Xaman applies its theme, even if no layout changed. */
+    public static void refreshNavigationBarBackground() {
+        LaunchActivity activity = currentLaunch != null ? currentLaunch.get() : null;
+        if (activity == null || activity.isFinishing() || !activity.splashHidden
+                || activity.navigator.getCurrentChild() == null) {
+            return;
+        }
+        activity.paintNavigatorBackground(activity.navigator.getView());
+    }
+
+    private void paintNavigatorBackground(ViewGroup root) {
+        int background = resolveNavigatorBackgroundColor();
+        if (!splashHidden || !hasLaidOutContent(root) || background == Color.TRANSPARENT) {
+            root.setBackgroundColor(Color.TRANSPARENT);
+            return;
+        }
+        root.setBackgroundColor(background);
+        if (WindowBackground.changed(background, lastWindowBackground)) {
             lastWindowBackground = background;
             getWindow().setBackgroundDrawable(new ColorDrawable(background));
         }
-        applyAndroidWindowColumn();
-        applyAndroidBottomTabRow();
     }
 
     private void applyAndroidWindowColumn() {
