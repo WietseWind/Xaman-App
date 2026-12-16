@@ -31,6 +31,7 @@ import {
     ServiceFeeSpendable,
 } from '@components/General';
 import { TokenAvatar } from '@components/Modules/TokenElement';
+import { CurrencyItem } from '@components/Modules/CurrencyPicker/CurrencyItem';
 
 import { AccountPicker, FeePicker } from '@components/Modules';
 
@@ -298,21 +299,25 @@ class SummaryStep extends Component<Props, State> {
             );
         }
 
+        if (item.obligation && source) {
+            return (
+                <View style={styles.pickerItem}>
+                    <CurrencyItem account={source} item={item} />
+                </View>
+            );
+        }
+
         return (
             <View style={styles.pickerItem}>
                 <View style={[AppStyles.row, AppStyles.centerAligned]}>
                     <View style={styles.currencyImageContainer}>
                         <TokenAvatar token={item} border size={35} />
                     </View>
-                    <View style={[AppStyles.column, AppStyles.centerContent, AppStyles.flexShrink1]}>
-                        <View style={item.obligation
-                            ? AppStyles.column : [AppStyles.row, AppStyles.centerAligned]}
-                        >
-                            <Text style={styles.currencyItemLabel}>
-                                {item.getFormattedCurrency(item.obligation)}
-                            </Text>
+                    <View style={[AppStyles.column, AppStyles.centerContent]}>
+                        <View style={[AppStyles.row, AppStyles.centerAligned]}>
+                            <Text style={styles.currencyItemLabel}>{item.getFormattedCurrency()}</Text>
                             <Text style={styles.currencyItemCounterPartyLabel}>
-                                {!item.obligation && ' - '}{item.getFormattedIssuer(source?.address)}
+                                &nbsp;-&nbsp;{item.getFormattedIssuer()}
                             </Text>
                         </View>
                         <AmountText

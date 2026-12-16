@@ -59,7 +59,11 @@ class CurrencyItem extends Component<Props> {
                         <Text style={[styles.currencyItemLabel, selected && styles.currencyItemLabelSelected]}>
                             {item.getFormattedCurrency(item.obligation)}
                         </Text>
-                        <Text style={[styles.currencyIssuerLabel, selected && styles.currencyItemLabelSelected]}>
+                        <Text style={[
+                            styles.currencyIssuerLabel,
+                            item.obligation && styles.selfIssuedLabel,
+                            selected && styles.currencyItemLabelSelected,
+                        ]}>
                             {!item.obligation && ' - '}{item.getFormattedIssuer(account.address)}
                         </Text>
                     </View>

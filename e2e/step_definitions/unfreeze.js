@@ -10,6 +10,7 @@ const {
     clickAndroidLabel,
 } = require('../helpers/tapById');
 const { takeNamedScreenshot } = require('../helpers/artifacts');
+const { openHolderSettings, waitForSendOnly } = require('../helpers/holderPrompt');
 const {
     CURRENCY, ISSUED, HOLDER_LIMIT, ISSUER_QUALITY_IN, ISSUER_QUALITY_OUT, prepareUnfreezeAccounts, freezeOwnSide,
     setNoFreeze, lineOf, hasDeepFreeze, hasOwnDeepFreeze,
@@ -87,9 +88,13 @@ const openSheet = async (peer) => {
         await until(() => has(button, 2000), 90000, 'the "Holders" button on the issued total');
         await tap(button);
     }
-    const target = peer === 'issuer' ? rowOf(peer) : `holder-settings-${rowOf(peer)}`;
-    await until(() => has(target, 2000), 90000, `the settings of the line to the ${peer}`);
-    await tap(target);
+    const row = rowOf(peer);
+    await until(() => has(row, 2000), 90000, `the line to the ${peer}`);
+    if (peer !== 'issuer') {
+        await openHolderSettings(row, { has, tap, until });
+    } else {
+        await tap(row);
+    }
     await until(() => has(SHEET), 15000, 'the token sheet');
     // the sheet asks the node for the line as the ledger has it now
     await sleep(2500);
@@ -336,7 +341,7 @@ Then('I open the token sheet of its line to the {string} until it has "Unfreeze"
     });
 
 // These lines had only a freeze. Once the account sync sees the unfreeze, their rows remain
-// available for Send and no longer have a separate settings button.
+// available for Send and their prompts no longer offer Settings.
 Given('the line to the {string} should leave the token list', { timeout: 5 * 60 * 1000 }, async (peer) => {
     assert.notStrictEqual(peer, 'issuer', 'the line of a holder only');
     await until(async () => !(await has(rowOf(peer), 800)), 120000, `the row of the line to the ${peer} to go away`);
@@ -344,8 +349,7 @@ Given('the line to the {string} should leave the token list', { timeout: 5 * 60 
     const button = `holders-button-${CURRENCY}`;
     await until(() => has(button), 30000, 'Holders on the total');
     await tap(button);
-    await until(async () => (await has(rowOf(peer))) && !(await has(`holder-settings-${rowOf(peer)}`, 500)),
-        120000, `the line to the ${peer} to lose its settings button after sync`);
+    await waitForSendOnly(rowOf(peer), { has, tap, until });
     takeNamedScreenshot('unfreeze-holder-list-line-after-the-unfreeze');
     await tap('holders-close');
 });

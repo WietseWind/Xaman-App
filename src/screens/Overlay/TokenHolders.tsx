@@ -26,8 +26,8 @@ export interface TokenHoldersProps {
 
 const styles = StyleService.create({
     // ActionPanel already pads for the safe area, but extends 40 points below its resting edge.
-    filters: { flexShrink: 0 },
     listContent: { paddingBottom: 40 + AppSizes.paddingSml },
+    filters: { flexShrink: 0 },
     row: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
     details: {
         flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
@@ -42,7 +42,6 @@ const styles = StyleService.create({
         fontFamily: AppFonts.base.familyMonoBold, fontSize: AppFonts.subtext.size,
         color: '$textPrimary', marginLeft: 'auto', textAlign: 'right', writingDirection: 'ltr',
     },
-    settings: { paddingHorizontal: 8, marginLeft: 6 },
 });
 
 export default class TokenHolders extends Component<TokenHoldersProps, { withBalance: boolean }> {
@@ -77,11 +76,22 @@ export default class TokenHolders extends Component<TokenHoldersProps, { withBal
         this.afterClose?.();
     };
 
-    confirmSend = (address: string) => {
-        const { title, currency, onSend } = this.props;
-        if (!onSend) return;
+    confirmSend = (item: TrustLineModel) => {
+        const { title, currency, onSend, onManage } = this.props;
+        if (!onSend || !item.isValid()) return;
+        const { issuer: address, id } = item.currency;
         const code = NormalizeCurrencyCode(currency);
         const token = code === title ? title : `${title} (${code})`;
+        // Keep Fix and Unfreeze available without taking space from the balance column.
+        const settings = onManage && (item.freeze || issuerLineBlocksTransfers(item)) ? [{
+            text: Localize.t('global.settings'),
+            testID: `holder-settings-${id}`,
+            light: true,
+            onPress: () => {
+                this.afterClose = () => { if (item.isValid()) onManage(item); };
+                this.close();
+            },
+        }] : [];
         Navigator.showAlertModal({
             testID: 'holder-send-alert',
             type: 'info',
@@ -91,6 +101,7 @@ export default class TokenHolders extends Component<TokenHoldersProps, { withBal
             dismissOnBackdropPress: true,
             buttons: [
                 { text: Localize.t('global.cancel'), light: true, testID: 'holder-cancel' },
+                ...settings,
                 {
                     text: Localize.t('global.send'),
                     testID: 'holder-send',
@@ -105,45 +116,27 @@ export default class TokenHolders extends Component<TokenHoldersProps, { withBal
 
     renderHolder = ({ item }: { item: TrustLineModel }) => {
         if (!item.isValid()) return null;
-        const { discreetMode, onSend, onManage } = this.props;
+        const { discreetMode, onSend } = this.props;
         const { issuer: address, id } = item.currency;
         return (
-            <View style={styles.row}>
-                <TouchableDebounce
-                    testID={id}
-                    style={[AppStyles.flex1, styles.row]}
-                    disabled={!onSend}
-                    accessibilityRole={onSend ? 'button' : 'text'}
-                    onPress={() => this.confirmSend(address)}
-                >
-                    <Avatar size={22} source={{ uri: `${WebLinks.AvatarURL}/${address}_180_50.png` }} />
-                    <View style={styles.details}>
-                        <Text style={styles.address}>{address}</Text>
-                        <Text
-                            style={[styles.balance, discreetMode && AppStyles.colorGrey]}
-                            accessibilityLabel={discreetMode ? Localize.t('accessibility.amountHidden') : undefined}
-                        >
-                            {discreetMode ? '••••••••' : Localize.formatNumber(item.balance, 0, false)}
-                        </Text>
-                    </View>
-                </TouchableDebounce>
-                {/* Keep Unfreeze and Fix reachable on the lines where the issuer can use them. */}
-                {onManage && (item.freeze || issuerLineBlocksTransfers(item)) && (
-                    <Button
-                        testID={`holder-settings-${id}`}
-                        accessibilityLabel={`${Localize.t('global.settings')} · ${address}`}
-                        icon="IconSettings"
-                        iconSize={16}
-                        light
-                        roundedSmall
-                        style={styles.settings}
-                        onPress={() => {
-                            this.afterClose = () => { if (item.isValid()) onManage(item); };
-                            this.close();
-                        }}
-                    />
-                )}
-            </View>
+            <TouchableDebounce
+                testID={id}
+                style={styles.row}
+                disabled={!onSend}
+                accessibilityRole={onSend ? 'button' : 'text'}
+                onPress={() => this.confirmSend(item)}
+            >
+                <Avatar size={22} source={{ uri: `${WebLinks.AvatarURL}/${address}_180_50.png` }} />
+                <View style={styles.details}>
+                    <Text style={styles.address}>{address}</Text>
+                    <Text
+                        style={[styles.balance, discreetMode && AppStyles.colorGrey]}
+                        accessibilityLabel={discreetMode ? Localize.t('accessibility.amountHidden') : undefined}
+                    >
+                        {discreetMode ? '••••••••' : Localize.formatNumber(item.balance, 0, false)}
+                    </Text>
+                </View>
+            </TouchableDebounce>
         );
     };
 

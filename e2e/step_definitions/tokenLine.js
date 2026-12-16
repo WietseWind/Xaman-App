@@ -10,6 +10,7 @@ const {
     androidHasTestId, androidReadTextByTestId, clickByTestId, clickAndroidLabel,
 } = require('../helpers/tapById');
 const { takeNamedScreenshot } = require('../helpers/artifacts');
+const { openHolderSettings, waitForSendOnly } = require('../helpers/holderPrompt');
 const {
     CURRENCY, ISSUED, prepareTokenLineAccounts, prepareZeroBalanceLine, lineOf,
     addTokenHolders, freezeHolder, issueToHolder, holderCount, disableDefaultRipple, blockTransfers, holderPayment,
@@ -86,9 +87,12 @@ const openSheet = async (peer, currency = CURRENCY) => {
         await tap(button);
     }
     const row = rowOf(peer, currency);
-    const target = fromHolders ? `holder-settings-${row}` : row;
-    await until(() => has(target, 2000), 90000, `the settings of the line to the ${peer}`);
-    await tap(target);
+    await until(() => has(row, 2000), 90000, `the line to the ${peer}`);
+    if (fromHolders) {
+        await openHolderSettings(row, { has, tap, until });
+    } else {
+        await tap(row);
+    }
     await until(() => has(SHEET), 15000, 'the token sheet');
     // the sheet asks the node for the transfer fee
     await sleep(2500);
@@ -274,7 +278,7 @@ Then('the total opens its three holders and the frozen holder opens the existing
         await tap('holder-cancel');
         await until(async () => !(await has('holder-send-alert', 500)), 10000, 'the prompt to close');
         assert(!(await has(`${otherHolder.address}.${CURRENCY}`)), 'Cancel reset the filter');
-        await tap(`holder-settings-${frozenHolder.address}.${CURRENCY}`);
+        await openHolderSettings(`${frozenHolder.address}.${CURRENCY}`, { has, tap, until });
         await until(() => has('token-unfreeze-button'), 10000, 'Unfreeze on the frozen line');
         takeNamedScreenshot('issuer-frozen-holder-sheet');
         await closeSheet();
@@ -287,8 +291,7 @@ Then('the holder row no longer offers a line repair', { timeout: 180000 }, async
     const button = `holders-button-${CURRENCY}`;
     await until(() => has(button), 60000, 'Holders on the total');
     await tap(button);
-    await until(async () => (await has(row)) && !(await has(`holder-settings-${row}`, 500)),
-        90000, 'the repaired line to lose its settings button after sync');
+    await waitForSendOnly(row, { has, tap, until });
     takeNamedScreenshot('issuer-holder-after-the-fix');
     await tap('holders-close');
 });

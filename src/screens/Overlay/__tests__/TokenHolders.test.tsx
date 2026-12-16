@@ -142,17 +142,31 @@ it('only Send closes the list and passes the chosen address, including a zero ba
     expect(onManage).not.toHaveBeenCalled();
 });
 
-it('keeps a separate way to unfreeze a stored line or repair a blocked line', async () => {
+it.each(['rBlocked', 'rFrozen'])('keeps %s settings in the prompt without a separate row button', async peer => {
     jest.mocked(AccountService.getIssuerHolders).mockReturnValue(indexOf([
         ledgerLine(ADDRESS), ledgerLine('rFrozen', '-7'), { ...ledgerLine('rBlocked'), no_ripple: true },
     ]));
     const { onManage, onSend } = open();
-    expect(tree.root.findAllByProps({ testID: `holder-settings-${ADDRESS}.USD` })).toHaveLength(0);
-    expect(byId('holder-settings-rBlocked.USD')).toBeTruthy();
-    await act(async () => { byId('holder-settings-rFrozen.USD').props.onPress(); });
-    expect(onManage).toHaveBeenCalledWith(frozenRow);
+    const id = `${peer}.USD`;
+    const row = byId(id);
+    expect(row.props.style).toEqual(byId(`${ADDRESS}.USD`).props.style);
+    expect(row.findAllByType(Text)).toHaveLength(2);
+    expect(tree.root.findAllByProps({ testID: `holder-settings-${id}` })).toHaveLength(0);
+    act(() => row.props.onPress());
+    expect(alert().buttons.map(button => button.testID)).toEqual([
+        'holder-cancel', `holder-settings-${id}`, 'holder-send',
+    ]);
+    await act(async () => { alert().buttons[1].onPress!(); });
+    expect(onManage).toHaveBeenCalledWith(expect.objectContaining({ currency: expect.objectContaining({ id }) }));
     expect(onSend).not.toHaveBeenCalled();
-    expect(Navigator.showAlertModal).not.toHaveBeenCalled();
+});
+
+it('can start Send from anywhere on the same row even when line settings are available', async () => {
+    const { onManage, onSend } = open();
+    act(() => byId('rFrozen.USD').props.onPress());
+    await act(async () => { alert().buttons.find(button => button.testID === 'holder-send')!.onPress!(); });
+    expect(onSend).toHaveBeenCalledWith('rFrozen');
+    expect(onManage).not.toHaveBeenCalled();
 });
 
 it('closes without a selection when a new index has no list for the token (100 or more holders)', async () => {
