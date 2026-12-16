@@ -79,13 +79,16 @@ const until = async (check, limitMs, what) => {
 };
 
 const openSheet = async (peer, currency = CURRENCY) => {
-    if (peer === 'holder' && currency === CURRENCY) {
+    const fromHolders = peer === 'holder' && currency === CURRENCY;
+    if (fromHolders) {
         const button = `holders-button-${currency}`;
         await until(() => has(button), 90000, 'the Holders button on the total');
         await tap(button);
     }
-    await until(() => has(rowOf(peer, currency), 2000), 90000, `the token row of the line to the ${peer}`);
-    await tap(rowOf(peer, currency));
+    const row = rowOf(peer, currency);
+    const target = fromHolders ? `holder-settings-${row}` : row;
+    await until(() => has(target, 2000), 90000, `the settings of the line to the ${peer}`);
+    await tap(target);
     await until(() => has(SHEET), 15000, 'the token sheet');
     // the sheet asks the node for the transfer fee
     await sleep(2500);
@@ -263,13 +266,32 @@ Then('the total opens its three holders and the frozen holder opens the existing
             await until(() => has(`${peer.address}.${CURRENCY}`), 30000, 'holder in the list');
         }
         takeNamedScreenshot('issuer-list-three-holders');
-        await tap(`${frozenHolder.address}.${CURRENCY}`);
+        await tap('holders-balance');
+        await until(async () => !(await has(`${otherHolder.address}.${CURRENCY}`, 500)), 10000, 'hide zero balances');
+        await tap(rowOf('holder', CURRENCY));
+        await until(() => has('holder-send-alert'), 10000, 'the issuer Send prompt');
+        takeNamedScreenshot('issuer-send-to-holder');
+        await tap('holder-cancel');
+        await until(async () => !(await has('holder-send-alert', 500)), 10000, 'the prompt to close');
+        assert(!(await has(`${otherHolder.address}.${CURRENCY}`)), 'Cancel reset the filter');
+        await tap(`holder-settings-${frozenHolder.address}.${CURRENCY}`);
         await until(() => has('token-unfreeze-button'), 10000, 'Unfreeze on the frozen line');
         takeNamedScreenshot('issuer-frozen-holder-sheet');
         await closeSheet();
         await until(() => has(button), 15000, 'issuer Home');
         takeNamedScreenshot('issuer-home-three-holders');
     });
+
+Then('the holder row no longer offers a line repair', { timeout: 180000 }, async () => {
+    const row = rowOf('holder', CURRENCY);
+    const button = `holders-button-${CURRENCY}`;
+    await until(() => has(button), 60000, 'Holders on the total');
+    await tap(button);
+    await until(async () => (await has(row)) && !(await has(`holder-settings-${row}`, 500)),
+        90000, 'the repaired line to lose its settings button after sync');
+    takeNamedScreenshot('issuer-holder-after-the-fix');
+    await tap('holders-close');
+});
 
 Then('the issuer turns off Default Ripple for this test', { timeout: 90000 }, async () => {
     await disableDefaultRipple(accounts().issuer);

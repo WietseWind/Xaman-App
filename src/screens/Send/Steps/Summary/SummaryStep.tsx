@@ -304,11 +304,15 @@ class SummaryStep extends Component<Props, State> {
                     <View style={styles.currencyImageContainer}>
                         <TokenAvatar token={item} border size={35} />
                     </View>
-                    <View style={[AppStyles.column, AppStyles.centerContent]}>
-                        <View style={[AppStyles.row, AppStyles.centerAligned]}>
-                            <Text style={styles.currencyItemLabel}>{item.getFormattedCurrency()}</Text>
+                    <View style={[AppStyles.column, AppStyles.centerContent, AppStyles.flexShrink1]}>
+                        <View style={item.obligation
+                            ? AppStyles.column : [AppStyles.row, AppStyles.centerAligned]}
+                        >
+                            <Text style={styles.currencyItemLabel}>
+                                {item.getFormattedCurrency(item.obligation)}
+                            </Text>
                             <Text style={styles.currencyItemCounterPartyLabel}>
-                                &nbsp;-&nbsp;{item.getFormattedIssuer()}
+                                {!item.obligation && ' - '}{item.getFormattedIssuer(source?.address)}
                             </Text>
                         </View>
                         <AmountText

@@ -45,20 +45,22 @@ class CurrencyItem extends Component<Props> {
     };
 
     renderToken = (item: TrustLineModel) => {
-        const { selected } = this.props;
+        const { account, selected } = this.props;
 
         return (
             <View style={[AppStyles.row, AppStyles.centerAligned]}>
                 <View style={styles.currencyImageContainer}>
                     <TokenAvatar token={item} border size={35} />
                 </View>
-                <View style={[AppStyles.column, AppStyles.centerContent]}>
-                    <View style={[AppStyles.row, AppStyles.centerAligned]}>
+                <View style={[AppStyles.column, AppStyles.centerContent, AppStyles.flexShrink1]}>
+                    <View style={item.obligation
+                        ? AppStyles.column : [AppStyles.row, AppStyles.centerAligned]}
+                    >
                         <Text style={[styles.currencyItemLabel, selected && styles.currencyItemLabelSelected]}>
-                            {item.getFormattedCurrency()}
+                            {item.getFormattedCurrency(item.obligation)}
                         </Text>
                         <Text style={[styles.currencyIssuerLabel, selected && styles.currencyItemLabelSelected]}>
-                            &nbsp;-&nbsp;{item.getFormattedIssuer()}
+                            {!item.obligation && ' - '}{item.getFormattedIssuer(account.address)}
                         </Text>
                     </View>
                     <AmountText
