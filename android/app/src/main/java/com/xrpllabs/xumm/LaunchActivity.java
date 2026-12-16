@@ -600,10 +600,14 @@ public class LaunchActivity extends NavigationActivity implements PostUnlockKeys
         if (fromTabs != Color.TRANSPARENT) {
             return fromTabs;
         }
-        // Onboarding has no bottomTabs. After splash hide, still paint the
-        // nav inset with the OS light/dark color so the blue splash window
-        // does not show through. Splash itself stays blue until hidden.
         if (splashHidden) {
+            // Roots without tabs (onboarding, update required) still declare
+            // the app's navigation bar colour. Android's theme can be different.
+            int theme = navigator.getDefaultOptions().navigationBar.backgroundColor.get(Color.TRANSPARENT);
+            if (Color.alpha(theme) == 0xFF) {
+                return theme;
+            }
+            // Until an opaque colour is available, keep the splash from showing through.
             int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
             return night == Configuration.UI_MODE_NIGHT_YES ? Color.BLACK : Color.WHITE;
         }
