@@ -26,6 +26,7 @@ import {
 } from 'react-native-navigation';
 import { AccountService, BackendService, LoggerService, StyleService } from '@services';
 import NetworkService from '@services/NetworkService';
+import NightPrint from '@components/Modules/NightPrint/NightPrint';
 import { HomeWarningBanner } from '@components/Modules/HomeWarningBanner';
 import { showTangemBackupWarning, tangemBackupWarningNamesNetwork } from '@common/utils/tangemBackup';
 import { getDegenInfo } from '@common/utils/degenSecret';
@@ -100,6 +101,7 @@ class HomeView extends Component<Props, State> {
     private navigationListener: EventSubscription | undefined;
     private nfcChangeListener?: EventSubscription;
     private live = false;
+    private readonly visibleAccounts = AccountRepository.getAccounts({ hidden: false });
     private reduceMotion = true;
     private motionRevision = 0;
     private motionListener?: ReturnType<typeof AccessibilityInfo.addEventListener>;
@@ -693,12 +695,19 @@ class HomeView extends Component<Props, State> {
 
     renderAccountAddress = () => {
         const { account, discreetMode } = this.state;
+        const single = this.visibleAccounts.length === 1;
 
         return (
-            <View style={[
-                styles.accountSwitchConainer,
-            ]}>
+            <View style={styles.accountSwitchConainer}>
+                {account?.isValid() && (
+                    <NightPrint
+                        address={discreetMode ? undefined : account.address}
+                        variant={single ? 'single' : 'home'}
+                    />
+                )}
                 <AccountSwitchElement
+                    nightPrint
+                    single={single}
                     account={account}
                     discreet={discreetMode}
                     showAddAccountButton
