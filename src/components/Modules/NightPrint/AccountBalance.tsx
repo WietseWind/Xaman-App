@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, TextStyle, View } from 'react-native';
 
 import { TokenIcon } from '@components/Modules/TokenElement';
@@ -62,7 +62,8 @@ const AccountBalance = memo(({ value, discreet, shown, inset, onShade }: Props) 
     const shadeWidth = ink?.shade || 0;
     const tell = useRef(onShade);
     tell.current = onShade;
-    useEffect(() => {
+    // before the screen shows the new colour: the white amount and its shade come in the same frame
+    useLayoutEffect(() => {
         tell.current?.(shadeWidth);
     }, [shadeWidth]);
     if (!known) return null;
