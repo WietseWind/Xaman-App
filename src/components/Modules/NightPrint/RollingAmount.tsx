@@ -1,13 +1,7 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, TextStyle, View } from 'react-native';
 
-type Props = {
-    text: string;
-    style: TextStyle;
-    lineHeight: number;
-    /** A colour for each character of the text, when not all characters have the colour of the style. */
-    colors?: string[];
-};
+type Props = { text: string; style: TextStyle; lineHeight: number };
 
 const DIGITS = '0123456789';
 const styles = StyleSheet.create({
@@ -56,7 +50,7 @@ const Column = ({ from, to, place, style, lineHeight }: {
  * An amount in a fixed-width font. When the text changes, each place that changes flaps over to its new
  * character, as on a departure board. The first text shows at once, and so does a change with Reduce Motion on.
  */
-const RollingAmount = memo(({ text, style, lineHeight, colors }: Props) => {
+const RollingAmount = memo(({ text, style, lineHeight }: Props) => {
     const reduceMotion = useRef(false);
     useEffect(() => {
         let live = true;
@@ -83,32 +77,19 @@ const RollingAmount = memo(({ text, style, lineHeight, colors }: Props) => {
         const timer = setTimeout(() => setRested(change), 420 + length * 30 + 80);
         return () => clearTimeout(timer);
     }, [change, length]);
-    const tones = colors?.length === text.length ? colors : undefined;
     if (!change || rested === change || reduceMotion.current) {
-        const one = !tones || tones.every(tone => tone === tones[0]);
-        return (
-            <Text numberOfLines={1} style={[style, { lineHeight }, !!tones && one && { color: tones[0] }]}>
-                {one ? text : text.split('').map((character, i) => (
-                    // eslint-disable-next-line react/no-array-index-key
-                    <Text key={i} style={{ color: tones[i] }}>{character}</Text>
-                ))}
-            </Text>
-        );
+        return <Text numberOfLines={1} style={[style, { lineHeight }]}>{text}</Text>;
     }
     const before = from.padStart(length);
     const after = text.padStart(length);
-    const tone = (i: number) => {
-        const color = tones?.[i - (length - text.length)];
-        return color ? [style, { color }] as unknown as TextStyle : style;
-    };
     return (
         // A screen reader gets the amount, not the separate characters.
         <View style={styles.row} accessibilityLabel={text}>
             {after.split('').map((character, i) => (before[i] === character
                 // eslint-disable-next-line react/no-array-index-key
-                ? <Text key={`same-${i}`} style={[tone(i), { lineHeight }]}>{character}</Text>
+                ? <Text key={`same-${i}`} style={[style, { lineHeight }]}>{character}</Text>
                 : <Column key={`${change}-${i}`} from={before[i]} to={character} place={length - 1 - i}
-                    style={tone(i)} lineHeight={lineHeight} />
+                    style={style} lineHeight={lineHeight} />
             ))}
         </View>
     );

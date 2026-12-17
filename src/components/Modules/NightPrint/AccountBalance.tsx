@@ -1,23 +1,23 @@
 import React, { memo, useMemo, useState } from 'react';
-import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
+import { LayoutChangeEvent, StyleSheet, TextStyle, View } from 'react-native';
 
 import { TokenIcon } from '@components/Modules/TokenElement';
 import { AppFonts } from '@theme';
 import Localize from '@locale';
 
 import RollingAmount from './RollingAmount';
-import { cardIsDarkAt, PrintOnCard } from './NightPrint';
+import { cardInk, PrintOnCard } from './NightPrint';
 import { printColors } from './colors';
 
 const ICON = 14;
 const GAP = 5;
 const size = AppFonts.h5.size * 0.92;
 const lineHeight = Math.ceil(size * 1.2);
+const amount: TextStyle = { fontFamily: AppFonts.base.familyMonoBold, fontSize: size, color: printColors.title };
 const styles = StyleSheet.create({
     balance: { flexDirection: 'row', alignItems: 'center', flexShrink: 0, marginLeft: 8 },
     icon: { tintColor: printColors.title, resizeMode: 'contain' },
     iconContainer: { marginRight: GAP },
-    amount: { fontFamily: AppFonts.base.familyMonoBold, fontSize: size, color: printColors.title },
 });
 
 /**
@@ -42,21 +42,24 @@ const AccountBalance = memo(({ value, discreet, shown, inset }: Props) => {
     const [width, setWidth] = useState(0);
     const known = typeof value === 'number' && Number.isFinite(value);
     const text = !known ? '' : discreet ? '••••' : balanceText(value);
-    // The colour behind each character and behind the icon, from the artwork sample of the card.
-    const tones = useMemo(() => {
+    // One colour for the icon and the whole amount, by the colours behind them: white on dark artwork.
+    const ink = useMemo(() => {
         const textWidth = width - ICON - GAP;
         if (!shown || !inset || !text || textWidth <= 0) return undefined;
         const top = shown.height - inset.bottom - lineHeight;
         const end = shown.width - inset.right;
         const each = textWidth / text.length;
-        const tone = (left: number, wide: number) => {
-            const dark = cardIsDarkAt(shown, { left, top, width: wide, height: lineHeight });
-            return dark ? printColors.light : printColors.title;
-        };
-        return {
-            icon: tone(end - width, ICON),
-            text: text.split('').map((_, i) => tone(end - textWidth + i * each, each)),
-        };
+        const part = (left: number, wide: number) => ({ left, top, width: wide, height: lineHeight });
+        const characters = text.split('').map((_, i) => part(end - textWidth + i * each, each));
+        const { light, halo } = cardInk(shown, [part(end - width, ICON), ...characters]);
+        const color = light ? printColors.light : printColors.title;
+        // an amount that starts on the light part of the card and ends on dark artwork: a soft shadow behind it
+        const shadow: TextStyle = halo ? {
+            textShadowColor: light ? printColors.title : printColors.light,
+            textShadowRadius: 4,
+            textShadowOffset: { width: 0, height: 0 },
+        } : {};
+        return { color, text: { ...amount, ...shadow, color } };
     }, [shown, inset, text, width]);
     if (!known) return null;
     const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
@@ -68,9 +71,9 @@ const AccountBalance = memo(({ value, discreet, shown, inset }: Props) => {
                 token="Native"
                 size={ICON}
                 containerStyle={styles.iconContainer}
-                style={tones ? [styles.icon, { tintColor: tones.icon }] : styles.icon}
+                style={ink ? [styles.icon, { tintColor: ink.color }] : styles.icon}
             />
-            <RollingAmount text={text} style={styles.amount} lineHeight={lineHeight} colors={tones?.text} />
+            <RollingAmount text={text} style={ink?.text || amount} lineHeight={lineHeight} />
         </View>
     );
 });

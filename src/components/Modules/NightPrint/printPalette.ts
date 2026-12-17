@@ -83,12 +83,11 @@ type Place = { side: number; left: number; top: number; fade: number };
 type Rect = { left: number; top: number; width: number; height: number };
 
 /**
- * True when the part of a card behind `rect` is dark, so text or a mark there must be white and not black.
- * The colour is the one on the screen: the artwork at its place in the card, under the fade of the card colour.
- * Black and white give the same contrast (4.6 to 1) at a luminance of 0.18: below it white is the better one.
+ * The luminance (0 to 1) of the part of a card behind `rect`, as it is on the screen: the artwork at its place in
+ * the card, under the fade of the card colour. Undefined when the artwork has no sample.
  */
-export function printIsDarkAt(print: AccountPrint | undefined, cardWidth: number, place: Place, rect: Rect) {
-    if (!print?.sample || !(place.side > 0) || !(rect.width > 0) || !(rect.height > 0)) return false;
+export function printLuminanceAt(print: AccountPrint | undefined, cardWidth: number, place: Place, rect: Rect) {
+    if (!print?.sample || !(place.side > 0) || !(rect.width > 0) || !(rect.height > 0)) return undefined;
     const card = pastel(print.dominant);
     let sum = 0;
     for (let row = 0; row < 3; row++) {
@@ -106,7 +105,23 @@ export function printIsDarkAt(print: AccountPrint | undefined, cardWidth: number
             sum += luminance(rgb.map((channel, i) => channel * art + card[i] * (1 - art)));
         }
     }
-    return sum / 9 < 0.18;
+    return sum / 9;
+}
+
+/**
+ * Black or white for something that lies on parts of a card with these luminances: one colour for all the parts,
+ * the one with the best contrast at its worst place (black and white are equal, 4.6 to 1, at a luminance of 0.18).
+ * `halo`: the parts go from light to dark, so no colour is readable on all of them. Text then gets a soft shadow
+ * in the other colour. The first part is the one that can get no shadow (an icon): its place selects the colour.
+ */
+export function inkOn(luminances: Array<number | undefined>) {
+    const known = luminances.filter((value): value is number => typeof value === 'number');
+    if (!known.length) return { light: false, halo: false };
+    // the worst place for black is the darkest one, for white the lightest one
+    const black = (Math.min(...known) + 0.05) / 0.05;
+    const white = 1.05 / (Math.max(...known) + 0.05);
+    if (Math.max(black, white) < 3) return { light: known[0] < 0.18, halo: true };
+    return { light: white > black, halo: false };
 }
 
 export const printBackground = (print?: AccountPrint) => (print

@@ -2,7 +2,9 @@ import React, { memo, useEffect, useRef, useState } from 'react';
 import { Image, LayoutChangeEvent, StyleSheet, View } from 'react-native';
 
 import { WebLinks } from '@common/constants/endpoints';
-import { AccountPrint, cachedAccountPrint, getAccountPrint, printBackground, printIsDarkAt } from './printPalette';
+import {
+    AccountPrint, cachedAccountPrint, getAccountPrint, inkOn, printBackground, printLuminanceAt,
+} from './printPalette';
 
 // scripts/account-print-gradient.js bakes the fade once for both platforms.
 import fade from './gradient.json';
@@ -55,11 +57,16 @@ export function artworkPlace(width: number, height: number, hashicon: boolean) {
     return { side, left: width - shown - drawn * CLEAR, top: (height - side) / 2, fade: shown };
 }
 
-/** True when the card is dark behind `rect` (in the card, from its left and top): draw white there, not black. */
-export function cardIsDarkAt(shown: PrintOnCard | undefined, rect: Parameters<typeof printIsDarkAt>[3]) {
-    if (!shown) return false;
+type Rect = Parameters<typeof printLuminanceAt>[3];
+
+/**
+ * Black or white (`light`) for something on these parts of the card (each from the left and the top of the card):
+ * one colour for all the parts. See `inkOn` for `halo` and for the first part.
+ */
+export function cardInk(shown: PrintOnCard | undefined, rects: Rect[]) {
+    if (!shown) return { light: false, halo: false };
     const place = artworkPlace(shown.width, shown.height, shown.print.hashicon);
-    return printIsDarkAt(shown.print, shown.width, place, rect);
+    return inkOn(rects.map(rect => printLuminanceAt(shown.print, shown.width, place, rect)));
 }
 
 const Artwork = ({ uri, variant, onPrint }: Pick<Props, 'variant' | 'onPrint'> & { uri: string }) => {

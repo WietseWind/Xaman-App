@@ -10,7 +10,7 @@ import { AppFonts, AppSizes, AppStyles } from '@theme';
 import Localize from '@locale';
 
 import AccountBalance from './AccountBalance';
-import NightPrint, { cardIsDarkAt, PrintOnCard } from './NightPrint';
+import NightPrint, { cardInk, PrintOnCard } from './NightPrint';
 import { printColors } from './colors';
 
 export const ROW_ITEM_HEIGHT = AppSizes.scale(80);
@@ -120,15 +120,15 @@ type SwitcherRowProps = {
 
 /**
  * A row of the account switcher. The amount and the ring are on the artwork of the card: each is black or white
- * by the colour that is behind it, so both stay readable on dark and on light artwork.
+ * as a whole, by the colours that are behind it, so both stay readable on dark and on light artwork.
  */
 const SwitcherRow = ({ account, balance, active, discreet, details, onSelect }: SwitcherRowProps) => {
     const [shown, setShown] = useState<PrintOnCard>();
     const title = accountListLabel(account);
     const address = discreet ? '••••••••••••••••••••••••••••••••' : account.address;
-    const lightRing = !active && !!shown && cardIsDarkAt(shown, {
+    const lightRing = !active && !!shown && cardInk(shown, [{
         left: shown.width - SWITCHER_END.right - RING, top: SWITCHER_TOP, width: RING, height: RING,
-    });
+    }]).light;
     return (
         <TouchableDebounce
             accessibilityRole="radio"
