@@ -22,10 +22,21 @@ let now = 1_000_000;
 beforeEach(() => {
     jest.clearAllMocks();
     now += 24 * 60 * 60 * 1000;
+    // the timer of a retry runs only when a test moves the time
+    jest.useFakeTimers({ doNotFake: ['Date', 'setImmediate'] });
     jest.spyOn(Date, 'now').mockImplementation(() => now);
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+});
+const pass = (ms: number) => {
+    now += ms;
+    jest.advanceTimersByTime(ms);
+    return settle();
+};
 
 it('knows an xApp as listed only after a list of the current network has it', async () => {
     onNetwork('NET-A');
@@ -115,4 +126,54 @@ it('does not keep a list that arrives after a network change, or an answer witho
     jest.mocked(ApiService.fetch).mockResolvedValue({ categories: { featured: [{ identifier: 'xahau.teleport' }] } });
     await BackendService.getXAppStoreListings('featured');
     expect(BackendService.isXAppListed('xahau.teleport')).toBe(false);
+});
+
+it('asks again by itself after a request that failed, while a button waits for the list', async () => {
+    // a good answer first: the time to the first retry is 30 seconds again
+    onNetwork('NET-G0');
+    jest.mocked(ApiService.fetch).mockResolvedValue(apps());
+    BackendService.keepXAppListFresh();
+    await settle();
+    jest.mocked(ApiService.fetch).mockClear();
+
+    onNetwork('NET-G');
+    const stop = BackendService.onXAppList(jest.fn());
+    jest.mocked(ApiService.fetch).mockRejectedValue(new Error('no connection'));
+    BackendService.keepXAppListFresh();
+    await settle();
+    expect(ApiService.fetch).toHaveBeenCalledTimes(1);
+
+    // 31 seconds later, with no update of the screen: the second request. It fails too: the next one is later.
+    await pass(31_000);
+    expect(ApiService.fetch).toHaveBeenCalledTimes(2);
+    await pass(31_000);
+    expect(ApiService.fetch).toHaveBeenCalledTimes(2);
+    jest.mocked(ApiService.fetch).mockResolvedValue(apps('xahau.teleport'));
+    await pass(30_000);
+    expect(ApiService.fetch).toHaveBeenCalledTimes(3);
+    expect(BackendService.isXAppListed('xahau.teleport')).toBe(true);
+
+    // with a list there is no request without a reason
+    await pass(20 * 60 * 1000);
+    expect(ApiService.fetch).toHaveBeenCalledTimes(3);
+
+    // nothing waits for the list, or the network changed: no request by itself
+    stop();
+    onNetwork('NET-H');
+    jest.mocked(ApiService.fetch).mockRejectedValue(new Error('no connection'));
+    BackendService.keepXAppListFresh();
+    await settle();
+    expect(ApiService.fetch).toHaveBeenCalledTimes(4);
+    await pass(20 * 60 * 1000);
+    expect(ApiService.fetch).toHaveBeenCalledTimes(4);
+
+    const stopOther = BackendService.onXAppList(jest.fn());
+    now += 60_000;
+    BackendService.keepXAppListFresh();
+    await settle();
+    expect(ApiService.fetch).toHaveBeenCalledTimes(5);
+    onNetwork('NET-I');
+    await pass(20 * 60 * 1000);
+    expect(ApiService.fetch).toHaveBeenCalledTimes(5);
+    stopOther();
 });

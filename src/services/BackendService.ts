@@ -71,6 +71,8 @@ class BackendService {
     private xAppLists: Map<string, { identifiers: Set<string>; moment: number }> = new Map();
     private xAppListAsked: Map<string, number> = new Map();
     private xAppListListeners: Set<() => void> = new Set();
+    private xAppListRetry?: ReturnType<typeof setTimeout>;
+    private xAppListRetryDelay = XAPP_LIST_RETRY_MS;
 
     private logger: LoggerInstance;
 
@@ -583,7 +585,8 @@ class BackendService {
 
     /**
      * Gets the xApp list of the current network again when the last one is older than 5 minutes (or there is none).
-     * After a request, also one that failed, the next one is at least 30 seconds later.
+     * After a request, also one that failed, the next one is at least 30 seconds later. A request that failed
+     * is done again by `retryXAppList`.
      */
     keepXAppListFresh = () => {
         const network = NetworkService.getNetwork()?.key;
@@ -594,9 +597,29 @@ class BackendService {
         const asked = this.xAppListAsked.get(network);
         if (asked !== undefined && Math.abs(now - asked) < XAPP_LIST_RETRY_MS) return;
         this.xAppListAsked.set(network, now);
-        this.getXAppStoreListings('all').catch(() => {
-            // no list: the last known list stays in use, and without one a shortcut stays hidden
-        });
+        this.getXAppStoreListings('all').then(
+            () => {
+                this.xAppListRetryDelay = XAPP_LIST_RETRY_MS;
+            },
+            // no list: the last known list stays in use, and without one a shortcut stays hidden for now
+            () => this.retryXAppList(network),
+        );
+    };
+
+    /**
+     * After a request that failed: asks again later by itself, while something still waits for the list of this
+     * network (a quiet Home screen gives no other moment). The time between two tries doubles, up to 5 minutes.
+     */
+    private retryXAppList = (network: string) => {
+        if (this.xAppListRetry) clearTimeout(this.xAppListRetry);
+        const delay = this.xAppListRetryDelay;
+        this.xAppListRetryDelay = Math.min(delay * 2, XAPP_LIST_FRESH_MS);
+        this.xAppListRetry = setTimeout(() => {
+            this.xAppListRetry = undefined;
+            if (this.xAppListListeners.size > 0 && NetworkService.getNetwork()?.key === network) {
+                this.keepXAppListFresh();
+            }
+        }, delay + 1000);
     };
 
     /**
