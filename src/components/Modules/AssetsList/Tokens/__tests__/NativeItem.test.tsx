@@ -17,7 +17,7 @@ jest.mock('@services/NetworkService', () => ({
     getNetworkReserve: () => ({ BaseReserve: 1, OwnerReserve: 0.2 }),
 }));
 jest.mock('@services/BackendService', () => ({
-    action: jest.fn(), isXAppListed: jest.fn(), keepXAppListFresh: jest.fn(), onXAppList: jest.fn(),
+    action: jest.fn(), isXAppListed: jest.fn(), needXAppList: jest.fn(), onXAppList: jest.fn(),
 }));
 jest.mock('@common/helpers/navigator', () => ({ Navigator: { showModal: jest.fn() } }));
 jest.mock('@common/helpers/interface', () => ({}));
@@ -119,8 +119,8 @@ it.each([
 ])('shows the button on %s only while its xApp is in the xApp list', (key, asset, identifier) => {
     listed = listed.filter((item) => item !== identifier);
     expect(renderRow(key, asset)).toHaveLength(0);
-    // the row asks for a recent list and listens for a change
-    expect(BackendService.keepXAppListFresh).toHaveBeenCalled();
+    // the row asks for the list (the service has none yet) and listens for a change
+    expect(BackendService.needXAppList).toHaveBeenCalled();
     const [[changed]] = jest.mocked(BackendService.onXAppList).mock.calls;
 
     // the list arrives with the xApp: the button shows
@@ -154,5 +154,5 @@ it.each([
     ['MAINNET', 'XRP', { swap: false }],
 ])('does not ask for the xApp list where no button is possible (%s %s %o)', (key, asset, options) => {
     renderRow(key, asset, options);
-    expect(BackendService.keepXAppListFresh).not.toHaveBeenCalled();
+    expect(BackendService.needXAppList).not.toHaveBeenCalled();
 });

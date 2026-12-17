@@ -120,9 +120,9 @@ class NativeItem extends Component<Props, State> {
         return undefined;
     };
 
-    /** Where a shortcut is possible, the xApp list must be recent: a removed xApp takes its button away. */
+    /** Where a shortcut is possible, the app needs the xApp list: the button shows only for a listed xApp. */
     keepShortcutCurrent = () => {
-        if (this.getShortcut()) BackendService.keepXAppListFresh();
+        if (this.getShortcut()) BackendService.needXAppList();
     };
 
     onCoreSettingsUpdate = (coreSettings: CoreModel, changes: Partial<CoreModel>) => {

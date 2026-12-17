@@ -33,6 +33,7 @@ import PushNotificationsService from '@services/PushNotificationsService';
 import ApiService from '@services/ApiService';
 import LoggerService, { LoggerInstance } from '@services/LoggerService';
 import LedgerService from '@services/LedgerService';
+import type { CoreModel } from '@store/models';
 import NetworkService from '@services/NetworkService';
 import UpdateService from '@services/UpdateService';
 
@@ -60,15 +61,17 @@ const lastHashes: { [key: string]: [string, any] } = {};
  * Service that handles interactions with the backend, including syncing curated IOUs,
  * managing user payloads, and device activation and updates.
  */
-const XAPP_LIST_FRESH_MS = 5 * 60 * 1000;
 const XAPP_LIST_RETRY_MS = 30 * 1000;
+const XAPP_LIST_RETRY_MAX_MS = 5 * 60 * 1000;
+// The networks where Home has a button that opens an xApp (Buy, Teleport): the list is asked at the app start.
+const XAPP_LIST_AT_START = ['MAINNET', 'XAHAU'];
 
 class BackendService {
     private rates: Map<string, RatesType>;
     private rateRequests: Map<string, Promise<RatesType>>;
     private rateGeneration = 0;
-    // The xApp list of this user, per network: the identifiers in it and the moment of the answer.
-    private xAppLists: Map<string, { identifiers: Set<string>; moment: number }> = new Map();
+    // The xApp list of this user, per network: the identifiers in it. Kept for the session.
+    private xAppLists: Map<string, Set<string>> = new Map();
     private xAppListAsked: Map<string, number> = new Map();
     private xAppListListeners: Set<() => void> = new Set();
     private xAppListRetry?: ReturnType<typeof setTimeout>;
@@ -82,9 +85,11 @@ class BackendService {
         this.rateRequests = new Map();
     }
 
-    public initialize = () => {
+    public initialize = (coreSettings?: CoreModel) => {
         return new Promise<void>((resolve, reject) => {
             try {
+                this.getXAppListAtStart(coreSettings);
+
                 // listen for ledger transaction submit
                 LedgerService.on('submitTransaction', this.onLedgerTransactionSubmit);
                 NetworkService.on('preSubmitTxEvent', this.addSignedTxBlob);
@@ -560,8 +565,8 @@ class BackendService {
         all.forEach((app) => {
             if (typeof app?.identifier === 'string') identifiers.add(app.identifier);
         });
-        const before = this.xAppLists.get(network)?.identifiers;
-        this.xAppLists.set(network, { identifiers, moment: Date.now() });
+        const before = this.xAppLists.get(network);
+        this.xAppLists.set(network, identifiers);
         const same = !!before && before.size === identifiers.size && [...identifiers].every((id) => before.has(id));
         if (same) return;
         this.xAppListListeners.forEach((listener) => {
@@ -580,20 +585,32 @@ class BackendService {
      */
     isXAppListed = (identifier: string): boolean => {
         const network = NetworkService.getNetwork()?.key;
-        return !!network && !!this.xAppLists.get(network)?.identifiers.has(identifier);
+        return !!network && !!this.xAppLists.get(network)?.has(identifier);
     };
 
     /**
-     * Gets the xApp list of the current network again when the last one is older than 5 minutes (or there is none).
-     * After a request, also one that failed, the next one is at least 30 seconds later. A request that failed
-     * is done again by `retryXAppList`.
+     * At the app start, before Home shows: asks for the xApp list where Home can have a button that opens an xApp,
+     * so the button is there, or not, from the first view of Home. A fault here must not stop the app start.
      */
-    keepXAppListFresh = () => {
+    private getXAppListAtStart = (coreSettings?: CoreModel) => {
+        try {
+            const network = NetworkService.getNetwork()?.key;
+            if (coreSettings?.initialized && network && XAPP_LIST_AT_START.includes(network)) this.needXAppList();
+        } catch {
+            // the row on Home asks for the list when it needs it
+        }
+    };
+
+    /**
+     * Asks for the xApp list of the current network when the app has none for it. A list stays in use for the
+     * session: a change of the list on the backend shows after the next app start (or a visit to the xApps tab).
+     * After a request, the next one is at least 30 seconds later. A request that failed is done again by
+     * `retryXAppList`.
+     */
+    needXAppList = () => {
         const network = NetworkService.getNetwork()?.key;
-        if (!network) return;
+        if (!network || this.xAppLists.has(network)) return;
         const now = Date.now();
-        const known = this.xAppLists.get(network);
-        if (known && Math.abs(now - known.moment) < XAPP_LIST_FRESH_MS) return;
         const asked = this.xAppListAsked.get(network);
         if (asked !== undefined && Math.abs(now - asked) < XAPP_LIST_RETRY_MS) return;
         this.xAppListAsked.set(network, now);
@@ -601,7 +618,7 @@ class BackendService {
             () => {
                 this.xAppListRetryDelay = XAPP_LIST_RETRY_MS;
             },
-            // no list: the last known list stays in use, and without one a shortcut stays hidden for now
+            // no list: a shortcut stays hidden for now
             () => this.retryXAppList(network),
         );
     };
@@ -613,11 +630,11 @@ class BackendService {
     private retryXAppList = (network: string) => {
         if (this.xAppListRetry) clearTimeout(this.xAppListRetry);
         const delay = this.xAppListRetryDelay;
-        this.xAppListRetryDelay = Math.min(delay * 2, XAPP_LIST_FRESH_MS);
+        this.xAppListRetryDelay = Math.min(delay * 2, XAPP_LIST_RETRY_MAX_MS);
         this.xAppListRetry = setTimeout(() => {
             this.xAppListRetry = undefined;
             if (this.xAppListListeners.size > 0 && NetworkService.getNetwork()?.key === network) {
-                this.keepXAppListFresh();
+                this.needXAppList();
             }
         }, delay + 1000);
     };
