@@ -103,11 +103,17 @@ class NativeItem extends Component<Props, State> {
      * one: Buy for XRP on the XRPL main network, Teleport for XAH on the Xahau main network.
      */
     getShortcut = (): 'buysell' | 'teleport' | undefined => {
-        const { account, discreetMode, reorderEnabled, network } = this.props;
-        if (reorderEnabled || !NetworkService.hasSwap()) return undefined;
+        const { account } = this.props;
+        const wanted = this.getShortcutHere();
         // Only for an account that the user can sign for (full access, a Tangem card, or its regular key is in
         // the app): no button to buy or move funds to an account that the user cannot use.
-        if (!AccountRepository.isSignable(account)) return undefined;
+        return wanted && AccountRepository.isSignable(account) ? wanted : undefined;
+    };
+
+    /** The shortcut of this network and balance, before the check of the account. */
+    getShortcutHere = (): 'buysell' | 'teleport' | undefined => {
+        const { account, discreetMode, reorderEnabled, network } = this.props;
+        if (reorderEnabled || !NetworkService.hasSwap()) return undefined;
         const nativeAsset = NetworkService.getNativeAsset();
         const networkKey = NetworkService.getNetwork().key;
         if (nativeAsset === 'XRP' && (networkKey === 'MAINNET' || network?.key === 'MAINNET')) return 'buysell';

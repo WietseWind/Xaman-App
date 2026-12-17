@@ -63,8 +63,10 @@ it('asks for the Buy and the Teleport xApp at the app start, and knows each one 
     expect(BackendService.isXAppAvailable('xumm.buysellxrp')).toBe(false);
     expect(BackendService.isXAppAvailable('xahau.teleport')).toBe(true);
 
-    // the answers stay for the session: no new request, also hours later and at a soft start
+    // an answer that gives a button stays for the session: no new request, also hours later and at a soft start
     now += 6 * 60 * 60 * 1000;
+    BackendService.needXApp('xahau.teleport');
+    onNetwork('MAINNET');
     BackendService.needXApp('xumm.buysellxrp');
     BackendService.needXApp('xahau.teleport');
     await BackendService.initialize({ initialized: true } as any);
@@ -82,10 +84,30 @@ it('takes the button away for an xApp that the backend does not have, or has for
     await settle();
     expect(BackendService.isXAppAvailable('test.gone')).toBe(false);
     expect(listener).toHaveBeenCalledTimes(1);
-    // "no such xApp" is an answer: no request again, also not by a timer
-    await pass(20 * 60 * 1000);
+    // "no such xApp" is an answer: no request by a timer, and none for 10 minutes
+    await pass(9 * 60 * 1000);
     BackendService.needXApp('test.gone');
     expect(ApiService.fetch).toHaveBeenCalledTimes(1);
+    // after that, a button that needs it asks one more time: a short fault on the backend must not take the
+    // button away for the session
+    await pass(2 * 60 * 1000);
+    expect(ApiService.fetch).toHaveBeenCalledTimes(1);
+    jest.mocked(ApiService.fetch).mockResolvedValue({ networks: ['XAHAU'] });
+    BackendService.needXApp('test.gone');
+    await settle();
+    expect(ApiService.fetch).toHaveBeenCalledTimes(2);
+    expect(BackendService.isXAppAvailable('test.gone')).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(2);
+    listener.mockClear();
+    jest.mocked(ApiService.fetch).mockClear();
+
+    // another 404 (a path that the backend does not have) is a fault, not an answer
+    jest.mocked(ApiService.fetch).mockRejectedValue(new Error('API error (non 200) 404 {"error":"Not found"}'));
+    BackendService.needXApp('test.other-404');
+    await settle();
+    await pass(31_000);
+    expect(asked().filter((id) => id === 'test.other-404')).toHaveLength(2);
+    jest.mocked(ApiService.fetch).mockClear();
 
     jest.mocked(ApiService.fetch).mockResolvedValue({ networks: ['MAINNET', 'TESTNET'] });
     BackendService.needXApp('test.other-network');
@@ -105,13 +127,13 @@ it('takes the button away for an xApp that the backend does not have, or has for
     BackendService.needXApp('test.listed');
     await settle();
     expect(BackendService.isXAppAvailable('test.listed')).toBe(true);
-    expect(listener).toHaveBeenCalledTimes(5);
+    expect(listener).toHaveBeenCalledTimes(4);
 
     stop();
     jest.mocked(ApiService.fetch).mockResolvedValue({ networks: ['XAHAU'] });
     BackendService.needXApp('test.after-stop');
     await settle();
-    expect(listener).toHaveBeenCalledTimes(5);
+    expect(listener).toHaveBeenCalledTimes(4);
 });
 
 it('asks again after a request that failed: by itself while a button waits, with more time each try', async () => {
@@ -150,6 +172,23 @@ it('asks again after a request that failed: by itself while a button waits, with
     await pass(60 * 60 * 1000);
     expect(ApiService.fetch).toHaveBeenCalledTimes(4);
     stop();
+});
+
+it('makes one request at a time for an xApp', async () => {
+    onNetwork('MAINNET');
+    let fail: (error: Error) => void = () => {};
+    jest.mocked(ApiService.fetch).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    BackendService.needXApp('test.slow');
+    // no answer yet: no second request, also after the 30 seconds
+    now += 60_000;
+    BackendService.needXApp('test.slow');
+    expect(ApiService.fetch).toHaveBeenCalledTimes(1);
+    // it fails: the timer of the retry asks, not each new call
+    fail(new Error('timeout'));
+    await settle();
+    now += 20_000;
+    BackendService.needXApp('test.slow');
+    expect(ApiService.fetch).toHaveBeenCalledTimes(1);
 });
 
 it('starts the app also when the requests at the start give a fault', async () => {

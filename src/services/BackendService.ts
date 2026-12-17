@@ -63,6 +63,8 @@ const lastHashes: { [key: string]: [string, any] } = {};
  */
 const XAPP_RETRY_MS = 30 * 1000;
 const XAPP_RETRY_MAX_MS = 5 * 60 * 1000;
+// An answer without the current network (no button) is asked again after this time, when a button needs it.
+const XAPP_NO_BUTTON_MS = 10 * 60 * 1000;
 // The xApps that a button on Home opens: Buy on the XRPL main network, Teleport on the Xahau main network.
 const XAPPS_AT_START = [AppConfig.xappIdentifiers.buysell, AppConfig.xappIdentifiers.teleport];
 
@@ -71,9 +73,11 @@ class BackendService {
     private rateRequests: Map<string, Promise<RatesType>>;
     private rateGeneration = 0;
     // For the buttons that open an xApp: the networks of each xApp, from the backend. No networks: no such xApp.
-    // Kept for the session.
+    // An answer that gives a button is kept for the session.
     private xAppNetworks: Map<string, string[]> = new Map();
+    private xAppAnswered: Map<string, number> = new Map();
     private xAppAsked: Map<string, number> = new Map();
+    private xAppPending: Set<string> = new Set();
     private xAppRetries: Map<string, { timer?: ReturnType<typeof setTimeout>; delay: number }> = new Map();
     private xAppListeners: Set<() => void> = new Set();
 
@@ -606,25 +610,34 @@ class BackendService {
 
     /**
      * Asks the backend for the xApp (one small request for this xApp, not the xApp list) when the app has no
-     * answer for it. An answer stays in use for the session and covers all networks: a change on the backend shows
-     * after the next app start. After a request, the next one is at least 30 seconds later. A request that failed
-     * is done again by `retryXApp`.
+     * answer that gives a button here.
+     * - An answer with the current network stays in use for the session: if the xApp is removed later, the button
+     *   goes away after the next app start.
+     * - An answer without it ("no such xApp", or not for this network) is asked again after 10 minutes, when a
+     *   button needs it: a short fault on the backend must not take a button away for the session.
+     * - One request at a time for an xApp, and at least 30 seconds between two. A request that failed is done
+     *   again by `retryXApp`; while that timer runs, nothing else asks.
      */
     needXApp = (identifier: string) => {
-        if (!identifier || this.xAppNetworks.has(identifier)) return;
+        if (!identifier || this.isXAppAvailable(identifier)) return;
         const now = Date.now();
+        const answered = this.xAppAnswered.get(identifier);
+        if (answered !== undefined && Math.abs(now - answered) < XAPP_NO_BUTTON_MS) return;
+        if (this.xAppPending.has(identifier) || this.xAppRetries.get(identifier)?.timer) return;
         const asked = this.xAppAsked.get(identifier);
         if (asked !== undefined && Math.abs(now - asked) < XAPP_RETRY_MS) return;
         this.xAppAsked.set(identifier, now);
+        this.xAppPending.add(identifier);
         this.getXAppInfo(identifier).then(
             (info: XamanBackend.XappInfoResponse & { listed?: boolean }) => {
-                // `listed`: not in the answer today. If the backend adds it, an xApp that is not listed has no button.
+                // `listed`: if the backend gives it, an xApp that is not listed has no button
                 const networks = info?.listed !== false && Array.isArray(info?.networks) ? info.networks : [];
                 this.rememberXApp(identifier, networks.filter((network) => typeof network === 'string'));
             },
             (error) => {
+                this.xAppPending.delete(identifier);
                 // the backend has no such xApp (removed or disabled): that is an answer too
-                if (/non 200\) 404\b/.test(String(error?.message))) this.rememberXApp(identifier, []);
+                if (/non 200\) 404\b.*xApp not found/.test(String(error?.message))) this.rememberXApp(identifier, []);
                 else this.retryXApp(identifier);
             },
         );
@@ -634,7 +647,9 @@ class BackendService {
         const retry = this.xAppRetries.get(identifier);
         if (retry?.timer) clearTimeout(retry.timer);
         this.xAppRetries.delete(identifier);
+        this.xAppPending.delete(identifier);
         this.xAppNetworks.set(identifier, networks);
+        this.xAppAnswered.set(identifier, Date.now());
         this.xAppListeners.forEach((listener) => {
             try {
                 listener();
