@@ -74,13 +74,13 @@ class NativeItem extends Component<Props, State> {
         };
     }
 
-    private stopXAppList?: () => void;
+    private stopXApp?: () => void;
 
     componentDidMount() {
         // add listener for changes on currency and showReservePanel setting
         CoreRepository.on('updateSettings', this.onCoreSettingsUpdate);
-        // the shortcut button shows only while its xApp is in the xApp list
-        this.stopXAppList = BackendService.onXAppList(this.onXAppList);
+        // the shortcut button shows only while the backend knows its xApp for this network
+        this.stopXApp = BackendService.onXApp(this.onXApp);
         this.keepShortcutCurrent();
     }
 
@@ -90,12 +90,12 @@ class NativeItem extends Component<Props, State> {
 
     componentWillUnmount() {
         CoreRepository.off('updateSettings', this.onCoreSettingsUpdate);
-        this.stopXAppList?.();
-        this.stopXAppList = undefined;
+        this.stopXApp?.();
+        this.stopXApp = undefined;
     }
 
-    onXAppList = () => {
-        if (this.stopXAppList) this.forceUpdate();
+    onXApp = () => {
+        if (this.stopXApp) this.forceUpdate();
     };
 
     /**
@@ -120,9 +120,10 @@ class NativeItem extends Component<Props, State> {
         return undefined;
     };
 
-    /** Where a shortcut is possible, the app needs the xApp list: the button shows only for a listed xApp. */
+    /** Where a shortcut is possible, the app needs the answer of the backend for its xApp. */
     keepShortcutCurrent = () => {
-        if (this.getShortcut()) BackendService.needXAppList();
+        const shortcut = this.getShortcut();
+        if (shortcut) BackendService.needXApp(AppConfig.xappIdentifiers[shortcut]);
     };
 
     onCoreSettingsUpdate = (coreSettings: CoreModel, changes: Partial<CoreModel>) => {
@@ -247,9 +248,10 @@ class NativeItem extends Component<Props, State> {
 
         const nativeAsset = NetworkService.getNativeAsset();
         const availableBalance = CalculateAvailableBalance(account, true);
-        // A button to an xApp shows only while that xApp is in the xApp list: no button that goes nowhere.
+        // A button to an xApp shows only while the backend knows that xApp here: no button that goes nowhere.
         const wanted = this.getShortcut();
-        const shortcut = wanted && BackendService.isXAppListed(AppConfig.xappIdentifiers[wanted]) ? wanted : undefined;
+        const known = wanted && BackendService.isXAppAvailable(AppConfig.xappIdentifiers[wanted]);
+        const shortcut = known ? wanted : undefined;
         const showBuy = shortcut === 'buysell';
         const showTeleport = shortcut === 'teleport';
 
