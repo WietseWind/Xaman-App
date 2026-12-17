@@ -244,7 +244,7 @@ class NativeItem extends Component<Props, State> {
                                 textStyle={styles.buyButtonText}
                                 numberOfLines={1}
                                 testID={showTeleport ? 'teleport-btn' : 'buy-btn'}
-                                label={showTeleport ? 'Teleport' : Localize.t('global.buy')}
+                                label={Localize.t(showTeleport ? 'global.teleport' : 'global.buy')}
                                 onPress={() => {
                                     BackendService.action(showTeleport ? 'teleportbtn' : 'buybtn');
                                     Navigator.showModal<XAppBrowserModalProps>(
