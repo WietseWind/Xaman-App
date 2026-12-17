@@ -2,14 +2,20 @@ import React, { memo, useEffect, useRef, useState } from 'react';
 import { Image, LayoutChangeEvent, StyleSheet, View } from 'react-native';
 
 import { WebLinks } from '@common/constants/endpoints';
-import { AccountPrint, cachedAccountPrint, getAccountPrint, printBackground } from './printPalette';
+import { AccountPrint, cachedAccountPrint, getAccountPrint, printBackground, printIsDarkAt } from './printPalette';
 
 // scripts/account-print-gradient.js bakes the fade once for both platforms.
 import fade from './gradient.json';
 
 const radius = { home: 11, single: 11, switcher: 18, settings: 16, detail: 16, flow: 13 };
 
-type Props = { address?: string; variant: keyof typeof radius };
+export type PrintOnCard = { print: AccountPrint; width: number; height: number };
+type Props = {
+    address?: string;
+    variant: keyof typeof radius;
+    /** The print of the artwork and the size of the card, when both are known (and when one changes). */
+    onPrint?: (shown: PrintOnCard) => void;
+};
 
 const styles = StyleSheet.create({
     background: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
@@ -49,7 +55,14 @@ export function artworkPlace(width: number, height: number, hashicon: boolean) {
     return { side, left: width - shown - drawn * CLEAR, top: (height - side) / 2, fade: shown };
 }
 
-const Artwork = ({ uri, variant }: { uri: string; variant: Props['variant'] }) => {
+/** True when the card is dark behind `rect` (in the card, from its left and top): draw white there, not black. */
+export function cardIsDarkAt(shown: PrintOnCard | undefined, rect: Parameters<typeof printIsDarkAt>[3]) {
+    if (!shown) return false;
+    const place = artworkPlace(shown.width, shown.height, shown.print.hashicon);
+    return printIsDarkAt(shown.print, shown.width, place, rect);
+}
+
+const Artwork = ({ uri, variant, onPrint }: Pick<Props, 'variant' | 'onPrint'> & { uri: string }) => {
     const [print, setPrint] = useState<AccountPrint | null | undefined>(() => cachedAccountPrint(uri));
     const [size, setSize] = useState<{ width: number; height: number }>();
     const mounted = useRef(true);
@@ -70,6 +83,12 @@ const Artwork = ({ uri, variant }: { uri: string; variant: Props['variant'] }) =
             setSize({ width: layout.width, height: layout.height });
         }
     };
+
+    const tell = useRef(onPrint);
+    tell.current = onPrint;
+    useEffect(() => {
+        if (print && size) tell.current?.({ print, width: size.width, height: size.height });
+    }, [print, size]);
 
     const backgroundColor = printBackground(print || undefined);
     const place = size && print !== undefined && artworkPlace(size.width, size.height, !!print?.hashicon);
@@ -94,9 +113,6 @@ const Artwork = ({ uri, variant }: { uri: string; variant: Props['variant'] }) =
                         : styles.waiting}
                 />
             )}
-            {!!place && !!print?.veil && (
-                <View style={[styles.fade, { width: place.fade, backgroundColor, opacity: print.veil }]} />
-            )}
             {!!place && (
                 <Image
                     source={fade}
@@ -109,9 +125,9 @@ const Artwork = ({ uri, variant }: { uri: string; variant: Props['variant'] }) =
     );
 };
 
-const NightPrint = memo(({ address, variant }: Props) => {
+const NightPrint = memo(({ address, variant, onPrint }: Props) => {
     const uri = address ? `${WebLinks.AvatarURL}/${address}_180_50.png` : '';
-    return <Artwork key={uri} uri={uri} variant={variant} />;
+    return <Artwork key={uri} uri={uri} variant={variant} onPrint={onPrint} />;
 });
 
 export default NightPrint;
