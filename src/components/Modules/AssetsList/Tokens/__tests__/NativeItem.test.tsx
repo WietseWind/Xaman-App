@@ -5,12 +5,14 @@ import { AppScreens } from '@common/constants';
 import { Navigator } from '@common/helpers/navigator';
 import { Button } from '@components/General';
 import BackendService from '@services/BackendService';
+import { AccountRepository } from '@store/repositories';
 import NetworkService from '@services/NetworkService';
 import { AccountModel, NetworkModel } from '@store/models';
 import { NativeItem } from '../NativeItem';
 
 jest.mock('@store/repositories', () => ({
     CoreRepository: { getSettings: () => ({ showReservePanel: false }), on: jest.fn(), off: jest.fn() },
+    AccountRepository: { isSignable: jest.fn() },
 }));
 jest.mock('@services/NetworkService', () => ({
     getNetwork: jest.fn(), getNativeAsset: jest.fn(), hasSwap: jest.fn(),
@@ -38,6 +40,7 @@ beforeEach(() => {
     listed = ['xahau.teleport', 'xumm.buysellxrp'];
     jest.mocked(BackendService.isXAppAvailable).mockImplementation((identifier) => listed.includes(identifier));
     jest.mocked(BackendService.onXApp).mockReturnValue(stopXApp);
+    jest.mocked(AccountRepository.isSignable).mockReturnValue(true);
 });
 const renderRow = (
     key: string, asset: string, { swap = true, reorder = false, balance = 50, discreetMode = false } = {},
@@ -155,4 +158,19 @@ it.each([
 ])('does not ask for an xApp where no button is possible (%s %s %o)', (key, asset, options) => {
     renderRow(key, asset, options);
     expect(BackendService.needXApp).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['MAINNET', 'XRP'],
+    ['XAHAU', 'XAH'],
+])('shows no button on %s for an account that the user cannot sign for, and asks nothing', (key, asset) => {
+    jest.mocked(AccountRepository.isSignable).mockReturnValue(false);
+    expect(renderRow(key, asset)).toHaveLength(0);
+    expect(BackendService.needXApp).not.toHaveBeenCalled();
+    expect(AccountRepository.isSignable).toHaveBeenCalledWith(expect.objectContaining({ balance: 50 }));
+
+    // the account gets access (for example its regular key is added): the button shows
+    jest.mocked(AccountRepository.isSignable).mockReturnValue(true);
+    act(() => tree.root.instance.forceUpdate());
+    expect(tree.root.findAllByType(Button)).toHaveLength(1);
 });

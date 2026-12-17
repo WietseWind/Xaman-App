@@ -8,7 +8,7 @@ import NetworkService from '@services/NetworkService';
 import { CalculateAvailableBalance, CalculateTotalReserve } from '@common/utils/balance';
 import { Toast } from '@common/helpers/interface';
 
-import { CoreRepository } from '@store/repositories';
+import { AccountRepository, CoreRepository } from '@store/repositories';
 import { AccountModel, CoreModel, NetworkModel } from '@store/models';
 
 import {
@@ -105,6 +105,9 @@ class NativeItem extends Component<Props, State> {
     getShortcut = (): 'buysell' | 'teleport' | undefined => {
         const { account, discreetMode, reorderEnabled, network } = this.props;
         if (reorderEnabled || !NetworkService.hasSwap()) return undefined;
+        // Only for an account that the user can sign for (full access, a Tangem card, or its regular key is in
+        // the app): no button to buy or move funds to an account that the user cannot use.
+        if (!AccountRepository.isSignable(account)) return undefined;
         const nativeAsset = NetworkService.getNativeAsset();
         const networkKey = NetworkService.getNetwork().key;
         if (nativeAsset === 'XRP' && (networkKey === 'MAINNET' || network?.key === 'MAINNET')) return 'buysell';
