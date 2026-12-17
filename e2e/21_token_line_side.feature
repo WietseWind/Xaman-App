@@ -158,5 +158,6 @@ Feature: Tokens: a trust line from the side of the holder and from the side of t
         Then I type my passcode
         Given I should wait 90 sec to see 'success-result-view'
         Then I tap 'close-button'
-        Then the holder row no longer offers a line repair
+        Then I open the token sheet of the line to the "holder" until it has no warning
+        Then I close the token sheet
         Then the same payment between holders succeeds

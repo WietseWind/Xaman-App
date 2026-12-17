@@ -116,14 +116,15 @@ it('filters signed issuer balances, keeps the filter on refresh, and recovers fr
     expect(Navigator.dismissOverlay).not.toHaveBeenCalled();
 });
 
-it('opens a dismissible prompt over the list and keeps the selected filter on cancel', () => {
+it('opens dismissible options over the list and keeps the selected filter on cancel', () => {
     const { onSend, onManage } = open();
     filter('balance');
     act(() => byId(`${ADDRESS}.USD`).props.onPress());
     expect(alert().dismissOnBackdropPress).toBe(true);
     expect(alert().text).toContain('Demo Dollar (USD)');
     expect((alert().textDetail as React.ReactElement).props.children).toBe(ADDRESS);
-    expect(alert().buttons.map(button => button.text)).toEqual(['Cancel', 'Send']);
+    expect(alert().title).toBe('Demo Dollar (USD)');
+    expect(alert().buttons.map(button => button.text)).toEqual(['Cancel', 'Settings', 'Send']);
     expect(alert().buttons[0].onPress).toBeUndefined();
     expect(Navigator.dismissOverlay).not.toHaveBeenCalled();
     expect(rows()).toHaveLength(2);
@@ -134,7 +135,7 @@ it('opens a dismissible prompt over the list and keeps the selected filter on ca
 it('only Send closes the list and passes the chosen address, including a zero balance', async () => {
     const { onSend, onManage } = open();
     act(() => byId('rZero.USD').props.onPress());
-    await act(async () => { alert().buttons[1].onPress!(); });
+    await act(async () => { alert().buttons.find(button => button.testID === 'holder-send')!.onPress!(); });
     expect(Navigator.dismissOverlay).toHaveBeenCalledWith('overlay.TokenHolders');
     expect(onSend).toHaveBeenCalledWith('rZero');
     expect(jest.mocked(Navigator.dismissOverlay).mock.invocationCallOrder[0])
@@ -142,7 +143,7 @@ it('only Send closes the list and passes the chosen address, including a zero ba
     expect(onManage).not.toHaveBeenCalled();
 });
 
-it.each(['rBlocked', 'rFrozen'])('keeps %s settings in the prompt without a separate row button', async peer => {
+it.each(['rBlocked', 'rFrozen', ADDRESS])('opens %s settings from the row options, no row button', async peer => {
     jest.mocked(AccountService.getIssuerHolders).mockReturnValue(indexOf([
         ledgerLine(ADDRESS), ledgerLine('rFrozen', '-7'), { ...ledgerLine('rBlocked'), no_ripple: true },
     ]));

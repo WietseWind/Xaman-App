@@ -5,7 +5,6 @@ import { AppScreens } from '@common/constants';
 import { WebLinks } from '@common/constants/endpoints';
 import { Navigator } from '@common/helpers/navigator';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
-import { issuerLineBlocksTransfers } from '@common/utils/trustLineSide';
 import { ActionPanel, Avatar, Button, SegmentButtons, TouchableDebounce } from '@components/General';
 import { holderRows } from '@components/Modules/AssetsList/Tokens/holderRows';
 import AccountService from '@services/AccountService';
@@ -82,8 +81,8 @@ export default class TokenHolders extends Component<TokenHoldersProps, { withBal
         const { issuer: address, id } = item.currency;
         const code = NormalizeCurrencyCode(currency);
         const token = code === title ? title : `${title} (${code})`;
-        // Keep Fix and Unfreeze available without taking space from the balance column.
-        const settings = onManage && (item.freeze || issuerLineBlocksTransfers(item)) ? [{
+        // The row opens its options. Settings needs no button in the row, so the balance column keeps its place.
+        const settings = onManage ? [{
             text: Localize.t('global.settings'),
             testID: `holder-settings-${id}`,
             light: true,
@@ -95,7 +94,7 @@ export default class TokenHolders extends Component<TokenHoldersProps, { withBal
         Navigator.showAlertModal({
             testID: 'holder-send-alert',
             type: 'info',
-            title: Localize.t('global.send'),
+            title: token,
             text: Localize.t('asset.issueToHolder', { token }),
             textDetail: <Text style={[styles.address, styles.recipient]}>{address}</Text>,
             dismissOnBackdropPress: true,

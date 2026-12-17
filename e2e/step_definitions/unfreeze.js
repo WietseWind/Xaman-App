@@ -10,7 +10,7 @@ const {
     clickAndroidLabel,
 } = require('../helpers/tapById');
 const { takeNamedScreenshot } = require('../helpers/artifacts');
-const { openHolderSettings, waitForSendOnly } = require('../helpers/holderPrompt');
+const { openHolderSettings } = require('../helpers/holderPrompt');
 const {
     CURRENCY, ISSUED, HOLDER_LIMIT, ISSUER_QUALITY_IN, ISSUER_QUALITY_OUT, prepareUnfreezeAccounts, freezeOwnSide,
     setNoFreeze, lineOf, hasDeepFreeze, hasOwnDeepFreeze,
@@ -340,18 +340,29 @@ Then('I open the token sheet of its line to the {string} until it has "Unfreeze"
         }
     });
 
-// These lines had only a freeze. Once the account sync sees the unfreeze, their rows remain
-// available for Send and their prompts no longer offer Settings.
+// The main token list of an issuer has no row of a holder (with fewer than 100 holders they are in the list
+// behind "Holders"). The checks: the row is not on Home, and Settings in the options of the holder opens a
+// sheet without the freeze of the account and without "Unfreeze". The list of holders comes from the account
+// sync after the unfreeze: open it again until it has the line as the ledger has it now.
 Given('the line to the {string} should leave the token list', { timeout: 5 * 60 * 1000 }, async (peer) => {
     assert.notStrictEqual(peer, 'issuer', 'the line of a holder only');
     await until(async () => !(await has(rowOf(peer), 800)), 120000, `the row of the line to the ${peer} to go away`);
     takeNamedScreenshot('unfreeze-token-list-after-the-line-left');
-    const button = `holders-button-${CURRENCY}`;
-    await until(() => has(button), 30000, 'Holders on the total');
-    await tap(button);
-    await waitForSendOnly(rowOf(peer), { has, tap, until });
-    takeNamedScreenshot('unfreeze-holder-list-line-after-the-unfreeze');
-    await tap('holders-close');
+    const deadline = Date.now() + 120000;
+    for (;;) {
+        await openSheet(peer);
+        const frozen = await has(FROZEN_BOX, 1500);
+        const unfreeze = await has(UNFREEZE, 1500);
+        if (!frozen && !unfreeze) {
+            takeNamedScreenshot('unfreeze-holder-list-line-after-the-unfreeze');
+            await closeSheet();
+            return;
+        }
+        assert(Date.now() < deadline,
+            `the sheet of the line to the ${peer} in the list of holders still has the freeze or "Unfreeze"`);
+        await closeSheet();
+        await sleep(4000);
+    }
 });
 
 /* The ledger ==================================================================== */

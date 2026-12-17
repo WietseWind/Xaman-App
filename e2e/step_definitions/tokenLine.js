@@ -10,7 +10,7 @@ const {
     androidHasTestId, androidReadTextByTestId, clickByTestId, clickAndroidLabel,
 } = require('../helpers/tapById');
 const { takeNamedScreenshot } = require('../helpers/artifacts');
-const { openHolderSettings, waitForSendOnly } = require('../helpers/holderPrompt');
+const { openHolderSettings } = require('../helpers/holderPrompt');
 const {
     CURRENCY, ISSUED, prepareTokenLineAccounts, prepareZeroBalanceLine, lineOf,
     addTokenHolders, freezeHolder, issueToHolder, holderCount, disableDefaultRipple, blockTransfers, holderPayment,
@@ -285,16 +285,6 @@ Then('the total opens its three holders and the frozen holder opens the existing
         await until(() => has(button), 15000, 'issuer Home');
         takeNamedScreenshot('issuer-home-three-holders');
     });
-
-Then('the holder row no longer offers a line repair', { timeout: 180000 }, async () => {
-    const row = rowOf('holder', CURRENCY);
-    const button = `holders-button-${CURRENCY}`;
-    await until(() => has(button), 60000, 'Holders on the total');
-    await tap(button);
-    await waitForSendOnly(row, { has, tap, until });
-    takeNamedScreenshot('issuer-holder-after-the-fix');
-    await tap('holders-close');
-});
 
 Then('the issuer turns off Default Ripple for this test', { timeout: 90000 }, async () => {
     await disableDefaultRipple(accounts().issuer);
