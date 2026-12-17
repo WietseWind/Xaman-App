@@ -17,15 +17,6 @@ const stride = ROW_ITEM_HEIGHT + 10;
 const layout = (_: unknown, index: number) => ({ index, length: stride, offset: stride * index });
 const keyExtractor = (item: AccountModel) => item.address;
 
-// An iPhone with a home indicator keeps 34 points free below a panel, and the list goes almost to the end of
-// the screen. An Android navigation area can be higher: a panel that keeps all of it free ends the list at a
-// hard line above an empty band. Keep the iPhone amount free at most; the list gets the rest as end space, so
-// the last row still ends above the navigation area.
-export function accountListPanelInset(inset = AppSizes.safeAreaBottomInset) {
-    const free = Math.max(0, Math.min(inset, 34));
-    return { panel: { paddingBottom: free }, listEnd: Math.max(0, inset - free) };
-}
-
 type Props = {
     accounts: AccountModel[];
     selected?: AccountModel;

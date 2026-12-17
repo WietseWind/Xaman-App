@@ -11,7 +11,7 @@ import AccountPicker from '@components/Modules/AccountPicker/AccountPicker';
 import AccountSwitchElement from '@components/Modules/AccountSwitchElement/AccountSwitchElement';
 import { AccountModel } from '@store/models';
 
-import AccountChoices, { ROW_ITEM_HEIGHT, accountListPanelInset } from '../AccountChoices';
+import AccountChoices, { ROW_ITEM_HEIGHT } from '../AccountChoices';
 import NightPrint, { nightPrintColors } from '../NightPrint';
 import { printColors } from '../colors';
 
@@ -84,27 +84,13 @@ it('gives every account a light print that keeps its hue and keeps the dark text
         expect(contrast(background, hexChannels(printColors.secondary))).toBeGreaterThan(6);
         expect(contrast(tint, hexChannels(printColors.secondary))).toBeGreaterThan(6);
     });
-    // Red stays red, blue stays blue; a black or white picture gets no invented colour.
-    const [red, , blue] = [[211, 8, 57], [0, 0, 0], [20, 20, 160]].map(dominant =>
+    // Red stays red, blue stays blue; a black, white or grey picture gets the plain print, no invented colour.
+    const [red, blue] = [[211, 8, 57], [20, 20, 160]].map(dominant =>
         channels(nightPrintColors({ dominant } as any).backgroundColor));
     expect(red[0]).toBeGreaterThan(red[1] + 30);
     expect(blue[2]).toBeGreaterThan(blue[0] + 30);
-    const grey = channels(nightPrintColors({ dominant: [5, 3, 7] } as any).backgroundColor);
-    expect(Math.max(...grey) - Math.min(...grey)).toBeLessThan(16);
-});
-
-it('lets an account list go to the end of the screen and still ends the last row above the navigation area', () => {
-    // iPhone values stay as they were: all of the inset free below the panel, no extra end space.
-    expect(accountListPanelInset(34)).toEqual({ panel: { paddingBottom: 34 }, listEnd: 0 });
-    expect(accountListPanelInset(0)).toEqual({ panel: { paddingBottom: 0 }, listEnd: 0 });
-    expect(accountListPanelInset(20)).toEqual({ panel: { paddingBottom: 20 }, listEnd: 0 });
-    // A higher Android navigation area: the same free band as an iPhone, the rest is end space of the list.
-    [48, 58, 126].forEach(inset => {
-        const { panel, listEnd } = accountListPanelInset(inset);
-        expect(panel.paddingBottom).toBe(34);
-        expect(panel.paddingBottom + listEnd).toBe(inset);
-    });
-    expect(accountListPanelInset(-5)).toEqual({ panel: { paddingBottom: 0 }, listEnd: 0 });
+    [[5, 3, 7], [0, 0, 0], [255, 255, 255], [128, 128, 128]].forEach(dominant =>
+        expect(nightPrintColors({ dominant } as any)).toEqual(nightPrintColors()));
 });
 
 it('paints from the cached dominant colour immediately without scheduling another sample', () => {

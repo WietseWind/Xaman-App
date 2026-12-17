@@ -9,8 +9,6 @@ import { printColors } from './colors';
 import layouts from './masks.json';
 
 const opacity = 0.78;
-// A little under the design size, so less of the artwork falls outside the block.
-const zoom = 0.9;
 
 type Props = { address?: string; variant: keyof typeof layouts };
 
@@ -28,23 +26,23 @@ const hex = (rgb: number[]) => `rgb(${rgb.map(c => Math.round(c)).join(',')})`;
 
 export function nightPrintColors(palette?: XAppPalette) {
     const source = palette?.dominant;
-    if (!source) return { backgroundColor: printColors.background, tintColor: '#eef1f8' };
+    const plain = { backgroundColor: printColors.background, tintColor: '#eef1f8' };
+    if (!source) return plain;
     // Keep only the hue of the artwork. A fixed light tone keeps the dark text
     // readable on every account, and only the backing is tinted: the artwork
     // always uses its original RGB.
     const max = Math.max(...source); const min = Math.min(...source);
     const chroma = max - min;
+    // A picture without a clear colour (black, white, grey) has no hue to keep.
+    if (chroma < 24) return plain;
     const [r, g, b] = source;
     let hue = 0;
-    if (chroma) {
-        if (max === r) hue = ((g - b) / chroma + 6) % 6;
-        else if (max === g) hue = (b - r) / chroma + 2;
-        else hue = (r - g) / chroma + 4;
-    }
+    if (max === r) hue = ((g - b) / chroma + 6) % 6;
+    else if (max === g) hue = (b - r) / chroma + 2;
+    else hue = (r - g) / chroma + 4;
     const sum = (max + min) / 255;
-    const saturation = chroma ? chroma / 255 / (1 - Math.abs(sum - 1) || 1) : 0;
-    // Near-neutral pictures get a soft grey, not an invented colour.
-    const s = chroma < 24 ? 0.15 : Math.min(0.8, Math.max(0.55, saturation));
+    const saturation = chroma / 255 / (1 - Math.abs(sum - 1) || 1);
+    const s = Math.min(0.8, Math.max(0.55, saturation));
     const l = 0.86;
     const c = (1 - Math.abs(2 * l - 1)) * s;
     const x = c * (1 - Math.abs((hue % 2) - 1));
@@ -75,7 +73,7 @@ const Artwork = ({ uri, variant }: { uri: string; variant: Props['variant'] }) =
     const { backgroundColor, tintColor } = nightPrintColors(palette);
     const cube = palette?.transparentEdges;
     // Scale transparent hashicons via transform, keeping the decoded image size stable.
-    const diameter = size * 1.12 * zoom;
+    const diameter = size * 1.12;
     return (
         <View
             pointerEvents="none"

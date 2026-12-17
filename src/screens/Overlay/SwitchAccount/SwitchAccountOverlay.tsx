@@ -9,9 +9,7 @@ import { AccountRepository, CoreRepository } from '@store/repositories';
 import { AccountModel } from '@store/models';
 
 import { accountListDetails } from '@common/helpers/accountListDetails';
-import AccountChoices, {
-    ROW_ITEM_HEIGHT, accountListPanelInset,
-} from '@components/Modules/NightPrint/AccountChoices';
+import AccountChoices, { ROW_ITEM_HEIGHT } from '@components/Modules/NightPrint/AccountChoices';
 import { Navigator } from '@common/helpers/navigator';
 
 import { AppScreens } from '@common/constants';
@@ -127,13 +125,11 @@ class SwitchAccountOverlay extends Component<Props, State> {
         const { accounts, contentHeight, paddingBottom, defaultAccount, details } = this.state;
 
         if (!accounts || !contentHeight) return null;
-        const listInset = accountListPanelInset();
 
         return (
             <ActionPanel
                 testID="switch-account-overlay"
                 height={contentHeight}
-                contentStyle={listInset.panel}
                 onSlideDown={this.onPanelSlideDown}
                 ref={this.actionPanelRef}
             >
@@ -167,7 +163,7 @@ class SwitchAccountOverlay extends Component<Props, State> {
                     onSelect={this.changeDefaultAccount}
                     details={details}
                     discreet={discreetMode}
-                    paddingBottom={paddingBottom + listInset.listEnd}
+                    paddingBottom={paddingBottom}
                 />
             </ActionPanel>
         );
