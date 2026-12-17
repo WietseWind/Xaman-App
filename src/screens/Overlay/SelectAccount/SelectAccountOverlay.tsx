@@ -7,7 +7,9 @@ import { View, Text } from 'react-native';
 
 import { AccountModel } from '@store/models';
 
-import AccountChoices, { ROW_ITEM_HEIGHT } from '@components/Modules/NightPrint/AccountChoices';
+import AccountChoices, {
+    ROW_ITEM_HEIGHT, accountListPanelInset,
+} from '@components/Modules/NightPrint/AccountChoices';
 import { Navigator } from '@common/helpers/navigator';
 
 import { AppScreens } from '@common/constants';
@@ -115,9 +117,15 @@ class SelectAccountOverlay extends Component<Props, State> {
         const { accounts, selected } = this.props;
 
         if (!accounts || !contentHeight) return null;
+        const listInset = accountListPanelInset();
 
         return (
-            <ActionPanel height={contentHeight} onSlideDown={this.onClose} ref={this.actionPanelRef}>
+            <ActionPanel
+                height={contentHeight}
+                contentStyle={listInset.panel}
+                onSlideDown={this.onClose}
+                ref={this.actionPanelRef}
+            >
                 <View style={[AppStyles.row, AppStyles.centerAligned, AppStyles.paddingBottomSml]}>
                     <View style={[AppStyles.flex1, AppStyles.paddingLeftSml]}>
                         <Text numberOfLines={1} style={AppStyles.h5}>
@@ -140,7 +148,7 @@ class SelectAccountOverlay extends Component<Props, State> {
                     accounts={accounts}
                     selected={selected}
                     onSelect={this.onSelect}
-                    paddingBottom={paddingBottom}
+                    paddingBottom={paddingBottom + listInset.listEnd}
                 />
             </ActionPanel>
         );
