@@ -8,7 +8,6 @@ export default StyleService.create({
     listItem: { paddingBottom: 10, zIndex: 0 },
     draggedItem: { zIndex: 10, elevation: 8 },
     rowContainer: { padding: 15, borderRadius: 16, backgroundColor: printColors.background },
-    hasProBorder: { borderWidth: 1, borderColor: '#ffcc00' },
     rowHeader: { alignItems: 'flex-start' },
     accountHeading: { flex: 1, paddingRight: 10 },
     editContainer: { flexShrink: 0 },
@@ -43,7 +42,6 @@ export default StyleService.create({
         marginTop: 12,
         writingDirection: 'ltr',
     },
-    proBadge: { alignSelf: 'flex-end', marginTop: 4 },
     rowAddContainer: { paddingHorizontal: AppSizes.paddingSml, paddingTop: 6, paddingBottom: 16 },
     addButton: { height: 'auto', minHeight: 48, borderRadius: 13, paddingVertical: 12 },
     rowMigrationContainer: {

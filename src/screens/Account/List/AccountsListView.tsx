@@ -28,7 +28,6 @@ import { AccessLevels, EncryptionLevels } from '@store/types';
 import StyleService from '@services/StyleService';
 
 import { Button, Icon, Header, Spacer, LoadingIndicator } from '@components/General';
-import { ProBadge } from '@components/Modules';
 
 import Localize from '@locale';
 
@@ -49,7 +48,6 @@ export interface State {
     dataSource: AccountModel[];
     reorderEnabled: boolean;
     isMigrationRequired: boolean;
-    fetchingPro: boolean;
     nativeAccountInfo?: XamanBackend.MultiAddressNativeInfoResponse;
     loadingAccountDetails: boolean;
     accountDetails: ReturnType<typeof accountListDetails> | null;
@@ -78,7 +76,6 @@ class AccountListView extends Component<Props, State> {
             dataSource: Array.from(accounts),
             reorderEnabled: false,
             isMigrationRequired: false,
-            fetchingPro: true,
             loadingAccountDetails: true,
             accountDetails: null,
         };
@@ -89,10 +86,7 @@ class AccountListView extends Component<Props, State> {
         this.navigationListener = Navigation.events().bindComponent(this);
 
         BackendService.getMultiAddressNativeInfo(accounts.map((a) => a.address)).then((nativeAccountInfo) => {
-            this.setState({
-                nativeAccountInfo,
-                fetchingPro: false,
-            });
+            this.setState({ nativeAccountInfo });
         });
 
         InteractionManager.runAfterInteractions(this.checkMigrationRequired);
@@ -188,7 +182,7 @@ class AccountListView extends Component<Props, State> {
     };
 
     renderItem = ({ item }: { item: AccountModel }) => {
-        const { reorderEnabled, fetchingPro, nativeAccountInfo, accountDetails } = this.state;
+        const { reorderEnabled, accountDetails } = this.state;
 
         if (!item?.isValid()) return null;
 
@@ -221,10 +215,8 @@ class AccountListView extends Component<Props, State> {
             accessLevelIcon = 'IconKey';
         }
 
-        const hasPro = signable && nativeAccountInfo && nativeAccountInfo?.[item?.address]?.hasPro;
-
         return (
-            <View style={[styles.rowContainer, hasPro && styles.hasProBorder]}>
+            <View style={styles.rowContainer}>
                 <NightPrint address={item.address} variant="settings" />
                 <View style={[AppStyles.row, styles.rowHeader, AppStyles.centerContent]}>
                     <View style={styles.accountHeading}>
@@ -273,10 +265,6 @@ class AccountListView extends Component<Props, State> {
                 >
                     {item.address}
                 </Text>
-                <View style={styles.proBadge}>
-                    {fetchingPro && <LoadingIndicator size="small" />}
-                    {!fetchingPro && <ProBadge hasPro={hasPro ? 1 : 0} />}
-                </View>
             </View>
         );
     };

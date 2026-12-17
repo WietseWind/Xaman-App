@@ -52,7 +52,6 @@ import RNTangemSdk, { EventCallback } from 'tangem-sdk-react-native';
 import { Button, Spacer, RaisedButton, LoadingIndicator } from '@components/General';
 import {
     MonetizationElement,
-    ProBadge,
     NetworkSwitchButton,
     AccountSwitchElement,
     InactiveAccount,
@@ -427,7 +426,6 @@ class HomeView extends Component<Props, State> {
             <Fragment key={`header-${timestamp}`}>
                 <View style={[AppStyles.flex1, AppStyles.row, AppStyles.flexStart]}>
                     <Image style={styles.logo} source={StyleService.getImage('XamanLogo')} />
-                    <ProBadge />
                 </View>
                 <NetworkSwitchButton developerMode={developerMode} hidden={!account?.isValid()} />
             </Fragment>
