@@ -99,6 +99,14 @@ it('asks again for a logo that did not arrive, three times at most, and keeps th
             time += 31000;
         }
         expect(getAccountLogo.mock.calls.filter(([uri]) => uri === 'no-logo')).toHaveLength(3);
+
+        // a later request that gives no sample does not take the print away
+        const kept = await getAccountPrint('kept');
+        expect(kept?.paper).toBe(true);
+        time += 31000;
+        sample.mockResolvedValueOnce([]);
+        expect(await getAccountPrint('kept')).toBeUndefined();
+        expect(cachedAccountPrint('kept')).toBe(kept);
         expect(accountPrintIsDue('no-logo')).toBe(false);
         expect(cachedAccountPrint('no-logo')?.paper).toBe(true);
     } finally {

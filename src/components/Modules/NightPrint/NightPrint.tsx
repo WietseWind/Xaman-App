@@ -107,7 +107,9 @@ const TEXT_LINES = [0.25, 0.4, 0.6, 0.75];
 export function textRoom(shown: PrintOnCard, lightText: boolean) {
     const { print, place, width, height } = shown;
     if (!place.fade) {
-        const bounds = print.bounds ?? { x: 0.5, y: 0.5, size: 1 };
+        // A logo that still has its white paper (the picture without paper did not arrive) shows all of its square.
+        const full = { x: 0.5, y: 0.5, size: 1 };
+        const bounds = (print.paper && !print.logo ? undefined : print.bounds) ?? full;
         return place.left + place.side * (bounds.x - bounds.size / 2) - TEXT_GAP;
     }
     const end = width - place.fade * (1 - TEXT_ON_FADE);

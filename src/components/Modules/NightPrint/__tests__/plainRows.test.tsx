@@ -11,7 +11,7 @@ import StyleService from '@services/StyleService';
 import type { AccountModel } from '@store/models';
 import { AppFonts, AppSizes } from '@theme';
 
-import AccountChoices, { ROW_ITEM_HEIGHT } from '../AccountChoices';
+import AccountChoices, { ROW_ITEM_HEIGHT, SWITCHER_ROW_HEIGHT, listPanelSize } from '../AccountChoices';
 import { useAccountIcons } from '../preference';
 import { cachedAccountPrint, getAccountPrint } from '../printPalette';
 
@@ -59,9 +59,14 @@ it.each(['light', 'dark', 'moonlight', 'royal'] as const)('uses the %s theme wit
     expect(active.props.accessibilityState).toEqual({ checked: true, disabled: true });
     expect(other.props.accessibilityState).toEqual({ checked: false, disabled: false });
     expect(style(active)).toMatchObject({
-        height: ROW_ITEM_HEIGHT, borderRadius: 18, backgroundColor: StyleService.value('$lightBlue'),
+        height: SWITCHER_ROW_HEIGHT, borderRadius: 18, backgroundColor: StyleService.value('$lightBlue'),
     });
-    expect(style(other)).toMatchObject({ height: ROW_ITEM_HEIGHT, backgroundColor: StyleService.value('$tint') });
+    expect(style(other)).toMatchObject({ height: SWITCHER_ROW_HEIGHT, backgroundColor: StyleService.value('$tint') });
+    // the switcher row is higher than a picker row: room between the address and the line with the amount
+    expect(SWITCHER_ROW_HEIGHT).toBeGreaterThan(ROW_ITEM_HEIGHT);
+    expect(tree.root.findByType(FlatList).props.getItemLayout(accounts, 3).offset).toBe(3 * (SWITCHER_ROW_HEIGHT + 10));
+    expect(listPanelSize(3, true).contentHeight - listPanelSize(3).contentHeight)
+        .toBeCloseTo(3 * (SWITCHER_ROW_HEIGHT - ROW_ITEM_HEIGHT));
     expect(color('First')).toBe(StyleService.value('$textPrimary'));
     expect(color(second.address)).toBe(StyleService.value('$textSecondary'));
     expect(color(Localize.t('account.readOnly'))).toBe(StyleService.value('$textSecondary'));

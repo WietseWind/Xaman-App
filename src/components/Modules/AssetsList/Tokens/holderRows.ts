@@ -7,13 +7,14 @@ export const isDisplayRow = (row: TrustLine) => displayRows.has(row);
 
 /**
  * Has the account something of its own on this line to a holder? A stored row is a line with settings of the
- * account. A display row is the line of the holder: only a freeze, No Ripple, a limit, a quality value or a
- * balance of the account, or a configuration warning, gives the account something to look at or to change.
+ * account. A display row is the line of the holder: only a freeze, a limit, a quality value or a balance of the
+ * account, or a configuration warning (a line that blocks transfers), gives the account something to look at
+ * or to change.
  */
 export function hasOwnSide(row: TrustLine): boolean {
     if (!isDisplayRow(row)) return true;
     const line = row as TrustLine & { deep_freeze?: boolean; quality_in?: number; quality_out?: number };
-    return !!(line.freeze || line.deep_freeze || line.no_ripple || Number(line.limit) > 0 ||
+    return !!(line.freeze || line.deep_freeze || Number(line.limit) > 0 ||
         Number(line.quality_in) > 0 || Number(line.quality_out) > 0 || Number(line.balance) > 0 ||
         line.getConfigurationWarning());
 }

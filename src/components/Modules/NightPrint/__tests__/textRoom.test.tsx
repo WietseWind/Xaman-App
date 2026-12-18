@@ -40,6 +40,11 @@ describe('room for the name and the address to the left of the artwork', () => {
         const print = { ...accountPrint(new Array(1024).fill(bright))!, bounds: { x: 0.5, y: 0.5, size: 0.5 } };
         const logo: PrintOnCard = { width: 350, height: 52, print, place: { left: 243, top: -14, side: 81, fade: 0 } };
         expect(textRoom(logo, false)).toBeCloseTo(243 + 81 * 0.25 - 8);
+        // the same logo while it still has its white paper: all of the square counts
+        const onPaper = { ...logo, print: { ...print, paper: true } };
+        expect(textRoom(onPaper, true)).toBeCloseTo(243 - 8);
+        const cleaned = { ...logo, print: { ...print, paper: true, logo: 'png' } };
+        expect(textRoom(cleaned, true)).toBeCloseTo(243 + 81 * 0.25 - 8);
     });
 });
 

@@ -289,10 +289,16 @@ export function getAccountPrint(uri: string, isVisible: Consumer = () => true): 
             } catch { /* Keep the fallback tint, or the original logo if paper removal failed. */ } finally {
                 clearTimeout(timer);
                 if (consumers.some(visible => visible())) {
-                    const tries = (cache.get(uri)?.tries ?? 0) + 1;
-                    const askAgain = !!print?.paper && !print.logo && !!utils.getAccountLogo && tries < LOGO_TRIES;
+                    // A new request that gives nothing does not take away the print that the cache has.
+                    const before = cache.get(uri);
+                    const kept = print ?? before?.print;
+                    const noLogo = !!kept?.paper && !kept.logo && !!utils.getAccountLogo;
+                    const tries = (before?.tries ?? 0) + (print && noLogo ? 1 : 0);
+                    const askAgain = noLogo && tries < LOGO_TRIES;
                     cache.delete(uri);
-                    cache.set(uri, { print, expires: print && !askAgain ? Infinity : Date.now() + 30000, tries });
+                    cache.set(uri, {
+                        print: kept, expires: kept && !askAgain ? Infinity : Date.now() + 30000, tries,
+                    });
                     if (cache.size > 256) cache.delete(cache.keys().next().value!);
                 }
                 pending.delete(uri); active--; resolve(print); queue.shift()?.();

@@ -164,7 +164,7 @@ public class AppUtilsModule extends ReactContextBaseJavaModule {
                             scaled.getPixels(pixels, 0, 32, 0, 0, 32, 32);
                             for (int pixel : pixels) sample.pushDouble(pixel & 0xffffffffL);
                         }
-                    } catch (Exception ignored) { sample = Arguments.createArray(); }
+                    } catch (Throwable ignored) { sample = Arguments.createArray(); }
                     finally {
                         if (scaled != null && scaled != original) scaled.recycle();
                     }

@@ -101,6 +101,8 @@ export default class TokenHolders extends Component<TokenHoldersProps, { withBal
             text: Localize.t('asset.issueToHolder', { token }),
             textDetail: <Text style={[styles.address, styles.recipient]}>{address}</Text>,
             dismissOnBackdropPress: true,
+            // Send on top, Cancel at the bottom, in each language and with or without Settings
+            stackedButtons: true,
             buttons: [
                 {
                     text: Localize.t('global.send'),

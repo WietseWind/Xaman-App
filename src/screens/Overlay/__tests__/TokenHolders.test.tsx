@@ -171,6 +171,8 @@ it('gives a line that only the holder set up Send first and Cancel last, no Sett
     const { onManage } = open();
     act(() => byId(`${ADDRESS}.USD`).props.onPress());
     expect(alert().buttons.map(button => button.testID)).toEqual(['holder-send', 'holder-cancel']);
+    // one under the other: Send on top, Cancel at the bottom, also with two short texts
+    expect(alert().stackedButtons).toBe(true);
     expect(alert().buttons.map(button => !!button.light)).toEqual([false, true]);
     expect(onManage).not.toHaveBeenCalled();
 });
