@@ -128,8 +128,14 @@ export const withAndroidWindowLayout = <P extends object>(Screen: ComponentType<
             this.multiWindowSubscription?.remove();
         }
 
+        // The room below the content of an overlay with a dimmed backdrop: a constant of the screen.
+        overlayEnd = () => ((this.props as { componentType?: string }).componentType === 'OVERLAY'
+            ? dimOverlayEnd((Screen as { screenName?: string }).screenName) : 0);
+
         onLayout = ({ nativeEvent }: LayoutChangeEvent) => {
-            const { width, height } = nativeEvent.layout;
+            const { width } = nativeEvent.layout;
+            // the room of the content, as the native padding gave it before
+            const height = nativeEvent.layout.height - this.overlayEnd();
             if (!this.mounted || !(width > 0) || !(height > 0)) return;
             this.setState((state) => state.view?.width === width && state.view?.height === height
                 ? null : { view: { width, height } });
@@ -196,12 +202,15 @@ export const withAndroidWindowLayout = <P extends object>(Screen: ComponentType<
             const isOverlay = (this.props as { componentType?: string }).componentType === 'OVERLAY';
             const { screenName } = Screen as { screenName?: string };
             const toScreenEnd = isOverlay && BOTTOM_PANEL_OVERLAYS.has(screenName!);
-            // a constant of the screen: the tree keeps its shape for the life of the overlay
-            const dimEnd = isOverlay ? dimOverlayEnd(screenName) : 0;
-            const content = (
-                <View testID="android-window-layout" style={dimEnd ? [FLEX, { marginBottom: dimEnd }] : FLEX}
+            // The native side gives an overlay with a dimmed backdrop the whole screen (the mark). The content keeps
+            // the room that it had, above the navigation area: only its backdrop is drawn below that room. No view
+            // goes between this one and the screen: the navigation library reads the place of the screen's root to
+            // know if a touch is for the overlay (an overlay that hides itself lets touches through).
+            const dimEnd = this.overlayEnd();
+            return (
+                <View testID="android-window-layout" style={dimEnd ? [FLEX, { paddingBottom: dimEnd }] : FLEX}
                     pointerEvents="box-none" onLayout={this.onLayout}
-                    nativeID={toScreenEnd ? OVERLAY_TO_SCREEN_END : undefined} collapsable={false}>
+                    nativeID={toScreenEnd || dimEnd ? OVERLAY_TO_SCREEN_END : undefined} collapsable={false}>
                     {fold && hasFreeArea && !isOverlay && frame && (
                         <View
                             style={[FREE_SIDE, { width: frame.left, height: frame.height }]}
@@ -221,15 +230,6 @@ export const withAndroidWindowLayout = <P extends object>(Screen: ComponentType<
                             </AndroidWindowSurroundContext.Provider>
                         </AndroidWindowFreeAreaContext.Provider>
                     </View>
-                </View>
-            );
-            if (!dimEnd) return content;
-            // The native side gives this overlay the whole screen (the mark). The content keeps the room that it
-            // had, above the navigation area, and only its backdrop is drawn below that room.
-            return (
-                <View testID="android-overlay-screen-end" style={FLEX} pointerEvents="box-none"
-                    nativeID={OVERLAY_TO_SCREEN_END} collapsable={false}>
-                    {content}
                 </View>
             );
         }

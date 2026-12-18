@@ -40,12 +40,16 @@ const screenNamed = (screenName: string) => {
     const Content = () => { seen.push(useContext(AndroidOverlayEndContext)); return null; };
     return Object.assign(Content, { screenName });
 };
-const mount = (screenName: string, inset: number | undefined, componentType = 'OVERLAY') => {
+const mount = (screenName: string, inset: number | undefined, componentType = 'OVERLAY', height = 0) => {
     mockSizes.safeAreaBottomInset = inset;
     seen.length = 0;
     const Wrapped = withAndroidWindowLayout<{ componentType: string }>(screenNamed(screenName) as any);
     let tree: renderer.ReactTestRenderer;
     act(() => { tree = renderer.create(<Wrapped componentType={componentType} />); });
+    if (height) {
+        const { onLayout } = (tree!.toJSON() as renderer.ReactTestRendererJSON).props;
+        act(() => onLayout({ nativeEvent: { layout: { width: 360, height } } }));
+    }
     const json = tree!.toJSON() as renderer.ReactTestRendererJSON;
     act(() => tree.unmount());
     return json;
@@ -53,19 +57,25 @@ const mount = (screenName: string, inset: number | undefined, componentType = 'O
 const flat = (style: any) => Object.assign({}, ...[].concat(style).filter(Boolean));
 
 it('gesture navigation: the overlay has the whole screen, its content stays above the navigation area', () => {
-    const outer = mount('overlay.Alert', 24);
-    expect(outer.props).toMatchObject({
-        testID: 'android-overlay-screen-end', nativeID: OVERLAY_TO_SCREEN_END, collapsable: false,
-        pointerEvents: 'box-none', style: { flex: 1 },
+    const layout = mount('overlay.Alert', 24);
+    expect(layout.props).toMatchObject({
+        testID: 'android-window-layout', nativeID: OVERLAY_TO_SCREEN_END, collapsable: false, pointerEvents: 'box-none',
     });
-    const [layout] = outer.children as renderer.ReactTestRendererJSON[];
-    expect(outer.children).toHaveLength(1);
-    expect(layout.props.testID).toBe('android-window-layout');
     // the room of the content: the screen without the navigation area, as the native padding gave it before
-    expect(flat(layout.props.style)).toEqual({ flex: 1, marginBottom: 24 });
-    expect(layout.props.nativeID).toBeUndefined();
+    expect(flat(layout.props.style)).toEqual({ flex: 1, paddingBottom: 24 });
     // the overlay knows how far its backdrop goes on
     expect(seen[seen.length - 1]).toBe(24);
+});
+
+it('no view between the wrapper and the screen: same tree, same frame as with the native padding', () => {
+    // before: the native side took 24 off the view (616). Now: the view has the whole screen (640), less its padding.
+    const before = mount('overlay.lock', 24, 'OVERLAY', 616);
+    const now = mount('overlay.Alert', 24, 'OVERLAY', 640);
+    expect(now.children).toEqual(before.children);
+    expect(now.children).toHaveLength(1);
+    expect(now.type).toBe(before.type);
+    const frame = (now.children as renderer.ReactTestRendererJSON[])[0];
+    expect(flat(frame.props.style).height).toBe(616);
 });
 
 it.each([
