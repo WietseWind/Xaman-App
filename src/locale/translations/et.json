@@ -919,7 +919,7 @@
     "themeAutoSwitch": "Lülita automaatselt hele/tume režiimi vahel",
     "accountSwitcher": "Kontovalik",
     "iconsInAccountSwitcher": "Näita graafikat ja värvi",
-    "balanceInAccountSwitcher": "Näita kontoseisu",
+    "balanceInAccountSwitcher": "Näita saldot",
     "notChangingYetBecauseLightMode": "Sinu seade on praegu heleda režiimis ja lülitub automaatselt. Valitud tumeda režiimi teema aktiveerub, kui seade on tumedas režiimis.",
     "contactAlreadyExist": "Kontakt on juba olemas",
     "contactSuccessSaved": "Kontakt edukalt lisatud",
