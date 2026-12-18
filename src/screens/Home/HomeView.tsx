@@ -28,6 +28,7 @@ import { AccountService, BackendService, LoggerService, StyleService } from '@se
 import NetworkService from '@services/NetworkService';
 import NightPrint, { lightChevron, PrintOnCard } from '@components/Modules/NightPrint/NightPrint';
 import { PICKER_ROWS, prefetchAccountPrints } from '@components/Modules/NightPrint/prefetch';
+import { accountIconsEnabled, subscribeAccountIcons } from '@components/Modules/NightPrint/preference';
 import { HomeWarningBanner } from '@components/Modules/HomeWarningBanner';
 import { showTangemBackupWarning, tangemBackupWarningNamesNetwork } from '@common/utils/tangemBackup';
 import { getDegenInfo } from '@common/utils/degenSecret';
@@ -93,6 +94,7 @@ export interface State {
     hapticFeedback: boolean;
     hideTopElements: boolean;
     lightChevron?: boolean;
+    accountIcons: boolean;
 }
 
 /* Component ==================================================================== */
@@ -104,6 +106,7 @@ class HomeView extends Component<Props, State> {
     private live = false;
     private readonly visibleAccounts = AccountRepository.getAccounts({ hidden: false });
     private cancelPrints?: () => void;
+    private unsubscribeIcons?: () => void;
     private reduceMotion = true;
     private motionRevision = 0;
     private motionListener?: ReturnType<typeof AccessibilityInfo.addEventListener>;
@@ -133,11 +136,16 @@ class HomeView extends Component<Props, State> {
             experimentalUI: undefined,
             hapticFeedback: coreSettings.hapticFeedback,
             hideTopElements: false,
+            accountIcons: accountIconsEnabled(),
         };
     }
 
     componentDidMount() {
         this.live = true;
+        this.unsubscribeIcons = subscribeAccountIcons(() => {
+            this.cancelPrints?.();
+            this.setState({ accountIcons: accountIconsEnabled(), lightChevron: undefined });
+        });
         this.motionListener = AccessibilityInfo.addEventListener('reduceMotionChanged', this.onReduceMotionChange);
         const revision = this.motionRevision;
         AccessibilityInfo.isReduceMotionEnabled().then(enabled => {
@@ -189,6 +197,7 @@ class HomeView extends Component<Props, State> {
 
     componentWillUnmount() {
         this.live = false;
+        this.unsubscribeIcons?.();
         this.cancelPrints?.();
         this.headerTransition++;
         this.headerCompletions = [];
@@ -213,7 +222,7 @@ class HomeView extends Component<Props, State> {
     componentDidAppear() {
         const { account, discreetMode } = this.state;
         this.cancelPrints?.();
-        if (!discreetMode && this.visibleAccounts.length > 1) {
+        if (accountIconsEnabled() && !discreetMode && this.visibleAccounts.length > 1) {
             this.cancelPrints = prefetchAccountPrints(this.visibleAccounts.sorted([['order', false]]), PICKER_ROWS);
         }
 
@@ -702,18 +711,18 @@ class HomeView extends Component<Props, State> {
     };
 
     private onAccountPrint = (shown?: PrintOnCard) => {
-        const light = lightChevron(shown);
+        const light = shown?.print.hashicon ? lightChevron(shown) : undefined;
         const { lightChevron: previous } = this.state;
-        if (light !== !!previous) this.setState({ lightChevron: light });
+        if (light !== previous) this.setState({ lightChevron: light });
     };
 
     renderAccountAddress = () => {
-        const { account, discreetMode, lightChevron: light } = this.state;
+        const { account, discreetMode, lightChevron: light, accountIcons } = this.state;
         const single = this.visibleAccounts.length === 1;
 
         return (
             <View style={styles.accountSwitchConainer}>
-                {account?.isValid() && (
+                {accountIcons && account?.isValid() && (
                     <NightPrint
                         address={discreetMode ? undefined : account.address}
                         variant={single ? 'single' : 'home'}
@@ -722,7 +731,7 @@ class HomeView extends Component<Props, State> {
                 )}
                 <AccountSwitchElement
                     nightPrint
-                    lightChevron={!discreetMode && light}
+                    lightChevron={accountIcons && !discreetMode ? light : undefined}
                     single={single}
                     account={account}
                     discreet={discreetMode}

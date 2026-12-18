@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Animated, FlatList, Image, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Appearance, FlatList, Image, StyleSheet, Text, View } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import { WebLinks } from '@common/constants/endpoints';
@@ -10,6 +10,7 @@ import { TokenIcon } from '@components/Modules/TokenElement';
 import AccountPicker from '@components/Modules/AccountPicker/AccountPicker';
 import AccountSwitchElement from '@components/Modules/AccountSwitchElement/AccountSwitchElement';
 import NetworkService from '@services/NetworkService';
+import StyleService from '@services/StyleService';
 import { AccountModel } from '@store/models';
 
 import AccountChoices, { ROW_ITEM_HEIGHT, listPanelEnd } from '../AccountChoices';
@@ -17,10 +18,11 @@ import AccountBalance, { balanceText } from '../AccountBalance';
 import NightPrint, { artworkPlace } from '../NightPrint';
 import RollingAmount, { rollFaces } from '../RollingAmount';
 import {
-    accountPrint, cachedAccountPrint, getAccountPrint, printBackground, printDominant, printPixelAt,
+    accountPrint, cachedAccountPrint, getAccountPrint, printBackground, printDominant, printPixelAt, themedPrint,
 } from '../printPalette';
 import samples from './fixtures/pointSamples.json';
 import shadePicture from '../shade.json';
+import fade from '../gradient.json';
 import { printColors } from '../colors';
 
 jest.mock('@common/helpers/navigator', () => ({ Navigator: { showOverlay: jest.fn() } }));
@@ -49,6 +51,8 @@ beforeEach(() => {
 
 afterEach(() => {
     act(() => tree?.unmount());
+    StyleService.setTheme('light');
+    jest.restoreAllMocks();
     jest.resetAllMocks();
 });
 
@@ -254,12 +258,58 @@ it('keeps selected and unselected marks legible over mixed artwork, even before 
     expect(styles(1)).toContainEqual(expect.objectContaining({ borderColor: printColors.light }));
 });
 
-it('keeps black text readable on every print', () => {
+it('keeps dark text readable on every light print', () => {
     [[211, 8, 57], [36, 134, 180], [0, 0, 0], [20, 20, 160], [128, 128, 128], [255, 255, 255]].forEach(dominant => {
         const channels = printBackground({ dominant, hashicon: true } as any).match(/\d+/g)!.map(Number);
         expect((luminance(channels) + 0.05) / (luminance([9, 14, 27]) + 0.05)).toBeGreaterThan(12);
     });
 });
+
+it.each(['dark', 'moonlight', 'royal'] as const)(
+    'follows the OS into %s and back on the same mounted card, including a late avatar', async theme => {
+        const os = jest.spyOn(Appearance, 'getColorScheme');
+        const settings = { initialized: true, theme, themeAutoSwitch: true } as any;
+        const source = accountPrint(samples.cyan)!;
+        const onPrint = jest.fn();
+        const card = () => <NightPrint address={first.address} variant="home" onPrint={onPrint} />;
+        let finish!: (value: typeof source) => void;
+        jest.mocked(getAccountPrint).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        const follow = async (scheme: 'light' | 'dark') => {
+            os.mockReturnValue(scheme);
+            await StyleService.initialize(settings);
+            // Navigator updates the screen props without remounting its account card.
+            act(() => tree.update(card()));
+        };
+        const fadeColor = () => StyleSheet.flatten(tree.root.findAllByType(Image)
+            .find(node => node.props.source.uri === fade.uri)!.props.style).tintColor;
+        render(card());
+        layout(353, 56);
+        const initial = background();
+        await follow('dark');
+        expect(background()).not.toBe(initial);
+        await act(async () => { finish(source); });
+        const dark = onPrint.mock.calls.at(-1)![0];
+        expect(dark.print).toBe(themedPrint(source, theme));
+        expect(dark.print.sample).toBe(source.sample);
+        expect(luminance(dark.print.background)).toBeLessThan(0.1);
+        expect(background()).toBe(printBackground(dark.print));
+        expect(fadeColor()).toBe(background());
+        await follow('light');
+        expect(onPrint.mock.calls.at(-1)![0].print).toBe(source);
+        expect(onPrint.mock.calls.at(-1)![0].place).toBe(dark.place);
+        expect(background()).toBe(printBackground(source));
+        expect(fadeColor()).toBe(background());
+        await follow('dark');
+        expect(onPrint.mock.calls.at(-1)![0].print).toBe(dark.print);
+        expect(getAccountPrint).toHaveBeenCalledTimes(1);
+        expect(cachedAccountPrint).toHaveBeenCalledTimes(1);
+        const decoration = tree.root.findAllByType(View)[0];
+        expect(decoration.props).toMatchObject({
+            pointerEvents: 'none', accessible: false, accessibilityElementsHidden: true,
+            importantForAccessibility: 'no-hide-descendants',
+        });
+    },
+);
 
 it('shows the native asset balance only on the switcher, cut to a short text, and hides it in discreet mode', () => {
     expect(balanceText(36.140217)).toBe('36.140217');

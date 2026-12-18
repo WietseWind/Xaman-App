@@ -111,7 +111,7 @@ class SelectAccountOverlay extends Component<Props, State> {
                 <AccountChoices
                     accounts={accounts}
                     selected={selected}
-                    discreet={discreet}
+                    hideArtwork={discreet}
                     onSelect={this.onSelect}
                     paddingBottom={paddingBottom + listPanelEnd().list}
                 />

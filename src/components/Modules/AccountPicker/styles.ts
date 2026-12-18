@@ -14,7 +14,7 @@ export default StyleService.create({
     printRow: { paddingLeft: 11, paddingRight: 2 },
     printTitle: { color: printColors.title, maxWidth: '78%' },
     printAddress: { color: printColors.secondary, writingDirection: 'ltr', maxWidth: '78%' },
-    printIcon: { tintColor: printColors.title },
+    darkIcon: { tintColor: printColors.amount },
     lightIcon: { tintColor: printColors.light },
     collapseButton: {
         // backgroundColor: '$black',

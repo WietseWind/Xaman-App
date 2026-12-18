@@ -4,7 +4,7 @@ import { AppFonts } from '@theme';
 
 export default StyleService.create({
     container: { flex: 1, backgroundColor: '$background' },
-    identity: { padding: 17, marginBottom: 22, backgroundColor: printColors.background, borderRadius: 16 },
+    identity: { padding: 17, marginBottom: 22, backgroundColor: '$tint', borderRadius: 16 },
     accountName: {
         maxWidth: '76%',
         fontFamily: AppFonts.base.familyExtraBold,

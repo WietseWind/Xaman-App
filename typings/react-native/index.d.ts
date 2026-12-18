@@ -47,7 +47,7 @@ export interface AppUtilsModuleInterface extends NativeModule {
     getImageSample?: (uri: string) => Promise<number[]>;
 
     getImagePointSample?: (uri: string) => Promise<number[]>;
-    getAccountLogo?: (uri: string, tint: number) => Promise<string | null>;
+    getAccountLogo?: (uri: string) => Promise<string | null>;
 
     /**
      * The version of the app.

@@ -10,6 +10,8 @@ import { TouchableDebounce, Icon } from '@components/General';
 
 import NightPrint, { lightChevron, PrintOnCard } from '@components/Modules/NightPrint/NightPrint';
 import { PICKER_ROWS, prefetchAccountPrints } from '@components/Modules/NightPrint/prefetch';
+import { accountIconsEnabled, subscribeAccountIcons } from '@components/Modules/NightPrint/preference';
+import plain from '@components/Modules/NightPrint/plainStyles';
 import { SelectAccountOverlayProps } from '@screens/Overlay/SelectAccount';
 
 import { AppStyles } from '@theme';
@@ -27,22 +29,29 @@ interface Props {
 
 interface State {
     expanded: boolean;
+    accountIcons: boolean;
     lightChevron?: boolean;
 }
 
 /* Component ==================================================================== */
 class AccountPicker extends Component<Props, State> {
     private cancelPrints?: () => void;
+    private unsubscribeIcons?: () => void;
 
     constructor(props: Props) {
         super(props);
 
         this.state = {
             expanded: false,
+            accountIcons: accountIconsEnabled(),
         };
     }
 
     componentDidMount() {
+        this.unsubscribeIcons = subscribeAccountIcons(() => {
+            this.setState({ accountIcons: accountIconsEnabled(), lightChevron: undefined });
+            this.preparePicker();
+        });
         this.preparePicker();
     }
 
@@ -53,20 +62,21 @@ class AccountPicker extends Component<Props, State> {
 
     componentWillUnmount() {
         this.cancelPrints?.();
+        this.unsubscribeIcons?.();
     }
 
     private preparePicker() {
         this.cancelPrints?.();
         const { accounts, discreet } = this.props;
-        if (!discreet && accounts?.length > 1) {
+        if (accountIconsEnabled() && !discreet && accounts?.length > 1) {
             this.cancelPrints = prefetchAccountPrints(accounts, PICKER_ROWS);
         }
     }
 
     private onPrint = (shown?: PrintOnCard) => {
-        const light = lightChevron(shown);
+        const light = shown?.print.hashicon ? lightChevron(shown) : undefined;
         const { lightChevron: previous } = this.state;
-        if (light !== !!previous) this.setState({ lightChevron: light });
+        if (light !== previous) this.setState({ lightChevron: light });
     };
 
     onSelect = (item: any) => {
@@ -107,7 +117,8 @@ class AccountPicker extends Component<Props, State> {
     render() {
         const { accounts, containerStyle, selectedItem, nightPrint, discreet } = this.props;
 
-        const { expanded, lightChevron: light } = this.state;
+        const { expanded, lightChevron: light, accountIcons } = this.state;
+        const artwork = nightPrint && accountIcons;
 
         if (!accounts || accounts.length === 0 || !selectedItem) {
             return (
@@ -133,16 +144,17 @@ class AccountPicker extends Component<Props, State> {
                 style={styles.pickerContainer}
             >
                 {nightPrint && (
-                    <NightPrint address={discreet ? undefined : selectedItem.address}
-                        variant="flow" onPrint={this.onPrint} />
+                    <NightPrint address={!accountIcons || discreet ? undefined : selectedItem.address}
+                        variant="flow" onPrint={accountIcons ? this.onPrint : undefined} />
                 )}
                 <View style={[AppStyles.row, nightPrint && styles.printRow]}>
                     <View testID={`account-picker-selected-${selectedItem.address}`} style={AppStyles.flex1}>
-                        <Text numberOfLines={1} style={[styles.accountItemTitle, nightPrint && styles.printTitle]}>
+                        <Text numberOfLines={1} style={[styles.accountItemTitle, artwork && styles.printTitle]}>
                             {accountListLabel(selectedItem)}
                         </Text>
                         <Text
-                            style={[styles.accountItemSub, nightPrint && styles.printAddress]}
+                            style={[styles.accountItemSub, artwork && styles.printAddress,
+                                nightPrint && !accountIcons && plain.secondary]}
                             adjustsFontSizeToFit
                             numberOfLines={1}
                         >
@@ -154,8 +166,8 @@ class AccountPicker extends Component<Props, State> {
                             <Icon
                                 name={locked ? 'IconLock' : expanded ? 'IconChevronUp' : 'IconChevronDown'}
                                 size={locked ? 17 : 20}
-                                style={[styles.collapseIcon, nightPrint && styles.printIcon,
-                                    nightPrint && !discreet && light && styles.lightIcon]}
+                                style={[styles.collapseIcon, artwork && !discreet && light !== undefined &&
+                                    (light ? styles.lightIcon : styles.darkIcon)]}
                             />
                         </View>
                     )}

@@ -8,6 +8,7 @@ import { AppScreens } from '@common/constants';
 import DegenSecrets from '@common/libs/degenSecrets';
 import { AccountRepository } from '@store/repositories';
 import * as palette from '@components/Modules/NightPrint/printPalette';
+import * as preference from '@components/Modules/NightPrint/preference';
 import { avatarUri } from '@components/Modules/NightPrint/prefetch';
 import SwitchAccountOverlay from '@screens/Overlay/SwitchAccount/SwitchAccountOverlay';
 
@@ -68,6 +69,17 @@ it('prepares the first switcher rows in visible account order before the overlay
     expect(overlay.state.accounts).toEqual(accounts);
     home.componentDidDisappear();
     expect(prints.mock.calls[0][1]!()).toBe(false);
+});
+
+it('does no speculative sorting or artwork work when account icons are disabled', async () => {
+    jest.spyOn(preference, 'accountIconsEnabled').mockReturnValue(false);
+    const sorted = jest.fn();
+    jest.spyOn(AccountRepository, 'getAccounts').mockReturnValue({ length: 60, sorted } as any);
+    const prints = jest.spyOn(palette, 'getAccountPrint').mockResolvedValue(undefined);
+    const home = await mount();
+    home.componentDidAppear();
+    expect(sorted).not.toHaveBeenCalled();
+    expect(prints).not.toHaveBeenCalled();
 });
 
 it('animates both collapse and restore using one short native layout transition per change', async () => {

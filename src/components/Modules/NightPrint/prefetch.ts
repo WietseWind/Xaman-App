@@ -1,5 +1,6 @@
 import { WebLinks } from '@common/constants/endpoints';
 import { getAccountPrint } from './printPalette';
+import { accountIconsEnabled } from './preference';
 
 // Keep speculative work to the first batch of the corresponding FlatList.
 export const SETTINGS_ROWS = 8;
@@ -14,7 +15,7 @@ type Account = { address: string; hidden?: boolean; isValid?: () => boolean };
 export function prefetchAccountPrints(accounts: ArrayLike<Account>, count: number) {
     let active = true;
     const prepare = (account: Account) => {
-        const eligible = () => active && account.isValid?.() !== false && !account.hidden;
+        const eligible = () => active && accountIconsEnabled() && account.isValid?.() !== false && !account.hidden;
         if (eligible() && account.address) {
             getAccountPrint(avatarUri(account.address), eligible);
         }

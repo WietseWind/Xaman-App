@@ -3,8 +3,12 @@ import { Dimensions, Image, LayoutChangeEvent, StyleSheet, View } from 'react-na
 
 import type { CardShade } from './balanceInk';
 import { avatarUri } from './prefetch';
+import { accountIconsEnabled } from './preference';
+import StyleService from '@services/StyleService';
+import type { Themes } from '@store/types';
 import {
     AccountPrint, cachedAccountPrint, getAccountPrint, luminance, Place, printBackground, printPixelAt,
+    rgbString, themedPrint,
 } from './printPalette';
 
 // scripts/account-print-gradient.js bakes the fade and the oval once for both platforms.
@@ -93,20 +97,21 @@ export function lightChevron(shown?: PrintOnCard) {
     return [level(16, -2), level(22, 3), level(28, -2)].filter(value => value < 0.18).length >= 2;
 }
 
-type ArtworkProps = Omit<Props, 'address'> & { uri: string };
-const Artwork = ({ uri, variant, onPrint, shade }: ArtworkProps) => {
-    const [print, setPrint] = useState<AccountPrint | null | undefined>(() => cachedAccountPrint(uri));
+type ArtworkProps = Omit<Props, 'address'> & { uri: string; theme: Themes };
+const Artwork = memo(({ uri, variant, onPrint, shade, theme }: ArtworkProps) => {
+    const [source, setSource] = useState<AccountPrint | null | undefined>(() => cachedAccountPrint(uri));
+    const print = source && themedPrint(source, theme);
     const [size, setSize] = useState<Size | undefined>(() => {
         const last = measured[variant];
         return last?.windowWidth === Dimensions.get('window').width ? last : undefined;
     });
     // Join any prefetch immediately. Never position a provisional image and then resize it.
     useEffect(() => {
-        if (!uri || print !== undefined) return undefined;
+        if (!uri || source !== undefined) return undefined;
         let live = true;
-        getAccountPrint(uri, () => live).then(result => { if (live) setPrint(result ?? null); });
+        getAccountPrint(uri, () => live).then(result => { if (live) setSource(result ?? null); });
         return () => { live = false; };
-    }, [uri, print]);
+    }, [uri, source]);
 
     const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
         if (layout.width !== size?.width || layout.height !== size?.height) {
@@ -117,18 +122,20 @@ const Artwork = ({ uri, variant, onPrint, shade }: ArtworkProps) => {
             setSize(next);
         }
     };
-    const place = useMemo(() => size && print !== undefined
-        ? artworkPlace(size.width, size.height, print, variant) : undefined, [size, print, variant]);
+    const place = useMemo(() => size && source !== undefined
+        ? artworkPlace(size.width, size.height, source, variant) : undefined, [size, source, variant]);
     useLayoutEffect(() => {
         onPrint?.(print && size && place ? { print, place, width: size.width, height: size.height } : undefined);
     }, [onPrint, print, size, place]);
 
-    const backgroundColor = printBackground(print ?? undefined);
+    const backgroundColor = printBackground(print ?? undefined, theme);
     const borderRadius = place && !place.fade && !print?.bounds ? place.side * 0.22 : 0;
     return (
         <View
             pointerEvents="none"
             accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
             accessibilityIgnoresInvertColors
             onLayout={uri ? onLayout : undefined}
             style={[
@@ -143,7 +150,7 @@ const Artwork = ({ uri, variant, onPrint, shade }: ArtworkProps) => {
                     resizeMode={place.fade ? 'cover' : 'contain'}
                     style={[styles.artwork, {
                         width: place.side, height: place.side, left: place.left, top: place.top,
-                        borderRadius,
+                        borderRadius, tintColor: print?.logoTint && rgbString(print.logoTint),
                     }]}
                 />
             )}
@@ -165,11 +172,26 @@ const Artwork = ({ uri, variant, onPrint, shade }: ArtworkProps) => {
             )}
         </View>
     );
-};
-
-const NightPrint = memo(({ address, variant, onPrint, shade }: Props) => {
-    const uri = avatarUri(address);
-    return <Artwork key={uri} uri={uri} variant={variant} onPrint={onPrint} shade={shade} />;
 });
+
+// Navigator refreshes active screens when the user or OS changes the theme.
+// Pass it through the memo boundary without remounting or reloading the image.
+const NightPrint = ({ address, variant, onPrint, shade }: Props) => {
+    if (!accountIconsEnabled()) {
+        return (
+            <View
+                pointerEvents="none"
+                accessible={false}
+                style={[styles.background, variant === 'flow' && styles.flow, {
+                    borderRadius: radius[variant],
+                    backgroundColor: StyleService.value(variant === 'reference' ? '$lightGrey' : '$tint'),
+                }]}
+            />
+        );
+    }
+    const uri = avatarUri(address);
+    return <Artwork key={uri} uri={uri} variant={variant} onPrint={onPrint} shade={shade}
+        theme={StyleService.getCurrentTheme() as Themes} />;
+};
 
 export default NightPrint;

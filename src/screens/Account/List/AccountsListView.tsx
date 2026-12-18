@@ -16,6 +16,8 @@ import Vault from '@common/libs/vault';
 import { AppScreens } from '@common/constants';
 
 import NightPrint from '@components/Modules/NightPrint/NightPrint';
+import { accountIconsEnabled } from '@components/Modules/NightPrint/preference';
+import plain from '@components/Modules/NightPrint/plainStyles';
 import { accountListDetails } from '@common/helpers/accountListDetails';
 import { accountListLabel } from '@common/helpers/accountListLabel';
 import { Navigator } from '@common/helpers/navigator';
@@ -186,39 +188,42 @@ class AccountListView extends Component<Props, State> {
             accessLevelIcon = 'IconKey';
         }
 
+        const icons = accountIconsEnabled();
+        const status = [styles.statusIcon, !icons && plain.icon];
+        const access = [styles.accessLevelLabel, !icons && plain.secondary];
         return (
-            <View style={styles.rowContainer}>
-                <NightPrint address={item.address} variant="settings" />
+            <View style={[styles.rowContainer, !icons && plain.card]}>
+                {icons && <NightPrint address={item.address} variant="settings" />}
                 <View style={AppStyles.row}>
                     <View style={styles.accountHeading}>
-                        <Text style={styles.accountLabel}>
+                        <Text style={[styles.accountLabel, !icons && plain.primary]}>
                             {accountListLabel(item)}
                         </Text>
                         <View style={styles.accessLevelContainer}>
                             <View style={styles.trait} testID={`account-trait-access-${item.address}`}>
-                                <Icon size={13} name={accessLevelIcon} style={styles.statusIcon} />
-                                <Text style={styles.accessLevelLabel}>{accessLevelLabel}</Text>
+                                <Icon size={13} name={accessLevelIcon} style={status} />
+                                <Text style={access}>{accessLevelLabel}</Text>
                             </View>
                             {item.hidden && (
                                 <View style={styles.trait} testID={`account-trait-hidden-${item.address}`}>
-                                    <Icon size={13} name="IconEyeOff" style={styles.statusIcon} />
-                                    <Text style={styles.accessLevelLabel}>{Localize.t('global.hidden')}</Text>
+                                    <Icon size={13} name="IconEyeOff" style={status} />
+                                    <Text style={access}>{Localize.t('global.hidden')}</Text>
                                 </View>
                             )}
                         </View>
                         <Text
                             selectable={!reorderEnabled}
-                            numberOfLines={1}
-                            adjustsFontSizeToFit
-                            style={styles.address}
+                            allowFontScaling
+                            textBreakStrategy="simple"
+                            style={[styles.address, !icons && plain.secondary]}
                         >
                             {item.address}
                         </Text>
                     </View>
                     <View style={styles.editContainer}>
                         {reorderEnabled ? (
-                            <View style={styles.reorderHandle}>
-                                <Icon size={20} name="IconReorderHandle" style={styles.statusIcon} />
+                            <View style={[styles.reorderHandle, !icons && plain.button]}>
+                                <Icon size={20} name="IconReorderHandle" style={status} />
                             </View>
                         ) : (
                             <Button
@@ -226,11 +231,11 @@ class AccountListView extends Component<Props, State> {
                                 light
                                 allowFontScaling
                                 hitSlop={{ top: 7, bottom: 7 }}
-                                style={styles.editButton}
+                                style={[styles.editButton, !icons && plain.button]}
                                 icon="IconEdit"
                                 iconSize={15}
-                                iconStyle={styles.statusIcon}
-                                textStyle={styles.buttonEditText}
+                                iconStyle={status}
+                                textStyle={[styles.buttonEditText, !icons && plain.primary]}
                                 label={Localize.t('global.edit')}
                                 testID={`account-${item.address}`}
                                 onPress={() => {

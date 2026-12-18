@@ -4,6 +4,7 @@ import { FlatList, Platform, StyleSheet, Text, View, ViewToken } from 'react-nat
 import { accountListLabel } from '@common/helpers/accountListLabel';
 import type { accountListDetails } from '@common/helpers/accountListDetails';
 import { Icon, TouchableDebounce } from '@components/General';
+import StyleService from '@services/StyleService';
 import { AccountModel } from '@store/models';
 import { AccessLevels } from '@store/types';
 import { AppFonts, AppSizes, AppStyles } from '@theme';
@@ -13,6 +14,7 @@ import AccountBalance from './AccountBalance';
 import NightPrint, { PrintOnCard } from './NightPrint';
 import type { CardShade } from './balanceInk';
 import { PICKER_ROWS } from './prefetch';
+import { useAccountIcons } from './preference';
 import { printColors } from './colors';
 
 export const ROW_ITEM_HEIGHT = AppSizes.scale(80);
@@ -51,6 +53,8 @@ type Props = {
     onSelect: (account: AccountModel) => void;
     paddingBottom: number;
     discreet?: boolean;
+    /** Transaction pickers still display the full address for confirmation. */
+    hideArtwork?: boolean;
     details?: ReturnType<typeof accountListDetails>;
     /** The switcher: changes when a stored balance changed, so the rows in view show the new amount. */
     balanceRevision?: number;
@@ -59,18 +63,17 @@ type Props = {
 };
 
 // The switcher row: where its contents end in the card, and the size of the ring of a row that is not selected.
-const SWITCHER_END = { right: 14, bottom: AppSizes.scale(10) };
+const SWITCHER_END = { right: 14, bottom: AppSizes.scale(8) };
 const SWITCHER_TOP = AppSizes.scale(10.5);
 const RING = AppSizes.scale(23);
 
-const styles = StyleSheet.create({
+const styles = StyleService.create({
     row: {
         height: ROW_ITEM_HEIGHT, marginBottom: 10, paddingRight: 20, paddingLeft: 13,
         flexDirection: 'row', alignItems: 'center',
     },
     // The switcher: name, address and the mark on top; the access level and the balance on one line below.
-    // As in the design: the access level is as far from the end of the card as from its side, and the space
-    // between the address and the access level is three quarters of that.
+    // Centre the badge and balance on the same line, leaving space above and below the badge.
     switcherRow: {
         height: ROW_ITEM_HEIGHT, marginBottom: 10, paddingRight: SWITCHER_END.right, paddingLeft: 13,
         paddingTop: SWITCHER_TOP, paddingBottom: SWITCHER_END.bottom, justifyContent: 'space-between',
@@ -85,7 +88,7 @@ const styles = StyleSheet.create({
     },
     badge: {
         flexDirection: 'row', flexShrink: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
-        alignSelf: 'flex-start', alignItems: 'center', backgroundColor: printColors.badge,
+        alignItems: 'center', backgroundColor: printColors.badge,
     },
     badgeIcon: { tintColor: printColors.badgeText },
     badgeText: {
@@ -103,41 +106,63 @@ const styles = StyleSheet.create({
     check: { tintColor: printColors.check },
 });
 
-function accessBadge(account: AccountModel, details: NonNullable<Props['details']>) {
+// Plain rows keep the same measurements and use the current app theme throughout.
+const plain = StyleService.create({
+    row: { borderRadius: 18, backgroundColor: '$tint' },
+    activeRow: { borderRadius: 18, backgroundColor: '$lightBlue' },
+    title: { ...styles.title, color: '$textPrimary' },
+    address: { ...styles.address, color: '$textSecondary' },
+    badge: { ...styles.badge, backgroundColor: '$background' },
+    badgeIcon: { tintColor: '$textSecondary' },
+    badgeText: { ...styles.badgeText, color: '$textSecondary' },
+    circle: { ...styles.circle, borderWidth: 2, borderColor: '$textSecondary' },
+    selected: { backgroundColor: '$textPrimary', borderColor: '$textPrimary' },
+    check: { tintColor: '$textContrast' },
+});
+
+function accessBadge(account: AccountModel, details: NonNullable<Props['details']>, icons: boolean) {
+    const palette = icons ? styles : plain;
     const { isSignable, isRegularKeyFor } = details[account.address];
     const label = isRegularKeyFor ? `${Localize.t('account.regularKeyFor')} ${isRegularKeyFor}`
         : Localize.t(isSignable ? 'account.fullAccess' : 'account.readOnly');
     const key = isRegularKeyFor || (isSignable && account.accessLevel === AccessLevels.Readonly);
     const icon = key ? 'IconKey' : isSignable ? 'IconCornerLeftUp' : 'IconLock';
     return (
-        <View style={styles.badge}>
-            <Icon size={11} name={icon} style={styles.badgeIcon} />
-            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.badgeText}>{label}</Text>
+        <View style={palette.badge}>
+            <Icon size={11} name={icon} style={palette.badgeIcon} />
+            <Text numberOfLines={1} adjustsFontSizeToFit style={palette.badgeText}>{label}</Text>
         </View>
     );
 }
 
 // Both edges remain visible when the ring straddles a dark and a light patch.
-const mark = (active: boolean) => (
-    <View style={[styles.circle, active && styles.selected]}>
-        {active ? <Icon name="IconCheck" size={16} style={styles.check} /> : (
-            <View style={styles.ring}><View style={styles.inner} /></View>
-        )}
-    </View>
-);
+const mark = (active: boolean, icons: boolean) => {
+    const circle = icons ? styles.circle : plain.circle;
+    const selected = icons ? styles.selected : plain.selected;
+    const check = icons ? styles.check : plain.check;
+    return (
+        <View style={[circle, active && selected]}>
+            {active ? <Icon name="IconCheck" size={16} style={check} /> : icons && (
+                <View style={styles.ring}><View style={styles.inner} /></View>
+            )}
+        </View>
+    );
+};
 
 type SwitcherRowProps = {
     account: AccountModel;
     balance?: number;
+    icons: boolean;
     active: boolean;
     discreet?: boolean;
     details: NonNullable<Props['details']>;
     onSelect: Props['onSelect'];
 };
 
-const SwitcherRow = ({ account, balance, active, discreet, details, onSelect }: SwitcherRowProps) => {
+const SwitcherRow = ({ account, balance, active, discreet, details, icons, onSelect }: SwitcherRowProps) => {
     const [shown, setShown] = useState<PrintOnCard>();
     const [shade, setShade] = useState<CardShade>();
+    const palette = icons ? styles : plain;
     const title = accountListLabel(account);
     const address = discreet ? '••••••••••••••••••••••••••••••••' : account.address;
     return (
@@ -147,27 +172,31 @@ const SwitcherRow = ({ account, balance, active, discreet, details, onSelect }: 
             disabled={active}
             onPress={() => onSelect(account)}
             activeOpacity={0.9}
-            style={styles.switcherRow}
+            style={[styles.switcherRow, !icons && (active ? plain.activeRow : plain.row)]}
         >
-            <NightPrint
-                address={discreet ? undefined : account.address}
-                variant="switcher"
-                onPrint={setShown}
-                shade={discreet ? undefined : shade}
-            />
+            {icons && (
+                <NightPrint
+                    address={discreet ? undefined : account.address}
+                    variant="switcher"
+                    onPrint={setShown}
+                    shade={discreet ? undefined : shade}
+                />
+            )}
             <View style={styles.top}>
                 <View style={AppStyles.flex1}>
-                    <Text numberOfLines={1} style={[styles.title, styles.copy]}>{title}</Text>
-                    <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.address, styles.copy]}>{address}</Text>
+                    <Text numberOfLines={1} style={[palette.title, styles.copy]}>{title}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={[palette.address, styles.copy]}>{address}</Text>
                 </View>
-                <View style={styles.mark}>{mark(active)}</View>
+                <View style={styles.mark}>{mark(active, icons)}</View>
             </View>
             <View style={styles.bottom}>
-                {accessBadge(account, details)}
+                {accessBadge(account, details, icons)}
                 <AccountBalance
                     value={balance}
                     discreet={discreet}
-                    shown={discreet ? undefined : shown}
+                    plainColor={icons ? undefined : plain.title.color}
+                    fallbackColor={StyleService.isDarkMode() ? printColors.light : printColors.amount}
+                    shown={icons && !discreet ? shown : undefined}
                     inset={SWITCHER_END}
                     onShade={setShade}
                 />
@@ -177,8 +206,10 @@ const SwitcherRow = ({ account, balance, active, discreet, details, onSelect }: 
 };
 
 const AccountChoices = ({
-    accounts, selected, onSelect, paddingBottom, discreet, details, balanceRevision, onAccountsInView,
+    accounts, selected, onSelect, paddingBottom, discreet, hideArtwork, details, balanceRevision, onAccountsInView,
 }: Props) => {
+    const icons = useAccountIcons();
+    const palette = icons ? styles : plain;
     // The rows in view, told to the owner of the list half a second after the last change: a fast scroll
     // through a long list asks for nothing.
     const inView = useRef<{ report?: Props['onAccountsInView']; timer?: ReturnType<typeof setTimeout> }>({});
@@ -205,6 +236,7 @@ const AccountChoices = ({
                     account={item}
                     balance={item.balance}
                     active={active}
+                    icons={icons}
                     discreet={discreet}
                     details={details}
                     onSelect={onSelect}
@@ -219,15 +251,15 @@ const AccountChoices = ({
                 disabled={disabled}
                 onPress={() => onSelect(item)}
                 activeOpacity={0.9}
-                style={styles.row}
+                style={[styles.row, !icons && (active ? plain.activeRow : plain.row)]}
             >
-                <NightPrint address={discreet ? undefined : item.address} variant="picker" />
+                {icons && <NightPrint address={discreet || hideArtwork ? undefined : item.address} variant="picker" />}
                 <View style={AppStyles.flex3}>
-                    <Text numberOfLines={1} style={styles.title}>{title}</Text>
-                    <Text numberOfLines={1} adjustsFontSizeToFit style={styles.address}>{address}</Text>
+                    <Text numberOfLines={1} style={palette.title}>{title}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={palette.address}>{address}</Text>
                 </View>
                 <View style={AppStyles.flex1}>
-                    <View style={AppStyles.rightSelf}>{mark(active)}</View>
+                    <View style={AppStyles.rightSelf}>{mark(active, icons)}</View>
                 </View>
             </TouchableDebounce>
         );

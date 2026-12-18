@@ -1,5 +1,5 @@
 import { artworkPlace, lightChevron } from '../NightPrint';
-import { accountPrint, printBackground } from '../printPalette';
+import { accountPrint, luminance, printBackground, printPixelAt, themedPrint } from '../printPalette';
 import samples from './fixtures/pointSamples.json';
 
 const grid = (pixel: (x: number, y: number) => number) =>
@@ -24,6 +24,23 @@ it('derives colour from visible artwork when the surround is paper, transparent 
     expect(accountPrint(badge)?.bounds).toBeUndefined();
     expect(accountPrint(teleport)?.bounds).toBeUndefined();
     expect(accountPrint(grid(() => 0))).toBeUndefined();
+});
+
+it('keeps dark logo ink visible in each dark theme without baking in a card colour', () => {
+    for (const source of [accountPrint(globe)!, { ...accountPrint(flask)!, logo: 'transparent-png' }]) {
+        const backgrounds = new Set<string>();
+        for (const theme of ['dark', 'royal', 'moonlight'] as const) {
+            const print = themedPrint(source, theme);
+            backgrounds.add(printBackground(print));
+            const place = { left: 0, top: 0, side: 32, fade: 0 };
+            const paper = printPixelAt(print, 32, place, 0, 0);
+            expect(paper).toEqual(print.background);
+            const ink = printPixelAt(print, 32, place, 16, 12);
+            expect((luminance(ink) + 0.05) / (luminance(paper) + 0.05)).toBeGreaterThan(3);
+        }
+        expect(backgrounds.size).toBe(3);
+        expect(source.logoTint).toBeUndefined();
+    }
 });
 
 it.each([288, 361, 410])('fits both logos clear of the amount and ring at width %i', width => {

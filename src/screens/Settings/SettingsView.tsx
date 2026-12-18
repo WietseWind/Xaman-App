@@ -22,6 +22,7 @@ import { GetHelpLink } from '@common/utils/helpLink';
 import { TouchableDebounce, Header, Icon } from '@components/General';
 import { MonetizationElement } from '@components/Modules';
 import { prefetchAccountPrints, SETTINGS_ROWS } from '@components/Modules/NightPrint/prefetch';
+import { accountIconsEnabled } from '@components/Modules/NightPrint/preference';
 import { AccountRepository, CoreRepository } from '@store/repositories';
 
 import Localize from '@locale';
@@ -58,7 +59,7 @@ class SettingsView extends Component<Props, State> {
 
     componentDidAppear() {
         this.cancelPrints?.();
-        if (!CoreRepository.getSettings().discreetMode) {
+        if (accountIconsEnabled() && !CoreRepository.getSettings().discreetMode) {
             const accounts = AccountRepository.getAccounts().sorted([['order', false]]);
             this.cancelPrints = prefetchAccountPrints(accounts, SETTINGS_ROWS);
         }

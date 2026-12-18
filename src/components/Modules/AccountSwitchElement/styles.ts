@@ -30,7 +30,8 @@ export default StyleService.create({
     },
     printLabel: { color: printColors.title, maxWidth: '78%' },
     printAddress: { color: printColors.secondary, writingDirection: 'ltr', maxWidth: '78%' },
-    printChevron: { tintColor: printColors.title, marginTop: 0, alignSelf: 'center' },
+    printChevron: { marginTop: 0, alignSelf: 'center' },
+    darkChevron: { tintColor: printColors.amount },
     lightChevron: { tintColor: printColors.light },
     iconChevron: {
         tintColor: '$contrast',

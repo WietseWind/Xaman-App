@@ -7,7 +7,7 @@ export default StyleService.create({
     listContent: { paddingHorizontal: AppSizes.paddingSml, paddingBottom: AppSizes.safeAreaBottomInset + 16 },
     listItem: { paddingBottom: 10, zIndex: 0 },
     draggedItem: { zIndex: 10, elevation: 8 },
-    rowContainer: { paddingHorizontal: 15, paddingTop: 15, borderRadius: 16, backgroundColor: printColors.background },
+    rowContainer: { paddingHorizontal: 15, paddingTop: 15, borderRadius: 16, backgroundColor: '$tint' },
     accountHeading: { flex: 1, paddingRight: 8, paddingBottom: 14 },
     // Reserve room for the artwork above Edit and the full tap target around its smaller visible button.
     editContainer: {

@@ -121,7 +121,7 @@ class AccountSwitchElement extends Component<Props, State> {
                         adjustsFontSizeToFit
                         style={[
                             styles.accountAddressText,
-                            discreet && AppStyles.colorGrey,
+                            discreet && !nightPrint && AppStyles.colorGrey,
                             nightPrint && styles.printAddress,
                         ]}
                     >
@@ -131,7 +131,7 @@ class AccountSwitchElement extends Component<Props, State> {
                 {!single && (
                     <Icon
                         style={[styles.iconChevron, nightPrint && styles.printChevron,
-                            lightChevron && styles.lightChevron]}
+                            lightChevron !== undefined && (lightChevron ? styles.lightChevron : styles.darkChevron)]}
                         size={25}
                         name={isSwitcherOpen ? 'IconChevronUp' : 'IconChevronDown'}
                     />

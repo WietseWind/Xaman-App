@@ -1,5 +1,7 @@
 import { NativeModules } from 'react-native';
 
+import type { Themes } from '@store/types';
+import { ColorsTheme } from '@theme/colors';
 import { printColors } from './colors';
 
 export type RGB = [number, number, number];
@@ -13,6 +15,8 @@ export type AccountPrint = {
     bounds?: { x: number; y: number; size: number };
     paper?: boolean;
     logo?: string;
+    darkInk?: boolean;
+    logoTint?: RGB;
 };
 
 // The colour that covers most of the artwork: the 32x32 point sample of the image, similar shades in one group
@@ -84,6 +88,7 @@ export function accountPrint(pixels: number[]): AccountPrint | undefined {
     const visible: number[] = []; const edges: number[] = [];
     const accents: number[] = []; const coloured: number[] = [];
     let intersection = 0; let union = 0; let white = 0; let edgeWhite = 0; let edgeColour = 0;
+    let darkInk = 0;
     let left = 32; let top = 32; let right = -1; let bottom = -1;
     sample.forEach((pixel, index) => {
         const x = index % 32; const y = index >>> 5;
@@ -105,6 +110,7 @@ export function accountPrint(pixels: number[]): AccountPrint | undefined {
         if (edge && accent) edgeColour++;
         if (paper) white++;
         else {
+            if (Math.max(...rgb) < 150) darkInk++;
             left = Math.min(left, x); right = Math.max(right, x);
             top = Math.min(top, y); bottom = Math.max(bottom, y);
         }
@@ -139,14 +145,50 @@ export function accountPrint(pixels: number[]): AccountPrint | undefined {
             size: Math.max(right - left + 1, bottom - top + 1) / 32,
         };
         print.paper = paper;
+        print.darkInk = darkInk > (visible.length - (paper ? white : 0)) * 0.5;
     }
     return print;
 }
 
 const cardColour = (print: AccountPrint) => print.background ?? freshTint(print.dominant);
-export const printBackground = (print?: AccountPrint) => (print
-    ? `rgb(${cardColour(print).join(',')})`
-    : printColors.background);
+// Blend the icon into the active theme's own surface. Keep enough pigment for very
+// dark marks and cap brightness so white text remains readable even on yellow cards.
+const rgbHex = (hex: string) => rgbOf(parseInt(hex.slice(1), 16));
+function darkTint(dominant: RGB, theme: Themes): RGB {
+    const base = rgbHex(ColorsTheme[theme].background);
+    const tint = rgbHex(ColorsTheme[theme].tint);
+    const pigment = chroma(dominant) < 24 ? [87, 131, 224] : dominant;
+    const gain = 230 / Math.max(...pigment);
+    const mix = (share: number) => base.map((value, i) => Math.round(
+        (value * 0.6 + tint[i] * 0.4) * (1 - share) + pigment[i] * gain * share,
+    )) as RGB;
+    let share = 0.31;
+    while (share > 0.1 && luminance(mix(share)) > 0.085) share -= 0.01;
+    return mix(share);
+}
+
+// The URI cache owns the original sample and transparent logo. Each theme gets a
+// separate contrast cache without another request, native decode or pixel analysis.
+const themed = new WeakMap<AccountPrint, Partial<Record<Themes, AccountPrint>>>();
+export function themedPrint(source: AccountPrint, theme: Themes): AccountPrint {
+    if (theme === 'light') return source;
+    const variants = themed.get(source) ?? {};
+    const hit = variants[theme];
+    if (hit) return hit;
+    const print = { ...source, background: darkTint(source.dominant, theme) };
+    if (source.darkInk && (!source.paper || source.logo)) print.logoTint = cardColour(source);
+    variants[theme] = print;
+    themed.set(source, variants);
+    return print;
+}
+
+export const rgbString = (color: RGB) => `rgb(${color.join(',')})`;
+const fallbacks: Partial<Record<Themes, string>> = { light: printColors.background };
+export const printBackground = (print?: AccountPrint, theme: Themes = 'light') => {
+    if (print) return rgbString(cardColour(print));
+    if (!fallbacks[theme]) fallbacks[theme] = rgbString(darkTint([0, 0, 0], theme));
+    return fallbacks[theme]!;
+};
 
 // Sample the same crop, alpha and one-sided fade that NightPrint draws. Coordinates outside
 // a contained logo always land on the card, including the space reserved for the balance.
@@ -157,10 +199,13 @@ export function printPixelAt(print: AccountPrint, cardWidth: number, place: Plac
     if (!print.sample || sx < 0 || sx >= 32 || sy < 0 || sy >= 32) return card;
     const pixel = print.sample[sy * 32 + sx];
     const fade = place.fade ? Math.min(1, Math.max(0, (cardWidth - x) / place.fade)) : 0;
-    const art = (pixel >>> 24) / 255 * (1 - fade);
+    const rgb = rgbOf(pixel);
+    // Native paper removal subtracts the white component from all premultiplied channels.
+    const paper = print.logo ? Math.min(...rgb) : 0;
+    const art = (pixel >>> 24) / 255 * (1 - fade) * (1 - paper / 255);
     if (!art) return card;
-    return rgbOf(pixel).map((value, i) => {
-        const ink = print.logo ? value * card[i] / 255 : value;
+    return rgb.map((value, i) => {
+        const ink = print.logoTint?.[i] ?? (value - paper) * 255 / (255 - paper);
         return ink * art + card[i] * (1 - art);
     }) as RGB;
 }
@@ -228,13 +273,12 @@ export function getAccountPrint(uri: string, isVisible: Consumer = () => true): 
                     sampleImage(uri),
                     new Promise<undefined>(done => { timer = setTimeout(() => done(undefined), 8000); }),
                 ]);
-                if (Array.isArray(pixels)) print = analyseOnce(pixels);
+                if (Array.isArray(pixels) && consumers.some(visible => visible())) print = analyseOnce(pixels);
                 if (print?.paper && utils.getAccountLogo && consumers.some(visible => visible())) {
-                    const [r, g, b] = cardColour(print);
-                    const logo = await utils.getAccountLogo(uri, (r << 16) | (g << 8) | b);
+                    const logo = await utils.getAccountLogo(uri);
                     if (logo) print = { ...print, logo };
                 }
-            } catch { /* Keep the fallback tint, or the original logo if tinting failed. */ } finally {
+            } catch { /* Keep the fallback tint, or the original logo if paper removal failed. */ } finally {
                 clearTimeout(timer);
                 if (consumers.some(visible => visible())) {
                     cache.delete(uri);

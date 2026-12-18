@@ -2,6 +2,9 @@ import renderer, { act, ReactTestRenderer } from 'react-test-renderer';
 import { Dimensions, StyleSheet, Text } from 'react-native';
 import { ActionSheet } from '@common/helpers/interface';
 import NetworkService from '@services/NetworkService';
+import StyleService from '@services/StyleService';
+import * as preference from '@components/Modules/NightPrint/preference';
+import * as palette from '@components/Modules/NightPrint/printPalette';
 import Localize from '@locale';
 import { AccountRepository } from '@store/repositories';
 import { AccountTypes, AccessLevels, EncryptionLevels } from '@store/types';
@@ -196,7 +199,10 @@ it('keeps the full address beside Edit and swaps Edit for a drag handle when reo
     const screen = new AccountList({});
     act(() => { tree = renderer.create(screen.renderItem({ item })); });
     const address = () => tree.root.findAllByType(Text).find(node => node.props.children === item.address)!;
-    expect(address().props).toMatchObject({ selectable: true, adjustsFontSizeToFit: true, numberOfLines: 1 });
+    // The address must be able to wrap beside Edit on narrow screens and at larger system font sizes.
+    expect(address().props).toMatchObject({ selectable: true, allowFontScaling: true });
+    expect(address().props.numberOfLines).toBeUndefined();
+    expect(address().props.adjustsFontSizeToFit).toBeFalsy();
     const edit = tree.root.findByType(Button);
     expect(StyleSheet.flatten(edit.parent!.props.style)).toMatchObject({ alignSelf: 'flex-end', minHeight: 44 });
     const { top, bottom } = edit.props.hitSlop;
@@ -313,6 +319,25 @@ describe('a card that is the back-up card of another card (issue 550)', () => {
         renderEdit({ address: 'rBackup', type: AccountTypes.Regular });
         expect(backupOfRow()).toHaveLength(0);
     });
+});
+
+it('keeps the plain back-up address selectable and padded with theme ink, without fetching either avatar', () => {
+    const enabled = jest.spyOn(preference, 'accountIconsEnabled').mockReturnValue(false);
+    const request = jest.spyOn(palette, 'getAccountPrint');
+    try {
+        StyleService.setTheme('moonlight');
+        renderEdit({ type: AccountTypes.Tangem, regularKey: 'rBackup', additionalInfo: { cardId: 'SYNTHETIC' } });
+        const reference = tree.root.findByProps({ testID: 'account-reference-rBackup' });
+        expect(StyleSheet.flatten(reference.props.style)).toMatchObject({ padding: 12 });
+        const address = reference.findAllByType(Text).find(node => node.props.children === 'rBackup')!;
+        expect(address.props.selectable).toBe(true);
+        expect(StyleSheet.flatten(address.props.style).color).toBe(StyleService.value('$textSecondary'));
+        expect(request).not.toHaveBeenCalled();
+    } finally {
+        StyleService.setTheme('light');
+        request.mockRestore();
+        enabled.mockRestore();
+    }
 });
 
 it.each([true, false])('shows the on-chain back-up address with a local name only when known=%s', (known) => {
