@@ -26,7 +26,8 @@ import {
 } from 'react-native-navigation';
 import { AccountService, BackendService, LoggerService, StyleService } from '@services';
 import NetworkService from '@services/NetworkService';
-import NightPrint from '@components/Modules/NightPrint/NightPrint';
+import NightPrint, { lightChevron, PrintOnCard } from '@components/Modules/NightPrint/NightPrint';
+import { PICKER_ROWS, prefetchAccountPrints } from '@components/Modules/NightPrint/prefetch';
 import { HomeWarningBanner } from '@components/Modules/HomeWarningBanner';
 import { showTangemBackupWarning, tangemBackupWarningNamesNetwork } from '@common/utils/tangemBackup';
 import { getDegenInfo } from '@common/utils/degenSecret';
@@ -91,6 +92,7 @@ export interface State {
     NFCEnabled: boolean;
     hapticFeedback: boolean;
     hideTopElements: boolean;
+    lightChevron?: boolean;
 }
 
 /* Component ==================================================================== */
@@ -101,6 +103,7 @@ class HomeView extends Component<Props, State> {
     private nfcChangeListener?: EventSubscription;
     private live = false;
     private readonly visibleAccounts = AccountRepository.getAccounts({ hidden: false });
+    private cancelPrints?: () => void;
     private reduceMotion = true;
     private motionRevision = 0;
     private motionListener?: ReturnType<typeof AccessibilityInfo.addEventListener>;
@@ -186,6 +189,7 @@ class HomeView extends Component<Props, State> {
 
     componentWillUnmount() {
         this.live = false;
+        this.cancelPrints?.();
         this.headerTransition++;
         this.headerCompletions = [];
         this.motionListener?.remove();
@@ -207,7 +211,11 @@ class HomeView extends Component<Props, State> {
     }
 
     componentDidAppear() {
-        const { account } = this.state;
+        const { account, discreetMode } = this.state;
+        this.cancelPrints?.();
+        if (!discreetMode && this.visibleAccounts.length > 1) {
+            this.cancelPrints = prefetchAccountPrints(this.visibleAccounts.sorted([['order', false]]), PICKER_ROWS);
+        }
 
         InteractionManager.runAfterInteractions(() => {
             // Update account details when component didAppear and Socket is connected
@@ -219,6 +227,7 @@ class HomeView extends Component<Props, State> {
     }
 
     componentDidDisappear() {
+        this.cancelPrints?.();
         this.cancelHeaderTransition();
     }
 
@@ -243,6 +252,7 @@ class HomeView extends Component<Props, State> {
 
         // default discreetMode has changed
         if (has(changes, 'discreetMode') && discreetMode !== changes.discreetMode) {
+            if (coreSettings.discreetMode) this.cancelPrints?.();
             this.setState({
                 discreetMode: coreSettings.discreetMode,
             });
@@ -691,8 +701,14 @@ class HomeView extends Component<Props, State> {
         return <NodeConnection fallbackEndpoint={selectedNetwork.defaultNode.endpoint} />;
     };
 
+    private onAccountPrint = (shown?: PrintOnCard) => {
+        const light = lightChevron(shown);
+        const { lightChevron: previous } = this.state;
+        if (light !== !!previous) this.setState({ lightChevron: light });
+    };
+
     renderAccountAddress = () => {
-        const { account, discreetMode } = this.state;
+        const { account, discreetMode, lightChevron: light } = this.state;
         const single = this.visibleAccounts.length === 1;
 
         return (
@@ -701,10 +717,12 @@ class HomeView extends Component<Props, State> {
                     <NightPrint
                         address={discreetMode ? undefined : account.address}
                         variant={single ? 'single' : 'home'}
+                        onPrint={single ? undefined : this.onAccountPrint}
                     />
                 )}
                 <AccountSwitchElement
                     nightPrint
+                    lightChevron={!discreetMode && light}
                     single={single}
                     account={account}
                     discreet={discreetMode}

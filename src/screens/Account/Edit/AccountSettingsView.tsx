@@ -84,7 +84,7 @@ const CardDetails = ({ cardId, onIdentify }: { cardId: string; onIdentify: () =>
 // as everywhere else, so the account is recognised by its colour, artwork and name.
 const AccountReference = ({ address, label }: { address: string; label?: string }) => (
     <View testID={`account-reference-${address}`} style={styles.reference}>
-        <NightPrint address={address} variant="flow" />
+        <NightPrint address={address} variant="reference" />
         {!!label && <Text numberOfLines={1} style={styles.referenceName}>{label}</Text>}
         <Text selectable numberOfLines={1} adjustsFontSizeToFit style={styles.referenceAddress}>{address}</Text>
     </View>

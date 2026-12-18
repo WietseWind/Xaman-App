@@ -1,14 +1,15 @@
 // The account print is a pastel of the account's own colour, with the same black text in both app themes.
 export const printColors = {
-    title: '#000000',
+    title: '#090e1b',
+    amount: '#000000',
     // text and marks on dark artwork
     light: '#ffffff',
-    secondary: '#000000',
+    secondary: '#090e1b',
     badge: '#ffffff',
     badgeText: '#5c667f',
-    ring: '#000000',
-    selected: '#ffffff',
-    check: '#0732d0',
-    // No picture (discreet mode, not loaded yet): a neutral light print.
-    background: '#eceef4',
+    ring: '#122342',
+    selected: '#0732d0',
+    check: '#ffffff',
+    // Discreet, loading, missing and entirely achromatic artwork share a visible tint.
+    background: '#dce6fc',
 };

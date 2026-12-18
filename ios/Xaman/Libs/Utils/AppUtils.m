@@ -63,13 +63,34 @@ static NSArray<NSNumber *> *XamanImageSample(CGImageRef image, BOOL point)
   return sample;
 }
 
+// Only for logos printed on a white field. Multiply by the card colour so white disappears
+// and the original anti-aliased edges stay sharp, even on a small logo with lettering.
+static NSString *XamanAccountLogo(UIImage *image, NSNumber *tint)
+{
+  if (!image.CGImage) return nil;
+  uint32_t rgb = tint.unsignedIntValue;
+  CGSize size = CGSizeMake(180, 180);
+  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+  format.scale = 1;
+  format.opaque = YES;
+  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+  NSData *data = [renderer PNGDataWithActions:^(UIGraphicsImageRendererContext *ctx) {
+    CGRect rect = (CGRect){CGPointZero, size};
+    CGContextSetRGBFillColor(ctx.CGContext, ((rgb >> 16) & 255) / 255.0,
+                             ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, 1);
+    CGContextFillRect(ctx.CGContext, rect);
+    [image drawInRect:rect blendMode:kCGBlendModeMultiply alpha:1];
+  }];
+  return data.length ? [@"data:image/png;base64," stringByAppendingString:[data base64EncodedStringWithOptions:0]] : nil;
+}
+
 // Use React Native's image loader/cache; never fetch or decode on the UI thread.
 // A fixed 32x32 sRGB ARGB sample keeps bridge work small and platform-independent.
-- (void)sampleImage:(NSString *)uri point:(BOOL)point resolver:(RCTPromiseResolveBlock)resolve
+- (void)sampleImage:(NSString *)uri point:(BOOL)point logoTint:(NSNumber *)tint resolver:(RCTPromiseResolveBlock)resolve
 {
   NSURLRequest *request = [RCTConvert NSURLRequest:uri];
   RCTImageLoader *loader = [self.bridge moduleForClass:RCTImageLoader.class];
-  if (!request || !loader) { resolve(@[]); return; }
+  if (!request || !loader) { resolve(tint ? nil : @[]); return; }
   NSObject *lock = [NSObject new];
   __block BOOL finished = NO;
   RCTImageLoaderCancellationBlock cancel = [loader loadImageWithURLRequest:request
@@ -77,9 +98,11 @@ static NSArray<NSNumber *> *XamanImageSample(CGImageRef image, BOOL point)
       progressBlock:nil partialLoadBlock:nil completionBlock:^(NSError *error, UIImage *image) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
       @autoreleasepool {
-        NSArray<NSNumber *> *sample = error ? @[] : XamanImageSample(image.CGImage, point);
+        id result;
+        if (tint) result = error ? nil : XamanAccountLogo(image, tint);
+        else result = error ? @[] : XamanImageSample(image.CGImage, point);
         @synchronized(lock) { if (finished) return; finished = YES; }
-        resolve(sample);
+        resolve(result);
       }
     });
   }];
@@ -87,7 +110,7 @@ static NSArray<NSNumber *> *XamanImageSample(CGImageRef image, BOOL point)
       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     @synchronized(lock) { if (finished) return; finished = YES; }
     if (cancel) cancel();
-    resolve(@[]);
+    resolve(tint ? nil : @[]);
   });
 }
 
@@ -95,7 +118,7 @@ RCT_EXPORT_METHOD(getImageSample:(NSString *)uri
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
-  [self sampleImage:uri point:NO resolver:resolve];
+  [self sampleImage:uri point:NO logoTint:nil resolver:resolve];
 }
 
 // The exact colours of flat artwork, the same on both platforms.
@@ -103,9 +126,15 @@ RCT_EXPORT_METHOD(getImagePointSample:(NSString *)uri
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 {
-  [self sampleImage:uri point:YES resolver:resolve];
+  [self sampleImage:uri point:YES logoTint:nil resolver:resolve];
 }
 
+RCT_EXPORT_METHOD(getAccountLogo:(NSString *)uri tint:(nonnull NSNumber *)tint
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+{
+  [self sampleImage:uri point:YES logoTint:tint resolver:resolve];
+}
 
 - (NSArray<NSString *> *)supportedEvents
 {

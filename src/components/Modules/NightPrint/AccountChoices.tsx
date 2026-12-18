@@ -10,7 +10,9 @@ import { AppFonts, AppSizes, AppStyles } from '@theme';
 import Localize from '@locale';
 
 import AccountBalance from './AccountBalance';
-import NightPrint, { cardInk, CardShade, PrintOnCard } from './NightPrint';
+import NightPrint, { PrintOnCard } from './NightPrint';
+import type { CardShade } from './balanceInk';
+import { PICKER_ROWS } from './prefetch';
 import { printColors } from './colors';
 
 export const ROW_ITEM_HEIGHT = AppSizes.scale(80);
@@ -30,6 +32,16 @@ export function listPanelEnd(inset = AppSizes.safeAreaBottomInset, android = Pla
         panel: android ? { paddingBottom: 0 } : undefined,
         list: android ? Math.max(0, inset) : 0,
         fit: android ? Math.max(0, inset - 28) : 0,
+    };
+}
+
+// Size both sheets before their first render, leaving room for at least three rows.
+export function listPanelSize(count: number) {
+    const height = Math.max(3, count) * stride + AppSizes.scale(33) + 90 + listPanelEnd().fit;
+    const limit = AppSizes.screen.height * 0.9;
+    return {
+        contentHeight: Math.min(height, limit),
+        paddingBottom: height > limit ? ROW_ITEM_HEIGHT + AppSizes.safeAreaBottomInset : 0,
     };
 }
 
@@ -64,6 +76,7 @@ const styles = StyleSheet.create({
         paddingTop: SWITCHER_TOP, paddingBottom: SWITCHER_END.bottom, justifyContent: 'space-between',
     },
     top: { flexDirection: 'row', alignItems: 'flex-start' },
+    copy: { maxWidth: '75%' },
     bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     title: { fontFamily: AppFonts.h5.family, fontSize: AppFonts.p.size, color: printColors.title },
     address: {
@@ -81,12 +94,13 @@ const styles = StyleSheet.create({
     },
     circle: {
         width: RING, height: RING, borderRadius: 100,
-        borderWidth: 3, borderColor: printColors.ring, alignItems: 'center', justifyContent: 'center',
+        borderWidth: 1, borderColor: printColors.light, alignItems: 'center', justifyContent: 'center',
     },
     mark: { marginLeft: 10 },
-    selected: { backgroundColor: printColors.selected, borderColor: printColors.selected },
+    selected: { backgroundColor: printColors.selected },
+    ring: { ...StyleSheet.absoluteFillObject, borderRadius: 100, borderWidth: 2, borderColor: printColors.ring },
+    inner: { ...StyleSheet.absoluteFillObject, borderRadius: 100, borderWidth: 1, borderColor: printColors.light },
     check: { tintColor: printColors.check },
-    lightRing: { borderColor: printColors.light },
 });
 
 function accessBadge(account: AccountModel, details: NonNullable<Props['details']>) {
@@ -103,9 +117,12 @@ function accessBadge(account: AccountModel, details: NonNullable<Props['details'
     );
 }
 
-const mark = (active: boolean, light = false) => (
-    <View style={[styles.circle, light && styles.lightRing, active && styles.selected]}>
-        {active && <Icon name="IconCheck" size={16} style={styles.check} />}
+// Both edges remain visible when the ring straddles a dark and a light patch.
+const mark = (active: boolean) => (
+    <View style={[styles.circle, active && styles.selected]}>
+        {active ? <Icon name="IconCheck" size={16} style={styles.check} /> : (
+            <View style={styles.ring}><View style={styles.inner} /></View>
+        )}
     </View>
 );
 
@@ -118,18 +135,11 @@ type SwitcherRowProps = {
     onSelect: Props['onSelect'];
 };
 
-/**
- * A row of the account switcher. The amount and the ring are on the artwork of the card: each is black or white
- * as a whole, by the colours that are behind it, so both stay readable on dark and on light artwork.
- */
 const SwitcherRow = ({ account, balance, active, discreet, details, onSelect }: SwitcherRowProps) => {
     const [shown, setShown] = useState<PrintOnCard>();
     const [shade, setShade] = useState<CardShade>();
     const title = accountListLabel(account);
     const address = discreet ? '••••••••••••••••••••••••••••••••' : account.address;
-    const lightRing = !active && !!shown && cardInk(shown, [{
-        left: shown.width - SWITCHER_END.right - RING, top: SWITCHER_TOP, width: RING, height: RING,
-    }]).light;
     return (
         <TouchableDebounce
             accessibilityRole="radio"
@@ -143,21 +153,21 @@ const SwitcherRow = ({ account, balance, active, discreet, details, onSelect }: 
                 address={discreet ? undefined : account.address}
                 variant="switcher"
                 onPrint={setShown}
-                shade={shade}
+                shade={discreet ? undefined : shade}
             />
             <View style={styles.top}>
                 <View style={AppStyles.flex1}>
-                    <Text numberOfLines={1} style={styles.title}>{title}</Text>
-                    <Text numberOfLines={1} adjustsFontSizeToFit style={styles.address}>{address}</Text>
+                    <Text numberOfLines={1} style={[styles.title, styles.copy]}>{title}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.address, styles.copy]}>{address}</Text>
                 </View>
-                <View style={styles.mark}>{mark(active, lightRing)}</View>
+                <View style={styles.mark}>{mark(active)}</View>
             </View>
             <View style={styles.bottom}>
                 {accessBadge(account, details)}
                 <AccountBalance
                     value={balance}
                     discreet={discreet}
-                    shown={shown}
+                    shown={discreet ? undefined : shown}
                     inset={SWITCHER_END}
                     onShade={setShade}
                 />
@@ -211,7 +221,7 @@ const AccountChoices = ({
                 activeOpacity={0.9}
                 style={styles.row}
             >
-                <NightPrint address={discreet ? undefined : item.address} variant="switcher" />
+                <NightPrint address={discreet ? undefined : item.address} variant="picker" />
                 <View style={AppStyles.flex3}>
                     <Text numberOfLines={1} style={styles.title}>{title}</Text>
                     <Text numberOfLines={1} adjustsFontSizeToFit style={styles.address}>{address}</Text>
@@ -234,7 +244,7 @@ const AccountChoices = ({
             keyExtractor={keyExtractor}
             renderItem={renderItem}
             getItemLayout={layout}
-            initialNumToRender={9}
+            initialNumToRender={PICKER_ROWS}
             maxToRenderPerBatch={3}
             updateCellsBatchingPeriod={32}
             windowSize={5}
