@@ -9,19 +9,21 @@ import {
 } from '@common/libs/ledger/transactions/genuine/EscrowCreate/escrowCreateWarning';
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
 import { AmountParser } from '@common/libs/ledger/parser/common';
+import { flagLabel } from '@common/libs/ledger/parser/common/flag';
 
 import NetworkService from '@services/NetworkService';
 
 import { AccountRepository } from '@store/repositories';
 
 import { InfoMessage, ServiceFeeSpendable } from '@components/General'; // ReadMore
-import { FeePicker, ServiceFee, AccountElement, HooksExplainer } from '@components/Modules';
+import { FeePicker, ServiceFee, HooksExplainer } from '@components/Modules';
 
 import { CalculateAvailableBalance } from '@common/utils/balance';
 
 import Localize from '@locale';
 
 import styles from '../styles';
+import SignerRows from '../SignerRows';
 
 import { Clipboard } from '@common/helpers/clipboard';
 
@@ -152,7 +154,7 @@ class GlobalTemplate extends Component<Props, State> {
             if (value) {
                 flags.push(
                     <Text key={key} style={styles.value}>
-                        {key}
+                        {flagLabel(transaction.TransactionType, key)}
                     </Text>,
                 );
             }
@@ -171,22 +173,13 @@ class GlobalTemplate extends Component<Props, State> {
     };
 
     renderSigners = () => {
-        const { transaction } = this.props;
+        const { transaction, payload } = this.props;
 
-        if (isEmpty(transaction.Signers)) {
-            return null;
-        }
-
-        return (
-            <>
-                <Text style={styles.label}>{Localize.t('global.signers')}</Text>
-                <View style={styles.signersContainer}>
-                    {transaction.Signers?.map((signer) => {
-                        return <AccountElement key={`${signer.account}`} address={signer.account} />;
-                    })}
-                </View>
-            </>
-        );
+        // The signers that signed already (a request for one of several signers can have them): the account
+        // of each one. An entry that names no valid account is not a signer: it has no row, and it is not in
+        // the signed transaction.
+        // The rows are the rows of a sign-in request too: one component for both.
+        return SignerRows({ signers: transaction.Signers, multiSign: !!payload.isMultiSign() });
     };
 
     renderSequence = () => {

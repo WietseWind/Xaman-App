@@ -2,6 +2,8 @@ import { NativeModules } from 'react-native';
 
 import { AppScreens } from '@common/constants';
 import { Navigator } from '@common/helpers/navigator';
+import * as DeviceHelpers from '@common/helpers/device';
+import Preferences from '@common/libs/preferences';
 import { Biometric } from '@common/libs/biometric';
 import CoreRepository from '@store/repositories/core';
 import AppService, { AppStateStatus } from '../AppService';
@@ -28,6 +30,12 @@ beforeEach(() => {
         passcode === 'correct' ? 'hash' : 'wrong-hash',
     );
     jest.spyOn(NativeModules.DeviceUtilsModule, 'getElapsedRealtime').mockResolvedValue('1000');
+    // what is stored with the last unlock is of this run of the device, and fits the stored time
+    jest.spyOn(DeviceHelpers, 'GetBootId').mockResolvedValue('run-1');
+    jest.spyOn(Preferences, 'set').mockResolvedValue(true);
+    jest.spyOn(Preferences, 'get').mockImplementation(async () =>
+        JSON.stringify({ at: settings.lastUnlockedTimestamp, boot: 'run-1', wall: Date.now() }),
+    );
     jest.spyOn(Navigator, 'showOverlay').mockResolvedValue(AppScreens.Overlay.Lock);
     jest.spyOn(AuthenticationService, 'runAfterSuccessAuth').mockImplementation(() => {});
     AppService.currentAppState = AppStateStatus.Active;
@@ -179,7 +187,7 @@ it('keeps the lock state after presentation failure and permits a retry', async 
 
 it('consumes failures from the app-state event listener and retains the lock', async () => {
     (Navigator.showOverlay as jest.Mock).mockRejectedValueOnce(new Error('navigation failed'));
-    await expect(AuthenticationService.onAppStateChange()).resolves.toBeUndefined();
+    await expect(AuthenticationService.onAppStateChange(AppStateStatus.Inactive)).resolves.toBeUndefined();
     expect(status()).toBe(LockStatus.LOCKED);
 });
 

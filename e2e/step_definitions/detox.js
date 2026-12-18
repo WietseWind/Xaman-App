@@ -1,5 +1,6 @@
 const { execFileSync } = require('child_process');
 const { Given, Then } = require('@cucumber/cucumber');
+const { pauseBounds, pauseText, pauseTooLong } = require('../helpers/measuredPause');
 const { androidSerial } = require('../helpers/androidSerial');
 const { waitFor, expect, element, by, device } = require('detox');
 const { dismissKeyboard } = require('../helpers/keyboard');
@@ -52,6 +53,9 @@ let androidAlertPending = false;
 // Only for the tab that is selected: the lens is over that tab, a tap on it for another tab is the wrong tab.
 // (device.tap by screen position also works, but it starts a separate XCUITest runner for every tap: about
 // 100 seconds, and it failed once.)
+// the titles of the tabs (the suite runs in English)
+const IOS_TAB_TITLES = { 'tab-Home': 'Home', 'tab-Events': 'Events', 'tab-XApps': 'xApps', 'tab-Settings': 'Settings' };
+
 const tapSelectedTab = async (buttonId, refusal) => {
     try {
         await waitFor(element(by.id(buttonId).and(by.traits(['selected']))))
@@ -169,7 +173,22 @@ Then('I tap {string}', async (buttonId) => {
     // toExist: Next can be fully covered by the iOS keyboard and fail toBeVisible.
     // 10s: picker-modal items (e.g. 10080-item) mount a beat after the modal
     // container appears on a loaded emulator (observed >5s in full-suite runs).
-    await waitFor(btn).toExist().withTimeout(10000);
+    try {
+        await waitFor(btn).toExist().withTimeout(10000);
+    } catch (missing) {
+        // iOS: the button of a tab can be without the test ID of its tab item (seen for the Events tab
+        // on iOS 27, with the tab bar on the screen). The tab is then found by its title in the tab bar.
+        const title = IOS_TAB_TITLES[buttonId];
+        if (!title) {
+            throw missing;
+        }
+        // eslint-disable-next-line no-console
+        console.error(`[e2e] ${buttonId} is not found by its test ID: using the tab with the title "${title}"`);
+        const byTitle = element(by.label(title).and(by.type('_UITabButton'))).atIndex(0);
+        await waitFor(byTitle).toExist().withTimeout(5000);
+        await byTitle.tap();
+        return;
+    }
     try {
         await btn.tap();
     } catch (e) {
@@ -547,13 +566,20 @@ Then('I tap alert button with label {string}', async (label) => {
         await tapAndroidAlertButton(label, device.id, (x, y) => ui.click(x, y));
         return;
     }
-    const alertBtn = element(by.label(label).and(by.type('_UIAlertControllerActionView')));
+    let alertBtn = element(by.label(label).and(by.type('_UIAlertControllerActionView')));
     // Passphrase/passcode success is Toast. No native OK to tap.
     if (label === 'OK') {
+        // An alert without buttons of its own has the "Ok" of the app's language, not the "OK" of the system.
+        const plainOk = element(by.label('Ok').and(by.type('_UIAlertControllerActionView')));
         try {
             await waitFor(alertBtn).toExist().withTimeout(2000);
         } catch (e) {
-            return;
+            try {
+                await waitFor(plainOk).toExist().withTimeout(1000);
+            } catch (e2) {
+                return;
+            }
+            alertBtn = plainOk;
         }
     }
     await alertBtn.tap();
@@ -574,12 +600,23 @@ Given('I should see alert with content {string}', async (title) => {
         .withTimeout(15000);
 });
 
+// Issue 721: the pause that the runner made, by its own clock (ms). The app was away for at least the time
+// between the end of the leave step and the start of the return, and for at most the time between the start
+// of the leave step and the end of the return. The steps in between (their pictures) count: on a slow phone
+// a "pause of 0 seconds" is one of 5 s or more.
+const lastPause = {};
+
 Then('I send the app to the background', async () => {
+    lastPause.leaveStart = Date.now();
+    lastPause.leaveEnd = undefined;
+    lastPause.returnStart = undefined;
+    lastPause.returnEnd = undefined;
     if (device.getPlatform() === 'ios') {
         await sendIosAppToBackground();
-        return;
+    } else {
+        await device.sendToHome();
     }
-    await device.sendToHome();
+    lastPause.leaveEnd = Date.now();
 });
 
 Then('I close the app', async () => {
@@ -628,11 +665,53 @@ Then('I wait {int} sec and then bring the app to foreground', async (delay) => {
     // Sleep, do not busy-spin: a 20s tight loop starves Detox's websocket.
     await new Promise((resolve) => { setTimeout(resolve, delay * 1000); });
 
+    lastPause.returnStart = Date.now();
     if (device.getPlatform() === 'android') {
         androidStartActivity();
-        return;
+    } else {
+        await device.launchApp({ newInstance: false });
     }
-    await device.launchApp({ newInstance: false });
+    lastPause.returnEnd = Date.now();
+});
+
+// Issue 721: a scenario that says "a pause of less than N seconds does not lock" proves nothing when the
+// device made the pause longer than N seconds: then the lock is the rule. The step fails with that text
+// (a fault of the run, not of the app) only when the app was away for longer for certain. In each other
+// case it passes, and the measure is in the text of a failure of the step after it.
+Then('the pause was not longer than {int} sec for certain', async (limit) => {
+    const bounds = pauseBounds(lastPause);
+    if (pauseTooLong(bounds, limit)) {
+        throw new Error(
+            `the run was too slow for this scenario: ${pauseText(bounds)}, and above ${limit} s the lock is the ` +
+                'rule. The scenario measured nothing; this is not a fault of the app.',
+        );
+    }
+});
+
+// Issue 660: time with the app in front (a sleep, as the wait in the background above).
+Then('I use the app for {int} sec', { timeout: 300 * 1000 }, async (seconds) => {
+    await new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
+});
+
+// Issue 660: the lock check runs at the return and its overlay can come a moment after the first
+// read of the screen, so one look is not enough: the overlay must stay away for the whole time.
+Then('the app should stay unlocked for {int} sec', { timeout: 120 * 1000 }, async (seconds) => {
+    const deadline = Date.now() + seconds * 1000;
+    while (Date.now() < deadline) {
+        if (device.getPlatform() === 'android') {
+            if (await androidHasTestId('lock-overlay')) {
+                throw new Error(`the app shows the lock overlay (${pauseText(pauseBounds(lastPause))})`);
+            }
+        } else {
+            try {
+                await expect(element(by.id('lock-overlay'))).not.toExist();
+            } catch (error) {
+                error.message = `${error.message}\n(${pauseText(pauseBounds(lastPause))})`;
+                throw error;
+            }
+        }
+        await new Promise((resolve) => { setTimeout(resolve, 500); });
+    }
 });
 
 Then('I launch the app with url {string}', async (url) => {
@@ -652,30 +731,43 @@ Then('I launch the app with url {string}', async (url) => {
     await settleAfterLaunch();
 });
 
+// Android: the link as a VIEW intent for the app itself.
+// Detox VIEW is activity-anonymous. After ToS loads xaman.app, Chrome can take the intent.
+const androidViewIntent = (url) => {
+    execFileSync(
+        'adb',
+        [
+            '-s',
+            androidSerial(),
+            'shell',
+            'am',
+            'start',
+            '-W',
+            '-a',
+            'android.intent.action.VIEW',
+            '-d',
+            url,
+            'com.xrpllabs.xumm',
+        ],
+        { timeout: 10000 },
+    );
+};
+
 Then('I open the url {string}', async (url) => {
     if (device.getPlatform() === 'android') {
-        // Detox VIEW is activity-anonymous. After ToS loads xaman.app, Chrome can take the intent.
-        const serial = androidSerial();
-        execFileSync(
-            'adb',
-            [
-                '-s',
-                serial,
-                'shell',
-                'am',
-                'start',
-                '-W',
-                '-a',
-                'android.intent.action.VIEW',
-                '-d',
-                url,
-                'com.xrpllabs.xumm',
-            ],
-            { timeout: 10000 },
-        );
+        androidViewIntent(url);
         // The intent brings the app to the front again. More than the auto lock time after the last
         // unlock, that locks the app a moment later: what the link opened is then behind the lock screen.
         await unlockAndroidPasscodeWhenItShows();
+        return;
+    }
+    await device.openURL({ url });
+});
+
+// The link comes while the app is locked, and the test does not unlock: the lock screen stays.
+Then('I open the url {string} with the app locked', async (url) => {
+    if (device.getPlatform() === 'android') {
+        androidViewIntent(url);
         return;
     }
     await device.openURL({ url });

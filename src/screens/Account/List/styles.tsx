@@ -1,3 +1,4 @@
+import { printColors } from '@components/Modules/NightPrint/colors';
 import StyleService from '@services/StyleService';
 import { AppSizes, AppFonts } from '@theme';
 
@@ -6,29 +7,34 @@ export default StyleService.create({
     listContent: { paddingHorizontal: AppSizes.paddingSml, paddingBottom: AppSizes.safeAreaBottomInset + 16 },
     listItem: { paddingBottom: 10, zIndex: 0 },
     draggedItem: { zIndex: 10, elevation: 8 },
-    rowContainer: { padding: 15, borderRadius: 16, backgroundColor: '$tint' },
-    hasProBorder: { borderWidth: 1, borderColor: '#ffcc00', backgroundColor: '#FDEFA6' },
-    rowHeader: { alignItems: 'flex-start' },
-    accountHeading: { flex: 1, paddingRight: 10 },
-    editContainer: { flexShrink: 0 },
+    rowContainer: { paddingHorizontal: 15, paddingTop: 15, borderRadius: 16, backgroundColor: '$tint' },
+    accountHeading: { flex: 1, paddingRight: 8, paddingBottom: 14 },
+    // Reserve room for the artwork above Edit and the full tap target around its smaller visible button.
+    editContainer: {
+        alignSelf: 'flex-end', justifyContent: 'center', minHeight: 44, minWidth: '24%', maxWidth: '36%',
+    },
     editButton: {
         height: 'auto',
-        minHeight: 44,
+        alignSelf: 'flex-end',
+        minHeight: 30,
+        minWidth: 44,
+        maxWidth: '100%',
         paddingHorizontal: 10,
-        paddingVertical: 8,
-        backgroundColor: '$background',
+        paddingVertical: 4,
+        backgroundColor: printColors.badge,
         borderRadius: 10,
     },
-    buttonEditText: { fontSize: AppFonts.small.size },
+    buttonEditText: { fontSize: AppFonts.small.size, paddingHorizontal: 2, flexShrink: 1, color: printColors.title },
+    reorderHandle: {
+        alignSelf: 'flex-end', alignItems: 'center', justifyContent: 'center',
+        width: 44, height: 30, borderRadius: 10, backgroundColor: printColors.badge,
+    },
     accountLabel: {
         fontFamily: AppFonts.base.familyExtraBold,
         fontSize: AppFonts.p.size,
-        color: '$textPrimary',
+        color: printColors.title,
     },
-    accountLabelDark: { color: '$black' },
-    statusIcon: { tintColor: '$textSecondary', flexShrink: 0 },
-    proStatusIcon: { tintColor: '$grey' },
-    proSecondary: { color: '$grey' },
+    statusIcon: { tintColor: printColors.secondary, flexShrink: 0 },
     accessLevelContainer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 5 },
     trait: { flexDirection: 'row', alignItems: 'center', flexShrink: 0, maxWidth: '100%', paddingEnd: 8 },
     accessLevelLabel: {
@@ -36,16 +42,15 @@ export default StyleService.create({
         marginLeft: 5,
         fontSize: AppFonts.small.size,
         fontFamily: AppFonts.base.family,
-        color: '$textSecondary',
+        color: printColors.secondary,
     },
     address: {
         fontFamily: AppFonts.base.familyMono,
         fontSize: AppFonts.small.size,
-        color: '$textSecondary',
-        marginTop: 12,
+        color: printColors.secondary,
+        marginTop: 16,
         writingDirection: 'ltr',
     },
-    proBadge: { alignSelf: 'flex-end', marginTop: 4 },
     rowAddContainer: { paddingHorizontal: AppSizes.paddingSml, paddingTop: 6, paddingBottom: 16 },
     addButton: { height: 'auto', minHeight: 48, borderRadius: 13, paddingVertical: 12 },
     rowMigrationContainer: {

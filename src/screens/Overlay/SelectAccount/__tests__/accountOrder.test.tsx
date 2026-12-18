@@ -1,3 +1,8 @@
+import React from 'react';
+import { FlatList } from 'react-native';
+import renderer, { act } from 'react-test-renderer';
+
+import AccountChoices from '@components/Modules/NightPrint/AccountChoices';
 import SelectAccountOverlay from '../SelectAccountOverlay';
 
 it('lists the accounts in the order it is given (the Accounts list order), not A-Z', () => {
@@ -12,6 +17,13 @@ it('lists the accounts in the order it is given (the Accounts list order), not A
         onSelect: jest.fn(),
         onClose: jest.fn(),
     } as any);
-    overlay.renderRow = jest.fn((item: any) => item.address) as any;
-    expect(overlay.renderContent()).toEqual(['rZulu', 'rAlpha', 'rMike']);
+    expect(overlay.state.contentHeight).toBeGreaterThan(0);
+    const { children } = overlay.render()!.props;
+    const choices = children.find((child: any) => child.type === AccountChoices);
+    let tree!: renderer.ReactTestRenderer;
+    // eslint-disable-next-line react/jsx-props-no-spreading
+    act(() => { tree = renderer.create(<AccountChoices {...choices.props} />); });
+    const list = tree.root.findByType(FlatList);
+    expect(list.props.data.map(list.props.keyExtractor)).toEqual(['rZulu', 'rAlpha', 'rMike']);
+    act(() => tree.unmount());
 });

@@ -14,11 +14,10 @@ const REVIEWED_ANNOUNCERS: { [file: string]: string } = {
     'common/helpers/interface.ts': 'iOS toast texts (fixed messages and error texts already on screen)',
     'components/General/ScreenReaderAnnouncement/ScreenReaderAnnouncement.tsx': 'the component itself',
     'components/General/SecurePinInput/SecurePinInput.tsx': 'how many digits are entered, never which',
-    'screens/Modal/ReviewTransaction/Steps/Result/ResultStep.tsx': 'the transaction outcome title',
+    'components/Modules/TransactionOutcome/TransactionOutcome.tsx': 'only the fixed localized outcome title',
     'screens/Modal/ReviewTransaction/Steps/Review/ReviewStep.tsx': 'the scam warning',
     'screens/Modal/Scan/ScanModal.tsx': 'that a QR code was read, never its content',
     'screens/Overlay/Lock/LockOverlay.tsx': 'the wrong-passcode error',
-    'screens/Send/Steps/Result/ResultStep.tsx': 'the transaction outcome title',
 };
 
 const sourceFiles = (dir: string): string[] =>
@@ -61,7 +60,8 @@ describe('accessibility guardrails', () => {
     it('only reviewed places announce to screen readers', () => {
         const announcers = sourceFiles(SRC)
             .filter((file) =>
-                /announceForAccessibility|<ScreenReaderAnnouncement\b/.test(fs.readFileSync(file, 'utf8')),
+                // (`Announce` is the helper that speaks only with the user in the unlocked app)
+                /announceForAccessibility|<ScreenReaderAnnouncement\b|\bAnnounce\(/.test(fs.readFileSync(file, 'utf8')),
             )
             .map((file) => path.relative(SRC, file).split(path.sep).join('/'))
             .sort();

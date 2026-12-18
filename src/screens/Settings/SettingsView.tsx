@@ -3,17 +3,27 @@
  */
 
 import React, { Component } from 'react';
-import { View, Text, ScrollView, Linking } from 'react-native';
-import { OptionsModalPresentationStyle, OptionsModalTransitionStyle } from 'react-native-navigation';
+import { View, Text, ScrollView, Linking, Alert } from 'react-native';
+import {
+    EventSubscription,
+    Navigation,
+    OptionsModalPresentationStyle,
+    OptionsModalTransitionStyle,
+} from 'react-native-navigation';
 
 import { XAppOrigin } from '@common/libs/payload';
 
 import { glassTabScrollPadding } from '@common/helpers/glassTabBar';
 import { AppScreenKeys, Navigator } from '@common/helpers/navigator';
 import { AppConfig, AppScreens } from '@common/constants';
+import { WebLinks } from '@common/constants/endpoints';
+import { GetHelpLink } from '@common/utils/helpLink';
 
 import { TouchableDebounce, Header, Icon } from '@components/General';
 import { MonetizationElement } from '@components/Modules';
+import { prefetchAccountPrints, SETTINGS_ROWS } from '@components/Modules/NightPrint/prefetch';
+import { accountIconsEnabled } from '@components/Modules/NightPrint/preference';
+import { AccountRepository, CoreRepository } from '@store/repositories';
 
 import Localize from '@locale';
 
@@ -32,6 +42,9 @@ export interface State {}
 class SettingsView extends Component<Props, State> {
     static screenName = AppScreens.TabBar.Settings;
 
+    private navigationListener?: EventSubscription;
+    private cancelPrints?: () => void;
+
     static options() {
         return {
             topBar: {
@@ -40,9 +53,32 @@ class SettingsView extends Component<Props, State> {
         };
     }
 
-    onRowPress = (route: AppScreenKeys | 'xumm.support' | 'https://help.xaman.app') => {
-        if (route === 'https://help.xaman.app') {
-            Linking.openURL(route);
+    componentDidMount() {
+        this.navigationListener = Navigation.events().bindComponent(this);
+    }
+
+    componentDidAppear() {
+        this.cancelPrints?.();
+        if (accountIconsEnabled() && !CoreRepository.getSettings().discreetMode) {
+            const accounts = AccountRepository.getAccounts().sorted([['order', false]]);
+            this.cancelPrints = prefetchAccountPrints(accounts, SETTINGS_ROWS);
+        }
+    }
+
+    componentDidDisappear() {
+        this.cancelPrints?.();
+    }
+
+    componentWillUnmount() {
+        this.cancelPrints?.();
+        this.navigationListener?.remove();
+    }
+
+    onRowPress = (route: AppScreenKeys | 'xumm.support' | 'help.center') => {
+        if (route === 'help.center') {
+            Linking.openURL(GetHelpLink(WebLinks.HelpCenterURL)).catch(() => {
+                Alert.alert(Localize.t('global.error'), Localize.t('global.cannotOpenLink'));
+            });
         } else if (route === 'xumm.support') {
             Navigator.showModal<XAppBrowserModalProps>(
                 AppScreens.Modal.XAppBrowser,
@@ -63,7 +99,7 @@ class SettingsView extends Component<Props, State> {
     renderRow = (
         icon: any,
         label: string,
-        screen: AppScreenKeys | 'xumm.support' | 'https://help.xaman.app',
+        screen: AppScreenKeys | 'xumm.support' | 'help.center',
         testID: string,
     ) => {
         return (
@@ -98,6 +134,7 @@ class SettingsView extends Component<Props, State> {
 
                 <View style={AppStyles.contentContainer}>
                     <ScrollView
+                        testID="settings-scroll"
                         style={AppStyles.flex1}
                         contentContainerStyle={[
                             styles.content,
@@ -148,7 +185,7 @@ class SettingsView extends Component<Props, State> {
                             {this.renderRow(
                                 'IconBook',
                                 Localize.t('global.helpCenter'),
-                                'https://help.xaman.app',
+                                'help.center',
                                 'helpcenter-button',
                             )}
                             {this.renderRow(
@@ -162,6 +199,12 @@ class SettingsView extends Component<Props, State> {
                                 Localize.t('settings.termsAndConditions'),
                                 AppScreens.Settings.TermOfUse,
                                 'tos-button',
+                            )}
+                            {this.renderRow(
+                                'IconScrollText',
+                                Localize.t('settings.openSourceLicenses'),
+                                AppScreens.Settings.OpenSourceLicenses,
+                                'oss-licenses-button',
                             )}
                         </SettingsSection>
                     </ScrollView>

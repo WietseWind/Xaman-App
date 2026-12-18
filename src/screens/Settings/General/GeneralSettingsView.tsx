@@ -9,6 +9,7 @@ import { View, Text, ScrollView, Appearance } from 'react-native';
 
 import { Navigator } from '@common/helpers/navigator';
 import { GetDeviceLocaleSettings } from '@common/helpers/device';
+import { applyScreenshotCoverText } from '@common/helpers/screenshotCover';
 
 import { AppScreens } from '@common/constants';
 
@@ -17,6 +18,9 @@ import { CoreModel } from '@store/models';
 import { Themes } from '@store/types';
 
 import { TouchableDebounce, Header, Switch } from '@components/General';
+import {
+    setAccountIconsEnabled, setSwitcherBalanceEnabled, useAccountIcons, useSwitcherBalance,
+} from '@components/Modules/NightPrint/preference';
 
 import Localize from '@locale';
 
@@ -38,6 +42,21 @@ export interface State {
 }
 
 /* Component ==================================================================== */
+const AccountIconsSetting = () => (
+    <SettingsRow label={Localize.t('settings.iconsInAccountSwitcher')}>
+        <Switch testID="icons-in-account-switcher" checked={useAccountIcons()} onChange={setAccountIconsEnabled} />
+    </SettingsRow>
+);
+const SwitcherBalanceSetting = () => (
+    <SettingsRow label={Localize.t('settings.balanceInAccountSwitcher')}>
+        <Switch
+            testID="balance-in-account-switcher"
+            checked={useSwitcherBalance()}
+            onChange={setSwitcherBalanceEnabled}
+        />
+    </SettingsRow>
+);
+
 class GeneralSettingsView extends Component<Props, State> {
     static screenName = AppScreens.Settings.General;
 
@@ -111,6 +130,9 @@ class GeneralSettingsView extends Component<Props, State> {
 
         // change it from local instance
         Localize.setLocale(value);
+
+        // iOS: the text on the picture that a screenshot shows
+        applyScreenshotCoverText();
 
         // re-render the app
         Navigator.reRender();
@@ -350,6 +372,10 @@ class GeneralSettingsView extends Component<Props, State> {
                                 onChange={this.onShowReservePanelChange}
                             />
                         </SettingsRow>
+                    </SettingsSection>
+                    <SettingsSection title={Localize.t('settings.accountSwitcher')}>
+                        <AccountIconsSetting />
+                        <SwitcherBalanceSetting />
                     </SettingsSection>
                     <SettingsSection title={Localize.t('global.theme')}>
                         <SettingsRow label={Localize.t('settings.themeAutoSwitch')}>

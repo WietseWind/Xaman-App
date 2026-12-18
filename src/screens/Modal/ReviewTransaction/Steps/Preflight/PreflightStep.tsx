@@ -28,10 +28,12 @@ import { AccountAddViewProps } from '@screens/Account/Add';
 
 import { AppStyles } from '@theme';
 import styles from './styles';
+import SignerAccountList from './SignerAccountList';
 
 import { StepsContext } from '../../Context';
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
 import { Payload } from '@common/libs/payload';
+import { accountOfTransaction } from '@common/libs/ledger/utils/rawMultiSign';
 /* types ==================================================================== */
 enum RequiredActionsType {
     SWITCH_NETWORK = 'SWITCH_NETWORK',
@@ -42,6 +44,9 @@ enum RequiredActionsType {
 
 // how long the review waits for the signer list of the transaction Account (multi sign)
 const SIGNER_LIST_TIMEOUT = 5000;
+
+// put in the place of the accounts placeholder of a translation, to split the text around the account list
+const ACCOUNTS_MARKER = '__XAMAN_ACCOUNTS__';
 
 export interface Props {}
 
@@ -171,12 +176,20 @@ class PreflightStep extends Component<Props, State> {
         const { payload, setTransaction } = this.context;
         // Network switches reconnect asynchronously. Learn the network's current
         // fields before taking the immutable review/signing definitions snapshot.
-        await NetworkService.updateNetworkDefinitions();
+        const refresh = NetworkService.updateNetworkDefinitions();
+        // A node that is marked (issue 627) is asked again, and the review does not wait long for its answer:
+        // the request is refused below when the mark is still there.
+        await (NetworkService.hasRejectedDefinitions?.()
+            ? Promise.race([refresh, new Promise((resolve) => { setTimeout(resolve, 3000); })])
+            : refresh);
         if (!isActive()) return;
         // A newly introduced type can arrive before the normal cache expires. Check once before pinning it.
         if (!payload.isPseudoTransaction() &&
             !NetworkService.getNetworkDefinitions().transactionNames.includes(payload.getTransactionType())) {
-            await NetworkService.updateNetworkDefinitions(true);
+            const forced = NetworkService.updateNetworkDefinitions(true);
+            await (NetworkService.hasRejectedDefinitions?.()
+                ? Promise.race([forced, new Promise((resolve) => { setTimeout(resolve, 3000); })])
+                : forced);
         }
         if (!isActive()) return;
         await this.checkForcedNetwork();
@@ -184,6 +197,8 @@ class PreflightStep extends Component<Props, State> {
         const transaction = payload.getTransaction();
         // Capture now, so fee estimation, review and both signers use one schema.
         transaction.assertSigningContext();
+        // and what the review shows is what the signature will be over
+        transaction.assertSigningFields?.(true, payload.isMultiSign());
         setTransaction(transaction);
     };
 
@@ -282,7 +297,11 @@ class PreflightStep extends Component<Props, State> {
                 // That Account can never sign for itself, with its master key or with its regular key: the
                 // ledger refuses it ("Invalid multisigner").
                 const multiSign = payload.isMultiSign();
-                const multiSignAccount = multiSign ? transaction?.Account : undefined;
+                // (An X-address is the same account in another form: the classic address is used, so the
+                // same account gives the same accounts to sign with.)
+                const multiSignAccount = multiSign
+                    ? accountOfTransaction(transaction) ?? transaction?.Account
+                    : undefined;
                 let signerList: string[] | undefined;
 
                 if (multiSignAccount) {
@@ -499,28 +518,51 @@ class PreflightStep extends Component<Props, State> {
         onClose();
     };
 
-    renderForcedSigners = () => {
-        const { requiredActionData } = this.state;
+    /*
+    "Only these accounts can sign": the text of the message, the accounts as account blocks in a scroll view,
+    and the add account button. Only the accounts scroll: the icon, the title, the text and the button stay
+    in the frame, also with many accounts (a signer list can have 32 entries).
+    The accounts go where the translation has its placeholder, so every translation stays as it is.
+     */
+    renderAccountsMessage = (testID: string, key: string, placeholder: string, accounts: string[]) => {
+        const [textBefore, textAfter] = Localize.t(key, { [placeholder]: ACCOUNTS_MARKER })
+            .split(ACCOUNTS_MARKER)
+            .map((part: string) => part?.trim());
 
         return (
-            <View style={styles.contentContainer}>
+            <View testID={testID} style={[styles.contentContainer, styles.accountsContentContainer]}>
                 <Icon name="IconInfo" style={styles.infoIcon} size={80} />
                 <Spacer size={18} />
                 <Text style={AppStyles.h5}>{Localize.t('global.noAccountConfigured')}</Text>
                 <Spacer size={18} />
-                <InfoMessage
-                    type="neutral"
-                    labelStyle={styles.actionDescription}
-                    label={Localize.t('payload.forcedSignersAccountsDoesNotExist', {
-                        accounts: requiredActionData.forcedSigners.join('\n'),
-                    })}
-                    containerStyle={styles.actionContainer}
-                    actionButtonLabel={Localize.t('account.addAccount')}
-                    actionButtonIcon="IconPlus"
-                    actionButtonIconSize={17}
-                    onActionButtonPress={this.onAddAccountPress}
-                />
+                <View testID="preflight-accounts-message" style={[styles.actionContainer, styles.messageContainer]}>
+                    {!!textBefore && <Text style={styles.messageText}>{textBefore}</Text>}
+                    <SignerAccountList accounts={accounts} />
+                    {!!textAfter && <Text style={styles.messageText}>{textAfter}</Text>}
+                    <Button
+                        testID="preflight-add-account"
+                        onPress={this.onAddAccountPress}
+                        style={styles.addAccountButton}
+                        icon="IconPlus"
+                        iconSize={17}
+                        label={Localize.t('account.addAccount')}
+                        light
+                        roundedSmallBlock
+                    />
+                </View>
+                <View testID="preflight-accounts-bottom-room" style={styles.accountsBottomRoom} />
             </View>
+        );
+    };
+
+    renderForcedSigners = () => {
+        const { requiredActionData } = this.state;
+
+        return this.renderAccountsMessage(
+            'preflight-forced-signers',
+            'payload.forcedSignersAccountsDoesNotExist',
+            'accounts',
+            requiredActionData?.forcedSigners ?? [],
         );
     };
 
@@ -528,31 +570,21 @@ class PreflightStep extends Component<Props, State> {
         const { requiredActionData } = this.state;
         const signers: string[] = requiredActionData?.signers ?? [];
 
-        return (
-            <View testID="preflight-multi-sign-signers" style={styles.contentContainer}>
-                <Icon name="IconInfo" style={styles.infoIcon} size={80} />
-                <Spacer size={18} />
-                <Text style={AppStyles.h5}>{Localize.t('global.noAccountConfigured')}</Text>
-                <Spacer size={18} />
-                <InfoMessage
-                    type="neutral"
-                    labelStyle={styles.actionDescription}
-                    label={
-                        signers.length > 0
-                            ? Localize.t('payload.forcedSignersAccountsDoesNotExist', {
-                                accounts: signers.join('\n'),
-                            })
-                            : Localize.t('payload.multiSignNoSignerAccountPresent', {
-                                account: requiredActionData?.account,
-                            })
-                    }
-                    containerStyle={styles.actionContainer}
-                    actionButtonLabel={Localize.t('account.addAccount')}
-                    actionButtonIcon="IconPlus"
-                    actionButtonIconSize={17}
-                    onActionButtonPress={this.onAddAccountPress}
-                />
-            </View>
+        if (signers.length > 0) {
+            return this.renderAccountsMessage(
+                'preflight-multi-sign-signers',
+                'payload.forcedSignersAccountsDoesNotExist',
+                'accounts',
+                signers,
+            );
+        }
+
+        // the signers are not known: name the account of the request
+        return this.renderAccountsMessage(
+            'preflight-multi-sign-signers',
+            'payload.multiSignNoSignerAccountPresent',
+            'account',
+            requiredActionData?.account ? [requiredActionData.account] : [],
         );
     };
 

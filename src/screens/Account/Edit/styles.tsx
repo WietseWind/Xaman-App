@@ -1,3 +1,4 @@
+import { printColors } from '@components/Modules/NightPrint/colors';
 import StyleService from '@services/StyleService';
 import { AppFonts } from '@theme';
 
@@ -5,20 +6,22 @@ export default StyleService.create({
     container: { flex: 1, backgroundColor: '$background' },
     identity: { padding: 17, marginBottom: 22, backgroundColor: '$tint', borderRadius: 16 },
     accountName: {
+        maxWidth: '76%',
         fontFamily: AppFonts.base.familyExtraBold,
         fontSize: AppFonts.h5.size,
-        color: '$textPrimary',
+        color: printColors.title,
     },
     addressLabel: {
         fontFamily: AppFonts.base.family,
         fontSize: AppFonts.small.size,
-        color: '$textSecondary',
+        color: printColors.secondary,
         marginTop: 12,
     },
     address: {
+        maxWidth: '76%',
         fontFamily: AppFonts.base.familyMono,
         fontSize: AppFonts.small.size,
-        color: '$textSecondary',
+        color: printColors.secondary,
         marginTop: 4,
         writingDirection: 'ltr',
     },
@@ -45,7 +48,16 @@ export default StyleService.create({
     identifyButton: { height: 'auto', minHeight: 44, paddingVertical: 9, marginVertical: 2 },
     identifyButtonStacked: { alignSelf: 'flex-start' },
     cardDetailValueStacked: { alignSelf: 'stretch', flexGrow: 0, flexShrink: 0, marginRight: 0, marginBottom: 6 },
-    backupName: { fontFamily: AppFonts.base.familyBold, fontSize: AppFonts.base.size, color: '$textPrimary' },
+    reference: { padding: 12 },
+    referenceName: {
+        maxWidth: '76%',
+        fontFamily: AppFonts.base.familyBold, fontSize: AppFonts.base.size, color: printColors.title, marginBottom: 5,
+    },
+    referenceAddress: {
+        maxWidth: '76%',
+        fontFamily: AppFonts.base.familyMono, fontSize: AppFonts.small.size, color: printColors.secondary,
+        writingDirection: 'ltr',
+    },
     backupNotSet: { fontFamily: AppFonts.base.family, fontSize: AppFonts.small.size,
         color: StyleService.select({ light: '#8A591B', dark: '$orange' }) },
     backupControls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
@@ -55,6 +67,8 @@ export default StyleService.create({
         borderRadius: 8, maxWidth: '100%' },
     backupButtonText: { fontSize: 12, lineHeight: 16, paddingHorizontal: 0 },
     backupValue: { alignSelf: 'stretch' },
+    // a second card that this card is the back-up card of
+    backupOfNext: { marginTop: 10 },
     backupNote: { fontFamily: AppFonts.base.family, fontSize: AppFonts.small.size,
         color: '$textSecondary', marginTop: 6 },
     inlineLoader: { marginRight: 10 },

@@ -3,6 +3,7 @@
 const assert = require('assert');
 const { execFileSync } = require('child_process');
 const { Given, Then } = require('@cucumber/cucumber');
+const AccountLib = require('xrpl-accountlib');
 const { element, by, waitFor, device } = require('detox');
 
 const { androidSerial } = require('../helpers/androidSerial');
@@ -15,6 +16,7 @@ const {
 } = require('../helpers/tapById');
 const {
     FEE,
+    NETWORK_ID,
     apiCredentials,
     createSignRequest,
     readSignedRequest,
@@ -31,12 +33,16 @@ const accountSteps = require('./account');
 
 const isAndroid = () => device.getPlatform() === 'android';
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+// the account id of an address as hex: its order is the order of `Signers` on the ledger
+const idOf = (address) =>
+    Buffer.from(AccountLib.libraries.rippleAddressCodec.decodeAccountID(address)).toString('hex');
 
 const state = {
     accounts: {}, // name -> { seed, address, publicKey }
     request: undefined, // { uuid, url, multisign }
     signed: undefined, // { blob, txid, dispatchedResult, multisignAccount, json }
     kept: [], // multi signed copies of one transaction, to combine
+    outside: [], // signer accounts that are not in the app (issue 617)
 };
 
 const account = (name) => {
@@ -184,6 +190,67 @@ Then(
     async (name) => createMultiSignRequest(name, undefined),
 );
 
+/* Signers that signed before (issue 704) ==================================================================== */
+// Other names for accounts: the signers of an account in the order that the ledger needs for `Signers` (the
+// number of the account id, low to high). Which account is the lowest differs per run.
+Then('I name the signers {string} in the order of the ledger {string}', async (signers, names) => {
+    const ordered = accountsOf(signers).sort((left, right) => (idOf(left.address) < idOf(right.address) ? -1 : 1));
+    names.split(',').forEach((name, index) => {
+        state.accounts[name.trim()] = ordered[index];
+    });
+});
+
+// A request for one signer that has the signatures of other signers already. Those signatures are made here,
+// with the keys of the run, over the transaction of the request.
+Then(
+    'I create a multi sign request for account {string} with forced signers {string} and the signatures of {string}',
+    { timeout: 60 * 1000 },
+    async (name, signers, others) => {
+        const from = account(name);
+        const transaction = {
+            TransactionType: 'AccountSet',
+            Account: from.address,
+            Sequence: await accountSequence(from.address),
+            Fee: FEE,
+            NetworkID: NETWORK_ID,
+            SigningPubKey: '',
+        };
+        const Signers = accountsOf(others).map(
+            (signer) =>
+                AccountLib.binary.decode(
+                    AccountLib.sign(transaction, AccountLib.derive.familySeed(signer.seed).signAs(signer.address))
+                        .signedTransaction,
+                ).Signers[0],
+        );
+        state.signed = undefined;
+        state.request = {
+            multisign: true,
+            ...(await createSignRequest(
+                { ...transaction, Signers },
+                { multisign: true, submit: false, signers: accountsOf(signers).map((signer) => signer.address) },
+            )),
+        };
+    },
+);
+
+// The same transaction for the next signer: the request has the signatures of the signers before.
+Then(
+    'I create a multi sign request for the signed transaction with forced signers {string}',
+    { timeout: 60 * 1000 },
+    async (signers) => {
+        const { json } = state.signed;
+        assert.ok((json.Signers || []).length > 0, 'the signed transaction has no signature of a signer');
+        state.signed = undefined;
+        state.request = {
+            multisign: true,
+            ...(await createSignRequest(
+                { ...json, SigningPubKey: '' },
+                { multisign: true, submit: false, signers: accountsOf(signers).map((signer) => signer.address) },
+            )),
+        };
+    },
+);
+
 // A normal request: the app sets the Sequence, signs and submits.
 Then(
     'I create a sign request for account {string} with forced signers {string}',
@@ -232,6 +299,16 @@ Given('the review should not sign as account {string}', { timeout: 60 * 1000 }, 
     );
 });
 
+// The signers that signed already (the `Signers` of the request): the review has a row with the account of
+// each one (issue 733). The rows are near the end of the review.
+Given('the review should show the signers {string}', { timeout: 2 * 60 * 1000 }, async (signers) => {
+    for (const signer of accountsOf(signers)) {
+        const rowId = `recipient-${signer.address}`;
+        assert.equal(await hasId(rowId, 8000), true, `the review has no row for signer ${nameOf(signer.address)}`);
+    }
+    assert.equal(await hasId('recipient-undefined', 500), false, 'the review has a signer row without an account');
+});
+
 // with one account to sign with there is nothing to pick: the account list does not open
 Given('the review should offer no other account', async () => {
     await clickByTestId('account-picker');
@@ -266,6 +343,63 @@ Then('I pick account {string} in the account list', { timeout: 90 * 1000 }, asyn
 Given('the review should say that none of my accounts can sign', { timeout: 60 * 1000 }, async () => {
     await waitForId('preflight-error-view', 30000);
     await waitForId('preflight-multi-sign-signers', 10000);
+});
+
+/* Many signers outside the app (issue 617) ==================================================================== */
+// accounts that are not in the app and not on the ledger: only their addresses are used
+Then('I prepare {int} signer accounts outside the app', async (count) => {
+    state.outside = Array.from({ length: count }, () => newAccount());
+});
+
+// The forced signers are the transaction Account (in the app, it can not sign for itself) and the accounts
+// outside the app: nobody in the app can sign, and the review names the accounts outside the app.
+Then(
+    'I create a multi sign request for account {string} with itself and the signers outside the app as forced signers',
+    { timeout: 60 * 1000 },
+    async (name) => createMultiSignRequest(name, [account(name), ...state.outside]),
+);
+
+// on screen: iOS at least 75 % visible; Android in the hierarchy dump (it only has what the user can see)
+const isOnScreen = async (testId, timeoutMs = 10000) => {
+    if (isAndroid()) {
+        return hasId(testId, timeoutMs);
+    }
+    try {
+        await waitFor(element(by.id(testId))).toBeVisible().withTimeout(timeoutMs);
+        return true;
+    } catch (e) {
+        return false;
+    }
+};
+
+const assertOnScreen = async (what, testId) => {
+    assert.equal(await isOnScreen(testId), true, `${what} is not on screen`);
+};
+
+Given('the add account button and the first signer outside the app should be on screen', async () => {
+    await assertOnScreen('the first signer outside the app', `recipient-${state.outside[0].address}`);
+    await assertOnScreen('the add account button', 'preflight-add-account');
+});
+
+Then('I scroll the account list of the stopped review to the end', { timeout: 5 * 60 * 1000 }, async () => {
+    const last = `recipient-${state.outside[state.outside.length - 1].address}`;
+    if (isAndroid()) {
+        for (let i = 0; i < 80 && !(await androidHasTestId(last)); i += 1) {
+            await androidSwipeTestId('preflight-accounts-list', 'up');
+            await sleep(500);
+        }
+        return;
+    }
+    // Start the scroll in the middle of the list. The default start point is near the bottom edge, under the
+    // fade that shows there are more accounts: on a small screen (iPhone SE) Detox then says that the view is
+    // not visible at that point and does not scroll. (A finger scrolls from any point: the fade takes no touch.)
+    await element(by.id('preflight-accounts-list')).scrollTo('bottom', NaN, 0.5);
+});
+
+Given('the last signer outside the app and the add account button should be on screen', async () => {
+    const last = state.outside[state.outside.length - 1];
+    await assertOnScreen('the last signer outside the app', `recipient-${last.address}`);
+    await assertOnScreen('the add account button', 'preflight-add-account');
 });
 
 // Close asks "Close or Decline" for a request of an application: decline it, so nothing stays open.
@@ -321,6 +455,37 @@ Given(
     },
 );
 
+// The request had the signatures of the signers before: the result has them and the signature of this signer,
+// every account one time, in the order that the ledger needs (the number of the account id), each one valid.
+Given(
+    'the sign request should have the signatures of accounts {string}, the last one of account {string}',
+    { timeout: 90 * 1000 },
+    async (signers, last) => {
+        state.signed = await readSignedRequest(state.request.uuid);
+        const { json } = state.signed;
+        const expected = accountsOf(signers)
+            .map((signer) => signer.address)
+            .sort((left, right) => (idOf(left) < idOf(right) ? -1 : 1));
+
+        assert.equal(json.SigningPubKey, '', 'a multi signed transaction has no SigningPubKey of its own');
+        assert.deepEqual(
+            (json.Signers || []).map(({ Signer }) => nameOf(Signer.Account)),
+            expected.map(nameOf),
+            'the signers: every account one time, in the order of the ledger',
+        );
+        json.Signers.forEach(({ Signer }) => {
+            const data = AccountLib.binary.encodeForMultisigning(json, Signer.Account);
+            assert.equal(
+                AccountLib.utils.verifySignature(data, Signer.TxnSignature, Signer.SigningPubKey),
+                true,
+                `the signature of ${nameOf(Signer.Account)}`,
+            );
+        });
+        // what the app told the backend about the signer
+        assert.equal(state.signed.multisignAccount, account(last).address, 'the signer account the app reported');
+    },
+);
+
 /* Several signers for one transaction ==================================================================== */
 Then('I start collecting signatures', async () => {
     state.kept = [];
@@ -360,6 +525,9 @@ Given('the ledger should accept the signed transaction', { timeout: 3 * 60 * 100
     const { blob, txid } = state.signed;
     if (state.request.multisign) {
         const result = await submitAndWait(blob);
+        // the hash in the run log: the record of what the test network took (or did not take)
+        // eslint-disable-next-line no-console
+        console.error(`[multisign] ledger: ${result.hash} ${result.validated || result.preliminary}`);
         assert.equal(result.validated, 'tesSUCCESS', `the ledger said: ${result.validated || result.preliminary}`);
         return;
     }
