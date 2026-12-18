@@ -137,7 +137,8 @@ public class AppUtilsModule extends ReactContextBaseJavaModule {
                     if (asLogo) {
                         String logo = null;
                         if (original != null) {
-                            try { logo = accountLogo(original); } catch (Exception ignored) {}
+                            // Throwable: no memory for the picture is an Error, and the promise must still get its answer.
+                            try { logo = accountLogo(original); } catch (Throwable ignored) {}
                         }
                         promise.resolve(logo);
                         return;

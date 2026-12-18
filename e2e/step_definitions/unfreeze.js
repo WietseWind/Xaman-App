@@ -91,7 +91,7 @@ const openSheet = async (peer) => {
     const row = rowOf(peer);
     await until(() => has(row, 2000), 90000, `the line to the ${peer}`);
     if (peer !== 'issuer') {
-        await openHolderSettings(row, { has, tap, until });
+        assert(await openHolderSettings(row, { has, tap, until }), `the options of the ${peer} have no Settings`);
     } else {
         await tap(row);
     }
