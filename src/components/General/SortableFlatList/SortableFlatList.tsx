@@ -43,8 +43,8 @@ export const TAP_SLOP = 10;
 export const DRAG_MEMORY_MS = 300;
 
 /**
- * The height of the content: the rows and the room after the last row (endInset). The list sets it, so iOS must not
- * add an inset of its own (it adds one only when the list can scroll, see the list props).
+ * The height of the content: the rows and the room after the last row (endInset). The list sets it, and it takes
+ * no inset from iOS (see the list props).
  * The sortable mode keeps the room that it always had.
  */
 export const contentHeightFor = (props: {
@@ -914,8 +914,8 @@ export default class SortableFlatList extends Component<Props, State> {
                     removeClippedSubviews={false}
                     alwaysBounceVertical={false}
                     bounces={false}
-                    // The content has its own room at the end. iOS adds its inset for the tab bar only to a list
-                    // that can scroll, so a short list had its last row under the bar and no way to scroll to it.
+                    // The content has its own room at the end (endInset), also for the tab bar that floats over
+                    // the list: the list takes no inset from iOS. Stated here because that room depends on it.
                     contentInsetAdjustmentBehavior="never"
                     automaticallyAdjustContentInsets={false}
                     maxToRenderPerBatch={60}
