@@ -3,6 +3,8 @@ import { isUndefined } from 'lodash';
 import React, { Component } from 'react';
 import { View, Text } from 'react-native';
 
+import NetworkService from '@services/NetworkService';
+
 import { Remit } from '@common/libs/ledger/transactions';
 import { AmountType } from '@common/libs/ledger/parser/types';
 
@@ -18,6 +20,7 @@ import styles from '../styles';
 
 import { TemplateProps } from '../types';
 import { remitContents, RemitContent } from './remitContents';
+import AmountIssuer, { classicIssuer, SameCodeWarning } from './AmountIssuer';
 import { AppStyles } from '@theme';
 
 /* types ==================================================================== */
@@ -35,10 +38,10 @@ class RemitTemplate extends Component<Props, State> {
         this.state = {};
     }
 
-    renderAmount = (amount: AmountType) => {
+    renderAmount = (amount: AmountType, key: string) => {
         const value = <AmountText value={amount.value} currency={amount.currency} style={styles.amount} immutable />;
 
-        if (!amount.issuer) {
+        if (amount.issuer === undefined && amount.currency === NetworkService.getNativeAsset()) {
             // the native asset has no issuer to show: icon and name left, the amount right, on one line
             return (
                 <View testID="remit-native-amount" style={[styles.contentBox, styles.remitNativeAmount]}>
@@ -48,10 +51,17 @@ class RemitTemplate extends Component<Props, State> {
             );
         }
 
+        // the issuer in its canonical form; an issued amount whose issuer is no address says so
+        const issuer = classicIssuer(amount.issuer);
+
         return (
             <>
                 <View style={styles.contentBox}>
-                    <CurrencyElement issuer={amount.issuer} currency={amount.currency} />
+                    {issuer ? (
+                        <CurrencyElement issuer={issuer} currency={amount.currency} />
+                    ) : (
+                        <AmountIssuer row={`remit-${key}`} amount={amount} />
+                    )}
                 </View>
                 <View testID="remit-issued-amount" style={[styles.contentBox, AppStyles.centerAligned]}>
                     {value}
@@ -155,7 +165,7 @@ class RemitTemplate extends Component<Props, State> {
                     </View>
                 </View>
                 <View style={styles.innerTransactionContainerBorder}>
-                    {content.kind === 'amount' && this.renderAmount(content.amount)}
+                    {content.kind === 'amount' && this.renderAmount(content.amount, content.key)}
                     {content.kind === 'uritoken' && this.renderURIToken(content.id)}
                     {content.kind === 'mint' && this.renderMint(content)}
                 </View>
@@ -190,6 +200,9 @@ class RemitTemplate extends Component<Props, State> {
                         />
                     </>
                 )}
+
+                {/* the same currency code from two issuers: two different tokens that look the same */}
+                <SameCodeWarning amounts={transaction.Amounts || []} />
 
                 {/* what this Remit sends, transfers and mints: one block each */}
                 <Text style={styles.label}>{Localize.t('events.remitContents')}</Text>

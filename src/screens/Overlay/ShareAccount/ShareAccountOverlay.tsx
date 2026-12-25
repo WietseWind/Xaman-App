@@ -95,10 +95,11 @@ class ShareAccountOverlay extends Component<Props> {
 
         return (
             <ActionPanel
+                scrollableContent
                 ref={this.actionPanelRef}
                 testID="share-account-overlay"
                 height={AppSizes.moderateScale(570)}
-                onSlideDown={Navigator.dismissOverlay}
+                onSlideDown={() => Navigator.dismissOverlay(AppScreens.Overlay.ShareAccount)}
                 contentStyle={[
                     styles.panelContent,
                 ]}

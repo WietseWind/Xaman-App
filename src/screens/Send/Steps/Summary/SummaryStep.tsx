@@ -31,6 +31,7 @@ import {
     ServiceFeeSpendable,
 } from '@components/General';
 import { TokenAvatar } from '@components/Modules/TokenElement';
+import { CurrencyItem } from '@components/Modules/CurrencyPicker/CurrencyItem';
 
 import { AccountPicker, FeePicker } from '@components/Modules';
 
@@ -298,6 +299,14 @@ class SummaryStep extends Component<Props, State> {
             );
         }
 
+        if (item.obligation && source) {
+            return (
+                <View style={styles.pickerItem}>
+                    <CurrencyItem account={source} item={item} />
+                </View>
+            );
+        }
+
         return (
             <View style={styles.pickerItem}>
                 <View style={[AppStyles.row, AppStyles.centerAligned]}>
@@ -409,7 +418,7 @@ class SummaryStep extends Component<Props, State> {
                             </Text>
                         </View>
 
-                        <AccountPicker accounts={[source]} selectedItem={source} />
+                        <AccountPicker nightPrint="send" accounts={[source]} selectedItem={source} />
 
                         <Spacer size={20} />
 
@@ -595,6 +604,7 @@ class SummaryStep extends Component<Props, State> {
 
                         {canSendFee && (
                             <SwipeButton
+                                testID="submit-button"
                                 color={this.getSwipeButtonColor()}
                                 label={Localize.t('global.slideToSend')}
                                 accessibilityLabel={Localize.t('global.send')}

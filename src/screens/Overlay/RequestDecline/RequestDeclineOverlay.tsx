@@ -57,7 +57,7 @@ class RequestDeclineOverlay extends Component<Props, State> {
         }
 
         // close overlay
-        await Navigator.dismissOverlay();
+        await Navigator.dismissOverlay(AppScreens.Overlay.RequestDecline);
     };
 
     onDecline = async () => {
@@ -67,15 +67,16 @@ class RequestDeclineOverlay extends Component<Props, State> {
             onDecline();
         }
         // close overlay
-        await Navigator.dismissOverlay();
+        await Navigator.dismissOverlay(AppScreens.Overlay.RequestDecline);
     };
 
     render() {
         return (
             <ActionPanel
+                scrollableContent
                 ref={this.actionPanel}
                 height={AppSizes.moderateScale(370)}
-                onSlideDown={Navigator.dismissOverlay}
+                onSlideDown={() => Navigator.dismissOverlay(AppScreens.Overlay.RequestDecline)}
                 extraBottomInset
             >
                 <View style={[AppStyles.row, AppStyles.centerContent, AppStyles.paddingVerticalSml]}>

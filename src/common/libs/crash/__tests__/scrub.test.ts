@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 
-import { generate } from 'xrpl-accountlib';
+import { derive, generate } from 'xrpl-accountlib';
 import {
     classicAddressToXAddress,
     encodeAccountPublic,
@@ -15,6 +15,7 @@ import {
     sha256,
     xrplBase58Kind,
     looksRandom,
+    holdsSeed,
     groupingName,
     describeThrown,
     REDACTED,
@@ -68,14 +69,25 @@ const CONTEXTS: Array<(secret: string) => string> = [
     (s) => `(${s}),`,
 ];
 
+const compact = (text: string): string => text.replace(/[\s.,"[\]\n]/g, '');
+
+// A text without its secrets: what is in the output whatever the secrets are.
+const withoutSecrets = (text: string, secrets: string[]): string =>
+    secrets.reduce((rest, secret) => rest.split(secret).join(''), text);
+
 // Every 10-character piece of the secret (ignoring separators) must be gone.
-const leaks = (output: string, secret: string): string[] => {
-    const compact = secret.replace(/[\s.,"[\]\n]/g, '');
-    const haystack = output.replace(/[\s.,"[\]\n]/g, '');
+// A piece that is also in `fixedText` (the text around the secret, without the secret) is not counted:
+// it is in the output whatever the secret is. Mnemonic words can make such a piece: "speed address"
+// gives "eedaddress", and the JSON of an account has "familySeed","address". The words around that
+// piece are not in the fixed text, so a mnemonic that really stays is still found.
+const leaks = (output: string, secret: string, fixedText = ''): string[] => {
+    const pieces = compact(secret);
+    const haystack = compact(output);
+    const fixed = compact(fixedText);
     const found: string[] = [];
-    for (let i = 0; i + 10 <= compact.length; i++) {
-        const piece = compact.slice(i, i + 10);
-        if (haystack.includes(piece)) {
+    for (let i = 0; i + 10 <= pieces.length; i++) {
+        const piece = pieces.slice(i, i + 10);
+        if (haystack.includes(piece) && !fixed.includes(piece)) {
             found.push(piece);
         }
     }
@@ -92,7 +104,7 @@ describe('scrubText: secrets never survive', () => {
             it(`${name} in context ${index}`, () => {
                 const secret = SECRETS[name];
                 const output = scrubText(context(secret), 10000);
-                expect(leaks(output, secret)).toEqual([]);
+                expect(leaks(output, secret, context(''))).toEqual([]);
                 expect(output).toContain(REDACTED);
             });
         });
@@ -432,17 +444,39 @@ describe('helpers', () => {
     });
 });
 
+// Throwaway seeds for the tests of a given shape: a real checksum, the entropy is the hash of a fixed text
+// and a counter. The tests keep the counter, not the seed.
+type SeedType = 'ed25519' | 'secp256k1';
+const shapeSeed = (type: SeedType, index: number): string =>
+    encodeSeed(crypto.createHash('sha256').update(`scrub-shape-${type}-${index}`).digest().subarray(0, 16), type);
+
+// Seeds without a digit and without two capitals in a row (about 1 seed in 20000 secp256k1, 1 in 45000
+// ed25519). WORD_LIKE: also 25% vowels or more, so looksRandom() says no for the seed alone and for the seed
+// with one more letter (about 1 seed in 170000). The fuzz test below found one: its report ends with the seed
+// and an "x", that token has no valid checksum, and the whole seed stayed in the output.
+const WORD_LIKE: Array<[SeedType, number]> = [
+    ['secp256k1', 153997],
+    ['secp256k1', 165123],
+    ['ed25519', 335912],
+    ['ed25519', 656840],
+];
+const LETTERS_ONLY: Array<[SeedType, number]> = [
+    ['secp256k1', 17116],
+    ['secp256k1', 26984],
+    ['ed25519', 15756],
+    ['ed25519', 229071],
+];
+
 // A rule that takes a piece out of a text (six digits, a run of words) must not get to a secret before the
 // rule that takes the whole token. Seen in the fuzz test below: a seed with exactly six digits in a row lost
 // those six digits only, and the 16 characters before them and the 9 after them stayed in the text. Six
 // base58 digits are 531441 possibilities: with the checksum that is the whole seed.
 describe('a secret with a piece that another rule also takes', () => {
     // seeds with a real checksum and a given shape, found by counting up the entropy (no key is derived)
-    const seedsWith = (shape: RegExp, type: 'ed25519' | 'secp256k1', count: number): string[] => {
+    const seedsWith = (shape: RegExp, type: SeedType, count: number): string[] => {
         const found: string[] = [];
         for (let i = 0; found.length < count && i < 2000000; i++) {
-            const entropy = crypto.createHash('sha256').update(`scrub-shape-${type}-${i}`).digest().subarray(0, 16);
-            const seed = encodeSeed(entropy, type);
+            const seed = shapeSeed(type, i);
             if (shape.test(seed)) {
                 found.push(seed);
             }
@@ -509,27 +543,199 @@ describe('a secret with a piece that another rule also takes', () => {
     });
 });
 
+// A seed that is glued to other base58 characters is one token with them. That token has no valid checksum,
+// so only looksRandom() was left to catch it, and a seed without a digit and without two capitals in a row
+// does not look random when it has enough vowels, or when the text glued to it brings them.
+describe('a seed glued to other text', () => {
+    const glued = (seed: string) => [
+        `${seed}x`,
+        `x${seed}`,
+        `failed: ${seed}x`,
+        `prefix${seed}suffix`,
+        `seed${seed}`,
+        `${seed}${seed}`,
+        `could not import${seed}into the vault`,
+        `{"value":"account${seed}"}`,
+        `an${seed}`,
+    ];
+    const expectGone = (seed: string, text: string) => {
+        const output = scrubText(text, 100000);
+        expect(leaks(output, seed)).toEqual([]);
+        // the whole token went, not only the seed in it
+        expect(output).not.toContain(seed.slice(0, 8));
+        expect(output).not.toContain(seed.slice(-8));
+        expect(output).toContain(REDACTED);
+    };
+
+    it.each(WORD_LIKE)('%s seed that reads like a word (counter %i)', (type, index) => {
+        const seed = shapeSeed(type, index);
+        // the shape this case is about: a valid seed that the heuristic takes for a word
+        expect(xrplBase58Kind(seed)).toBe('other');
+        expect(looksRandom(seed)).toBe(false);
+        expect(looksRandom(`${seed}x`)).toBe(false);
+        glued(seed).forEach((text) => expectGone(seed, text));
+    });
+
+    it.each(LETTERS_ONLY)('%s seed of letters only, glued to a word with vowels (counter %i)', (type, index) => {
+        const seed = shapeSeed(type, index);
+        expect(xrplBase58Kind(seed)).toBe('other');
+        expect(seed).not.toMatch(/[0-9]|[A-Z]{2}/);
+        // alone it looks random (few vowels); the words around it change that
+        expect(looksRandom(seed)).toBe(true);
+        const texts = [
+            `areyouaneasyaudienceoraneagereditor${seed}`,
+            `${seed}isaneasyideaforanaudioareaguide`,
+            `ouraudioidea${seed}isaneeriearea`,
+        ];
+        texts.forEach((text) => {
+            expect(looksRandom(text)).toBe(false);
+            expectGone(seed, text);
+        });
+    });
+
+    it('a seed in a very long run of base58 characters', () => {
+        const [type, index] = WORD_LIKE[0];
+        const seed = shapeSeed(type, index);
+        expectGone(seed, `${'na'.repeat(400)}${seed}${'an'.repeat(400)}`);
+        // more possible seed positions than the scrubber tests: the run goes without the test
+        expectGone(seed, `${'sa'.repeat(20000)}${seed}`);
+        expect(scrubText('sa'.repeat(20000), 100000)).toBe(REDACTED);
+    });
+
+    it('finds a seed at any position of a run, and only a seed', () => {
+        WORD_LIKE.forEach(([type, index]) => {
+            const seed = shapeSeed(type, index);
+            expect(holdsSeed(seed)).toBe(true);
+            expect(holdsSeed(`${seed}x`)).toBe(true);
+            expect(holdsSeed(`these${seed}`)).toBe(true);
+            expect(holdsSeed(`these${seed}words`)).toBe(true);
+            // one character less or another last character: no valid checksum, no seed
+            expect(holdsSeed(seed.slice(0, -1))).toBe(false);
+            expect(holdsSeed(`${seed.slice(0, -1)}${seed.endsWith('a') ? 'b' : 'a'}`)).toBe(false);
+        });
+        expect(holdsSeed('storageEncryptionKeyExistsOnThisDevice')).toBe(false);
+        expect(holdsSeed(ADDRESS)).toBe(false);
+        // no tests left: the answer is yes for a run with a possible seed position, no for one without
+        expect(holdsSeed('storageEncryptionKeyExistsOnThisDevice', { left: 0 })).toBe(true);
+        expect(holdsSeed('noCharacterToBeginWithAnywhereInHere', { left: 0 })).toBe(false);
+    });
+
+    it('64 KB of words without a separator is scrubbed quickly', () => {
+        const started = Date.now();
+        scrubText('seasons'.repeat(9362), 100000);
+        // 2000 runs with two possible seed positions each
+        scrubText('submittransactionresponsequeues '.repeat(2000), 100000);
+        expect(Date.now() - started).toBeLessThan(1000);
+    });
+
+    it('unchanged: identifiers and words of 25+ characters stay, also with an "s" in them', () => {
+        [
+            'storageEncryptionKeyExist',
+            'setServiceFeeSubmitCondition',
+            'accessibilityElementsHiddenDidChange',
+            'supercalifragilisticexpiadocious',
+            'sEdsEdsEdsEdsEdsEdsEdsEdsEdsEdsEdsEd',
+        ].forEach((word) => {
+            expect(scrubText(`at ${word} (file)`)).toBe(`at ${word} (file)`);
+        });
+        expect(scrubText(`account ${ADDRESS} failed`)).toContain(ADDRESS);
+    });
+});
+
 describe('fuzz', () => {
+    type Account = ReturnType<typeof generate.familySeed>;
+
+    // the report of the fuzz test, its secrets, and the same report without them
+    const accountReport = (account: Account, secretNumbers: string[], words: string) => {
+        const secrets = [
+            account.secret.familySeed!,
+            account.keypair.privateKey!,
+            account.keypair.publicKey!,
+            secretNumbers.join(' '),
+            words,
+        ];
+        const text = `failed: ${secrets.join(' | ')} ${JSON.stringify(account)} ${account.secret.familySeed}x`;
+        return { secrets, text, fixedText: withoutSecrets(text, secrets) };
+    };
+
+    // the mnemonic, checked without the pieces: the pairs of words that follow each other and are in the output
+    const wordPairsLeft = (output: string, words: string): string[] => {
+        const list = words.split(' ');
+        return list
+            .slice(0, -1)
+            .map((word, index) => `${word} ${list[index + 1]}`)
+            .filter((pair) => output.includes(pair));
+    };
+
+    const expectAccountGone = (account: Account, secretNumbers: string[], words: string) => {
+        const { secrets, text, fixedText } = accountReport(account, secretNumbers, words);
+        const output = scrubText(text, 100000);
+        secrets.forEach((secret) => {
+            expect(leaks(output, secret, fixedText)).toEqual([]);
+        });
+        secretNumbers.forEach((row) => expect(output).not.toContain(row));
+        expect(wordPairsLeft(output, words)).toEqual([]);
+    };
+
     it('200 fresh accounts: no seed, key, secret number or mnemonic survives', () => {
         for (let i = 0; i < 200; i++) {
-            const account = generate.familySeed({ algorithm: i % 2 ? 'ed25519' : 'secp256k1' });
-            const secretNumbers = generate.secretNumbers().secret.secretNumbers!;
-            const words = generate.mnemonic().secret.mnemonic!;
-            const secrets = [
-                account.secret.familySeed!,
-                account.keypair.privateKey!,
-                account.keypair.publicKey!,
-                secretNumbers.join(' '),
-                words,
-            ];
-            const output = scrubText(
-                `failed: ${secrets.join(' | ')} ${JSON.stringify(account)} ${account.secret.familySeed}x`,
-                100000,
+            expectAccountGone(
+                generate.familySeed({ algorithm: i % 2 ? 'ed25519' : 'secp256k1' }),
+                generate.secretNumbers().secret.secretNumbers!,
+                generate.mnemonic().secret.mnemonic!,
             );
-            secrets.forEach((secret) => {
-                expect(leaks(output, secret)).toEqual([]);
-            });
-            secretNumbers.forEach((row) => expect(output).not.toContain(row));
         }
+    });
+
+    // The input of the run that failed, as a fixed case: the same report with a seed of that shape.
+    it.each(WORD_LIKE)('the same report with a %s seed that reads like a word (counter %i)', (type, index) => {
+        expectAccountGone(
+            derive.familySeed(shapeSeed(type, index)),
+            generate.secretNumbers().secret.secretNumbers!,
+            generate.mnemonic().secret.mnemonic!,
+        );
+    });
+
+    describe('mnemonic words that are also in the text around the secrets', () => {
+        // Not a real mnemonic (no valid checksum). "speed address" gives the piece "eedaddress" and
+        // "pass phrase" gives "passphrase": both are in the JSON of every account ("familySeed","address"
+        // and the key "passphrase"). About 1 run in 180 of the fuzz test made such a mnemonic, and the
+        // check then reported a leak although every word was gone.
+        const WORDS = [
+            'abandon ability able about above speed address absent absorb abstract absurd abuse',
+            'access accident account accuse achieve pass phrase acid acoustic acquire across act',
+        ].join(' ');
+        const account = generate.familySeed({ algorithm: 'secp256k1' });
+        const secretNumbers = generate.secretNumbers().secret.secretNumbers!;
+
+        it('the pieces are in the report whatever the mnemonic is', () => {
+            const { text, fixedText } = accountReport(account, secretNumbers, WORDS);
+            const output = scrubText(text, 100000);
+            // without the fixed text the check sees two leaks: exactly the two pieces
+            expect(leaks(output, WORDS)).toEqual(['eedaddress', 'passphrase']);
+            expect(compact(fixedText)).toContain('eedaddress');
+            expect(compact(fixedText)).toContain('passphrase');
+        });
+
+        it('such a mnemonic is gone and is not reported as a leak', () => {
+            expectAccountGone(account, secretNumbers, WORDS);
+        });
+
+        it('such a mnemonic that stays is still found', () => {
+            const { text, fixedText } = accountReport(account, secretNumbers, WORDS);
+            // the report as it is, not scrubbed: every piece but the two of the fixed text is found
+            const found = leaks(text, WORDS, fixedText);
+            expect(found).toContain('speedaddre');
+            expect(found).toContain('edaddressa');
+            expect(found).toContain('epassphras');
+            expect(found).toContain('assphrasea');
+            expect(found).toHaveLength(compact(WORDS).length - 9 - 2);
+            // with only one word pair left: "speed address" is longer than a piece, so pieces find it
+            expect(leaks(`failed: speed address ${fixedText}`, WORDS, fixedText)).toEqual(['speedaddre', 'peedaddres']);
+            // "pass phrase" is exactly the piece of the fixed text: only the word pair check finds it
+            expect(leaks(`failed: pass phrase ${fixedText}`, WORDS, fixedText)).toEqual([]);
+            expect(wordPairsLeft(`failed: pass phrase ${fixedText}`, WORDS)).toEqual(['pass phrase']);
+            expect(wordPairsLeft(text, WORDS)).toHaveLength(23);
+        });
     });
 });

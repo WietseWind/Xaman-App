@@ -40,10 +40,11 @@ const later = async (ms: number) => {
 const texts = () =>
     tree.root
         .findAllByType(Text)
+        // the placeholder is a line of spaces and the ID behind a bar of its own colour (not shown, not read)
+        .filter((element) => !element.props.accessibilityElementsHidden)
         .map((element) => element.props.children)
-        // the placeholder is two lines of spaces
         .filter((child) => typeof child === 'string' && child.trim().length > 0);
-const never = () => new Promise(() => undefined) as any;
+const never = () => new Promise(() => {}) as any;
 
 beforeEach(() => {
     jest.clearAllMocks();

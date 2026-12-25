@@ -6,10 +6,14 @@ import { first, filter } from 'lodash';
 import React, { Component } from 'react';
 import { Alert, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 
+import { Payload } from '@common/libs/payload';
+import { TransactionTypes } from '@common/libs/ledger/types/enums';
+import LedgerService from '@services/LedgerService';
 import AccountService from '@services/AccountService';
 import LoggerService from '@services/LoggerService';
 import NetworkService from '@services/NetworkService';
 import NavigationService from '@services/NavigationService';
+import { issuerDefaultRippleWarning } from '@common/utils/trustLineSide';
 import PushNotificationsService from '@services/PushNotificationsService';
 
 import { ActionSheet, Prompt } from '@common/helpers/interface';
@@ -37,7 +41,11 @@ import { PassphraseAuthenticationOverlayProps } from '@screens/Overlay/Passphras
 import styles from './styles';
 import sectionStyles from '@screens/Settings/sectionStyles';
 import { SettingsRow, SettingsSection } from '@screens/Settings/SettingsSection';
+import NightPrint from '@components/Modules/NightPrint/NightPrint';
+import { accountIconsEnabled } from '@components/Modules/NightPrint/preference';
+import plain from '@components/Modules/NightPrint/plainStyles';
 import { accountListLabel } from '@common/helpers/accountListLabel';
+import { accountsBackedUpBy } from '@common/helpers/tangemBackupOf';
 import BackendService from '@services/BackendService';
 
 /* types ==================================================================== */
@@ -52,6 +60,8 @@ export interface State {
     pushAvailable: boolean;
     pushEnabled: boolean;
     accountCanSign: boolean;
+    // issue 725: the AccountSet of DefaultRipple is being read / built
+    enablingDefaultRipple?: boolean;
 }
 
 const CardDetails = ({ cardId, onIdentify }: { cardId: string; onIdentify: () => void }) => {
@@ -72,12 +82,47 @@ const CardDetails = ({ cardId, onIdentify }: { cardId: string; onIdentify: () =>
     );
 };
 
-const BackupCardDetails = ({ account, onSetup }: { account: AccountModel; onSetup: () => void }) => {
+// Another account named in these settings (the back-up card, the card this one backs up): the same print
+// as everywhere else, so the account is recognised by its colour, artwork and name.
+const AccountReference = ({ address, label }: { address: string; label?: string }) => {
+    const icons = accountIconsEnabled();
+    return (
+        <View testID={`account-reference-${address}`} style={styles.reference}>
+            <NightPrint address={address} variant="reference" />
+            {!!label && <Text numberOfLines={1} style={[styles.referenceName, !icons && plain.primary]}>{label}</Text>}
+            <Text selectable numberOfLines={1} adjustsFontSizeToFit
+                style={[styles.referenceAddress, !icons && plain.secondary]}>{address}</Text>
+        </View>
+    );
+};
+
+// The cards in the app that this card is the back-up card of (issue 550). Without this, the set-up row below is all
+// a back-up card shows, as if it were no part of a back-up yet.
+const BackupOfDetails = ({ originals }: { originals: AccountModel[] }) => {
+    if (originals.length === 0) return null;
+    return <View testID="tangem-backup-of-details" style={styles.cardRow}>
+        <Text style={styles.cardIdLabel}>{Localize.t('tangemBackup.backupFor')}</Text>
+        {originals.map((original, index) => (
+            <View key={original.address} style={[styles.backupValue, index > 0 && styles.backupOfNext]}>
+                <AccountReference
+                    address={original.address}
+                    label={original.label ? accountListLabel(original) : undefined}
+                />
+            </View>
+        ))}
+    </View>;
+};
+
+const BackupCardDetails = ({ account, onSetup, isBackup }: {
+    account: AccountModel; onSetup: () => void; isBackup: boolean;
+}) => {
     const key = account.regularKey;
     const known = key ? AccountRepository.findOne({ address: key }) : undefined;
     return <View testID="tangem-backup-details" style={styles.cardRow}>
         <View style={styles.backupControls}>
-            <Text style={[styles.cardIdLabel, styles.backupHeadingLabel]}>{Localize.t('tangemBackup.title')}</Text>
+            <Text style={[styles.cardIdLabel, styles.backupHeadingLabel]}>
+                {Localize.t(isBackup ? 'tangemBackup.hasBackup' : 'tangemBackup.title')}
+            </Text>
             <Button testID="tangem-backup-button"
                 label={Localize.t(key ? 'global.update' : 'tangemBackup.setUp')}
                 onPress={onSetup} roundedMini nonBlock allowFontScaling
@@ -85,8 +130,7 @@ const BackupCardDetails = ({ account, onSetup }: { account: AccountModel; onSetu
                 style={styles.backupButton} textStyle={styles.backupButtonText} />
         </View>
         <View style={styles.backupValue}>
-            {!!key && !!known?.label && <Text style={styles.backupName}>{accountListLabel(known)}</Text>}
-            {!!key && <Text selectable textBreakStrategy="simple" style={styles.address}>{key}</Text>}
+            {!!key && <AccountReference address={key} label={known?.label ? accountListLabel(known) : undefined} />}
             {!!key && !known && <Text style={styles.backupNote}>{Localize.t('tangemBackup.notImported')}</Text>}
             {!key && <Text style={styles.backupNotSet}>{Localize.t('tangemBackup.notSet')}</Text>}
         </View>
@@ -98,6 +142,8 @@ class AccountSettingsView extends Component<Props, State> {
     static screenName = AppScreens.Account.Edit.Settings;
     private backupAlive = true;
     private backupMenuOpen = false;
+    // issue 725: one AccountSet of DefaultRipple at a time (a second tap while the first one reads the ledger)
+    private enablingDefaultRipple = false;
 
     static options() {
         return {
@@ -519,9 +565,56 @@ class AccountSettingsView extends Component<Props, State> {
         return false;
     };
 
+    /**
+     * Issue 725: the AccountSet that sets DefaultRipple, into the review screen. The flag is read from the ledger
+     * first: when it is on already, the stored account details are updated (the section goes) and nothing is signed.
+     */
+    enableDefaultRipple = async () => {
+        const { account, accountCanSign } = this.state;
+        const network = NetworkService.getNetwork();
+        if (!accountCanSign || !network || this.enablingDefaultRipple) return;
+        this.enablingDefaultRipple = true;
+        this.setState({ enablingDefaultRipple: true });
+        try {
+            const info = await LedgerService.getAccountInfo(account.address);
+            const currentNetwork = NetworkService.getNetwork()?.id?.toString();
+            if (!this.backupAlive || !account.isValid() || currentNetwork !== network.id.toString()) return;
+            if (!info || 'error' in info || !info.account_flags) throw new Error('Ledger state unavailable');
+            if (info.account_flags.defaultRipple) {
+                await AccountService.updateAccountInfo(account.address);
+                return;
+            }
+            const payload = Payload.build({
+                TransactionType: TransactionTypes.AccountSet,
+                Account: account.address,
+                SetFlag: 8, // asfDefaultRipple
+            });
+            // display only: the review explains what DefaultRipple does (not signed)
+            payload.issuerRepair = 'defaultRipple';
+            Navigator.showModal(AppScreens.Modal.ReviewTransaction, { payload });
+        } catch {
+            if (this.backupAlive) {
+                Alert.alert(Localize.t('global.error'),
+                    Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'));
+            }
+        } finally {
+            this.enablingDefaultRipple = false;
+            if (this.backupAlive) this.setState({ enablingDefaultRipple: false });
+        }
+    };
+
     render() {
-        const { account, fetchingPushState, pushAvailable, pushEnabled, accountCanSign } = this.state;
+        const icons = accountIconsEnabled();
+        const {
+            account, fetchingPushState, pushAvailable, pushEnabled, accountCanSign, enablingDefaultRipple,
+        } = this.state;
         if (!account?.isValid()) return null;
+        // The cards in the app that have this card as their back-up card. The regular key of an account is not a
+        // field of the database (it comes from the details of the account on the network that is in use), so every
+        // account is asked for it.
+        const backupOf = account.type === AccountTypes.Tangem
+            ? accountsBackedUpBy(account, AccountRepository.getAccounts()).filter((other) => other.isValid())
+            : [];
         const cardSecurity = {
             [TangemSecurity.Passcode]: Localize.t('global.passcode'),
             [TangemSecurity.AccessCode]: Localize.t('global.accessCode'),
@@ -534,17 +627,38 @@ class AccountSettingsView extends Component<Props, State> {
                     centerComponent={{ text: Localize.t('account.accountSettings') }}
                 />
                 <ScrollView contentContainerStyle={sectionStyles.content}>
-                    <View style={styles.identity}>
-                        <Text accessibilityRole="header" style={styles.accountName}>
+                    <View style={[styles.identity, !icons && plain.card]}>
+                        {icons && <NightPrint address={account.address} variant="detail" />}
+                        <Text accessibilityRole="header" style={[styles.accountName, !icons && plain.primary]}>
                             {accountListLabel(account)}
                         </Text>
-                        <Text testID="address-label" style={styles.addressLabel}>
+                        <Text testID="address-label" style={[styles.addressLabel, !icons && plain.secondary]}>
                             {Localize.t('global.address')}
                         </Text>
-                        <Text selectable textBreakStrategy="simple" style={styles.address}>
+                        <Text selectable textBreakStrategy="simple" style={[styles.address, !icons && plain.secondary]}>
                             {account.address}
                         </Text>
                     </View>
+                    {/* issue 725: an issuer without DefaultRipple */}
+                    {issuerDefaultRippleWarning(
+                        account.flags?.defaultRipple,
+                        account.lines,
+                    ) && (
+                        <SettingsSection
+                            title={Localize.t('account.transfersBetweenHolders')}
+                            footer={Localize.t('asset.issuerDefaultRippleOff')}
+                        >
+                            {accountCanSign && (
+                                <SettingsRow
+                                    testID="enable-default-ripple"
+                                    label={Localize.t('account.turnOnDefaultRipple')}
+                                    onPress={this.enableDefaultRipple}
+                                >
+                                    {enablingDefaultRipple && <LoadingIndicator />}
+                                </SettingsRow>
+                            )}
+                        </SettingsSection>
+                    )}
                     <SettingsSection title={Localize.t('global.general')}>
                         <SettingsRow
                             testID="account-label-button"
@@ -605,7 +719,14 @@ class AccountSettingsView extends Component<Props, State> {
                             />
                         )}
                         {account.type === AccountTypes.Tangem && (
-                            <BackupCardDetails account={account} onSetup={this.showTangemBackup} />
+                            <BackupOfDetails originals={backupOf} />
+                        )}
+                        {account.type === AccountTypes.Tangem && (
+                            <BackupCardDetails
+                                account={account}
+                                onSetup={this.showTangemBackup}
+                                isBackup={backupOf.length > 0}
+                            />
                         )}
                     </SettingsSection>
                     <SettingsSection title={Localize.t('global.settings')}>

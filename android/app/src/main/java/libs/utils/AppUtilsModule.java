@@ -9,6 +9,10 @@ import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.util.Base64;
 import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
@@ -22,6 +26,10 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.module.annotations.ReactModule;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
 
+import com.reactnativecommunity.webview.RNCWebChromeClient;
+import libs.ui.OpenDialogs;
+
+import java.io.ByteArrayOutputStream;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -51,12 +59,65 @@ public class AppUtilsModule extends ReactContextBaseJavaModule {
     /** Sample through the existing Fresco pipeline/cache, with bounded pixel/bridge work. */
     @ReactMethod
     public void getImageSample(String uri, Promise promise) {
-        if (uri == null || uri.isEmpty()) { promise.resolve(Arguments.createArray()); return; }
+        sampleImage(uri, false, false, promise);
+    }
+
+    /**
+     * The same 32x32 grid, but each value is one pixel of the image as it is, not a blend of its neighbours:
+     * the exact colours of flat artwork, the same on both platforms.
+     */
+    @ReactMethod
+    public void getImagePointSample(String uri, Promise promise) {
+        sampleImage(uri, true, false, promise);
+    }
+
+    @ReactMethod
+    public void getAccountLogo(String uri, Promise promise) {
+        sampleImage(uri, true, true, promise);
+    }
+
+    // Same white-paper treatment as iOS, on the decoded avatar, never on the 32px sample.
+    private static String accountLogo(Bitmap original) {
+        final int side = 180;
+        Bitmap result = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+        try {
+            Canvas canvas = new Canvas(result);
+            canvas.drawColor(0xffffffff);
+            canvas.drawBitmap(original, null, new Rect(0, 0, side, side), new Paint(Paint.FILTER_BITMAP_FLAG));
+            // Bitmap.setPixels takes straight ARGB. Remove the white matte, then undo
+            // premultiplication with rounding to preserve anti-aliased edges.
+            int[] row = new int[side];
+            for (int y = 0; y < side; y++) {
+                result.getPixels(row, 0, side, 0, y, side, 1);
+                for (int x = 0; x < side; x++) {
+                    int r = (row[x] >> 16) & 255, g = (row[x] >> 8) & 255, b = row[x] & 255;
+                    int white = Math.min(r, Math.min(g, b));
+                    if (white == 0) continue;
+                    int alpha = 255 - white;
+                    if (alpha == 0) { row[x] = 0; continue; }
+                    r = ((r - white) * 255 + alpha / 2) / alpha;
+                    g = ((g - white) * 255 + alpha / 2) / alpha;
+                    b = ((b - white) * 255 + alpha / 2) / alpha;
+                    row[x] = (alpha << 24) | (r << 16) | (g << 8) | b;
+                }
+                result.setPixels(row, 0, side, 0, y, side, 1);
+            }
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            if (!result.compress(Bitmap.CompressFormat.PNG, 100, png)) return null;
+            return "data:image/png;base64," + Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP);
+        } finally {
+            result.recycle();
+        }
+    }
+
+    private void sampleImage(String uri, boolean point, boolean asLogo, Promise promise) {
+        if (uri == null || uri.isEmpty()) { promise.resolve(asLogo ? null : Arguments.createArray()); return; }
         AtomicBoolean finished = new AtomicBoolean(false);
         try {
             ImageSource image = new ImageSource(reactContext, uri);
             ImageRequest request = ImageRequestBuilder.newBuilderWithSource(image.getUri())
-                    .setResizeOptions(new ResizeOptions(32, 32))
+                    // The resize is for JPEG only: a PNG keeps its own pixels for the point sample.
+                    .setResizeOptions(point ? new ResizeOptions(512, 512) : new ResizeOptions(32, 32))
                     .setImageDecodeOptions(ImageDecodeOptions.newBuilder()
                             .setBitmapConfig(Bitmap.Config.ARGB_8888).build()).build();
             DataSource<CloseableReference<CloseableImage>> source =
@@ -64,7 +125,7 @@ public class AppUtilsModule extends ReactContextBaseJavaModule {
             Handler handler = new Handler(Looper.getMainLooper());
             Runnable timeout = () -> {
                 if (finished.compareAndSet(false, true)) {
-                    source.close(); promise.resolve(Arguments.createArray());
+                    source.close(); promise.resolve(asLogo ? null : Arguments.createArray());
                 }
             };
             handler.postDelayed(timeout, 8000);
@@ -73,16 +134,37 @@ public class AppUtilsModule extends ReactContextBaseJavaModule {
                 protected void onNewResultImpl(Bitmap original) {
                     if (!finished.compareAndSet(false, true)) return;
                     handler.removeCallbacks(timeout);
+                    if (asLogo) {
+                        String logo = null;
+                        if (original != null) {
+                            // Throwable: no memory for the picture is an Error, and the promise must still get its answer.
+                            try { logo = accountLogo(original); } catch (Throwable ignored) {}
+                        }
+                        promise.resolve(logo);
+                        return;
+                    }
                     WritableArray sample = Arguments.createArray();
                     Bitmap scaled = null;
                     try {
-                        if (original != null) {
+                        if (original != null && point) {
+                            int width = original.getWidth();
+                            int height = original.getHeight();
+                            int[] row = new int[width];
+                            for (int y = 0; y < 32; y++) {
+                                int sourceY = Math.min(height - 1, (int) ((y + 0.5) * height / 32));
+                                original.getPixels(row, 0, width, 0, sourceY, width, 1);
+                                for (int x = 0; x < 32; x++) {
+                                    int sourceX = Math.min(width - 1, (int) ((x + 0.5) * width / 32));
+                                    sample.pushDouble(row[sourceX] & 0xffffffffL);
+                                }
+                            }
+                        } else if (original != null) {
                             scaled = Bitmap.createScaledBitmap(original, 32, 32, true);
                             int[] pixels = new int[1024];
                             scaled.getPixels(pixels, 0, 32, 0, 0, 32, 32);
                             for (int pixel : pixels) sample.pushDouble(pixel & 0xffffffffL);
                         }
-                    } catch (Exception ignored) { sample = Arguments.createArray(); }
+                    } catch (Throwable ignored) { sample = Arguments.createArray(); }
                     finally {
                         if (scaled != null && scaled != original) scaled.recycle();
                     }
@@ -91,12 +173,12 @@ public class AppUtilsModule extends ReactContextBaseJavaModule {
                 @Override
                 protected void onFailureImpl(DataSource<CloseableReference<CloseableImage>> result) {
                     if (finished.compareAndSet(false, true)) {
-                        handler.removeCallbacks(timeout); promise.resolve(Arguments.createArray());
+                        handler.removeCallbacks(timeout); promise.resolve(asLogo ? null : Arguments.createArray());
                     }
                 }
             }, CallerThreadExecutor.getInstance());
         } catch (Exception ignored) {
-            if (finished.compareAndSet(false, true)) promise.resolve(Arguments.createArray());
+            if (finished.compareAndSet(false, true)) promise.resolve(asLogo ? null : Arguments.createArray());
         }
     }
 
@@ -207,6 +289,38 @@ public class AppUtilsModule extends ReactContextBaseJavaModule {
     public void exitApp() {
         android.os.Process.killProcess(android.os.Process.myPid());
         System.exit(1);
+    }
+
+    /**
+     * Closes the dialogs that are a window of their own (alerts, the prompt, the action sheet): the
+     * app calls this when it locks, because such a window is over the lock screen.
+     */
+    @ReactMethod
+    public void closeOpenDialogs(final Promise promise) {
+        final Activity activity = getCurrentActivity();
+        if (activity == null) {
+            promise.resolve(0);
+            return;
+        }
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    promise.resolve(OpenDialogs.closeAll(activity));
+                } catch (Exception e) {
+                    promise.resolve(0);
+                }
+            }
+        });
+    }
+
+    /**
+     * The pages of the web views can / can not show a dialog (alert(), confirm(), the camera
+     * question). Not while the app is locked: such a dialog is a window over the lock screen.
+     */
+    @ReactMethod
+    public void refuseWebDialogs(final boolean refuse) {
+        RNCWebChromeClient.xamanRefuseDialogs(refuse);
     }
 
     @ReactMethod

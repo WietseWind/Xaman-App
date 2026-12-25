@@ -283,6 +283,11 @@ class RequestView extends Component<Props, State> {
                     if (line.isExternalAsset()) {
                         return false;
                     }
+                    // a line where the account is the issuer: the other account is a holder, there is no
+                    // token of that account to ask for (what the account issues is in its obligation rows)
+                    if (line.isIssuerSide()) {
+                        return false;
+                    }
                     if (Number(line.balance) >= 0 || line.obligation === true) {
                         return true;
                     }
@@ -364,7 +369,7 @@ class RequestView extends Component<Props, State> {
     };
 
     render() {
-        const { accounts, source, withAmount, asset } = this.state;
+        const { accounts, source, withAmount, asset, coreSettings } = this.state;
 
         return (
             <View testID="request-screen" style={styles.container}>
@@ -392,7 +397,12 @@ class RequestView extends Component<Props, State> {
                             </Text>
                         </View>
                         <View style={[ styles.accountPickerContainer]}>
-                            <AccountPicker onSelect={this.onAccountChange} accounts={accounts} selectedItem={source} />
+                            <AccountPicker
+                                onSelect={this.onAccountChange}
+                                accounts={accounts}
+                                selectedItem={source}
+                                discreet={coreSettings.discreetMode}
+                            />
                         </View>
                     </View>
 

@@ -34,6 +34,30 @@ import AppService, { AppStateStatus } from '@services/AppService';
 
 // import { AppStyles } from '@theme/index';
 
+/* Constants ==================================================================== */
+// A touch that moves more than this is a drag, not a tap (points). A list that scrolls ends the press by itself;
+// a list that is too short to scroll does not.
+export const TAP_SLOP = 10;
+// A press comes with the end of its touch. After this time the last touch says nothing about a press: a press that
+// comes without a touch (a screen reader, a keyboard) must always open the row.
+export const DRAG_MEMORY_MS = 300;
+
+/**
+ * The height of the content: the rows and the room after the last row (endInset). The list sets it, and it takes
+ * no inset from iOS (see the list props).
+ * The sortable mode keeps the room that it always had.
+ */
+export const contentHeightFor = (props: {
+    itemHeight: number; separatorHeight?: number; dataSource: Array<any>;
+    firstItemExtraHeight?: number; endInset?: number; sortable?: boolean;
+}): number => {
+    const row = props.itemHeight + (props.separatorHeight || 0);
+    return row * props.dataSource.length +
+        (props.firstItemExtraHeight || 0) +
+        (props.endInset || 0) +
+        (props.sortable ? row + 30 : 0);
+};
+
 /* Types ==================================================================== */
 interface Props {
     topFade: boolean;
@@ -60,7 +84,7 @@ interface State {
     accWorthIdentifier: string;
     accWorthTitle: string;
     accWorthNativeAsset: string;
-    accWorthAmount: number;
+    accWorthAmount?: number;
     accWorthLoading: boolean;
     currencyRate: {
         code: string;
@@ -90,10 +114,13 @@ export default class SortableFlatList extends Component<Props, State> {
     private autoScrollInterval: ReturnType<typeof setTimeout> | undefined;
     private accountWorthInterval: ReturnType<typeof setTimeout> | undefined;
     
-    private currentAccountWorthAccount: string = '';
+    private accountWorthContext?: { address: string; network: string };
 
     private panResponder: PanResponderInstance;
     private isMovePanResponder: boolean;
+    private touchStart?: { x: number; y: number };
+    private touchWasDrag = false;
+    private touchEndedAt?: number;
     private isActiveItemMoved = false;
 
     private scrollWindowHeight: number;
@@ -115,15 +142,12 @@ export default class SortableFlatList extends Component<Props, State> {
         super(props);
 
         this.state = {
-            containerHeight: (props.itemHeight + props.separatorHeight!) *
-                (props.dataSource.length + 1) +
-                (props.firstItemExtraHeight || 0) +
-                (props.endInset || 0) - 10,
+            containerHeight: contentHeightFor(props),
             isItemActive: false,
             accWorthIdentifier: '',
             accWorthTitle: '',
             accWorthNativeAsset: '',
-            accWorthAmount: 0,
+            accWorthAmount: undefined,
             accWorthLoading: true,
             currencyRate: {
                 code: '',
@@ -178,15 +202,6 @@ export default class SortableFlatList extends Component<Props, State> {
 
     updateSettingsHandler = (a: any) => {
         const { lineWorthLoading } = this.props;
-
-        const settings = CoreRepository.getSettings();
-
-        // Todo: fetch new value
-        this.setState({
-            accWorthNativeAsset: settings.currency,
-            accWorthLoading: true,
-        });
-
         if (lineWorthLoading) {
             lineWorthLoading(true);
         }
@@ -200,7 +215,6 @@ export default class SortableFlatList extends Component<Props, State> {
             'UNKNOWN',
     ) => {
         const { updateTokenPrices, lineWorthLoading, accWorthEnabled } = this.props;
-        const { accWorthLoading, accWorthAmount } = this.state;
 
         if (!accWorthEnabled) {
             return;
@@ -208,51 +222,45 @@ export default class SortableFlatList extends Component<Props, State> {
 
         const settings = CoreRepository.getSettings();
 
-        const isValidNetwork = settings.network?.key === 'MAINNET' || settings.network?.key === 'XAHAU';
+        const address = settings.account?.address;
+        const network = settings.network?.key;
+        const { currency } = settings;
+        const isValidNetwork = network === 'MAINNET' || network === 'XAHAU';
         if ((!settings.accountWorthActive && !settings.showPerAssetWorth) || !isValidNetwork) {
+            this.accountWorthContext = undefined;
             this.setState({
                 accWorthLoading: true,
-                accWorthAmount: 0,
+                accWorthAmount: undefined,
             });
 
             return;
         }
 
-        if (settings?.account?.address !== this.currentAccountWorthAccount) {
-            // Account changed, current values are no longer relevant
-            // console.log('Account changed, current values are no longer relevant')
-            this.setState({
-                accWorthLoading: true,
-                accWorthAmount: 0,
-            });
+        if (a?.address && a.address !== address) {
+            return;
         }
 
-        if (a && a?.address) {
-            if (a.address !== settings?.account?.address) {
-                // console.log('returning early, not fetching worth, address mismatch')
-                return;
-            }
+        // Keep the loaded amount (including zero) through refreshes of the same account and network.
+        if (this.accountWorthContext?.address !== address || this.accountWorthContext?.network !== network) {
+            this.accountWorthContext = { address, network };
+            this.setState({ accWorthLoading: true, accWorthAmount: undefined });
         }
+        // A switch away and back also invalidates replies from the previous visit.
+        const context = this.accountWorthContext;
 
         clearInterval(this.accountWorthInterval);
         this.accountWorthInterval = setInterval(() => {
             this.fetchAccountWorth(undefined, 'INTERVAL');
         }, 30 * 1000);
 
-        if (accWorthAmount > 0 && accWorthLoading) {
-            this.setState({
-                accWorthLoading: false,
-            });
-        }
-
-        // console.log('fetchAccountWorth', settings.account.address);
         Promise.all([
-            BackendService.getAccountWorth(settings?.account?.address, settings.network.key, settings.currency, origin),
-            BackendService.getCurrencyRate(settings.currency),
+            BackendService.getAccountWorth(address, network, currency, origin),
+            BackendService.getCurrencyRate(currency),
         ]).then(([res, rate]) => {
-            this.currentAccountWorthAccount = settings?.account?.address;
+            if (this.accountWorthContext !== context) return;
 
             this.setState({
+                accWorthNativeAsset: currency,
                 accWorthAmount: res.totalValue,
                 accWorthLoading: false,
                 currencyRate: rate,
@@ -268,7 +276,7 @@ export default class SortableFlatList extends Component<Props, State> {
             }
         })
         .catch(() => {
-            //
+            if (this.accountWorthContext !== context) return;
             this.setState({
                 accWorthLoading: false,
             });
@@ -313,6 +321,7 @@ export default class SortableFlatList extends Component<Props, State> {
 
     componentWillUnmount() {
         this.mounted = false;
+        this.accountWorthContext = undefined;
         this.mountTask?.cancel();
         this.mountTask = undefined;
         this.stopAutoScroll();
@@ -330,14 +339,7 @@ export default class SortableFlatList extends Component<Props, State> {
         const { containerHeight } = prevState;
 
         // if dataSource size or item height or separator size changed then apply new container height
-        let newContainerHeight = (nextProps.itemHeight + nextProps.separatorHeight!) *
-            (nextProps.dataSource.length + 1) +
-            (nextProps.firstItemExtraHeight || 0) +
-            (nextProps.endInset || 0) - 10;
-        
-        if (nextProps.sortable) {
-            newContainerHeight -= -40;
-        }
+        const newContainerHeight = contentHeightFor(nextProps);
 
         if (newContainerHeight !== containerHeight) {
             return {
@@ -692,8 +694,35 @@ export default class SortableFlatList extends Component<Props, State> {
         this.scaleRecoveryTimeouts.add(timer);
     };
 
+    onTouchStart = ({ nativeEvent }: GestureResponderEvent) => {
+        this.touchStart = { x: nativeEvent.pageX, y: nativeEvent.pageY };
+        this.touchWasDrag = false;
+        this.touchEndedAt = undefined;
+    };
+
+    onTouchEnd = () => {
+        this.touchEndedAt = Date.now();
+    };
+
+    onTouchMove = ({ nativeEvent }: GestureResponderEvent) => {
+        const { touchStart } = this;
+        if (!touchStart || this.touchWasDrag) return;
+        if (Math.abs(nativeEvent.pageX - touchStart.x) > TAP_SLOP ||
+            Math.abs(nativeEvent.pageY - touchStart.y) > TAP_SLOP) {
+            this.touchWasDrag = true;
+        }
+    };
+
+    /** The touch that is there now, or that ended a moment ago, moved over the list: it is not a tap on a row. */
+    public wasDrag = (): boolean => this.touchWasDrag &&
+        (this.touchEndedAt === undefined || Date.now() - this.touchEndedAt < DRAG_MEMORY_MS);
+
     onItemPress = (index: number) => {
         const { dataSource, onItemPress } = this.props;
+
+        if (this.wasDrag()) {
+            return;
+        }
 
         if (typeof onItemPress === 'function') {
             onItemPress(dataSource[index], index);
@@ -773,6 +802,9 @@ export default class SortableFlatList extends Component<Props, State> {
 
         return (
             <TouchableDebounce key='xapp-asset' onPress={() => {
+                if (this.wasDrag()) {
+                    return;
+                }
                 Navigator.showModal(
                     AppScreens.Modal.XAppBrowser,
                     {
@@ -812,8 +844,11 @@ export default class SortableFlatList extends Component<Props, State> {
                         </View>
                     </View>
                     <View style={[tokenItemStyles.balanceContainer]}>
-                        {accWorthLoading && accWorthAmount === 0 && <LoadingIndicator size='small' />}
-                        {(!accWorthLoading || accWorthAmount > 0) && (
+                        {accWorthLoading && <LoadingIndicator size='small' />}
+                        {!accWorthLoading && accWorthAmount === undefined && (
+                            <Text style={tokenItemStyles.xAppBalanceContainer}>—</Text>
+                        )}
+                        {accWorthAmount !== undefined && (
                             <>
                                 <Text style={tokenItemStyles.xAppBalanceContainerCurrency}>{
                                     asset
@@ -845,7 +880,9 @@ export default class SortableFlatList extends Component<Props, State> {
         const { isItemActive, containerHeight } = this.state;
 
         return (
-            <View style={[ topFade && styles.topShadowContainer ]}>
+            <View style={[ styles.fill, topFade && styles.topShadowContainer ]}
+                onTouchStart={this.onTouchStart} onTouchMove={this.onTouchMove}
+                onTouchEnd={this.onTouchEnd} onTouchCancel={this.onTouchEnd}>
                 <View style={[ topFade && styles.topShadow ]} />
                 <FlatList
                     testID={testID}
@@ -877,6 +914,10 @@ export default class SortableFlatList extends Component<Props, State> {
                     removeClippedSubviews={false}
                     alwaysBounceVertical={false}
                     bounces={false}
+                    // The content has its own room at the end (endInset), also for the tab bar that floats over
+                    // the list: the list takes no inset from iOS. Stated here because that room depends on it.
+                    contentInsetAdjustmentBehavior="never"
+                    automaticallyAdjustContentInsets={false}
                     maxToRenderPerBatch={60}
                     initialNumToRender={30}
                     /* eslint-disable-next-line react/jsx-props-no-spreading */

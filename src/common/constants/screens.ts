@@ -50,6 +50,7 @@ const screens = {
         SwitchAccount: 'overlay.SwitchAccount',
         AddToken: 'overlay.AddToken',
         TokenSettings: 'overlay.TokenSettings',
+        NFTActions: 'overlay.NFTActions',
         Vault: 'overlay.Vault',
         Auth: 'overlay.Auth',
         Lock: 'overlay.lock',
@@ -64,6 +65,7 @@ const screens = {
         ParticipantMenu: 'overlay.ParticipantMenu',
         ConfirmDestinationTag: 'overlay.ConfirmDestinationTag',
         SelectAccount: 'overlay.SelectAccount',
+        TokenHolders: 'overlay.TokenHolders',
         SelectCurrency: 'overlay.SelectCurrency',
         SelectFee: 'overlay.SelectFee',
         HomeActions: 'overlay.HomeActions',
@@ -80,6 +82,7 @@ const screens = {
         Request: 'app.Transaction.Request',
         Details: 'app.Transaction.Details',
         Exchange: 'app.Transaction.Exchange',
+        NFTAction: 'app.Transaction.NFTAction',
     },
     Settings: {
         AddressBook: {
@@ -97,16 +100,32 @@ const screens = {
         SessionLog: 'app.Settings.SessionLog',
         RuntimeUpdates: 'app.Settings.RuntimeUpdates',
         DeveloperSettings: 'app.Settings.DeveloperSettings',
+        // Developer settings > Feature tests: one screen per native module that no other screen uses yet
+        FeatureTests: {
+            Bluetooth: 'app.Settings.FeatureTests.Bluetooth',
+            NfcTransport: 'app.Settings.FeatureTests.NfcTransport',
+            AgeRange: 'app.Settings.FeatureTests.AgeRange',
+            Passkeys: 'app.Settings.FeatureTests.Passkeys',
+            VaultStore: 'app.Settings.FeatureTests.VaultStore',
+            PostQuantum: 'app.Settings.FeatureTests.PostQuantum',
+            // open real-phone checks of the issue list (no new native module)
+            Biometrics: 'app.Settings.FeatureTests.Biometrics',
+            FrontRecord: 'app.Settings.FeatureTests.FrontRecord',
+            CryptoPrimitives: 'app.Settings.FeatureTests.CryptoPrimitives',
+            ScreenFacts: 'app.Settings.FeatureTests.ScreenFacts',
+        },
         General: 'app.Settings.General',
         Advanced: 'app.Settings.Advanced',
         Security: 'app.Settings.Security',
         ChangePasscode: 'app.Settings.Security.ChangePasscode',
         TermOfUse: 'app.Settings.TermOfUse',
         Credits: 'app.Settings.Credits',
+        OpenSourceLicenses: 'app.Settings.OpenSourceLicenses',
     },
     Global: {
         Picker: 'app.global.Picker',
         Placeholder: 'app.global.Placeholder',
+        UpdateRequired: 'app.global.UpdateRequired',
     },
 } as const;
 

@@ -3,18 +3,23 @@ import renderer from 'react-test-renderer';
 import { ScrollView } from 'react-native';
 import { binary, XrplDefinitions } from 'xrpl-accountlib';
 import NetworkService from '@services/NetworkService';
+import Localize from '@locale';
 import { TransactionFactory } from '@common/libs/ledger/factory';
 import { MixingTypes } from '@common/libs/ledger/mixin/types';
 import ReviewStep from '../Steps/Review/ReviewStep';
 import PreflightStep from '../Steps/Preflight/PreflightStep';
+import NodeDetailsWarning from '../Steps/Review/NodeDetailsWarning';
 import { FallbackTemplate } from '../Steps/Review/Templates/fallback';
 import * as NativeTemplates from '../Steps/Review/Templates/genuine';
 import DetailsView from '@screens/Events/Details/DetailsView';
+import { InfoMessage, ScreenReaderAnnouncement } from '@components/General';
 import TransactionData from '@components/Modules/TransactionData';
 import UniversalTransactionWarning from '@components/Modules/TransactionData/UniversalTransactionWarning';
 
 jest.mock('@services/NetworkService');
-jest.mock('@components/General', () => ({ Header: () => null }));
+jest.mock('@components/General', () => ({
+    Header: () => null, InfoMessage: () => null, ScreenReaderAnnouncement: () => null,
+}));
 jest.mock('@components/Modules', () => ({}));
 jest.mock('@components/Modules/ReviewTransaction', () => ({}));
 jest.mock('@screens/Modal/ReviewTransaction/Shared', () => ({}));
@@ -42,6 +47,83 @@ beforeEach(() => {
     jest.spyOn(NetworkService, 'getNetworkDefinitions').mockReturnValue(definitions());
 });
 afterEach(() => jest.restoreAllMocks());
+
+describe('the warning for names with other details of the node', () => {
+    // every element of what the review step renders, in the order of the screen
+    const elements = (node: any, found: any[] = []): any[] => {
+        if (Array.isArray(node)) node.forEach((item) => elements(item, found));
+        else if (node && typeof node === 'object' && node.props) {
+            found.push(node);
+            elements(node.props.children, found);
+        }
+        return found;
+    };
+    const reviewOf = (transaction: any) => {
+        const step = new ReviewStep({}) as any;
+        step.context = {
+            transaction, source: account, accounts: [account], payload: { isMultiSign: () => false },
+            coreSettings: { developerMode: false }, setSource: jest.fn(), setError: jest.fn(), onAccept: jest.fn(),
+            onClose: jest.fn(), isLoading: false, isReady: true,
+        };
+        return step;
+    };
+
+    it('explains a refused multi-sign request and disables the slider before authentication', () => {
+        const owner = 'rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY';
+        const peer = 'rUwaiErsYE5kibUUtaPczXZVVd73VNy4R9';
+        const entry = (Account: string) => ({ Signer: { Account, SigningPubKey: 'AB', TxnSignature: 'CD' } });
+        const review = (signers: string[]) => {
+            const transaction = TransactionFactory.fromJson({
+                ...common, Account: owner, TransactionType: 'Payment', Destination: peer, Amount: '1',
+                Signers: signers.map(entry),
+            } as any);
+            const step = reviewOf(transaction);
+            step.context.payload.isMultiSign = () => true;
+            step.state.canSendFee = true;
+            step.state.scamCheckPending = false;
+            const all = elements(step.render());
+            const box = all.find(el => el.props.testID === 'multi-sign-refusal');
+            const parts: any[] = box ? [].concat(box.props.children).filter(Boolean) : [];
+            return {
+                refusal: parts.find((el) => el.type === InfoMessage)?.props.label,
+                disabled: all.find(el => el.props.testID === 'accept-button').props.isDisabled,
+                // what a screen reader gets: the text that is said when the refusal comes on the screen, and
+                // the role and the text of the element
+                announced: parts.find((el) => el.type === ScreenReaderAnnouncement)?.props.message,
+                role: box?.props.accessible && box?.props.accessibilityRole,
+                label: box?.props.accessibilityLabel,
+            };
+        };
+        const refused = (text: string) =>
+            ({ refusal: text, disabled: true, announced: text, role: 'alert', label: text });
+        expect(review([peer, peer])).toEqual(refused(Localize.t('global.duplicateSigner')));
+        expect(review([owner])).toEqual(refused(Localize.t('global.signerIsOwner')));
+        expect(review([account.address, account.address])).toEqual({
+            refusal: undefined, disabled: false, announced: undefined, role: undefined, label: undefined,
+        });
+    });
+
+    it.each([
+        ['a type with its own screen', { TransactionType: 'Payment', Destination: account.address, Amount: '1' }],
+        ['a type without a screen', { TransactionType: 'DefinitionOnly' }],
+    ])('is the first thing in the review, before the details of the transaction: %s', (_name, fields) => {
+        const transaction = TransactionFactory.fromJson({ ...common, ...fields } as any) as any;
+        transaction.namesWithOtherNodeDetails = () => ['Payment'];
+        const step = reviewOf(transaction);
+        const all = elements(step.render());
+        const scroll = all.find((element) => element.props.testID === 'review-content-container');
+        const first = [].concat(scroll.props.children).filter(Boolean)[0] as any;
+        expect(first.type).toBe(NodeDetailsWarning);
+        expect(first.props.transaction).toBe(transaction);
+        expect(first.props.serviceFee).toBe(false);
+        // the fee of the review goes to the block
+        step.context.serviceFee = 5;
+        const withFee = elements(step.render()).find((element) => element.type === NodeDetailsWarning);
+        expect(withFee.props.serviceFee).toBe(true);
+        // a warning, not a danger: the accept control keeps its regular colour (red is for a danger)
+        expect(step.getSwipeButtonColor()).toBeUndefined();
+    });
+});
 
 describe('universal transaction routing', () => {
     it('uses the universal review without developer mode', () => {

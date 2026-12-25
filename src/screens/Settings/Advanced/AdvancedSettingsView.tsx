@@ -8,6 +8,7 @@ import { View, Text, ScrollView, Alert, Platform, Linking } from 'react-native';
 import PushNotificationsService from '@services/PushNotificationsService';
 import NetworkService from '@services/NetworkService';
 import BackendService from '@services/BackendService';
+import { retryDeviceAttestation } from '@services/deviceAttestation';
 import UpdateService, { RunningUpdate, UpdateChannel } from '@services/UpdateService';
 import LoggerService from '@services/LoggerService';
 
@@ -48,6 +49,10 @@ import styles from './styles';
 
 // session log (Settings > Advanced > Session log)
 const logger = LoggerService.createLogger('Settings');
+
+/* constants ==================================================================== */
+// fast taps on the version that open Developer settings (only with developer mode on)
+export const DEVELOPER_SETTINGS_TAPS = 7;
 
 /* types ==================================================================== */
 export interface Props {}
@@ -144,6 +149,20 @@ class AdvancedSettingsView extends Component<Props, State> {
     };
 
     reRegisterPushToken = async () => {
+        // in the background, with no message: the one-time enrollment of this device, when the first attempt failed
+        retryDeviceAttestation();
+
+        // a phone without Google Play services: the notification settings can not help
+        if (!PushNotificationsService.isAvailableOnDevice()) {
+            Alert.alert(
+                Localize.t('settings.pushNotifications'),
+                Localize.t('global.pushNotAvailableNoPlayServices'),
+                [{ text: Localize.t('global.ok') }],
+                { cancelable: true },
+            );
+            return;
+        }
+
         try {
             // get current permission status
             let hasPermission = await PushNotificationsService.checkPermission();
@@ -166,6 +185,11 @@ class AdvancedSettingsView extends Component<Props, State> {
                 );
                 return;
             }
+
+            // The permission can be there without a question from here (given in the system settings while
+            // the app runs): the listeners for notifications start now, not at the next start of the app.
+            // They start one time only: the service keeps that state.
+            PushNotificationsService.onPermissionGranted();
 
             // fetch the push token and send to backend
             const devicePushToken = await PushNotificationsService.getToken();
@@ -206,9 +230,7 @@ class AdvancedSettingsView extends Component<Props, State> {
                 BackendService.action('developermode', 'on');
                 logger.debug('Developer mode turned on (OTA updates: test updates can be installed by hand)');
 
-                if (Platform.OS === 'android') {
-                    SetFlagSecure(false);
-                }
+                SetFlagSecure(false);
             },
         });
     };
@@ -229,9 +251,7 @@ class AdvancedSettingsView extends Component<Props, State> {
         BackendService.action('developermode', 'off');
         logger.debug('Developer mode turned off');
 
-        if (Platform.OS === 'android') {
-            SetFlagSecure(true);
-        }
+        SetFlagSecure(true);
 
         // a test update runs: back to the public version (or the store version). Offline, this is
         // retried after the next start.
@@ -319,6 +339,7 @@ class AdvancedSettingsView extends Component<Props, State> {
                     },
                     type: 'continue',
                     light: true,
+                    testID: 'developer-mode-off-alert-continue-button',
                 },
             ],
         });
@@ -557,7 +578,11 @@ class AdvancedSettingsView extends Component<Props, State> {
                     </SettingsSection>
                     <SettingsSection title={Localize.t('settings.releaseInformation')}>
                         <SettingsRow label={Localize.t('global.version')}>
-                            <MultiPressDetector pressThreshold={3} onMultiPress={this.showDeveloperSettings}>
+                            <MultiPressDetector
+                                testID="app-version-taps"
+                                pressThreshold={DEVELOPER_SETTINGS_TAPS}
+                                onMultiPress={this.showDeveloperSettings}
+                            >
                                 <Text selectable style={styles.value}>
                                     {UpdateService.getAppFullVersion()}
                                 </Text>
@@ -583,6 +608,7 @@ class AdvancedSettingsView extends Component<Props, State> {
                             />
                         </SettingsRow>
                         <SettingsRow
+                            testID="session-log-button"
                             label={Localize.t('settings.sessionLog')}
                             onPress={this.showSessionLogs}
                         />
