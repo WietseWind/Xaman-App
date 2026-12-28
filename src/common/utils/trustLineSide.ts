@@ -211,6 +211,53 @@ const canRemoveTrustLine = (line: TrustLineSideInput & { freeze?: boolean }): bo
     return true;
 };
 
+/**
+ * Is the issuer flagged (issue 894)? Only the confirmed flag of the account advisory counts. Every other answer
+ * (a lower level, "not known", an error, no answer) is "not flagged": nothing new is offered on a doubt.
+ */
+const isFlaggedIssuer = (danger?: unknown): boolean => {
+    return danger === 'CONFIRMED';
+};
+
+/**
+ * "Remove" for a line that still holds a balance (issue 894): only for the token of a flagged issuer. The user
+ * cannot get rid of such a token another way; the app then sends the balance back to the issuer first (the tokens
+ * are destroyed), and removes the line after that.
+ *
+ * `canRemoveTrustLine` stays the rule for every other line. This rule adds one case:
+ *  - the issuer is flagged (`isFlaggedIssuer`);
+ *  - the account is on the holding side and holds a balance above zero, of any size;
+ *  - the account did not freeze the line itself (as for Remove: the account lifts its freeze first);
+ *  - the row is a trust line: not an MPToken, not a liquidity pool token, not an issued total.
+ */
+const canRemoveFlaggedTrustLine = (
+    line: (TrustLineSideInput & { freeze?: boolean; deep_freeze?: boolean }) | undefined,
+    facts: { flagged: boolean; mpToken?: boolean; liquidityPoolToken?: boolean; issuedTotal?: boolean },
+): boolean => {
+    if (!line || facts.flagged !== true) {
+        return false;
+    }
+
+    if (facts.mpToken || facts.liquidityPoolToken || facts.issuedTotal) {
+        return false;
+    }
+
+    const balance = new BigNumber(line.balance ?? 0);
+    if (!balance.isFinite() || !balance.isGreaterThan(0)) {
+        return false;
+    }
+
+    if (trustLineSide(line) !== 'holder') {
+        return false;
+    }
+
+    if (line.freeze || line.deep_freeze) {
+        return false;
+    }
+
+    return true;
+};
+
 /* Flags of TrustSet */
 const tfSetNoRipple = 0x00020000;
 const tfClearNoRipple = 0x00040000;
@@ -514,6 +561,8 @@ export {
     receiveFreezeCauses,
     peerFrozeTrustLine,
     canRemoveTrustLine,
+    isFlaggedIssuer,
+    canRemoveFlaggedTrustLine,
     trustLineRemoveFlags,
     trustLineRemoveTransaction,
     canUnfreezeTrustLine,

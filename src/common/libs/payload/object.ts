@@ -30,6 +30,7 @@ import {
 } from './types';
 
 import { MixingTypes } from '@common/libs/ledger/mixin/types';
+import type { TokenRemovalStep } from '@common/utils/flaggedTokenRemoval';
 
 import { DigestSerializeWithSHA1 } from './digest';
 
@@ -62,6 +63,11 @@ export class Payload {
      * ledger will refuse the Fix for the reserve.
      */
     issuerRepairNotes?: { exposedLines: boolean; reserve?: string; reserveTooLow?: boolean };
+    /**
+     * Display only (issue 894): the app made this transaction as a step of "Remove token". The review explains the
+     * step, only when the transaction has exactly the shape of that step (`tokenRemovalStepOf`). Not signed.
+     */
+    tokenRemoval?: TokenRemovalStep;
     risk!: { __warn_user: boolean } & { [key: string]: number | boolean };
 
     /**
