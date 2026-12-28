@@ -321,7 +321,8 @@ describe('remove the back-up card of an account with its own key: text, transact
 
 describe('the texts of the change of the back-up card with the own key', () => {
     const keys = [
-        'keyChangeChoices', 'keyCannotChange', 'keyRemoveWarning', 'keyRemoveConfirm', 'keyReplaceWarning',
+        'choicesBodyKey', 'choicesBodyCard', 'choiceReplace', 'choiceIdentify', 'choiceRemoveKey', 'choiceRemoveCard',
+        'removeWarning', 'keyCannotChange', 'keyRemoveWarning', 'keyRemoveConfirm', 'keyReplaceWarning',
         'keySignerListNote', 'keyRemoveBody', 'keyRemoveDoneBody', 'keyReplaceBackupBody', 'keyReplaceReviewBody',
         'keyReplaceDoneBody', 'keyPresentCard', 'keyAfterRemove', 'keyReplaceConnector',
     ];
@@ -349,6 +350,8 @@ describe('the texts of the change of the back-up card with the own key', () => {
                 expect([file, key, (translated[key].match(/%\{network\}/g) || []).length]).toEqual([
                     file, key, (english[key].match(/%\{network\}/g) || []).length,
                 ]);
+                // the sheet has the explanation now: the text of the system sheet is gone
+                expect([file, translated.keyChangeChoices]).toEqual([file, undefined]);
                 if (!file.startsWith('en')) {
                     expect([file, key, translated[key] !== english[key]]).toEqual([file, key, true]);
                 }

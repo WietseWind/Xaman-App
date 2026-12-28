@@ -76,6 +76,7 @@ const screens = {
         XAppInfo: 'overlay.XAppInfo',
         NetworkRailsSync: 'overlay.NetworkRailsSync',
         AssetListFilter: 'overlay.AssetListFilter',
+        OptionsSheet: 'overlay.OptionsSheet',
     },
     Transaction: {
         Payment: 'app.Transaction.Payment',
