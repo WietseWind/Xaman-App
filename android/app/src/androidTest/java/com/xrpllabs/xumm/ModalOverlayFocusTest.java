@@ -81,6 +81,7 @@ public class ModalOverlayFocusTest {
             {"overlay.XAppInfo", SHEET},
             {"overlay.AssetListFilter", SHEET},
             {"overlay.TokenHolders", SHEET},
+            {"overlay.OptionsSheet", SHEET},
             // modal overlays: end
         });
     }

@@ -4,7 +4,7 @@
 
 import { first, filter } from 'lodash';
 import React, { Component } from 'react';
-import { Alert, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 
 import { Payload } from '@common/libs/payload';
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
@@ -15,8 +15,9 @@ import NetworkService from '@services/NetworkService';
 import NavigationService from '@services/NavigationService';
 import { issuerDefaultRippleWarning } from '@common/utils/trustLineSide';
 import PushNotificationsService from '@services/PushNotificationsService';
+import StyleService from '@services/StyleService';
 
-import { ActionSheet, Prompt } from '@common/helpers/interface';
+import { Prompt } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
 
 import { GetCardEnforcedSecurity, GetCardId, TangemSecurity } from '@common/utils/tangem';
@@ -35,6 +36,7 @@ import { AccountImportViewProps } from '@screens/Account/Add/Import';
 import { ChangePassphraseViewProps } from '@screens/Account/Edit/ChangePassphrase';
 import { ChangeTangemSecurityViewProps } from '@screens/Account/Edit/ChangeTangemSecurity';
 import { IdentifyTangemCardViewProps } from '@screens/Account/Edit/IdentifyTangemCard';
+import { OptionsSheetOverlayProps } from '@screens/Overlay/OptionsSheet';
 import { AuthenticateOverlayProps } from '@screens/Overlay/Authenticate';
 import { PassphraseAuthenticationOverlayProps } from '@screens/Overlay/PassphraseAuthentication';
 
@@ -232,27 +234,13 @@ class AccountSettingsView extends Component<Props, State> {
             return;
         }
         if (this.backupMenuOpen) return;
-        const network = NetworkService.getNetwork().id.toString();
+        const network = NetworkService.getNetwork();
+        const networkId = network.id.toString();
         const current = () => this.backupAlive && account.isValid() && account.regularKey === key &&
             NavigationService.getCurrentOverlay() !== AppScreens.Overlay.Lock &&
-            NetworkService.getNetwork().id.toString() === network;
-        this.backupMenuOpen = true;
-        let selected = false;
-        ActionSheet({
-            options: [
-                Localize.t('tangemBackup.remove'),
-                Localize.t('tangemBackup.replaceAction'),
-                Localize.t('tangemBackup.identify'),
-                ...(Platform.OS === 'ios' ? [Localize.t('global.cancel')] : []),
-            ],
-            cancelButtonIndex: 3,
-            destructiveButtonIndex: 0,
-        }, (index: number) => {
-            if (selected) return;
-            selected = true;
-            this.backupMenuOpen = false;
-            if (!current()) return;
-            if (index === 0) {
+            NetworkService.getNetwork().id.toString() === networkId;
+        this.showBackupChoices('card', network.name, current, {
+            remove: () => {
                 let confirmed = false;
                 Navigator.showAlertModal({
                     testID: 'backup-remove-warning',
@@ -272,13 +260,69 @@ class AccountSettingsView extends Component<Props, State> {
                         },
                     ],
                 }).catch(error => LoggerService.recordError('Unable to show back-up removal warning', error));
-            } else if (index === 1) {
-                Navigator.push(AppScreens.Account.Edit.BackupTangemCard, { account });
-            } else if (index === 2) {
-                Navigator.push<IdentifyTangemCardViewProps>(AppScreens.Account.Edit.IdentifyTangemCard, {
-                    account, backupAddress: key,
-                });
-            }
+            },
+            replace: () => Navigator.push(AppScreens.Account.Edit.BackupTangemCard, { account }),
+            identify: () => Navigator.push<IdentifyTangemCardViewProps>(AppScreens.Account.Edit.IdentifyTangemCard, {
+                account, backupAddress: key,
+            }),
+        });
+    };
+
+    /**
+     * The choices for the back-up card that an account has: replace, identify, remove. One sheet of the app for
+     * a card account and for an account with its own key, the same on Android and iOS. Each choice has a line
+     * that says what it does; the texts of the two account kinds differ where the meaning differs.
+     */
+    showBackupChoices = (
+        kind: 'card' | 'ownKey', networkName: string, current: () => boolean,
+        actions: { remove: () => void; replace: () => void; identify: () => void },
+    ) => {
+        this.backupMenuOpen = true;
+        const choose = (action?: () => void) => () => {
+            if (!this.backupMenuOpen) return;
+            this.backupMenuOpen = false;
+            if (action && current()) action();
+        };
+        Navigator.showOverlay<OptionsSheetOverlayProps>(AppScreens.Overlay.OptionsSheet, {
+            testID: 'backup-choices-sheet',
+            image: StyleService.getImage('ImageBackupTangem'),
+            title: Localize.t('tangemBackup.title'),
+            body: Localize.t(kind === 'card' ? 'tangemBackup.choicesBodyCard' : 'tangemBackup.choicesBodyKey', {
+                network: networkName,
+            }),
+            buttons: [
+                {
+                    label: Localize.t('tangemBackup.replaceAction'),
+                    explanation: Localize.t('tangemBackup.choiceReplace'),
+                    kind: 'primary',
+                    testID: 'backup-choice-replace',
+                    onPress: choose(actions.replace),
+                },
+                {
+                    label: Localize.t('tangemBackup.identify'),
+                    explanation: Localize.t('tangemBackup.choiceIdentify'),
+                    kind: 'light',
+                    testID: 'backup-choice-identify',
+                    onPress: choose(actions.identify),
+                },
+                {
+                    label: Localize.t('tangemBackup.remove'),
+                    explanation: Localize.t(
+                        kind === 'card' ? 'tangemBackup.choiceRemoveCard' : 'tangemBackup.choiceRemoveKey',
+                    ),
+                    kind: 'destructive',
+                    testID: 'backup-choice-remove',
+                    onPress: choose(actions.remove),
+                },
+                { label: Localize.t('global.notNow'), kind: 'text', testID: 'backup-choice-close' },
+            ],
+            onClose: choose(),
+        }).then((shown) => {
+            // no sheet came: the row can ask again
+            if (shown === false) this.backupMenuOpen = false;
+        }).catch((error) => {
+            this.backupMenuOpen = false;
+            LoggerService.recordError('Unable to show the back-up card choices', error);
         });
     };
 
@@ -305,32 +349,18 @@ class AccountSettingsView extends Component<Props, State> {
         const current = () => this.backupAlive && account.isValid() && account.regularKey === key &&
             NavigationService.getCurrentOverlay() !== AppScreens.Overlay.Lock &&
             NetworkService.getNetwork().id.toString() === networkId;
-        this.backupMenuOpen = true;
-        let selected = false;
-        ActionSheet({
-            // iOS shows the text above the choices; each choice gets its own explanation after it too
-            ...(Platform.OS === 'ios' ? { message: Localize.t('tangemBackup.keyChangeChoices') } : {}),
-            options: [
-                Localize.t('tangemBackup.remove'),
-                Localize.t('tangemBackup.replaceAction'),
-                Localize.t('tangemBackup.identify'),
-                ...(Platform.OS === 'ios' ? [Localize.t('global.cancel')] : []),
-            ],
-            cancelButtonIndex: 3,
-            destructiveButtonIndex: 0,
-        }, (index: number) => {
-            if (selected) return;
-            selected = true;
-            this.backupMenuOpen = false;
-            if (!current()) return;
-            if (index === 2) {
-                Navigator.push<IdentifyTangemCardViewProps>(AppScreens.Account.Edit.IdentifyTangemCard, {
-                    account, backupAddress: key,
-                });
-            } else if (index === 0 || index === 1) {
-                this.confirmOwnKeyBackupChange(index === 0 ? 'remove' : 'replace', key, network.name, current)
+        this.showBackupChoices('ownKey', network.name, current, {
+            remove: () => {
+                this.confirmOwnKeyBackupChange('remove', key, network.name, current)
                     .catch(error => LoggerService.recordError('Unable to start back-up card change', error));
-            }
+            },
+            replace: () => {
+                this.confirmOwnKeyBackupChange('replace', key, network.name, current)
+                    .catch(error => LoggerService.recordError('Unable to start back-up card change', error));
+            },
+            identify: () => Navigator.push<IdentifyTangemCardViewProps>(AppScreens.Account.Edit.IdentifyTangemCard, {
+                account, backupAddress: key,
+            }),
         });
     };
 

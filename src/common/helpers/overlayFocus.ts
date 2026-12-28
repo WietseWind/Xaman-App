@@ -49,6 +49,7 @@ export const OVERLAY_FOCUS_RULES: Readonly<Record<OverlayKey, OverlayFocusRule>>
     SwitchNetwork: 'isolate',
     XAppInfo: 'isolate',
     AssetListFilter: 'isolate',
+    OptionsSheet: 'isolate', // it closes before the action of the chosen button runs
     TokenHolders: 'isolate', // it closes before Send or the line settings open
     NFTActions: 'isolate', // Back closes it; it closes before the screen of the chosen action opens
     // Android: it stays open but hides itself (display none, no touches) while the review of its transaction,

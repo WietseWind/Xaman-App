@@ -36,7 +36,8 @@ type State = {
 export const OVERLAY_TO_SCREEN_END = 'overlay-to-screen-end';
 export const BOTTOM_PANEL_OVERLAYS = new Set([
     'overlay.AddToken', 'overlay.AssetListFilter', 'overlay.EnterDestinationTag', 'overlay.ExplainBalance',
-    'overlay.HomeActions', 'overlay.ParticipantMenu', 'overlay.RequestDecline', 'overlay.SelectAccount',
+    'overlay.HomeActions', 'overlay.OptionsSheet', 'overlay.ParticipantMenu', 'overlay.RequestDecline',
+    'overlay.SelectAccount',
     'overlay.SelectCurrency', 'overlay.SelectFee', 'overlay.ShareAccount', 'overlay.SwitchAccount',
     'overlay.SwitchNetwork', 'overlay.TokenHolders', 'overlay.XAppInfo',
 ]);
