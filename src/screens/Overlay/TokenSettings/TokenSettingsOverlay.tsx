@@ -29,6 +29,8 @@ import {
     issuerRepairReserve,
     issuerDefaultRippleWarning,
     canRemoveTrustLine,
+    canRemoveFlaggedTrustLine,
+    isFlaggedIssuer,
     canUnfreezeTrustLine,
     peerFrozeTrustLine,
     trustLineSide,
@@ -39,6 +41,14 @@ import {
     UnfreezeDialogFacts,
     spendableLineBalance,
 } from '@common/utils/trustLineSide';
+
+import {
+    FlaggedRemovalRoute,
+    flaggedRemovalRoute,
+    flaggedReturnAmount,
+    flaggedReturnPayment,
+    returnRefusedByLedger,
+} from '@common/utils/flaggedTokenRemoval';
 
 import { Prompt, Toast } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
@@ -85,9 +95,27 @@ type IssuerLineFacts = {
     notes: NonNullable<Payload['issuerRepairNotes']>;
 };
 
+/**
+ * The facts of "Remove" for a token with a balance of a flagged issuer (issue 894), as the ledger has them now.
+ *  line     the line of the account; `gone` when the account has no such line (any more); undefined when the node
+ *           gave no answer
+ *  deposit  can a payment of the account reach the issuer (`deposit_authorized`)? undefined: no answer
+ */
+type FlaggedRemovalFacts = {
+    line?: AccountLinesTrustline;
+    gone: boolean;
+    deposit?: boolean;
+};
+
 /* Component ==================================================================== */
 class TokenSettingsOverlay extends Component<Props, State> {
     static screenName = AppScreens.Overlay.TokenSettings;
+    /** how long "Remove" waits for the answer "is the Token Trasher xApp there on this network?" (issue 894) */
+    static XAPP_CHECK_MS = 3000;
+    /** step 2 of a removal after the tokens went back (issue 894): what the review of the TrustSet explains */
+    private removeAfterReturn = false;
+    /** how many times the balance went back in this removal: a rest is sent once more, not without end */
+    private returnRounds = 0;
     private animatedColor: Animated.Value;
     private animatedOpacity: Animated.Value;
     private mounted: boolean;
@@ -121,6 +149,7 @@ class TokenSettingsOverlay extends Component<Props, State> {
             peerFroze: !props.token.obligation && !props.token.isMPToken() && !!props.token.freeze_peer,
             isUnfreezing: false,
             issuerTransferFee: undefined,
+            issuerFlagged: false,
         };
 
         this.animatedColor = new Animated.Value(0);
@@ -159,6 +188,8 @@ class TokenSettingsOverlay extends Component<Props, State> {
         ]).start();
 
         this.getLatestLineBalance();
+        // next to the line of the ledger, not before it: the sheet does not wait for this answer
+        this.readIssuerFlag();
     }
 
     componentWillUnmount() {
@@ -284,6 +315,9 @@ class TokenSettingsOverlay extends Component<Props, State> {
         const { latestLineBalance } = this.state;
         const { token, account } = this.props;
 
+        // the Remove after a small rest is not "step 2 of 2" of the removal of issue 894
+        this.removeAfterReturn = false;
+
         try {
             this.setState({
                 isRemoving: true,
@@ -398,6 +432,557 @@ class TokenSettingsOverlay extends Component<Props, State> {
         });
     };    
 
+    /**
+     * What the row is, for the rule of a flagged issuer (issue 894). A row that is only shown (a holder in the
+     * list of an issuer) is not a line that the account removes here.
+     */
+    rowKind = () => {
+        const { token, displayOnly } = this.props;
+        const { issuerFlagged } = this.state;
+
+        return {
+            flagged: !!issuerFlagged && !displayOnly,
+            mpToken: !!token.isMPToken?.(),
+            liquidityPoolToken: !!token.isLiquidityPoolToken?.(),
+            issuedTotal: !!token.obligation,
+        };
+    };
+
+    /**
+     * Is the issuer of this token flagged as a confirmed scam (issue 894)? One request to the backend when the
+     * sheet opens, next to the line refresh. Only the confirmed flag counts; no answer, an error or another level
+     * changes nothing: "Remove" stays as it was. For a flagged issuer the app also asks for the Token Trasher
+     * xApp now, so the answer is there when the user taps "Remove".
+     */
+    readIssuerFlag = () => {
+        const { token, displayOnly } = this.props;
+
+        try {
+            if (
+                displayOnly ||
+                token.obligation ||
+                token.isMPToken?.() ||
+                token.isLiquidityPoolToken?.() ||
+                token.isIssuerSide?.()
+            ) {
+                return;
+            }
+
+            Promise.resolve(BackendService.getAccountAdvisory(token.currency.issuer))
+                .then((advisory) => {
+                    if (!this.mounted || !isFlaggedIssuer(advisory?.danger)) {
+                        return;
+                    }
+                    this.setState({ issuerFlagged: true });
+                    try {
+                        const trasher = AppConfig.xappIdentifiers?.tokentrasher;
+                        if (trasher) BackendService.needXApp(trasher);
+                    } catch {
+                        // "Remove" asks again when it needs the answer
+                    }
+                })
+                .catch(() => {
+                    // not known: as an issuer without a flag
+                });
+        } catch {
+            // not known: as an issuer without a flag
+        }
+    };
+
+    /**
+     * Can "Remove" start for this line although it holds a balance (issue 894)? From the line as the ledger gave
+     * it last and the flag of the issuer.
+     */
+    canRemoveFlagged = (): boolean => {
+        const { latestLine } = this.state;
+
+        return canRemoveFlaggedTrustLine(latestLine, this.rowKind());
+    };
+
+    /**
+     * Is the Token Trasher xApp there for this user on this network? The answer of the backend, as for the other
+     * buttons that open an xApp. No answer within a short time, or no such xApp here: false, and the app then
+     * says nothing about it.
+     */
+    tokenTrasherAvailable = (): Promise<boolean> => {
+        return new Promise((resolve) => {
+            try {
+                const trasher = AppConfig.xappIdentifiers?.tokentrasher;
+                if (!trasher) {
+                    resolve(false);
+                    return;
+                }
+                if (BackendService.isXAppAvailable(trasher)) {
+                    resolve(true);
+                    return;
+                }
+
+                let done = false;
+                let stop: (() => void) | undefined;
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const answer = (final: boolean) => {
+                    if (done) return;
+                    const available = BackendService.isXAppAvailable(trasher);
+                    if (!available && !final) return;
+                    done = true;
+                    if (timer) clearTimeout(timer);
+                    stop?.();
+                    resolve(available);
+                };
+                stop = BackendService.onXApp(() => answer(false));
+                timer = setTimeout(() => answer(true), TokenSettingsOverlay.XAPP_CHECK_MS);
+                BackendService.needXApp(trasher);
+            } catch {
+                resolve(false);
+            }
+        });
+    };
+
+    /**
+     * The facts of the validated ledger for "Remove" of a token with a balance (issue 894): the line of the
+     * account, and whether a payment of the account can reach the issuer. The two requests go at the same time.
+     */
+    readFlaggedRemovalFacts = async (): Promise<FlaggedRemovalFacts> => {
+        const { token, account } = this.props;
+
+        const [result, deposit] = await Promise.all([
+            LedgerService.getFilteredAccountLineState(account.address, {
+                issuer: token.currency.issuer,
+                currency: token.currency.currencyCode,
+            }).catch((): AccountLineState => ({ state: 'unknown' })),
+            NetworkService.send<DepositAuthorizedRequest, DepositAuthorizedResponse>({
+                command: 'deposit_authorized',
+                source_account: account.address,
+                destination_account: token.currency.issuer,
+                ledger_index: 'validated',
+            }).catch((): undefined => undefined),
+        ]);
+
+        const authorized = (deposit as any)?.deposit_authorized;
+
+        return {
+            line: result.state === 'line' ? result.line : undefined,
+            gone: result.state === 'none',
+            deposit: typeof authorized === 'boolean' ? authorized : undefined,
+        };
+    };
+
+    /** The sheet goes with the line that the ledger gave now. */
+    applyLedgerLine = (line: AccountLinesTrustline) => {
+        this.setState({
+            latestLineBalance: new BigNumber(spendableLineBalance(line)).toNumber(),
+            latestLine: line,
+            canRemove: canRemoveTrustLine(line),
+            canUnfreeze: canUnfreezeTrustLine(line),
+            peerFroze: peerFrozeTrustLine(line),
+        });
+    };
+
+    /**
+     * The facts of the ledger and the route of "Remove" for them (issue 894). undefined when there is nothing to
+     * go on with: the user was told (no answer of the node), or the account has no such line any more (the sheet
+     * closes: there is nothing to remove).
+     */
+    readFlaggedRemovalRoute = async (): Promise<
+        { route: FlaggedRemovalRoute; line: AccountLinesTrustline } | undefined
+    > => {
+        const facts = await this.readFlaggedRemovalFacts().catch((): undefined => undefined);
+
+        if (!this.mounted) {
+            return undefined;
+        }
+
+        if (facts?.gone) {
+            this.setState({ isRemoving: false });
+            this.dismiss();
+            return undefined;
+        }
+
+        const route = facts?.line ? flaggedRemovalRoute(facts.line, this.rowKind(), facts.deposit) : 'unknown';
+
+        if (!facts?.line || route === 'unknown') {
+            this.setState({ isRemoving: false });
+            Alert.alert(
+                Localize.t('global.error'),
+                Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'),
+            );
+            return undefined;
+        }
+
+        this.applyLedgerLine(facts.line);
+
+        return { route, line: facts.line };
+    };
+
+    /**
+     * "Remove": the Remove of before for a line without a balance (or with a small rest). For a line with a
+     * balance of a flagged issuer (issue 894), the flow that sends the balance back first.
+     */
+    onRemovePress = () => {
+        const { canRemove } = this.state;
+
+        if (!canRemove && this.canRemoveFlagged()) {
+            this.returnRounds = 0;
+            this.startFlaggedRemoval();
+            return;
+        }
+
+        this.removeAfterReturn = false;
+        this.removeTrustLine();
+    };
+
+    /**
+     * "Remove" for a token with a balance of a flagged issuer (issue 894). The facts come from the ledger before
+     * anything shows. Then, for the line of now:
+     *   the tokens can go back        the warning (the amount, that the tokens are destroyed, the two steps)
+     *   the issuer does not take them the explanation, with the Token Trasher xApp when it is there
+     *   an escrow locks a part        the explanation
+     *   no balance any more           the Remove of before
+     * Nothing is made or sent before the user confirms.
+     */
+    startFlaggedRemoval = async () => {
+        const { isRemoving, isUnfreezing } = this.state;
+
+        if (isRemoving || isUnfreezing) {
+            return;
+        }
+
+        this.setState({ isRemoving: true });
+
+        // asked now, used only when the tokens cannot go back
+        const trasher = this.tokenTrasherAvailable();
+        const facts = await this.readFlaggedRemovalRoute();
+
+        if (!facts || !this.mounted) {
+            return;
+        }
+
+        const { route, line } = facts;
+
+        if (route === 'blocked') {
+            const withTrasher = await trasher;
+            if (!this.mounted) return;
+            this.setState({ isRemoving: false });
+            this.showFlaggedBlocked('restriction', withTrasher);
+            return;
+        }
+
+        this.setState({ isRemoving: false });
+
+        if (route === 'return') {
+            this.showFlaggedReturnWarning(line);
+        } else if (route === 'locked') {
+            this.showFlaggedBlocked('locked', false);
+        } else if (route === 'remove') {
+            this.removeAfterReturn = false;
+            this.removeTrustLine();
+        }
+        // 'none': the line changed (an own freeze, the other side): the sheet shows it, and Remove is not active
+    };
+
+    /**
+     * The one warning of the removal (issue 894): why Remove is possible here, what happens to the tokens (with
+     * the amount), and that there are two steps with a signature each. Cancel is the safe button; the other one
+     * starts step 1 with the amount that this dialog told.
+     */
+    showFlaggedReturnWarning = (line: AccountLinesTrustline) => {
+        const { token } = this.props;
+
+        const value = flaggedReturnAmount(line);
+        if (!value) {
+            return;
+        }
+
+        Navigator.showAlertModal({
+            testID: 'token-remove-flagged-alert',
+            type: 'warning',
+            title: Localize.t('asset.removeAsset'),
+            text: Localize.t('asset.removeFlaggedWarning', {
+                amount: Localize.formatNumber(value, 16, false),
+                currency: NormalizeCurrencyCode(token.currency.currencyCode),
+            }),
+            buttons: [
+                {
+                    testID: 'token-remove-flagged-continue-button',
+                    text: Localize.t('global.continue'),
+                    onPress: () => this.returnFlaggedBalance(value),
+                    type: 'continue',
+                    light: true,
+                    destructive: true,
+                },
+                {
+                    testID: 'token-remove-flagged-cancel-button',
+                    text: Localize.t('global.cancel'),
+                    type: 'dismiss',
+                    light: false,
+                },
+            ],
+        });
+    };
+
+    /**
+     * The tokens cannot go back to the issuer (issue 894): the explanation in plain words.
+     *   restriction  the issuer does not accept payments (known before a payment)
+     *   refused      the ledger refused the payment back
+     *   locked       an escrow locks a part of the balance
+     * The Token Trasher xApp is named, with a button that opens it, only when the backend has it for this network.
+     */
+    showFlaggedBlocked = (reason: 'restriction' | 'refused' | 'locked', withTrasher: boolean) => {
+        const { token } = this.props;
+
+        const currency = NormalizeCurrencyCode(token.currency.currencyCode);
+        const text = [
+            Localize.t(
+                reason === 'restriction'
+                    ? 'asset.removeFlaggedIssuerRestriction'
+                    : reason === 'refused'
+                      ? 'asset.removeFlaggedReturnRefused'
+                      : 'asset.removeFlaggedLocked',
+                { currency },
+            ),
+        ];
+
+        if (withTrasher) {
+            text.push(Localize.t('asset.trustlineDustNoDepositAuthTrasherXapp'));
+        }
+
+        Navigator.showAlertModal({
+            testID: 'token-remove-flagged-blocked-alert',
+            type: 'warning',
+            title: Localize.t('asset.removeAsset'),
+            text: text.join('\n\n'),
+            buttons: [
+                {
+                    testID: 'token-remove-flagged-blocked-cancel-button',
+                    text: Localize.t(withTrasher ? 'global.cancel' : 'global.close'),
+                    type: 'dismiss',
+                    light: true,
+                },
+                ...(withTrasher
+                    ? [
+                          {
+                              testID: 'token-remove-flagged-xapp-button',
+                              text: Localize.t('global.openXApp'),
+                              onPress: this.onOpenXAppPress,
+                              light: false,
+                          },
+                      ]
+                    : []),
+            ],
+        });
+    };
+
+    /**
+     * Step 1 (issue 894): the Payment of the full balance to the issuer, into the review screen. The facts are
+     * read from the ledger again: the amount of the Payment is the balance of now, as the text of the ledger.
+     *
+     * `told` is the amount that the warning told. When the balance is another one now, the warning shows again
+     * with the amount of now: the user never destroys an amount that the warning did not tell.
+     */
+    returnFlaggedBalance = async (told: string) => {
+        const { token, account } = this.props;
+        const { isRemoving, isUnfreezing } = this.state;
+
+        if (isRemoving || isUnfreezing) {
+            return;
+        }
+
+        this.setState({ isRemoving: true });
+
+        const trasher = this.tokenTrasherAvailable();
+        const facts = await this.readFlaggedRemovalRoute();
+
+        if (!facts || !this.mounted) {
+            return;
+        }
+
+        const { route, line } = facts;
+        const value = flaggedReturnAmount(line);
+
+        if (route !== 'return' || !value || value !== told) {
+            const withTrasher = route === 'blocked' ? await trasher : false;
+            if (!this.mounted) return;
+            this.setState({ isRemoving: false });
+
+            if (route === 'return') {
+                this.showFlaggedReturnWarning(line);
+            } else if (route === 'blocked') {
+                this.showFlaggedBlocked('restriction', withTrasher);
+            } else if (route === 'locked') {
+                this.showFlaggedBlocked('locked', false);
+            } else if (route === 'remove') {
+                this.removeAfterReturn = false;
+                this.removeTrustLine();
+            }
+            return;
+        }
+
+        try {
+            const payload = Payload.build(
+                flaggedReturnPayment({
+                    account: account.address,
+                    currency: token.currency.currencyCode,
+                    issuer: token.currency.issuer,
+                    value,
+                }),
+            );
+            // display only: the review explains step 1 of the removal (not signed)
+            payload.tokenRemoval = 'return';
+
+            this.returnRounds += 1;
+
+            this.setState(
+                {
+                    isReviewScreenVisible: true,
+                },
+                () => {
+                    Animated.parallel([
+                        Animated.timing(this.animatedColor, {
+                            toValue: 0,
+                            duration: 350,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(this.animatedOpacity, {
+                            toValue: 0,
+                            duration: 200,
+                            useNativeDriver: true,
+                        }),
+                    ]).start(() => {
+                        Navigator.showModal<ReviewTransactionModalProps<Payment>>(
+                            AppScreens.Modal.ReviewTransaction,
+                            {
+                                payload,
+                                onResolve: this.onFlaggedReturnResolve,
+                                onClose: this.onReviewScreenClose,
+                            },
+                            { modalPresentationStyle: OptionsModalPresentationStyle.overCurrentContext },
+                        );
+                    });
+                },
+            );
+        } catch (e) {
+            this.setState(removingFlagAfterDustFailure());
+            Alert.alert(Localize.t('global.error'), Localize.t('asset.failedRemove'));
+        }
+    };
+
+    /** The sheet shows again after a review screen, with "Remove" not busy. */
+    showSheetAgain = () => {
+        this.setState(
+            {
+                isRemoving: false,
+                isReviewScreenVisible: false,
+            },
+            () => {
+                Animated.parallel([
+                    Animated.timing(this.animatedColor, {
+                        toValue: 150,
+                        duration: 350,
+                        useNativeDriver: true,
+                    }),
+                    Animated.timing(this.animatedOpacity, {
+                        toValue: 1,
+                        duration: 200,
+                        useNativeDriver: true,
+                    }),
+                ]).start();
+            },
+        );
+    };
+
+    /**
+     * After step 1 (issue 894). What comes next is decided from the line as the ledger has it now, not from the
+     * result object alone:
+     *   the line is empty            step 2 at once, with no new tap on "Remove": the TrustSet into the review
+     *   a small rest                 the path of a small rest of before
+     *   the line is gone             the ledger removed it with the payment (the own side was in its default
+     *                                state already): done
+     *   the balance is still there   the payment failed: the explanation when the ledger refused it for the
+     *                                issuer, else "the tokens did not go back". No step 2.
+     *   a new balance came meanwhile the warning once more with the amount of now; not a second time
+     */
+    onFlaggedReturnResolve = async (transaction: Payment & MutationsMixinType & SignMixinType) => {
+        const { token, account } = this.props;
+
+        // the review screen is gone; the sheet stays out of view while the ledger is read
+        const result = await LedgerService.getFilteredAccountLineState(account.address, {
+            issuer: token.currency.issuer,
+            currency: token.currency.currencyCode,
+        }).catch((): AccountLineState => ({ state: 'unknown' }));
+
+        if (!this.mounted) {
+            return;
+        }
+
+        if (result.state === 'none') {
+            InteractionManager.runAfterInteractions(() => {
+                Toast(Localize.t('asset.successRemoved'));
+            });
+            this.setState({ isRemoving: false, isReviewScreenVisible: false }, () => {
+                this.dismiss();
+            });
+            return;
+        }
+
+        if (result.state === 'unknown') {
+            this.showSheetAgain();
+            InteractionManager.runAfterInteractions(() => {
+                Alert.alert(
+                    Localize.t('global.error'),
+                    Localize.t('global.unableToConnectToXRPLNodePleaseCheckYourConnection'),
+                );
+            });
+            return;
+        }
+
+        const { line } = result;
+        this.applyLedgerLine(line);
+
+        if (canRemoveTrustLine(line)) {
+            // a small rest stays: the path of a small rest of before, from the sheet
+            if (!new BigNumber(spendableLineBalance(line)).isZero()) {
+                this.removeAfterReturn = false;
+                this.showSheetAgain();
+                this.removeTrustLine();
+                return;
+            }
+
+            // The balance is gone: the Remove of before, now as step 2, with no new tap. The sheet is out of view
+            // (as between the two transactions of a small rest); the review of step 2 comes over it.
+            this.removeAfterReturn = true;
+            this.setState({ isRemoving: false, isReviewScreenVisible: false }, () => {
+                this.removeTrustLine();
+            });
+            return;
+        }
+
+        this.showSheetAgain();
+
+        const failed = transaction?.TransactionResult?.success === false;
+        const code = transaction?.TransactionResult?.code || transaction?.FinalResult?.code;
+        const currency = NormalizeCurrencyCode(token.currency.currencyCode);
+
+        if (failed && returnRefusedByLedger(code)) {
+            const withTrasher = await this.tokenTrasherAvailable();
+            if (!this.mounted) return;
+            this.showFlaggedBlocked('refused', withTrasher);
+            return;
+        }
+
+        // the payment went through and the line holds a balance again: once more, with the amount of now
+        if (!failed && this.returnRounds < 2 && this.canRemoveFlagged()) {
+            const route = flaggedRemovalRoute(line, this.rowKind(), true);
+            if (route === 'return') {
+                this.showFlaggedReturnWarning(line);
+                return;
+            }
+        }
+
+        InteractionManager.runAfterInteractions(() => {
+            Alert.alert(Localize.t('global.error'), Localize.t('asset.removeFlaggedReturnFailed', { currency }));
+        });
+    };
+
     removeTrustLine = async () => {
         const { token, account } = this.props;
         const { latestLineBalance, latestLine } = this.state;
@@ -502,6 +1087,11 @@ class TokenSettingsOverlay extends Component<Props, State> {
                 : new TrustSet(removeTransaction!);
 
             const payload = Payload.build(trustSet.JsonForSigning);
+            // display only (issue 894): the review knows the Remove of the app, and step 2 of a removal after
+            // the tokens went back (not signed)
+            if (!token?.isMPToken()) {
+                payload.tokenRemoval = this.removeAfterReturn ? 'removeAfterReturn' : 'remove';
+            }
 
             this.setState(
                 {
@@ -1834,13 +2424,13 @@ class TokenSettingsOverlay extends Component<Props, State> {
                                     loadingIndicatorStyle="dark"
                                     style={styles.removeButton}
                                     isLoading={isRemoving}
-                                    isDisabled={!canRemove}
+                                    isDisabled={!canRemove && !this.canRemoveFlagged()}
                                     icon="IconTrash"
                                     iconSize={18}
                                     iconStyle={styles.removeButtonIcon}
                                     label={Localize.t('asset.removeAsset')}
                                     textStyle={styles.removeButtonText}
-                                    onPress={this.removeTrustLine}
+                                    onPress={this.onRemovePress}
                                 />
                             </View>
                         </View>

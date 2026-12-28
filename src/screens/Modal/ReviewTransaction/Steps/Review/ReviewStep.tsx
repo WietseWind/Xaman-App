@@ -31,6 +31,7 @@ import { InstanceTypes, TransactionTypes } from '@common/libs/ledger/types/enums
 import { signerAccountError } from '@common/libs/ledger/utils/rawMultiSign';
 import { isAccountControlRequest } from '@common/libs/ledger/utils/accountControl';
 import { transactionHasCriticalDelegation } from '@common/libs/ledger/utils/delegationDetails';
+import { TokenRemovalStep, tokenRemovalStepOf } from '@common/utils/flaggedTokenRemoval';
 
 import { AppInfo, SignerLabel, SignForAccount } from '@components/Modules/ReviewTransaction';
 import { ReviewHeader } from '@screens/Modal/ReviewTransaction/Shared';
@@ -149,6 +150,27 @@ class ReviewStep extends Component<Props, State> {
         getAccountName: ResolverService.getAccountName,
     });
 
+    /**
+     * A step of "Remove token" that the app made itself (issue 894), or undefined: the balance of a token goes
+     * back to its issuer, or the token is removed. Only for a sign request of the app with exactly that shape.
+     */
+    tokenRemovalStep = (): TokenRemovalStep | undefined => {
+        const { payload, transaction } = this.context;
+
+        if (!payload?.tokenRemoval || !transaction) {
+            return undefined;
+        }
+
+        try {
+            return tokenRemovalStepOf(
+                { generated: payload.isGenerated?.(), step: payload.tokenRemoval },
+                transaction.JsonRaw,
+            );
+        } catch {
+            return undefined;
+        }
+    };
+
     detectScamAndCancel = async () => {
         const { transaction, source } = this.context;
         const generation = ++this.scamGeneration;
@@ -156,6 +178,16 @@ class ReviewStep extends Component<Props, State> {
         if (!transaction) {
             if (this.mounted) {
                 this.setState({ scamCheckPending: false });
+            }
+            return;
+        }
+
+        // A step of "Remove token" of the app takes the user away from the issuer (issue 894). The warning "do
+        // not accept this request" is for a request of another party; here it would say the opposite of what the
+        // app just explained.
+        if (this.tokenRemovalStep()) {
+            if (this.mounted) {
+                this.setState({ scamCheckPending: false, isScamCounterpart: false, cancelCraft: undefined });
             }
             return;
         }
@@ -432,6 +464,7 @@ class ReviewStep extends Component<Props, State> {
             : undefined;
         const mustStillWarn = riskMustWarnUser && !riskUserWarnedAccepted;
         const accountControlWarning = this.isMarkedAccountControlRequest();
+        const removalStep = this.tokenRemovalStep();
 
         return (
             <ImageBackground
@@ -702,6 +735,23 @@ class ReviewStep extends Component<Props, State> {
                                         {/* accept button */}
                                         {(canSendFee || isScamCounterpart) && (
                                             <View style={styles.acceptButtonContainer}>
+                                                {/* issue 894: which step of "Remove token" this request is */}
+                                                {(removalStep === 'return' ||
+                                                    removalStep === 'removeAfterReturn') && (
+                                                    <>
+                                                        <View testID="token-removal-step-note">
+                                                            <InfoMessage
+                                                                type="info"
+                                                                label={Localize.t(
+                                                                    removalStep === 'return'
+                                                                        ? 'asset.removeFlaggedReviewStep1'
+                                                                        : 'asset.removeFlaggedReviewStep2',
+                                                                )}
+                                                            />
+                                                        </View>
+                                                        <Spacer size={15} />
+                                                    </>
+                                                )}
                                                 {isScamCounterpart && (
                                                     <>
                                                         <View testID="scam-danger-warning">
