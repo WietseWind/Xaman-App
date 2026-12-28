@@ -8,7 +8,16 @@ identical rule data (see publicSuffixRules.NOTICE for the MPL-2.0 notice).
 Android keeps Chromium's default User-Agent free of OTT. Its scoped transport
 adds OTT to permitted HTTPS GET/HEAD/OPTIONS requests and owned-host X-OTT
 bootstrap headers, and checks every resource redirect. Main-document redirects
-restart navigation so the destination gets its own origin. Requests with bodies,
+restart navigation so the destination gets its own origin. A redirect of another
+request is followed by the transport. A hop inside one origin, or between own
+hosts, is trusted. From the first other hop the chain has no OTT, no X-OTT, no
+cookies and no Authorization, and stores no cookies. When such a chain ends in
+another origin than the first address, the answer is refused (empty 403) if it
+has `Cross-Origin-Resource-Policy: same-origin` (or `same-site` for another
+site), or if it is an HTML, JSON or XML document without an
+`Access-Control-Allow-Origin` for the requesting origin. Without a credential
+stamp, a request that names another origin than the top page in `Origin` (else
+`Referer`) gets no cookies. Requests with bodies,
 WebSockets, iframe documents and proxy fallbacks use Chromium's token-free UA.
 Origin-scoped document-start scripts preserve the SDK's navigator.userAgent
 interface; older WebViews use the page-start fallback. Device smoke tests should

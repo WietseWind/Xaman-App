@@ -679,10 +679,10 @@ index f83033b..ffb9279 100644
                  view.settings.userAgentString = mUserAgentWithApplicationName
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttInterceptor.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttInterceptor.java
 new file mode 100644
-index 0000000..e4eb76d
+index 0000000..d6b8d5e
 --- /dev/null
 +++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttInterceptor.java
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,486 @@
 +package com.reactnativecommunity.webview;
 +
 +import android.net.Uri;
@@ -705,6 +705,12 @@ index 0000000..e4eb76d
 + * Adds OTT only to scoped, bodyless requests. Chromium's default UA is stripped,
 + * so unsupported bodies, WebSockets and proxy failures cannot leak it.
 + * Document redirects re-enter Chromium to preserve the destination origin.
++ *
++ * A redirect of any other request is followed here, and the page sees the last
++ * answer as the answer of the first address. A hop is trusted when it stays in
++ * one origin or goes between own hosts. From the first other hop the chain is
++ * "crossed": no token, no X-OTT, no cookies, no Authorization, and the last
++ * answer is checked before the page gets it.
 + */
 +final class XamanOttInterceptor {
 +    private static final int MAX_REDIRECTS = 5;
@@ -754,8 +760,10 @@ index 0000000..e4eb76d
 +     * WebView's shouldInterceptRequest omits the Cookie header for every fetch
 +     * credential mode. Page script stamps omit and include on same-origin
 +     * GET/HEAD/OPTIONS. The decision is repeated for each redirect hop.
++     * Without a stamp, a request that names another origin than the top page as
++     * its source (Origin, else Referer) gets no cookies.
 +     */
-+    private static boolean shouldSendCookies(String mode, boolean mainDocument, String page, URL target) {
++    private static boolean shouldSendCookies(String mode, boolean mainDocument, String page, URL target, String initiator) {
 +        if (mode != null && mode.equalsIgnoreCase("omit")) {
 +            return false;
 +        }
@@ -769,10 +777,116 @@ index 0000000..e4eb76d
 +            return false;
 +        }
 +        try {
-+            return sameOrigin(new URL(page), target);
++            URL top = new URL(page);
++            if (initiator != null && !initiator.equals(originOf(top))) {
++                return false;
++            }
++            return sameOrigin(top, target);
 +        } catch (IOException malformed) {
 +            return false;
 +        }
++    }
++
++    /** scheme://host[:port], lower case, without a default port. */
++    private static String originOf(URL url) {
++        String scheme = url.getProtocol().toLowerCase(Locale.US);
++        String origin = scheme + "://" + url.getHost().toLowerCase(Locale.US);
++        int port = url.getPort();
++        return port == -1 || port == url.getDefaultPort() ? origin : origin + ":" + port;
++    }
++
++    /** Origin of a header value. "null" for a value that is not an http(s) address. */
++    private static String originOfValue(String value) {
++        try {
++            URL url = new URL(value.trim());
++            String scheme = url.getProtocol();
++            if (url.getHost().isEmpty() || !(scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("http"))) {
++                return "null";
++            }
++            return originOf(url);
++        } catch (IOException | RuntimeException malformed) {
++            return "null";
++        }
++    }
++
++    /** The origin that made the request: Origin, else Referer. Null when the request names none. */
++    private static String initiatorOrigin(Map<String, String> headers) {
++        String origin = header(headers, "Origin");
++        if (origin != null && !origin.trim().isEmpty()) {
++            return originOfValue(origin);
++        }
++        String referer = header(headers, "Referer");
++        if (referer != null && !referer.trim().isEmpty()) {
++            return originOfValue(referer);
++        }
++        return null;
++    }
++
++    /** A hop that stays in one origin, or goes from an own host to an own host. */
++    private static boolean trustedHop(URL from, URL to) {
++        return sameOrigin(from, to) || (XamanOttScope.isOwnHost(from.getHost()) && XamanOttScope.isOwnHost(to.getHost()));
++    }
++
++    private static boolean isDataDocument(String mime) {
++        if (mime.equals("text/html") || mime.equals("application/xhtml+xml") ||
++            mime.equals("text/xml") || mime.equals("application/xml")) {
++            return true;
++        }
++        if (mime.endsWith("/json") || mime.endsWith("+json")) {
++            return true;
++        }
++        return mime.endsWith("+xml") && !mime.equals("image/svg+xml");
++    }
++
++    /**
++     * The last answer of a crossed chain that ended in another origin than the
++     * first address. The answer names who may embed it (Cross-Origin-Resource-Policy)
++     * and, for a document with data, who may read it (Access-Control-Allow-Origin).
++     */
++    private static boolean mayReturnCrossed(HttpURLConnection conn, URL first, URL last, String initiator) {
++        String policy = conn.getHeaderField("Cross-Origin-Resource-Policy");
++        if (policy != null) {
++            policy = policy.trim().toLowerCase(Locale.US);
++            if (policy.equals("same-origin")) {
++                return false;
++            }
++            if (policy.equals("same-site")) {
++                boolean firstSite = XamanOttScope.sameSite(last.getHost(), first.getHost());
++                boolean initiatorSite = false;
++                if (initiator != null && initiator.startsWith("https://")) {
++                    try {
++                        initiatorSite = XamanOttScope.sameSite(last.getHost(), new URL(initiator).getHost());
++                    } catch (IOException malformed) {
++                        initiatorSite = false;
++                    }
++                }
++                if (!firstSite || !initiatorSite) {
++                    return false;
++                }
++            }
++        }
++        String contentType = conn.getContentType();
++        String mime = contentType == null ? "" : contentType.split(";")[0].trim().toLowerCase(Locale.US);
++        if (!isDataDocument(mime)) {
++            return true;
++        }
++        String allowed = conn.getHeaderField("Access-Control-Allow-Origin");
++        if (allowed == null) {
++            return false;
++        }
++        allowed = allowed.trim();
++        if (allowed.equals("*")) {
++            return true;
++        }
++        if (initiator == null || initiator.equals("null")) {
++            return false;
++        }
++        return initiator.equals(originOfValue(allowed));
++    }
++
++    private static WebResourceResponse refused(String reason) {
++        return new WebResourceResponse("text/plain", "UTF-8", 403, reason,
++            new HashMap<>(), new ByteArrayInputStream(new byte[0]));
 +    }
 +
 +    private static boolean isDocument(WebResourceRequest request, Map<String, String> headers) {
@@ -816,13 +930,18 @@ index 0000000..e4eb76d
 +        String pageUrl
 +    ) throws IOException {
 +        String strippedUserAgent = XamanOttScope.stripOtt(originalUserAgent);
-+        URL current = new URL(urlString);
++        final URL first = new URL(urlString);
++        URL current = first;
 +        String userAgent = keep ? originalUserAgent : strippedUserAgent;
++        String initiator = initiatorOrigin(requestHeaders);
++        // True from the first hop that is not trusted, to the end of the chain.
++        boolean crossed = false;
 +
 +        for (int hop = 0; hop < MAX_REDIRECTS; hop++) {
-+            boolean sendCookies = shouldSendCookies(credentialMode, mainDocument, pageUrl, current);
++            boolean sendCookies = !crossed &&
++                shouldSendCookies(credentialMode, mainDocument, pageUrl, current, initiator);
 +            HttpURLConnection conn = open(current, method, requestHeaders, userAgent,
-+                sameOrigin(new URL(urlString), current), sendCookies);
++                !crossed && sameOrigin(first, current), sendCookies);
 +            int status = conn.getResponseCode();
 +            if (sendCookies) {
 +                rememberCookies(current.toString(), conn);
@@ -836,8 +955,7 @@ index 0000000..e4eb76d
 +                URL next = new URL(current, location);
 +                String nextScheme = next.getProtocol();
 +                if (nextScheme == null || !nextScheme.equalsIgnoreCase("https")) {
-+                    return new WebResourceResponse("text/plain", "UTF-8", 403, "HTTPS Required",
-+                        new HashMap<>(), new ByteArrayInputStream(new byte[0]));
++                    return refused("HTTPS Required");
 +                }
 +                if (mainDocument) {
 +                    // Let Chromium establish the redirected origin; never serve another
@@ -850,8 +968,16 @@ index 0000000..e4eb76d
 +                    return new WebResourceResponse("text/plain", "UTF-8", 204, "No Content",
 +                        new HashMap<>(), new ByteArrayInputStream(new byte[0]));
 +                }
-+                synchronized (scope) {
-+                    userAgent = scope.keeps(next.getHost()) ? originalUserAgent : strippedUserAgent;
++                if (!trustedHop(current, next)) {
++                    crossed = true;
++                }
++                if (crossed) {
++                    // Also for a host that the scope keeps: the chain left the first origin.
++                    userAgent = strippedUserAgent;
++                } else {
++                    synchronized (scope) {
++                        userAgent = scope.keeps(next.getHost()) ? originalUserAgent : strippedUserAgent;
++                    }
 +                }
 +                current = next;
 +                if (status == 303 || ((status == 301 || status == 302) && !method.equals("GET") && !method.equals("HEAD"))) {
@@ -861,6 +987,16 @@ index 0000000..e4eb76d
 +            }
 +            if (mainDocument) {
 +                synchronized (scope) { scope.noteDocumentStatus(status); }
++            }
++            if (crossed && !sameOrigin(first, current)) {
++                String reader = initiator;
++                if (reader == null && pageUrl != null) {
++                    reader = originOfValue(pageUrl);
++                }
++                if (!mayReturnCrossed(conn, first, current, reader)) {
++                    conn.disconnect();
++                    return refused("Forbidden");
++                }
 +            }
 +            return responseFor(conn, status, method);
 +        }
@@ -911,8 +1047,7 @@ index 0000000..e4eb76d
 +    }
 +
 +    private static boolean sameOrigin(URL a, URL b) {
-+        return a.getProtocol().equalsIgnoreCase(b.getProtocol()) &&
-+            a.getHost().equalsIgnoreCase(b.getHost()) && a.getPort() == b.getPort();
++        return originOf(a).equals(originOf(b));
 +    }
 +
 +    private static void rememberCookies(String url, HttpURLConnection conn) {
@@ -1700,10 +1835,10 @@ index 0000000..af3269f
 +@end
 diff --git a/node_modules/react-native-webview/apple/XamanOttSchemeHandler.m b/node_modules/react-native-webview/apple/XamanOttSchemeHandler.m
 new file mode 100644
-index 0000000..4a4359c
+index 0000000..ba89f97
 --- /dev/null
 +++ b/node_modules/react-native-webview/apple/XamanOttSchemeHandler.m
-@@ -0,0 +1,1031 @@
+@@ -0,0 +1,1063 @@
 +#import "XamanOttSchemeHandler.h"
 +
 +#import <objc/runtime.h>
@@ -2010,6 +2145,8 @@ index 0000000..4a4359c
 +@property (nonatomic, assign) BOOL finished;
 +@property (nonatomic, assign) BOOL receivedResponse;
 +@property (nonatomic, assign) NSInteger redirects;
++// A redirect that this handler followed itself left the first origin.
++@property (nonatomic, assign) BOOL crossed;
 +@end
 +
 +@implementation XamanOttTaskBox
@@ -2521,6 +2658,38 @@ index 0000000..4a4359c
 +  return ![source.scheme.lowercaseString isEqualToString:@"https"] || [scheme isEqualToString:@"https"];
 +}
 +
++- (BOOL)isTrustedHopFromURL:(NSURL *)source toURL:(NSURL *)target {
++  if ([XamanOttScope isOwnHost:source.host] && [XamanOttScope isOwnHost:target.host]) return YES;
++  NSString *scheme = source.scheme.lowercaseString;
++  if (scheme.length == 0 || ![scheme isEqualToString:target.scheme.lowercaseString]) return NO;
++  if (source.host.length == 0 || [source.host caseInsensitiveCompare:target.host ?: @""] != NSOrderedSame) return NO;
++  NSInteger standard = [scheme isEqualToString:@"https"] ? 443 : 80;
++  NSInteger sourcePort = source.port != nil ? source.port.integerValue : standard;
++  NSInteger targetPort = target.port != nil ? target.port.integerValue : standard;
++  return sourcePort == targetPort;
++}
++
++// WebKit did not take the redirect, so this handler follows it and the page
++// sees the last answer as the answer of the first address. A hop is trusted
++// when it stays in one origin or goes between own hosts. From the first other
++// hop of a request that is not a document, the chain has no token, no X-OTT,
++// no cookies and no Authorization, also for a host that the scope keeps.
++- (void)followRedirect:(NSHTTPURLResponse *)response request:(NSURLRequest *)request box:(XamanOttTaskBox *)box {
++  if (!box.document && ![self isTrustedHopFromURL:response.URL toURL:request.URL]) {
++    box.crossed = YES;
++  }
++  if (!box.crossed) {
++    BOOL keep = [self.scope keeps:request.URL.host];
++    [self startDataTask:[self forwardingRequest:request keepOtt:keep] box:box];
++    return;
++  }
++  NSMutableURLRequest *next = [self forwardingRequest:request keepOtt:NO];
++  next.HTTPShouldHandleCookies = NO;
++  [next setValue:nil forHTTPHeaderField:@"Cookie"];
++  [next setValue:nil forHTTPHeaderField:@"Authorization"];
++  [self startDataTask:next box:box];
++}
++
 +- (void)performRedirect:(NSHTTPURLResponse *)response request:(NSURLRequest *)request box:(XamanOttTaskBox *)box {
 +  if (box.stopped || box.finished) {
 +    return;
@@ -2545,8 +2714,7 @@ index 0000000..4a4359c
 +  }
 +  SEL selector = NSSelectorFromString(@"_willPerformRedirection:newRequest:completionHandler:");
 +  if (![box.schemeTask respondsToSelector:selector]) {
-+    BOOL keep = [self.scope keeps:request.URL.host];
-+    [self startDataTask:[self forwardingRequest:request keepOtt:keep] box:box];
++    [self followRedirect:response request:request box:box];
 +    return;
 +  }
 +
@@ -2583,8 +2751,7 @@ index 0000000..4a4359c
 +    [invocation retainArguments];
 +    [invocation invoke];
 +  } @catch (NSException *exception) {
-+    BOOL keep = [self.scope keeps:request.URL.host];
-+    [self startDataTask:[self forwardingRequest:request keepOtt:keep] box:box];
++    [self followRedirect:response request:request box:box];
 +  }
 +}
 +

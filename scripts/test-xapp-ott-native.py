@@ -36,9 +36,9 @@ public interface WebResourceRequest {
 }''',
 'android/webkit/WebResourceResponse.java': '''package android.webkit;
 public class WebResourceResponse {
- public final int status; public final java.io.InputStream data;
+ public final int status; public final java.io.InputStream data; public final String reason;
  public WebResourceResponse(String mime,String encoding,int status,String reason,
- java.util.Map<String,String> headers,java.io.InputStream data){this.status=status;this.data=data;}
+ java.util.Map<String,String> headers,java.io.InputStream data){this.status=status;this.data=data;this.reason=reason;}
 }''',
 'android/webkit/CookieManager.java': '''package android.webkit;
 public class CookieManager {
@@ -84,6 +84,35 @@ public class OttProbe {
   public Uri getUrl(){return Uri.parse(url);} public Map<String,String> getRequestHeaders(){return headers;}
   public String getMethod(){return method;} public boolean isForMainFrame(){return main;}
   public boolean isRedirect(){return false;}
+  Request with(String name,String value){headers.put(name,value);return this;}
+ }
+ static String enc(String value){
+  try{return URLEncoder.encode(value,"UTF-8");}catch(java.io.UnsupportedEncodingException e){throw new AssertionError(e);}
+ }
+ static String param(String query,String name){
+  if(query==null)return null;
+  for(String part:query.split("&")){
+   if(part.startsWith(name+"=")){
+    try{return URLDecoder.decode(part.substring(name.length()+1),"UTF-8");}
+    catch(java.io.UnsupportedEncodingException e){throw new AssertionError(e);}
+   }
+  }
+  return null;
+ }
+ static Map<String,String> row(List<Map<String,String>> rows,String path){
+  for(Map<String,String> row:rows)if(path.equals(row.get("path")))return row;
+  throw new AssertionError("no request for "+path);
+ }
+ static boolean bare(Map<String,String> row){
+  return !row.get("ua").contains("(ott:")&&row.get("cookie")==null&&row.get("auth")==null&&row.get("ott")==null;
+ }
+ // Status of a sub-request; the body of a refused answer must be empty.
+ static int fetch(XamanOttScope scope,RNCWebView view,Request request)throws Exception{
+  WebResourceResponse response=XamanOttInterceptor.intercept(scope,view,request);
+  int size=response.data.readAllBytes().length;
+  response.data.close();
+  check(response.status!=403||size==0,"a refused answer has no body");
+  return response.status;
  }
  public static void main(String[] args)throws Exception {
   check(!XamanOttScope.sameSite("app.wallet.co.in","collector.unrelated.co.in"),"co.in isolation");
@@ -95,7 +124,7 @@ public class OttProbe {
   // Loopback HTTP stands in for TLS I/O; the production routing still sees HTTPS URLs.
   URL.setURLStreamHandlerFactory(protocol -> protocol.equals("https") ? new URLStreamHandler() {
    protected URLConnection openConnection(URL url) throws java.io.IOException {
-    return new URL("http",url.getHost().equals("xaman.app") ? "127.0.0.1" : url.getHost(),url.getPort(),url.getFile()).openConnection();
+    return new URL("http",XamanOttScope.isOwnHost(url.getHost()) ? "127.0.0.1" : url.getHost(),url.getPort(),url.getFile()).openConnection();
    }
   } : null);
   HttpServer server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
@@ -109,9 +138,23 @@ public class OttProbe {
    row.put("ott",ex.getRequestHeaders().getFirst("X-OTT"));
    row.put("cred",ex.getRequestHeaders().getFirst("X-Xaman-Credentials"));
    received.add(row);
+   String query=ex.getRequestURI().getRawQuery();
    if(ex.getRequestURI().getPath().equals("/redirect")){
     ex.getResponseHeaders().add("Location","https://localhost:"+port+"/collector");
     ex.sendResponseHeaders(302,-1);
+   } else if(ex.getRequestURI().getPath().startsWith("/to")){
+    // /to...?u=<address>: a redirect to that address, with a cookie of its own.
+    ex.getResponseHeaders().add("Location",param(query,"u"));
+    ex.getResponseHeaders().add("Set-Cookie","hop=set");
+    ex.sendResponseHeaders(302,-1);
+   } else if(ex.getRequestURI().getPath().startsWith("/res")){
+    // /res...?type=&acao=&corp=: an answer with these headers.
+    if(param(query,"type")!=null) ex.getResponseHeaders().add("Content-Type",param(query,"type"));
+    if(param(query,"acao")!=null) ex.getResponseHeaders().add("Access-Control-Allow-Origin",param(query,"acao"));
+    if(param(query,"corp")!=null) ex.getResponseHeaders().add("Cross-Origin-Resource-Policy",param(query,"corp"));
+    ex.getResponseHeaders().add("Set-Cookie","res=set");
+    byte[] body="DATA".getBytes(StandardCharsets.UTF_8);
+    ex.sendResponseHeaders(200,body.length);ex.getResponseBody().write(body);
    } else {
     byte[] body="OK".getBytes(StandardCharsets.UTF_8);
     if(ex.getRequestURI().getPath().equals("/gzip")){
@@ -178,8 +221,129 @@ public class OttProbe {
    check(view.loadedUrl.equals("https://localhost:"+port+"/collector"),"main redirect preserves destination origin");
    check(XamanOttInterceptor.intercept(scope,view,new Request(own+"/post","POST",false))==null,"POST uses token-free Chromium");
    check(!XamanOttScope.stripOtt(view.xamanOttUserAgent).contains("(ott:"),"Chromium default stripped");
+
+   // Redirects of sub-requests. A = the xApp site (kept), L = another origin.
+   String other="https://localhost:"+port;
+   android.webkit.CookieManager jar=android.webkit.CookieManager.getInstance();
+   jar.setCookie(own,"a=1");jar.setCookie(other,"b=2");
+   jar.setCookie("https://xaman.app","o=1");jar.setCookie("https://xumm.app","o=2");
+
+   // A hop inside one origin: token, cookies and Authorization as before.
+   received.clear();
+   check(fetch(scope,view,new Request(own+"/to-same?u="+enc(own+"/same-end"),"GET",false,false,null))==200,"same-origin hop answer");
+   check(row(received,"/same-end").get("ua").contains("(ott:"),"same-origin hop keeps the token");
+   check("hop=set".equals(row(received,"/same-end").get("cookie")),"same-origin hop stores and sends cookies");
+   check("private-source-auth".equals(row(received,"/same-end").get("auth")),"same-origin hop keeps Authorization");
+   check("session=own".equals(jar.getCookie(own)),"same-origin hop stores the cookie of the last answer");
+
+   // Own host to own host: as before (token and X-OTT; cookies by the top page rule).
+   RNCWebView ownView=new RNCWebView();
+   ownView.pageUrl="https://xaman.app:"+port+"/";
+   XamanOttScope ownScope=new XamanOttScope();
+   received.clear();
+   check(fetch(ownScope,ownView,new Request("https://xaman.app:"+port+"/to-own?u="+enc("https://xumm.app:"+port+"/own-end"),
+     "GET",false,false,null))==200,"own to own answer");
+   check("o=1".equals(row(received,"/to-own").get("cookie")),"own first hop sends its cookie");
+   check(row(received,"/own-end").get("ua").contains("(ott:"),"own to own keeps the token");
+   check("test-secret".equals(row(received,"/own-end").get("ott")),"own to own keeps X-OTT");
+   check(row(received,"/own-end").get("cookie")==null,"own to own: no cookies for another origin than the top page");
+   check(row(received,"/own-end").get("auth")==null,"own to own: Authorization stays with the first origin");
+   check("o=2".equals(jar.getCookie("https://xumm.app")),"own to own: cookie of the other own host not changed");
+
+   // A crossed chain: A -> L -> A. Nothing of the user from the first other hop on,
+   // also back on the kept host, and no cookie of those hops is stored.
+   jar.setCookie(own,"a=1");
+   received.clear();
+   String chain=own+"/to-cross?u="+enc(other+"/to-back?u="+enc(own+"/back-end"));
+   check(fetch(scope,view,new Request(chain,"GET",false,false,"include").with("X-OTT","from-page"))==200,
+     "crossed chain back in the first origin gives its answer");
+   check(row(received,"/to-cross").get("ua").contains("(ott:"),"first hop keeps the token");
+   check("a=1".equals(row(received,"/to-cross").get("cookie")),"first hop sends its cookie");
+   check(bare(row(received,"/to-back")),"crossed hop: no token, cookie, Authorization or X-OTT");
+   check(bare(row(received,"/back-end")),"crossed chain back on the kept host: no token, cookie, Authorization or X-OTT");
+   check("hop=set".equals(jar.getCookie(own)),"cookie of the first hop is stored");
+   check("b=2".equals(jar.getCookie(other)),"cookie of a crossed hop is not stored");
+   // A -> L -> own host: no token and no X-OTT for the own host.
+   jar.setCookie("https://xaman.app","o=1");
+   received.clear();
+   check(fetch(scope,view,new Request(own+"/to-cross?u="+enc(other+"/to-back?u="+enc("https://xaman.app:"+port+"/own-late")),
+     "GET",false,false,null))==200,"crossed chain to an own host, no media type");
+   check(bare(row(received,"/own-late")),"crossed chain to an own host: no token, cookie, Authorization or X-OTT");
+   check("o=1".equals(jar.getCookie("https://xaman.app")),"crossed chain to an own host stores no cookie");
+
+   // The last answer of a crossed chain in another origin.
+   String page="https://127.0.0.1:"+port;
+   String json=enc("application/json");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+json),"GET",false,false,null))==403,
+     "crossed json without Access-Control-Allow-Origin is refused");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+json+"&acao=*"),"GET",false,false,null))==200,
+     "crossed json for all origins passes");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+json+"&acao="+enc(page)),"GET",false,false,null))==200,
+     "crossed json for the top page passes");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+json+"&acao="+enc("https://else.example")),"GET",false,false,null))==403,
+     "crossed json for another origin is refused");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+json+"&acao="+enc(page)),"GET",false,false,null)
+     .with("Origin","https://frame.example"))==403,"crossed json: the Origin header names the reader");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+json+"&acao="+enc("https://frame.example")),"GET",false,false,null)
+     .with("Referer","https://frame.example/page"))==200,"crossed json: the Referer names the reader");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+json+"&acao=null"),"GET",false,false,null)
+     .with("Origin","null"))==403,"crossed json: an opaque origin reads only an answer for all origins");
+   for(String type:new String[]{"text/html; charset=utf-8","application/xhtml+xml","text/xml","application/xml",
+     "application/vnd.api+json","text/json","application/atom+xml"}){
+    check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+enc(type)),"GET",false,false,null))==403,
+      "crossed "+type+" is refused");
+   }
+   for(String type:new String[]{"image/png","image/svg+xml","text/css","text/javascript","font/woff2","video/mp4",
+     "application/octet-stream"}){
+    check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type="+enc(type)),"GET",false,false,null))==200,
+      "crossed "+type+" passes");
+   }
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res"),"GET",false,false,null))==200,
+     "crossed answer without a media type passes");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type=image/png&corp=same-origin"),"GET",false,false,null))==403,
+     "crossed answer for its own origin only is refused");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type=image/png&corp=same-site"),"GET",false,false,null))==403,
+     "crossed answer for its own site only is refused");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/res?type=image/png&corp=cross-origin"),"GET",false,false,null))==200,
+     "crossed answer for all sites passes");
+   check("b=2".equals(jar.getCookie(other)),"the last answer of a crossed chain stores no cookie");
+   // No check for an answer without a redirect, for a trusted chain, or back in the first origin.
+   check(fetch(scope,view,new Request(own+"/res?type="+json+"&corp=same-origin","GET",false,false,null))==200,"direct json passes");
+   check(fetch(scope,view,new Request(other+"/res?type="+json,"GET",false,false,null))==200,"direct json of another origin passes");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(own+"/res?type="+json),"GET",false,false,null))==200,"same-origin chain to json passes");
+   check(fetch(scope,view,new Request(own+"/to-x?u="+enc(other+"/to-y?u="+enc(own+"/res?type="+json+"&corp=same-origin")),
+     "GET",false,false,null))==200,"crossed chain back in the first origin passes");
+
+   // Cookies without a redirect: a request from another origin than the top page gets none.
+   jar.setCookie(own,"a=1");
+   received.clear();
+   fetch(scope,view,new Request(own+"/from-frame","GET",false,false,null).with("Referer",other+"/frame"));
+   check(row(received,"/from-frame").get("cookie")==null,"request with a Referer of another origin: no cookies");
+   check("a=1".equals(jar.getCookie(own)),"request with a Referer of another origin: no cookie stored");
+   fetch(scope,view,new Request(own+"/from-origin","GET",false,false,null).with("Origin",other).with("Referer",own+"/"));
+   check(row(received,"/from-origin").get("cookie")==null,"request with an Origin of another origin: no cookies");
+   fetch(scope,view,new Request(own+"/from-null","GET",false,false,null).with("Origin","null"));
+   check(row(received,"/from-null").get("cookie")==null,"request with an opaque Origin: no cookies");
+   fetch(scope,view,new Request(own+"/from-page","GET",false,false,null).with("Referer",own+"/page?x=1"));
+   check("a=1".equals(row(received,"/from-page").get("cookie")),"request with a Referer of the top page: cookies as before");
+   jar.setCookie(own,"a=1");
+   fetch(scope,view,new Request(own+"/from-page-origin","GET",false,false,null).with("Origin",page));
+   check("a=1".equals(row(received,"/from-page-origin").get("cookie")),"request with the Origin of the top page: cookies as before");
+   jar.setCookie(own,"a=1");
+   fetch(scope,view,new Request(own+"/from-frame-include","GET",false,false,"include").with("Referer",other+"/frame"));
+   check("a=1".equals(row(received,"/from-frame-include").get("cookie")),"an include stamp is used as before");
+   jar.setCookie(own,"a=1");
+   fetch(scope,view,new Request(own+"/from-frame-main","GET",true,false,null).with("Referer",other+"/frame"));
+   check("a=1".equals(row(received,"/from-frame-main").get("cookie")),"a main document sends cookies as before");
+
+   // A main document redirect goes back to the browser, also in a chain that would be crossed.
+   view.loadedUrl=null;
+   response=XamanOttInterceptor.intercept(scope,view,new Request(own+"/to-main?u="+enc(other+"/res?type=text/html"),"GET",true));
+   check(response.status==204,"main redirect to another origin restarts navigation");
+   check(view.loadedUrl.equals(other+"/res?type=text/html"),"main redirect keeps the address of the next document");
   } finally {server.stop(0);}
   System.out.println("Java: suffix/wildcard/exception, redirect token scope, auth/cookie isolation, gzip and main origin passed");
+  System.out.println("Java: sub-request redirects (trusted hop, crossed chain, last answer check, source origin cookie rule) passed");
  }
 }
 '''
