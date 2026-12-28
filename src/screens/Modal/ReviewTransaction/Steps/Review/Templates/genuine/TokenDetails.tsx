@@ -16,6 +16,7 @@ import StyleService from '@services/StyleService';
 import CurrencyRepository from '@store/repositories/currency';
 
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
+import { isBlacklistedIssuerAnswer, scamIconOf, scamTokenName } from '@common/utils/scamToken';
 import { canonicalCurrencyCode, isCurrencyCodeForm, isSameCurrencyCode } from '@common/utils/currencyCode';
 
 import { Avatar } from '@components/General';
@@ -88,6 +89,21 @@ class TokenDetails extends PureComponent<Props, State> {
             const { details } = await BackendService.getCuratedIOUs({ issuer });
             if (!details || typeof details !== 'object') {
                 return undefined;
+            }
+            // a token of an issuer on the list of scam accounts: the scam icon, and the name says so (issue 894)
+            if (isBlacklistedIssuerAnswer(details)) {
+                let listName: string | undefined;
+                for (const party of Object.values(details)) {
+                    for (const [key, token] of Object.entries(party?.currencies ?? {})) {
+                        if (
+                            token?.issuer === issuer &&
+                            (isSameCurrencyCode(key, code) || isSameCurrencyCode(token?.currency, code))
+                        ) {
+                            listName = token.name;
+                        }
+                    }
+                }
+                return { name: scamTokenName(listName, code), avatar: scamIconOf(details) };
             }
             for (const party of Object.values(details)) {
                 for (const [key, token] of Object.entries(party?.currencies ?? {})) {

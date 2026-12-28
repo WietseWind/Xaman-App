@@ -89,6 +89,39 @@ describe('TokenDetails', () => {
         expect(names).toEqual(['Net token']);
     });
 
+    describe('a token of an issuer on the list of scam accounts (issue 894)', () => {
+        const Scam = 'https://cdn.xaman.app/currencies-tokens/SCAM.png';
+
+        it('a listed token: the scam icon, and the name of the list with (SCAM) one time', async () => {
+            findOne.mockReturnValue({ name: 'Net token', avatarUrl: Icon });
+            curated.mockResolvedValue({ details: { Party: {
+                name: 'Party', avatar: Scam, blacklisted: true,
+                currencies: { NET: { issuer: Issuer, currency: 'NET', name: 'Net token (SCAM)', avatar: Scam } },
+            } } });
+            const shown = await render();
+            expect(shown.code).toEqual(['NET']);
+            expect(shown.name).toEqual(['Net token (SCAM)']);
+            expect(shown.icon).toEqual({ uri: Scam });
+        });
+
+        it('a token that the list does not name (empty currencies): the code stays, the name says SCAM', async () => {
+            curated.mockResolvedValue({ details: { [Issuer]: {
+                name: '', avatar: Scam, blacklisted: true, currencies: {},
+            } } });
+            const shown = await render();
+            expect(shown.code).toEqual(['NET']);
+            expect(shown.name).toEqual(['NET (SCAM)']);
+            expect(shown.icon).toEqual({ uri: Scam });
+        });
+
+        it('an answer without the key (an older backend): as today', async () => {
+            curated.mockResolvedValue(netOf(Issuer));
+            const shown = await render();
+            expect(shown.name).toEqual(['Net token']);
+            expect(shown.icon).toEqual({ uri: Icon });
+        });
+    });
+
     it('a token that left the list loses the name and icon that the app had', async () => {
         findOne.mockReturnValue({ name: 'Old name', avatarUrl: Icon });
         curated.mockResolvedValue({ details: {} });
