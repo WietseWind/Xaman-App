@@ -115,6 +115,77 @@ export const canAddBackupCardWithOwnKey = (account: {
     !account.flags?.disableMasterKey &&
     !account.regularKey;
 
+/** The key of the account in the app is the master key of the account: it gives the address of the account. */
+export const ownKeyIsMasterKey = (account: { address?: string; publicKey?: string }): boolean => {
+    try {
+        return !!account.publicKey && utils.deriveAddress(account.publicKey) === account.address;
+    } catch {
+        return false;
+    }
+};
+
+export type OwnKeyBackupCardState = 'none' | 'change' | 'locked' | 'shown';
+
+/**
+ * The back-up card of an account with its own key in the app (issue 884), by the details of the network in use:
+ * - 'change': the card can be replaced or removed, the own key of the account signs that change;
+ * - 'locked': the card is shown with the reason, but not changed here. The own key cannot sign on this network
+ *   (the master key is disabled). A change of the card could then leave the account with no key that signs;
+ * - 'shown': the card is shown, with nothing else. The key in the app is not the master key of the account
+ *   (an account that was added with the secret of its regular key), so it cannot sign this change;
+ * - 'none': no row (not such an account, or the regular key is not a Tangem card in the app).
+ */
+export const ownKeyBackupCardState = (
+    account: {
+        address?: string;
+        publicKey?: string;
+        type?: string;
+        accessLevel?: string;
+        regularKey?: string;
+        flags?: { disableMasterKey?: boolean };
+    },
+    regularKeyAccount?: { type?: string },
+): OwnKeyBackupCardState => {
+    if (
+        account.type !== AccountTypes.Regular ||
+        account.accessLevel !== AccessLevels.Full ||
+        !account.regularKey ||
+        regularKeyAccount?.type !== AccountTypes.Tangem
+    ) {
+        return 'none';
+    }
+    if (!ownKeyIsMasterKey(account)) return 'shown';
+    return account.flags?.disableMasterKey ? 'locked' : 'change';
+};
+
+export type OwnKeyChangeStop = 'unavailable' | 'accountChanged' | 'masterDisabled';
+export type OwnKeyChangePreflight = { stop?: OwnKeyChangeStop; signerList: boolean };
+
+/**
+ * The check before a change of the back-up card with the own key of the account, on what the validated ledger
+ * of the network in use says now. A stop: the change does not start (and no card is asked for).
+ * @param info the answer to account_info for the account
+ * @param signers the accounts of the signer list of the account (undefined: not known)
+ */
+export const ownKeyChangePreflight = (
+    account: { address: string },
+    shownKey: string,
+    info: any,
+    signers?: string[],
+): OwnKeyChangePreflight => {
+    const data = info?.account_data;
+    const signerList = Array.isArray(signers) && signers.length > 0;
+    if (!info || 'error' in info || !info.validated || !data || data.Account !== account.address) {
+        return { stop: 'unavailable', signerList };
+    }
+    if (!Number.isSafeInteger(data.Flags)) return { stop: 'unavailable', signerList };
+    // the regular key is no longer the card that the screen shows
+    if (data.RegularKey !== shownKey) return { stop: 'accountChanged', signerList };
+    // lsfDisableMaster: the own key cannot sign. With or without a signer list: no change here.
+    if (data.Flags & 0x00100000) return { stop: 'masterDisabled', signerList };
+    return { signerList };
+};
+
 export type BackupCandidate = {
     card: Card;
     address: string;

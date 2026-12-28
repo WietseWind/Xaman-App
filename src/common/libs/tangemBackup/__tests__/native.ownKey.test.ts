@@ -126,6 +126,8 @@ describe('own key back-up adapter', () => {
         expect(name).toBe(AppScreens.Overlay.Vault);
         expect(props.account).toBe(source);
         expect(props.multiSign).toBe(false);
+        // only the own key: the signing overlay does not offer the back-up card of the account
+        expect(props.ownKeyOnly).toBe(true);
         expect(shown).toEqual(tx);
         const { SigningPubKey, TxnSignature, ...fields } = binary.decode(signed.signedTransaction, definitions);
         expect(fields).toEqual(tx);

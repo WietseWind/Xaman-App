@@ -16,6 +16,11 @@ import { AccountRepository } from '@store/repositories';
 import { AccountTypes, AccessLevels, EncryptionLevels } from '@store/types';
 import Localize from '@locale';
 
+import { generate } from 'xrpl-accountlib';
+import LedgerService from '@services/LedgerService';
+import NavigationService from '@services/NavigationService';
+import { ActionSheet } from '@common/helpers/interface';
+
 import AccountSettings from '../AccountSettingsView';
 
 jest.mock('@store/repositories', () => ({
@@ -29,7 +34,11 @@ jest.mock('@common/helpers/navigator', () => ({
 jest.mock('@components/Modules', () => ({ ProBadge: () => null }));
 jest.mock('@components/Modules/NightPrint/NightPrint', () => ({ __esModule: true, default: () => null }));
 jest.mock('@components/Modules/NightPrint/preference', () => ({ accountIconsEnabled: () => false }));
-jest.mock('@services/LedgerService', () => ({ __esModule: true, default: { getAccountInfo: jest.fn() } }));
+jest.mock('@services/LedgerService', () => ({
+    __esModule: true,
+    default: { getAccountInfo: jest.fn(), getAccountSignerList: jest.fn() },
+}));
+jest.mock('@common/helpers/interface', () => ({ ActionSheet: jest.fn(), Prompt: jest.fn() }));
 
 const CARD = 'rCardAddress';
 const base = {
@@ -109,7 +118,7 @@ describe('back-up card row of an account with its own key (issue 884)', () => {
         expect(row()).toHaveLength(0);
     });
 
-    it('the regular key is a Tangem card in the app: the row shows that card, with no button', () => {
+    it('a key in the app that is not the master key of the account: the row shows the card, with no button', () => {
         jest.mocked(AccountRepository.findOne).mockReturnValue({
             address: CARD, label: 'Back-up card', type: AccountTypes.Tangem,
         } as any);
@@ -140,5 +149,198 @@ describe('back-up card row of an account with its own key (issue 884)', () => {
         account.regularKey = 'rSomeKey';
         act(() => press());
         expect(Navigator.push).not.toHaveBeenCalled();
+    });
+});
+
+/*
+ * Follow-up: replace or remove the back-up card of an account with its own key. The same choices as a card has.
+ * Before the change: a check on the ledger, then a warning that the user confirms.
+ */
+describe('change of the back-up card of an account with its own key (issue 884)', () => {
+    const owner = generate.familySeed();
+    const own = { address: owner.address, publicKey: owner.keypair.publicKey, regularKey: CARD };
+    const info = (data: object = {}) => ({
+        validated: true,
+        account_data: { Account: owner.address, Flags: 0, RegularKey: CARD, ...data },
+    });
+    const alerts = () => jest.mocked(Navigator.showAlertModal).mock.calls.map(([alert]) => alert);
+    /** Press "Update", then the choice of the sheet (0 remove, 1 replace, 2 identify, 3 cancel). */
+    const choose = async (index: number) => {
+        act(() => button()[0].props.onPress());
+        const [, answer] = jest.mocked(ActionSheet).mock.calls.pop()!;
+        await act(async () => {
+            answer(index);
+            await new Promise((resolve) => {
+                setImmediate(resolve);
+            });
+        });
+    };
+    beforeEach(() => {
+        jest.mocked(AccountRepository.findOne).mockReturnValue({
+            address: CARD, label: 'Back-up card', type: AccountTypes.Tangem,
+        } as any);
+        jest.mocked(LedgerService.getAccountInfo).mockResolvedValue(info() as any);
+        jest.mocked(LedgerService.getAccountSignerList).mockResolvedValue([]);
+        jest.mocked(Navigator.showAlertModal).mockResolvedValue('alert' as any);
+        jest.spyOn(NavigationService, 'getCurrentOverlay').mockReturnValue(undefined as any);
+    });
+
+    it('the row has the button "Update" with the choices of a card account, in the same order', () => {
+        open(own);
+        expect(button()[0].props.label).toBe(Localize.t('global.update'));
+        expect(tree.root.findAllByProps({ testID: 'tangem-backup-locked-note' })).toHaveLength(0);
+        act(() => button()[0].props.onPress());
+        const [options] = jest.mocked(ActionSheet).mock.calls[0];
+        expect(options.options.slice(0, 3)).toEqual([
+            Localize.t('tangemBackup.remove'),
+            Localize.t('tangemBackup.replaceAction'),
+            Localize.t('tangemBackup.identify'),
+        ]);
+        expect(options.destructiveButtonIndex).toBe(0);
+        // nothing is read from the ledger and nothing opens before a choice
+        expect(LedgerService.getAccountInfo).not.toHaveBeenCalled();
+        expect(Navigator.push).not.toHaveBeenCalled();
+    });
+
+    it('cancel of the sheet: nothing happens', async () => {
+        open(own);
+        await choose(3);
+        expect(LedgerService.getAccountInfo).not.toHaveBeenCalled();
+        expect(alerts()).toHaveLength(0);
+        expect(Navigator.push).not.toHaveBeenCalled();
+    });
+
+    it('remove: the warning names the network and the secret; only "I still have my secret" starts it', async () => {
+        const account = open(own);
+        await choose(0);
+        expect(LedgerService.getAccountInfo).toHaveBeenCalledWith(owner.address);
+        const alert = alerts().pop()!;
+        expect(alert).toMatchObject({ testID: 'backup-own-key-remove-warning', type: 'warning' });
+        expect(alert.text).toBe(Localize.t('tangemBackup.keyRemoveWarning', { network: 'Xahau Testnet' }));
+        expect(alert.text).toContain('Xahau Testnet');
+        expect(alert.buttons.map((item: any) => item.text)).toEqual([
+            Localize.t('global.cancel'), Localize.t('tangemBackup.keyRemoveConfirm'),
+        ]);
+        // Cancel has no action: the alert closes, nothing opens
+        expect(alert.buttons[0].onPress).toBeUndefined();
+        expect(Navigator.push).not.toHaveBeenCalled();
+        act(() => alert.buttons[1].onPress!());
+        expect(Navigator.push).toHaveBeenCalledTimes(1);
+        expect(Navigator.push).toHaveBeenCalledWith(AppScreens.Account.Edit.BackupTangemCard, {
+            account, removeKey: CARD,
+        });
+        // a second press does not open a second screen
+        act(() => alert.buttons[1].onPress!());
+        expect(Navigator.push).toHaveBeenCalledTimes(1);
+    });
+
+    it('replace: the warning says what to have ready; "Continue" opens the flow for the card of the row', async () => {
+        const account = open(own);
+        await choose(1);
+        const alert = alerts().pop()!;
+        expect(alert).toMatchObject({ testID: 'backup-own-key-replace-warning', type: 'warning' });
+        expect(alert.text).toBe(Localize.t('tangemBackup.keyReplaceWarning', { network: 'Xahau Testnet' }));
+        expect(alert.buttons.map((item: any) => item.text)).toEqual([
+            Localize.t('global.cancel'), Localize.t('global.continue'),
+        ]);
+        expect(Navigator.push).not.toHaveBeenCalled();
+        act(() => alert.buttons[1].onPress!());
+        expect(Navigator.push).toHaveBeenCalledWith(AppScreens.Account.Edit.BackupTangemCard, {
+            account, replaceKey: CARD,
+        });
+    });
+
+    it.each([[0, 'keyRemoveWarning'], [1, 'keyReplaceWarning']])(
+        'a signer list with an enabled master key: the warning of choice %i says that the list stays',
+        async (index, key) => {
+            jest.mocked(LedgerService.getAccountSignerList).mockResolvedValue(['rSigner']);
+            open(own);
+            await choose(index);
+            const alert = alerts().pop()!;
+            expect(alert.text).toBe(
+                `${Localize.t(`tangemBackup.${key}`, { network: 'Xahau Testnet' })}\n\n${Localize.t('tangemBackup.keySignerListNote')}`,
+            );
+            expect(alert.buttons).toHaveLength(2);
+        },
+    );
+
+    it.each([
+        ['without a signer list', []],
+        ['with a signer list', ['rSigner']],
+    ])('the ledger says that the master key is disabled, %s: a stop with the reason, no way on', async (_n, list) => {
+        jest.mocked(LedgerService.getAccountInfo).mockResolvedValue(info({ Flags: 0x00100000 }) as any);
+        jest.mocked(LedgerService.getAccountSignerList).mockResolvedValue(list);
+        open(own);
+        for (const index of [0, 1]) {
+            await choose(index);
+            const alert = alerts().pop()!;
+            expect(alert).toMatchObject({ testID: 'backup-own-key-stop', type: 'error' });
+            expect(alert.text).toBe(Localize.t('tangemBackup.keyCannotChange', { network: 'Xahau Testnet' }));
+            expect(alert.buttons).toHaveLength(1);
+        }
+        expect(Navigator.push).not.toHaveBeenCalled();
+        // the row is read again: it then shows the reason in place of the button
+        expect(AccountService.updateAccountInfo).toHaveBeenCalledTimes(3);
+    });
+
+    it('the ledger has another key than the card of the row: a stop', async () => {
+        jest.mocked(LedgerService.getAccountInfo).mockResolvedValue(info({ RegularKey: 'rOtherKey' }) as any);
+        open(own);
+        await choose(0);
+        expect(alerts().pop()).toMatchObject({
+            testID: 'backup-own-key-stop', text: Localize.t('tangemBackup.contextChanged'),
+        });
+        expect(Navigator.push).not.toHaveBeenCalled();
+    });
+
+    it('the ledger gives no answer: a stop, the app cannot tell that the own key signs', async () => {
+        jest.mocked(LedgerService.getAccountInfo).mockRejectedValue(new Error('socket closed'));
+        open(own);
+        await choose(0);
+        expect(alerts().pop()).toMatchObject({ testID: 'backup-own-key-stop', text: Localize.t('tangemBackup.retry') });
+        expect(Navigator.push).not.toHaveBeenCalled();
+    });
+
+    it('the app locked, or the network changed, while the check ran: no warning and no flow', async () => {
+        open(own);
+        jest.mocked(LedgerService.getAccountInfo).mockImplementation(async () => {
+            jest.spyOn(NetworkService, 'getNetwork').mockReturnValue({ id: 2, name: 'XRPL Testnet' } as any);
+            return info() as any;
+        });
+        await choose(1);
+        expect(alerts()).toHaveLength(0);
+        expect(Navigator.push).not.toHaveBeenCalled();
+    });
+
+    it('confirm after the account changed: nothing opens', async () => {
+        const account = open(own);
+        await choose(0);
+        account.regularKey = 'rOtherKey';
+        act(() => alerts().pop()!.buttons[1].onPress!());
+        expect(Navigator.push).not.toHaveBeenCalled();
+    });
+
+    it('identify opens the check of the back-up card, as for a card account', async () => {
+        const account = open(own);
+        await choose(2);
+        expect(Navigator.push).toHaveBeenCalledWith(AppScreens.Account.Edit.IdentifyTangemCard, {
+            account, backupAddress: CARD,
+        });
+        expect(LedgerService.getAccountInfo).not.toHaveBeenCalled();
+    });
+
+    it('the details say that the master key is disabled: the card and the reason, no button', () => {
+        open({ ...own, flags: { disableMasterKey: true } });
+        expect(row().length).toBeGreaterThan(0);
+        expect(button()).toHaveLength(0);
+        expect(text()).toContain(CARD);
+        expect(text()).toContain(Localize.t('tangemBackup.keyCannotChange', { network: 'Xahau Testnet' }));
+        expect(ActionSheet).not.toHaveBeenCalled();
+    });
+
+    it('after a removal the details have no regular key: the row to set up a card is there again', () => {
+        open({ ...own, regularKey: undefined });
+        expect(button()[0].props.label).toBe(Localize.t('tangemBackup.setUp'));
+        expect(text()).toContain(Localize.t('tangemBackup.notSet'));
     });
 });

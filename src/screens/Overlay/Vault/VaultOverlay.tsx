@@ -105,7 +105,7 @@ class VaultOverlay extends Component<Props, State> {
     }
 
     setSigners = () => {
-        const { account } = this.props;
+        const { account, ownKeyOnly } = this.props;
 
         try {
             let signer;
@@ -129,8 +129,13 @@ class VaultOverlay extends Component<Props, State> {
                 preferredSigner = account;
             }
 
+            // only the own key of the account may sign this one: no regular key, and no choice of a signer
+            if (ownKeyOnly && account.accessLevel !== AccessLevels.Full) {
+                throw new Error('Unable to sign the transaction with provided account, no key of its own');
+            }
+
             // if regular key is set the let's see if it already imported by user and can be used in signing
-            if (account.regularKey) {
+            if (account.regularKey && !ownKeyOnly) {
                 // check if regular key account is imported in the app
                 const regularKeyAccount = AccountRepository.findOne({ address: account.regularKey });
 

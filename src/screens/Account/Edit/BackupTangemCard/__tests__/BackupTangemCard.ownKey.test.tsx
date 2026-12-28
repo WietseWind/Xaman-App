@@ -39,6 +39,10 @@ jest.mock('@services/NavigationService', () => {
     const EventEmitter = require('events');
     return { __esModule: true, default: new EventEmitter() };
 });
+jest.mock('@services/BackendService', () => ({
+    __esModule: true,
+    default: { isXAppAvailable: jest.fn(), needXApp: jest.fn(), onXApp: jest.fn() },
+}));
 jest.mock('@services/LoggerService', () => ({ __esModule: true, default: { recordError: jest.fn() } }));
 jest.mock('@components/General/Button', () => ({ Button: 'Button' }));
 jest.mock('@components/General/Footer', () => ({ Footer: 'Footer' }));
@@ -195,7 +199,7 @@ describe('back-up card screen for an account with its own key', () => {
         expect(review).toContain('Step 3 of 3');
         expect(review).toContain(Localize.t('tangemBackup.keyReviewTitle'));
         expect(review).toContain(Localize.t('tangemBackup.keyReviewBody', { network: 'Xahau Testnet' }));
-        expect(review).toContain('full signing rights');
+        expect(review).toContain('it can sign all transactions and send all funds');
         expect(review).toContain(Localize.t('payload.dangerTypeTitle'));
         expect(review).toContain(Localize.t('payload.dangerTypeBody'));
         expect(tree.root.findByProps({ testID: 'backup-review-network' }).props.children).toBe('Xahau Testnet');

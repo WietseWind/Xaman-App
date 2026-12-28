@@ -28,6 +28,7 @@ import {
     backupCardSerial,
     savedBackupCard,
     inspectBackupCard,
+    ownKeyIsMasterKey,
     TangemBackupError,
 } from '@common/utils/tangemBackup';
 import Localize from '@locale';
@@ -78,8 +79,9 @@ export const nativeBackupDependencies = (
                 JSON.stringify(network) === JSON.stringify(backupNetwork()) &&
                 source.isValid() &&
                 source.accessLevel === AccessLevels.Full &&
+                // own key: the key in the app must be the master key of the account, only that key signs here
                 (ownKey
-                    ? source.type === AccountTypes.Regular
+                    ? source.type === AccountTypes.Regular && ownKeyIsMasterKey(source)
                     : source.type === AccountTypes.Tangem &&
                       backupCardSerial(source.additionalInfo) === backupCardSerial(card) &&
                       GetWalletDerivedPublicKey(source.additionalInfo!) === GetWalletDerivedPublicKey(card))
@@ -111,7 +113,9 @@ export const nativeBackupDependencies = (
                 Navigator.dismissOverlay(AppScreens.Overlay.Vault).catch(() => undefined);
                 reject(new TangemBackupError('contextChanged'));
             };
-            instance.sign(source).then(resolve, (error?: Error) =>
+            // Only the own key: the back-up card of the account (its regular key) is an account in the app too,
+            // and the signing overlay would offer it. This change is not one for the card to sign.
+            instance.sign(source, false, true).then(resolve, (error?: Error) =>
                 // the user closed the signing overlay (no error), or the signing did not start (an error)
                 reject(error ? new TangemBackupError('unavailable') : new TangemBackupError('dismissed')),
             );
