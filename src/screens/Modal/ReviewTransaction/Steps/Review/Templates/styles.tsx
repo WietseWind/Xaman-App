@@ -231,11 +231,18 @@ const styles = StyleService.create({
         color: '$textPrimary',
         marginBottom: AppSizes.paddingExtraSml / 2,
     },
-    amountIssuerAny: {
+    // a plain line in place of an issuer block
+    amountIssuerPlain: {
         fontFamily: AppFonts.subtext.family,
         fontSize: AppFonts.subtext.size,
-        fontWeight: 'bold',
         color: '$textPrimary',
+    },
+    // one plain line under an issuer block
+    amountIssuerNote: {
+        fontFamily: AppFonts.subtext.family,
+        fontSize: AppFonts.subtext.size,
+        color: '$textPrimary',
+        paddingTop: 6,
     },
     // the token of a review: icon, code and name. In line with the account block under it.
     tokenDetails: {

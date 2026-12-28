@@ -9,7 +9,21 @@
  * - SendMax with the sending account as issuer: any token with this code that the account holds (or issues
  *   itself) can be spent, up to the amount.
  * - Amount / DeliverMin with the destination as issuer: any token with this code that the destination accepts.
- * For those the review says so in words, in place of an account block that would look like one issuer.
+ * Such a value is how the ledger format writes "no fixed issuer". The review does not show it as it is: it would
+ * look like one issuer, and words about "any issuer" say nothing to a user. The review shows the issuers that
+ * the value stands for, as regular issuer blocks, wherever the app knows them (issue 894):
+ * - SendMax of the sender: the issuers of the tokens with this code that the account holds. One issuer: one
+ *   block. More than one: a short message and a block for each. An account that pays with its own token: its
+ *   own block.
+ * - Amount / DeliverMin with the signing account as destination (a payment to itself, as a swap): the issuers of
+ *   the lines of the account with this code.
+ * - A payment direct to the issuer of the Amount, with no SendMax, no Paths, no DeliverMin and no partial payment
+ *   flag. Without paths the ledger can only use the line between the two accounts: the tokens of this issuer
+ *   that the sender holds go back to the issuer, and tokens that go back to their issuer are destroyed. The
+ *   block of the issuer, and one line that says so.
+ * - Another destination that is the issuer of a token with this code that the account holds: its block.
+ * Only where the app does not know the answer (the lines are not known, or the token that another account gets
+ * is that account's own matter) one plain sentence stays.
  *
  * A native amount has no issuer: nothing is shown for it. An MPT amount has no issuer field either, but it is
  * a token of one issuance: the review shows the id of the issuance and the issuer that the id holds, so that the
@@ -19,6 +33,7 @@
  * X-address without a tag. Each of them is shown as the classic address. An issued amount whose issuer is none
  * of these (an empty text, another value) says so in the row: it is not shown as a clean amount.
  */
+import BigNumber from 'bignumber.js';
 import React, { PureComponent } from 'react';
 import { Text, View } from 'react-native';
 
@@ -75,10 +90,23 @@ interface Props {
     amount?: IssuedAmount;
     currency?: string;
     // set when the issuer value means "any issuer": of the tokens the sender holds, or the destination accepts
-    anyIssuerOf?: 'sender' | 'destination';
+    // the issuer value means "no fixed issuer" and the app does not know the issuers: one plain sentence
+    anyIssuerOf?: AnyIssuerOf;
+    // the issuers that a "no fixed issuer" value stands for (canonical addresses). One: its block. More: a
+    // message and a block for each.
+    resolvedIssuers?: string[];
     // the id of the MPT issuance is on screen already, right above this row
     mptIdShown?: boolean;
+    // the amount goes back to its issuer and is destroyed there: one line under the issuer block says so
+    returnsToIssuer?: boolean;
 }
+
+// the side of the payment that a "no fixed issuer" value is about: what the sender pays with, or what the
+// destination gets
+export type AnyIssuerOf = 'sender' | 'destination';
+
+// not more blocks than this in one row; the rest is a count
+export const MAX_ISSUER_BLOCKS = 5;
 
 interface WarningProps {
     // only amounts that are on screen and whose issuer names one issuer
@@ -279,6 +307,189 @@ export const anyIssuerOfPayment = (
     return issuer === classicAccount(destinationValue) ? 'destination' : undefined;
 };
 
+// the parts of a Payment that the rule below reads, as the sign request has them
+export interface DirectReturnPayment {
+    Account?: unknown;
+    Destination?: unknown;
+    Amount?: unknown;
+    SendMax?: unknown;
+    Paths?: unknown;
+    DeliverMin?: unknown;
+    // the partial payment flag of the transaction
+    partialPayment?: boolean;
+}
+
+// a line of the account, as the app knows it
+export interface HeldLine {
+    currency?: { currencyCode?: unknown; issuer?: unknown } | null;
+    balance?: unknown;
+    limit?: unknown;
+    limit_peer?: unknown;
+}
+
+/**
+ * Is this Payment a plain return of tokens to their issuer?
+ *
+ * Yes when the destination is the issuer of the Amount, the sender is not that issuer, and the transaction has
+ * no SendMax, no Paths, no DeliverMin and no partial payment flag. Then the ledger has one way to deliver: the
+ * line between the sender and the issuer. The tokens of this issuer that the sender holds go back, and tokens
+ * that go back to their issuer are destroyed. No token of another issuer can be delivered without paths.
+ *
+ * One case on that line is no return: the issuer itself trusts the sender for this code (a limit on its side)
+ * and the amount is more than the sender holds. Then the rest is issued by the sender. With the line given, the
+ * rule says no for that case, and the review keeps the line of "an issuer that the destination accepts".
+ */
+export const isDirectReturnToIssuer = (payment: DirectReturnPayment, line?: HeldLine | null): boolean => {
+    const { Account, Destination, Amount, SendMax, Paths, DeliverMin, partialPayment } = payment;
+
+    if (!Amount || typeof Amount !== 'object') {
+        return false;
+    }
+    const { issuer: issuerValue, value, mpt_issuance_id: mptIssuanceId } = Amount as {
+        issuer?: unknown; value?: unknown; mpt_issuance_id?: unknown;
+    };
+    if (mptIssuanceId !== undefined && mptIssuanceId !== null) {
+        return false;
+    }
+    // each of these gives the ledger another way to deliver, or lets it deliver less
+    const present = (field: unknown) => field !== undefined && field !== null;
+    if (present(SendMax) || present(Paths) || present(DeliverMin) || partialPayment) {
+        return false;
+    }
+    // both sides of each comparison in the one canonical form
+    const issuer = classicIssuer(issuerValue);
+    if (!issuer || issuer !== classicAccount(Destination)) {
+        return false;
+    }
+    const sender = classicAccount(Account);
+    if (!sender || sender === issuer) {
+        return false;
+    }
+
+    if (line) {
+        const peerLimit = new BigNumber(String(line.limit_peer ?? '0'));
+        if (peerLimit.isGreaterThan(0)) {
+            const held = new BigNumber(String(line.balance ?? '0'));
+            const amount = new BigNumber(String(value));
+            // not a number, or more than the sender holds: the rest would be issued by the sender
+            if (!amount.isFinite() || !held.isFinite() || amount.isGreaterThan(held)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+};
+
+// the lines of the account with this code, with the issuer and the balance of each in a form to compare
+const linesOfCode = (
+    currency: unknown,
+    lines: Iterable<HeldLine> | undefined | null,
+): Array<{ issuer?: string; balance: BigNumber; limit: BigNumber }> | undefined => {
+    if (typeof currency !== 'string' || !currency || !lines) {
+        return undefined;
+    }
+    const code = comparableCode(currency);
+    const out: Array<{ issuer?: string; balance: BigNumber; limit: BigNumber }> = [];
+
+    for (const line of Array.from(lines)) {
+        const lineCode = line?.currency?.currencyCode;
+        if (typeof lineCode !== 'string' || comparableCode(lineCode) !== code) {
+            continue;
+        }
+        out.push({
+            issuer: classicIssuer(line.currency?.issuer),
+            balance: new BigNumber(String(line.balance ?? '0')),
+            limit: new BigNumber(String(line.limit ?? '0')),
+        });
+    }
+    return out;
+};
+
+export type SendMaxSource =
+    // the issuers of the tokens with this code that the account holds (one or more), and does not issue
+    | { kind: 'issuers'; issuers: string[] }
+    // the account issues this code and holds none of another issuer: it pays with its own token
+    | { kind: 'own' }
+    // the lines are not known, or they do not give one answer
+    | { kind: 'unknown' };
+
+/**
+ * A Send Max with the sender as its issuer: which tokens of the account can the payment use?
+ * Read from the lines of the account. A line with a balance of zero is no token that the account holds; a line
+ * with a balance below zero is what the account issued itself. Codes and issuers are compared in the canonical
+ * forms of this file. `amountOfSender`: the Amount is the account's own token with the same code (it issues it).
+ */
+export const sendMaxSourceOfSender = (
+    currency: unknown,
+    lines: Iterable<HeldLine> | undefined | null,
+    amountOfSender = false,
+): SendMaxSource => {
+    const ofCode = linesOfCode(currency, lines);
+    if (!ofCode) {
+        return { kind: 'unknown' };
+    }
+    const held: string[] = [];
+    let issues = amountOfSender;
+
+    for (const { issuer, balance } of ofCode) {
+        if (!balance.isFinite()) {
+            return { kind: 'unknown' };
+        }
+        if (balance.isLessThan(0)) {
+            issues = true;
+        } else if (balance.isGreaterThan(0)) {
+            if (!issuer) {
+                return { kind: 'unknown' };
+            }
+            if (!held.includes(issuer)) held.push(issuer);
+        }
+    }
+
+    if (issues) {
+        // its own token and a held token of another issuer: both can be used, no single answer
+        return held.length ? { kind: 'unknown' } : { kind: 'own' };
+    }
+    return held.length ? { kind: 'issuers', issuers: held } : { kind: 'unknown' };
+};
+
+/**
+ * An Amount / DeliverMin with the destination as its issuer: the issuers that the app knows for it, from the
+ * lines of the signing account. Undefined when the app does not know them.
+ * - The destination is the account itself: the issuers of its lines with this code. A line with a balance of
+ *   zero counts when the account has a limit on it (it can receive on it). A line that the account issued on
+ *   (a balance below zero) does not count.
+ * - Another destination: that account, when the signing account holds a token with this code that it issued.
+ *   The destination is an issuer for this user then.
+ */
+export const destinationIssuersForAccount = (options: {
+    currency: unknown;
+    destination: unknown;
+    account: unknown;
+    lines: Iterable<HeldLine> | undefined | null;
+}): string[] | undefined => {
+    const destination = classicAccount(options.destination);
+    const account = classicAccount(options.account);
+    const ofCode = linesOfCode(options.currency, options.lines);
+    if (!destination || !account || !ofCode) {
+        return undefined;
+    }
+
+    if (destination !== account) {
+        const holds = ofCode.some(({ issuer, balance }) => issuer === destination && balance.isGreaterThan(0));
+        return holds ? [destination] : undefined;
+    }
+
+    const issuers: string[] = [];
+    for (const { issuer, balance, limit } of ofCode) {
+        if (!balance.isFinite() || balance.isLessThan(0)) continue;
+        if (!balance.isGreaterThan(0) && !limit.isGreaterThan(0)) continue;
+        if (!issuer) return undefined;
+        if (!issuers.includes(issuer)) issuers.push(issuer);
+    }
+    return issuers.length ? issuers : undefined;
+};
+
 /* Components ==================================================================== */
 /**
  * The warning for one currency code from more than one issuer, for the amounts of one review.
@@ -346,7 +557,7 @@ class AmountIssuer extends PureComponent<Props> {
     };
 
     render() {
-        const { row, issuer: issuerProp, amount, currency, anyIssuerOf } = this.props;
+        const { row, issuer: issuerProp, amount, currency, anyIssuerOf, resolvedIssuers, returnsToIssuer } = this.props;
 
         // an MPT amount: the issuance and its issuer (only when the row has the amount, and no issuer of its own)
         if (issuerProp === undefined && amount?.mpt_issuance_id) {
@@ -371,16 +582,49 @@ class AmountIssuer extends PureComponent<Props> {
             return this.renderNoAddress(value, `amount-issuer-invalid-${row}`);
         }
 
-        if (anyIssuerOf) {
+        const code = currency ? withoutInvisible(NormalizeCurrencyCode(currency)) : '';
+
+        // the issuers that the value stands for: more than one
+        if (resolvedIssuers && resolvedIssuers.length > 1) {
+            const shown = resolvedIssuers.slice(0, MAX_ISSUER_BLOCKS);
+            const rest = resolvedIssuers.length - shown.length;
+            return (
+                <View testID={`amount-issuers-${row}`} style={styles.amountIssuer}>
+                    <Text style={styles.amountIssuerLabel}>{Localize.t('global.issuer')}</Text>
+                    <Text style={styles.amountIssuerPlain}>
+                        {Localize.t(
+                            anyIssuerOf === 'sender'
+                                ? 'payload.amountIssuerSenderMore'
+                                : 'payload.amountIssuerReceiveMore',
+                            { currency: code },
+                        )}
+                    </Text>
+                    {shown.map((address) => (
+                        <View key={address} testID={`amount-issuer-${row}-${address}`}>
+                            <AccountElement address={address} containerStyle={styles.amountIssuerAccount} />
+                        </View>
+                    ))}
+                    {rest > 0 && (
+                        <Text testID={`amount-issuers-rest-${row}`} style={styles.amountIssuerNote}>
+                            {Localize.t('payload.amountIssuerMoreCount', { count: rest })}
+                        </Text>
+                    )}
+                </View>
+            );
+        }
+
+        const one = resolvedIssuers?.length === 1 ? resolvedIssuers[0] : undefined;
+
+        if (anyIssuerOf && !one) {
             return (
                 <View testID={`amount-any-issuer-${row}`} style={styles.amountIssuer}>
                     <Text style={styles.amountIssuerLabel}>{Localize.t('global.issuer')}</Text>
-                    <Text style={styles.amountIssuerAny}>
+                    <Text style={styles.amountIssuerPlain}>
                         {Localize.t(
                             anyIssuerOf === 'sender'
                                 ? 'payload.amountIssuerAnySender'
                                 : 'payload.amountIssuerAnyDestination',
-                            { currency: currency ? withoutInvisible(NormalizeCurrencyCode(currency)) : '' },
+                            { currency: code },
                         )}
                     </Text>
                 </View>
@@ -388,9 +632,14 @@ class AmountIssuer extends PureComponent<Props> {
         }
 
         return (
-            <View testID={`amount-issuer-${row}-${issuer}`} style={styles.amountIssuer}>
+            <View testID={`amount-issuer-${row}-${one ?? issuer}`} style={styles.amountIssuer}>
                 <Text style={styles.amountIssuerLabel}>{Localize.t('global.issuer')}</Text>
-                <AccountElement address={issuer} containerStyle={styles.amountIssuerAccount} />
+                <AccountElement address={one ?? issuer} containerStyle={styles.amountIssuerAccount} />
+                {returnsToIssuer && (
+                    <Text testID={`amount-issuer-return-${row}`} style={styles.amountIssuerNote}>
+                        {Localize.t('payload.amountIssuerReturn', { currency: code })}
+                    </Text>
+                )}
             </View>
         );
     }
