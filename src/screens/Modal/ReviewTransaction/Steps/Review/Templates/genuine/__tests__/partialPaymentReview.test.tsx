@@ -204,7 +204,7 @@ describe('Send Max row of an issuer (issue 729)', () => {
         // what it holds of the code (not what it issued)
         const available = elements(tree).find(el => el.type === Text &&
             React.Children.toArray(el.props.children)[0] === Localize.t('global.available'));
-        expect(elements(available.props.children).find(el => el.type === AmountText).props.value).toBe(12);
+        expect(elements(available.props.children).find(el => el.type === AmountText).props.value).toBe('12');
     });
 
     it('keeps the available balance of a holder that pays with any issuer of a code', () => {

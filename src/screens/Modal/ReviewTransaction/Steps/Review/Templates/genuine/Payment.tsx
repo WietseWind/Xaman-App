@@ -32,9 +32,11 @@ import { TemplateProps } from '../types';
 import { MPToken, MPTokenIssuance } from '@common/libs/ledger/objects';
 import { ComponentTypes } from '@services/NavigationService';
 import { paymentReceivesAmount, sendMaxIssuedBySender, showSpendableNextToSendMax } from './paymentReviewBalance';
-import { showMinimumReceiveFirst } from './paymentAmountPresentation';
+import { availableWithAmountPrecision, showMinimumReceiveFirst } from './paymentAmountPresentation';
+import { tokenRemovalStepOf } from '@common/utils/flaggedTokenRemoval';
 import AmountIssuer, {
-    anyIssuerOfPayment, classicAccount, classicIssuer, currencyCodesWithMoreIssuers, issuerOfMptIssuance,
+    anyIssuerOfPayment, classicAccount, classicIssuer, currencyCodesWithMoreIssuers, destinationIssuersForAccount,
+    isDirectReturnToIssuer, issuerOfMptIssuance, sendMaxSourceOfSender,
 } from './AmountIssuer';
 import { settleLedgerFetches } from '@screens/Modal/ReviewTransaction/settleLedgerFetches';
 
@@ -390,7 +392,25 @@ class PaymentTemplate extends Component<Props, State> {
     };
 
 
-    renderSpendableBalance = (currency?: string, issuer?: string, anyIssuer = false) => {
+    // the sign request of step 1 of "Remove token": made by the app, with exactly that shape
+    isTokenRemovalReturn = (): boolean => {
+        const { payload, transaction } = this.props;
+
+        if (payload?.tokenRemoval !== 'return') {
+            return false;
+        }
+        try {
+            return (
+                tokenRemovalStepOf(
+                    { generated: payload.isGenerated?.(), step: payload.tokenRemoval }, transaction.JsonRaw,
+                ) === 'return'
+            );
+        } catch {
+            return false;
+        }
+    };
+
+    renderSpendableBalance = (currency?: string, issuer?: string, anyIssuer?: boolean, amountOfRow?: string) => {
         const { source } = this.props;
 
         if (!source) {
@@ -409,12 +429,18 @@ class PaymentTemplate extends Component<Props, State> {
         const lines = Array.from(source.lines || []);
         const line = lines.find((item) => item.currency.currencyCode === currency && item.currency.issuer === issuer);
         // "any issuer": every token with this code that the account holds counts
+        // text values, so that a balance of 16 digits keeps its digits (display only)
+        const positive = (value: unknown) => {
+            const number = new BigNumber(String(value || 0));
+            return number.isFinite() && number.isGreaterThan(0) ? number : new BigNumber(0);
+        };
         const held = anyIssuer
             ? lines
                 .filter((item) => item.currency.currencyCode === currency)
-                .reduce((sum, item) => sum + Math.max(Number(item.balance || 0), 0), 0)
-            : Number(line?.balance || 0);
-        const balance = Math.floor(held * 100_000_000) / 100_000_000;
+                .reduce((sum, item) => sum.plus(positive(item.balance)), new BigNumber(0))
+                .toFixed()
+            : String(line?.balance || 0);
+        const balance = availableWithAmountPrecision(held, amountOfRow);
 
         return (
             <AmountText
@@ -576,7 +602,25 @@ class PaymentTemplate extends Component<Props, State> {
         const sender = transaction.Account || account;
         const canonicalIssuer = classicIssuer(amountIssuer);
         const senderIsIssuer = !!canonicalIssuer && canonicalIssuer === classicAccount(sender);
-        const anyOfAmount = anyIssuerOfPayment('amount', amountIssuer, sender, transaction.Destination);
+        // A plain payment to the issuer of the amount: the tokens of this one issuer go back and are destroyed.
+        // The issuer value names one issuer then: the regular issuer block, and one line that says what happens.
+        const returnsToIssuer = !this.isMPTAmount() && isDirectReturnToIssuer(
+            {
+                Account: sender,
+                Destination: transaction.Destination,
+                Amount: transaction.Amount,
+                SendMax: transaction.SendMax,
+                Paths: transaction.Paths,
+                DeliverMin: transaction.DeliverMin,
+                partialPayment: !!transaction.Flags?.tfPartialPayment,
+            },
+            this.currentCurrency,
+        );
+        // step 1 of "Remove token" has a note above the slider that says the same: not two times on one screen
+        const returnLineShown = returnsToIssuer && !this.isTokenRemovalReturn();
+        const anyOfAmount = returnsToIssuer
+            ? undefined
+            : anyIssuerOfPayment('amount', amountIssuer, sender, transaction.Destination);
         const anyOfSendMax = anyIssuerOfPayment(
             'sendmax', transaction.SendMax?.issuer, sender, transaction.Destination,
         );
@@ -593,12 +637,44 @@ class PaymentTemplate extends Component<Props, State> {
             amountOfSender: senderIsIssuer,
             lines: source?.lines,
         });
+        // The lines of the signing account answer what a "no fixed issuer" value stands for. They are the lines
+        // of the sender only when the sender is the source.
+        const ownLines = source && classicAccount(source.address) === classicAccount(sender) ? source.lines : undefined;
+        // A Send Max of the sender: the issuers of the tokens that the account holds, or its own token
+        const sendMaxSource = anyOfSendMax === 'sender'
+            ? sendMaxSourceOfSender(
+                transaction.SendMax?.currency,
+                ownLines,
+                senderIsIssuer && transaction.Amount?.currency === transaction.SendMax?.currency,
+            )
+            : undefined;
+        const sendMaxIssuers = sendMaxSource?.kind === 'issuers' ? sendMaxSource.issuers : undefined;
+        // its own token: the block of the account itself (the issuer value as it is). Not known: one sentence.
+        const sendMaxAny = anyOfSendMax && sendMaxSource?.kind !== 'own' ? anyOfSendMax : undefined;
+        // An Amount / Deliver Min of the destination: the issuers that the app knows for it
+        const destinationIssuers = (amountOfRow?: { currency?: string }, any?: string) =>
+            (any
+                ? destinationIssuersForAccount({
+                    currency: amountOfRow?.currency,
+                    destination: transaction.Destination,
+                    account: source?.address,
+                    lines: ownLines,
+                })
+                : undefined);
+        const amountIssuers = destinationIssuers(transaction.Amount, anyOfAmount);
+        const deliverMinIssuers = destinationIssuers(transaction.DeliverMin, anyOfDeliverMin);
+        // a row with one known issuer names one issuer: it counts for the warning below, with that issuer
+        const oneIssuerOf = (amountOfRow: any, issuers?: string[]) =>
+            (issuers?.length === 1 ? { currency: amountOfRow?.currency, issuer: issuers[0] } : undefined);
         // the same currency code from two issuers, in the rows that are on screen and name one issuer:
         // two different tokens that look the same
         const sameCodeOtherIssuer = currencyCodesWithMoreIssuers([
-            anyOfAmount || this.isMPTAmount() ? undefined : transaction.Amount,
-            sendMaxRowShown && !anyOfSendMax ? transaction.SendMax : undefined,
-            anyOfDeliverMin ? undefined : transaction.DeliverMin,
+            anyOfAmount || this.isMPTAmount() ? oneIssuerOf(transaction.Amount, amountIssuers) : transaction.Amount,
+            // eslint-disable-next-line no-nested-ternary
+            !sendMaxRowShown
+                ? undefined
+                : anyOfSendMax ? oneIssuerOf(transaction.SendMax, sendMaxIssuers) : transaction.SendMax,
+            anyOfDeliverMin ? oneIssuerOf(transaction.DeliverMin, deliverMinIssuers) : transaction.DeliverMin,
         ]);
 
         // TODO: better handling this part
@@ -682,6 +758,8 @@ class PaymentTemplate extends Component<Props, State> {
                             amount={this.isMPTAmount() ? undefined : transaction.Amount}
                             currency={transaction.Amount?.currency}
                             anyIssuerOf={anyOfAmount}
+                            resolvedIssuers={amountIssuers}
+                            returnsToIssuer={returnLineShown}
                         />
                         {/* <!-- 
                             Todo: native shows equivalent = right
@@ -709,11 +787,9 @@ class PaymentTemplate extends Component<Props, State> {
                                     {
                                         !isNativeAsset && !this.isMPTAmount()
                                             ? <AmountText
-                                                value={
-                                                    Math.floor(
-                                                        Number(this.currentCurrency?.balance || 0) * 100_000_000,
-                                                    ) / 100_000_000
-                                                }
+                                                value={availableWithAmountPrecision(
+                                                    this.currentCurrency?.balance, displayAmount,
+                                                )}
                                                 style={[AppStyles.monoBold]}
                                                 currency={this.currentCurrency?.getFormattedCurrency() ||
                                                     (amountIssuer && transaction.Amount?.currency)}
@@ -777,7 +853,8 @@ class PaymentTemplate extends Component<Props, State> {
                                 issuer={transaction.SendMax.issuer}
                                 amount={transaction.SendMax}
                                 currency={transaction.SendMax.currency}
-                                anyIssuerOf={anyOfSendMax}
+                                anyIssuerOf={sendMaxAny}
+                                resolvedIssuers={sendMaxIssuers}
                             />
                             {!sendMaxOfIssuer && (
                                 <View style={[AppStyles.flexEnd, AppStyles.stretchSelf]}>
@@ -787,6 +864,7 @@ class PaymentTemplate extends Component<Props, State> {
                                             transaction.SendMax.currency,
                                             transaction.SendMax.issuer,
                                             Boolean(anyOfSendMax),
+                                            transaction.SendMax.value,
                                         )}
                                     </Text>
                                 </View>
@@ -811,6 +889,7 @@ class PaymentTemplate extends Component<Props, State> {
                                 amount={transaction.DeliverMin}
                                 currency={transaction.DeliverMin.currency}
                                 anyIssuerOf={anyOfDeliverMin}
+                                resolvedIssuers={deliverMinIssuers}
                             />
                         </View>
                     </>
@@ -832,6 +911,7 @@ class PaymentTemplate extends Component<Props, State> {
                                 amount={this.isMPTAmount() ? undefined : transaction.Amount}
                                 currency={transaction.Amount?.currency}
                                 anyIssuerOf={anyOfAmount}
+                                resolvedIssuers={amountIssuers}
                             />
                         </View>
                     </>

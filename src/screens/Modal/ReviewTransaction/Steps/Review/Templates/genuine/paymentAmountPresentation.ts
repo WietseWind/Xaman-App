@@ -22,3 +22,16 @@ export const showMinimumReceiveFirst = (transaction: PaymentAmounts): boolean =>
     return maximumValue.isFinite() && minimumValue.isFinite() && sendValue.isFinite() &&
         minimumValue.gt(0) && sendValue.gt(0) && maximumValue.gt(minimumValue.times(2));
 };
+
+/**
+ * The balance of the "Available" line next to an amount (display only, issue 894).
+ * At least 8 decimals, and as many as the amount of the row has, so that a balance does not look lower than
+ * the amount that is sent from it. Cut, never rounded up. No calculation uses this text.
+ */
+export const availableWithAmountPrecision = (balance: unknown, amount: unknown): string => {
+    const held = new BigNumber(String(balance ?? '0'));
+    if (!held.isFinite()) return '0';
+    const value = new BigNumber(String(amount ?? ''));
+    const decimals = Math.max(8, value.isFinite() ? value.decimalPlaces() ?? 0 : 0);
+    return held.decimalPlaces(decimals, BigNumber.ROUND_DOWN).toFixed();
+};
