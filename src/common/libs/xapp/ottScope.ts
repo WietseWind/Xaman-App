@@ -9,6 +9,13 @@
  * request to that domain and its subdomains keeps the token, including
  * reloads and navigations to other pages. Direct redirects of that first
  * document are part of the same allowance. Every other domain has it removed.
+ *
+ * The scope starts again only when the app sets another token (setToken): a
+ * new launch. An address that a page loads never starts it again.
+ * A document that can become the xApp site is a main document, or a frame
+ * document when the top document is on an own host (our page shows the xApp
+ * in a frame). A frame inside another site never becomes it. Android counts
+ * main documents only: its frames use the token-free transport.
  * Android attaches it through its scoped bodyless transport; body-bearing requests
  * and native fallbacks use a token-free Chromium user agent.
  */
@@ -24,10 +31,12 @@ const OTT_PATTERN = /\s*\(ott:[^)]*\)/g;
 
 export type OttObservation = {
     host: string | null;
-    path?: string | null;
+    /** A document that may become the xApp site: see xappDocumentMayPin. */
     document: boolean;
     redirect: boolean;
 };
+
+export type XappDocumentKind = 'main' | 'frame' | 'unknown';
 
 export function normalizeHost(host: string | null | undefined): string | null {
     if (!host) {
@@ -52,8 +61,15 @@ export function isOwnXappHost(host: string | null | undefined): boolean {
     return XAPP_OTT_OWN_SUFFIXES.some((suffix) => normalized === suffix || normalized.endsWith(`.${suffix}`));
 }
 
-export function isXappDetectLaunch(path: string | null | undefined): boolean {
-    return (path || '').includes('/detect/xapp');
+/**
+ * Which document may become the xApp site. A frame document counts only when
+ * the top document is on an own host. A document of unknown kind never counts.
+ */
+export function xappDocumentMayPin(kind: XappDocumentKind, topHost?: string | null): boolean {
+    if (kind === 'main') {
+        return true;
+    }
+    return kind === 'frame' && isOwnXappHost(topHost);
 }
 
 function isIpHost(host: string): boolean {
@@ -106,6 +122,18 @@ export class XappOttScope {
     chainOpen = false;
 
     expectingRedirect = false;
+
+    private token: string | null = null;
+
+    /** The app set the token-bearing User-Agent. Another value is a new launch: start again. */
+    setToken(userAgent: string | null | undefined): void {
+        const next = userAgent ?? null;
+        if (next === this.token) {
+            return;
+        }
+        this.token = next;
+        this.reset();
+    }
 
     reset(): void {
         this.pinnedHost = null;
@@ -169,12 +197,8 @@ export class XappOttScope {
         if (!host) {
             return true;
         }
-        const path = input.path || '';
 
         if (isOwnXappHost(host)) {
-            if (input.document && !input.redirect && isXappDetectLaunch(path)) {
-                this.reset();
-            }
             return true;
         }
 
