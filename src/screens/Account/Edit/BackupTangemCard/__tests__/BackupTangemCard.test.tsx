@@ -39,6 +39,10 @@ jest.mock('@services/NavigationService', () => {
     const EventEmitter = require('events');
     return { __esModule: true, default: new EventEmitter() };
 });
+jest.mock('@services/BackendService', () => ({
+    __esModule: true,
+    default: { isXAppAvailable: jest.fn(), needXApp: jest.fn(), onXApp: jest.fn() },
+}));
 jest.mock('@services/LoggerService', () => ({ __esModule: true, default: { recordError: jest.fn() } }));
 jest.mock('@components/General/Button', () => ({ Button: 'Button' }));
 jest.mock('@components/General/Footer', () => ({ Footer: 'Footer' }));

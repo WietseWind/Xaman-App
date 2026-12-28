@@ -27,6 +27,9 @@ export interface Props {
     account: AccountModel;
     transaction: SignableTransaction;
     multiSign?: boolean;
+    // Only the own key of the account signs: the regular key of the account in the app is not offered. For a
+    // change that the own key must sign (the back-up card of an account with its own key).
+    ownKeyOnly?: boolean;
     onDismissed: () => void;
     onSign: (signedObject: SignedObjectType, signedServiceFeeObject?: SignedObjectType) => void;
 }
