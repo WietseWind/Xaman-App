@@ -54,6 +54,8 @@ export interface BackupDependencies {
     confirmImport: (card: Card, empty: boolean) => Promise<boolean>;
     create: (card: Card) => Promise<Card>;
     sign: (card: Card, transaction: BackupTransaction) => Promise<BackupSigned>;
+    /** Ends a signature that waits for the user (the own key variant: the app's signing overlay). */
+    abort?: () => void;
     submit: (blob: string, hash: string) => Promise<unknown>;
     lookup: (hash: string) => Promise<{
         validated?: boolean;
@@ -78,6 +80,12 @@ export class TangemBackupFlow {
         private readonly deps: BackupDependencies,
         private readonly changed: (state: BackupState) => void,
         readonly removeKey?: string,
+        /**
+         * The account is not a card: it has its own key in the app (issue 884). There is no original card to
+         * scan, and the account signs the change with its own key. Only to add a back-up card to an account
+         * that has no regular key.
+         */
+        readonly ownKey = false,
     ) {
         this.network = { ...deps.network() };
     }
@@ -176,8 +184,15 @@ export class TangemBackupFlow {
             if (this.removeKey && root.RegularKey !== this.removeKey) {
                 throw new TangemBackupError('accountChanged');
             }
+            // The own key variant only adds: a regular key that is there is not replaced with the master key.
+            if (this.ownKey && (this.removeKey || root.RegularKey)) throw new TangemBackupError('accountChanged');
             this.initialKey = root.RegularKey;
             this.initialized = true;
+            if (this.ownKey) {
+                // no original card to confirm: the account is the one of the screen the user came from
+                this.update({ existingKey: undefined, sourceVerified: true, step: 'backup' });
+                return;
+            }
             if (this.removeKey) {
                 this.update({ existingKey: root.RegularKey, step: 'ready' });
                 const transaction = await this.prepare();
@@ -308,7 +323,10 @@ export class TangemBackupFlow {
                 this.update({ transaction, error: 'feeChanged' });
                 return;
             }
-            const signed = await this.withCard(() => this.deps.sign(this.source.card, transaction));
+            // a card signs in a card session; the own key signs in the app's signing overlay
+            const signed = this.ownKey
+                ? await this.deps.sign(this.source.card, transaction)
+                : await this.withCard(() => this.deps.sign(this.source.card, transaction));
             this.check();
             const signingFee = await this.deps.fee(transaction);
             this.check();
@@ -383,12 +401,18 @@ export class TangemBackupFlow {
         if (this.state.busy || this.pending || this.closed) return;
         if (this.removeKey) return;
         if (this.state.step === 'done') return;
-        const step = this.state.step === 'review' ? 'ready' : this.state.sourceVerified ? 'backup' : 'intro';
+        const step =
+            this.state.step === 'review'
+                ? 'ready'
+                : this.state.sourceVerified && !(this.ownKey && this.state.step === 'backup')
+                  ? 'backup'
+                  : 'intro';
         this.update({ step, error: undefined, transaction: undefined });
     };
 
     exit = async () => {
         this.closed = true;
+        this.deps.abort?.();
         await this.cardOperation;
     };
 }

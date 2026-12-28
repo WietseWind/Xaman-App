@@ -2246,7 +2246,20 @@
     "notYourBackup": "Questa non è la tua carta di backup.",
     "yourBackup": "Questa è la tua carta di backup.",
     "backupFor": "È carta di riserva di",
-    "hasBackup": "Ha una carta di riserva"
+    "hasBackup": "Ha una carta di riserva",
+    "keyIntroTitle": "Una carta di riserva per questo conto",
+    "keyIntroBody": "Una carta Xaman Tangem potrà firmare transazioni e spendere i fondi di questo conto su %{network}. Usala se perdi i tuoi numeri segreti (o un altro segreto del conto).",
+    "keySteps": "1. Scansiona una carta Xaman Tangem\n2. Controlla la modifica\n3. Firma con questo conto",
+    "keyWarning": "La carta evita soltanto che tu perda l'accesso al conto se perdi i tuoi numeri segreti (o un altro segreto del conto). Il tuo segreto resta l'elemento più importante da custodire al sicuro. Se qualcun altro conosce il tuo segreto, questo conto resta completamente a rischio. La carta non protegge da questo.",
+    "keyBackupBody": "Usa una carta Xaman Tangem. Una carta vuota creerà un conto e verrà aggiunta automaticamente a Xaman. Tienila ferma fino al termine della scansione.",
+    "keyReadyBody": "Ora controlla la modifica e firmala con questo conto. Non devi aggiungere fondi alla carta di riserva.",
+    "keyReviewTitle": "Controlla e firma",
+    "keyReviewBody": "Questa operazione imposta la carta di riserva come Chiave Normale di questo conto su %{network}. La carta ottiene pieni diritti di firma: può firmare tutte le transazioni e inviare tutti i fondi di questo conto. I tuoi numeri segreti (o un altro segreto del conto) continuano a funzionare.",
+    "keyConnector": "Dopo la configurazione, anche questa carta potrà firmare per questo conto.",
+    "keyDoneBody": "La rete ha confermato il collegamento su %{network}. I tuoi numeri segreti (o un altro segreto del conto) restano l'elemento più importante da custodire al sicuro. Conserva la carta in un luogo sicuro.",
+    "keyNotActivated": "Attiva questo conto su questa rete prima di configurare una carta di riserva.",
+    "keyMasterDisabled": "La chiave principale di questo conto è disattivata. Questo conto non può firmare questa modifica con la propria chiave.",
+    "keyInsufficientFee": "Questo conto non ha abbastanza asset nativo della rete per pagare la commissione di transazione."
   },
   "accessibility": {
     "moreOptions": "Altre opzioni",

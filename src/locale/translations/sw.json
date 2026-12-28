@@ -2252,7 +2252,20 @@
     "notYourBackup": "Hii si kadi yako ya akiba.",
     "yourBackup": "Hii ndiyo kadi yako ya akiba.",
     "backupFor": "Ni kadi ya akiba ya",
-    "hasBackup": "Ina kadi ya akiba"
+    "hasBackup": "Ina kadi ya akiba",
+    "keyIntroTitle": "Kadi ya akiba kwa akaunti hii",
+    "keyIntroBody": "Kadi ya Xaman Tangem itaweza kusaini miamala na kutumia fedha za akaunti hii kwenye %{network}. Itumie ukipoteza nambari zako za siri (au siri nyingine ya akaunti).",
+    "keySteps": "1. Changanua kadi ya Xaman Tangem\n2. Kagua badiliko\n3. Saini kwa akaunti hii",
+    "keyWarning": "Kadi inakuzuia kufungiwa nje tu ikiwa utapoteza nambari zako za siri (au siri nyingine ya akaunti). Siri yako inabaki kuwa rekodi muhimu zaidi ya kuhifadhi kwa usalama. Mtu mwingine akijua siri yako, akaunti hii bado iko hatarini kabisa. Kadi haikulindi dhidi ya hilo.",
+    "keyBackupBody": "Tumia kadi ya Xaman Tangem. Kadi tupu itaunda akaunti na kuongezwa kwenye Xaman kiotomatiki. Endelea kuishikilia karibu na simu hadi uchanganuzi ukamilike.",
+    "keyReadyBody": "Kisha kagua badiliko na ulisaini kwa akaunti hii. Huhitaji kuongeza fedha kwenye kadi ya akiba.",
+    "keyReviewTitle": "Kagua na usaini",
+    "keyReviewBody": "Hii inaweka kadi ya akiba kuwa Funguo ya Kawaida ya akaunti hii kwenye %{network}. Kadi inapata haki kamili za kusaini: inaweza kusaini miamala yote na kutuma fedha zote za akaunti hii. Nambari zako za siri (au siri nyingine ya akaunti) zitaendelea kufanya kazi.",
+    "keyConnector": "Baada ya usanidi, kadi hii pia inaweza kusaini kwa akaunti hii.",
+    "keyDoneBody": "Mtandao umethibitisha muunganisho kwenye %{network}. Nambari zako za siri (au siri nyingine ya akaunti) zinabaki kuwa rekodi muhimu zaidi ya kuhifadhi kwa usalama. Hifadhi kadi mahali salama.",
+    "keyNotActivated": "Amilisha akaunti hii kwenye mtandao huu kabla ya kuweka kadi ya akiba.",
+    "keyMasterDisabled": "Ufunguo mkuu wa akaunti hii umezimwa. Akaunti hii haiwezi kusaini badiliko hili kwa ufunguo wake yenyewe.",
+    "keyInsufficientFee": "Akaunti hii haina mali asili ya mtandao ya kutosha kulipa ada ya muamala."
   },
   "accessibility": {
     "moreOptions": "Chaguo zaidi",

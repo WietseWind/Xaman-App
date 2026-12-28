@@ -2251,7 +2251,20 @@
     "notYourBackup": "Ini bukan kartu cadangan Anda.",
     "yourBackup": "Ini kartu cadangan Anda.",
     "backupFor": "Kartu cadangan untuk",
-    "hasBackup": "Memiliki kartu cadangan"
+    "hasBackup": "Memiliki kartu cadangan",
+    "keyIntroTitle": "Kartu cadangan untuk akun ini",
+    "keyIntroBody": "Kartu Xaman Tangem akan dapat menandatangani transaksi dan membelanjakan dana akun ini di %{network}. Gunakan jika Anda kehilangan nomor rahasia (atau rahasia akun lainnya).",
+    "keySteps": "1. Pindai kartu Xaman Tangem\n2. Periksa perubahan\n3. Tanda tangani dengan akun ini",
+    "keyWarning": "Kartu ini hanya mencegah Anda kehilangan akses ke akun jika Anda kehilangan nomor rahasia (atau rahasia akun lainnya). Rahasia Anda tetap menjadi catatan terpenting yang harus dijaga. Jika orang lain mengetahui rahasia Anda, akun ini tetap sepenuhnya berisiko. Kartu ini tidak melindungi dari hal itu.",
+    "keyBackupBody": "Gunakan kartu Xaman Tangem. Kartu kosong akan membuat akun dan otomatis ditambahkan ke Xaman. Tetap dekatkan kartu hingga pemindaian selesai.",
+    "keyReadyBody": "Selanjutnya, periksa perubahan dan tanda tangani dengan akun ini. Anda tidak perlu menambahkan dana ke kartu cadangan.",
+    "keyReviewTitle": "Periksa dan tanda tangani",
+    "keyReviewBody": "Ini menetapkan kartu cadangan sebagai Kunci Reguler akun ini di %{network}. Kartu mendapat hak tanda tangan penuh: kartu dapat menandatangani semua transaksi dan mengirim semua dana akun ini. Nomor rahasia Anda (atau rahasia akun lainnya) tetap berfungsi.",
+    "keyConnector": "Setelah penyiapan, kartu ini juga dapat menandatangani untuk akun ini.",
+    "keyDoneBody": "Jaringan telah mengonfirmasi penautan di %{network}. Nomor rahasia Anda (atau rahasia akun lainnya) tetap menjadi catatan terpenting yang harus dijaga. Simpan kartu di tempat yang aman.",
+    "keyNotActivated": "Aktifkan akun ini di jaringan ini sebelum menyiapkan kartu cadangan.",
+    "keyMasterDisabled": "Kunci utama akun ini dinonaktifkan. Akun ini tidak dapat menandatangani perubahan ini dengan kuncinya sendiri.",
+    "keyInsufficientFee": "Akun ini tidak memiliki cukup aset asli jaringan untuk membayar biaya transaksi."
   },
   "accessibility": {
     "moreOptions": "Opsi lainnya",

@@ -2153,7 +2153,20 @@
     "notYourBackup": "Esta non é a túa tarxeta de respaldo.",
     "yourBackup": "Esta é a túa tarxeta de respaldo.",
     "backupFor": "É tarxeta de reserva de",
-    "hasBackup": "Ten tarxeta de reserva"
+    "hasBackup": "Ten tarxeta de reserva",
+    "keyIntroTitle": "Unha tarxeta de reserva para esta conta",
+    "keyIntroBody": "Unha tarxeta Xaman Tangem poderá asinar transaccións e gastar os fondos desta conta en %{network}. Úsaa se perdes os teus números segredos (ou outro segredo da conta).",
+    "keySteps": "1. Escanea unha tarxeta Xaman Tangem\n2. Revisa o cambio\n3. Asina con esta conta",
+    "keyWarning": "A tarxeta só evita que perdas o acceso á conta se perdes os teus números segredos (ou outro segredo da conta). O teu segredo segue a ser o rexistro máis importante que debes gardar a salvo. Se outra persoa coñece o teu segredo, esta conta segue totalmente en risco. A tarxeta non protexe contra iso.",
+    "keyBackupBody": "Usa unha tarxeta Xaman Tangem. Unha tarxeta baleira creará unha conta e engadirase automaticamente a Xaman. Mantena no sitio ata rematar o escaneo.",
+    "keyReadyBody": "A continuación, revisa o cambio e asínao con esta conta. Non precisas engadir fondos á tarxeta de reserva.",
+    "keyReviewTitle": "Revisa e asina",
+    "keyReviewBody": "Isto establece a tarxeta de reserva como Clave Regular desta conta en %{network}. A tarxeta obtén plenos dereitos de sinatura: pode asinar todas as transaccións e enviar todos os fondos desta conta. Os teus números segredos (ou outro segredo da conta) seguen funcionando.",
+    "keyConnector": "Despois da configuración, esta tarxeta tamén pode asinar por esta conta.",
+    "keyDoneBody": "A rede confirmou a ligazón en %{network}. Os teus números segredos (ou outro segredo da conta) seguen a ser o rexistro máis importante que debes gardar a salvo. Garda a tarxeta nun lugar seguro.",
+    "keyNotActivated": "Activa esta conta nesta rede antes de configurar unha tarxeta de reserva.",
+    "keyMasterDisabled": "A clave mestra desta conta está desactivada. Esta conta non pode asinar este cambio coa súa propia clave.",
+    "keyInsufficientFee": "Esta conta non ten suficiente activo nativo da rede para pagar a comisión da transacción."
   },
   "accessibility": {
     "moreOptions": "Máis opcións",

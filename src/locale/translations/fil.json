@@ -2153,7 +2153,20 @@
     "notYourBackup": "Hindi ito ang iyong backup card.",
     "yourBackup": "Ito ang iyong backup card.",
     "backupFor": "Back-up na card para sa",
-    "hasBackup": "May back-up na card"
+    "hasBackup": "May back-up na card",
+    "keyIntroTitle": "Isang back-up card para sa account na ito",
+    "keyIntroBody": "Makakapirma ng mga transaksyon at makakagastos ng pondo ng account na ito sa %{network} ang isang Xaman Tangem card. Gamitin ito kung mawala ang iyong mga numero ng secret (o ibang secret ng account).",
+    "keySteps": "1. I-scan ang isang Xaman Tangem card\n2. Suriin ang pagbabago\n3. Pumirma gamit ang account na ito",
+    "keyWarning": "Pinipigilan lang ng card na mawalan ka ng access sa account kung mawala ang iyong mga numero ng secret (o ibang secret ng account). Ang secret mo pa rin ang pinakamahalagang tala na dapat ingatan. Kung may ibang nakakaalam ng secret mo, lubos pa ring nanganganib ang account na ito. Hindi iyon napoprotektahan ng card.",
+    "keyBackupBody": "Gumamit ng Xaman Tangem card. Gagawa ng account ang bakanteng card at awtomatikong idadagdag ito sa Xaman. Panatilihin ito sa likod ng telepono hanggang matapos ang pag-scan.",
+    "keyReadyBody": "Susunod, suriin ang pagbabago at pirmahan ito gamit ang account na ito. Hindi mo kailangang lagyan ng pondo ang back-up card.",
+    "keyReviewTitle": "Suriin at pirmahan",
+    "keyReviewBody": "Itinatakda nito ang back-up card bilang Regular susi ng account na ito sa %{network}. Nagkakaroon ang card ng buong karapatang pumirma: mapipirmahan nito ang lahat ng transaksyon at maipapadala ang lahat ng pondo ng account na ito. Patuloy na gagana ang iyong mga numero ng secret (o ibang secret ng account).",
+    "keyConnector": "Pagkatapos ng pag-set up, makakapirma rin ang card na ito para sa account na ito.",
+    "keyDoneBody": "Kinumpirma ng network ang pag-uugnay sa %{network}. Ang iyong mga numero ng secret (o ibang secret ng account) pa rin ang pinakamahalagang tala na dapat ingatan. Itago ang card sa ligtas na lugar.",
+    "keyNotActivated": "I-activate ang account na ito sa network na ito bago mag-set up ng back-up card.",
+    "keyMasterDisabled": "Naka-disable ang master key ng account na ito. Hindi mapipirmahan ng account na ito ang pagbabagong ito gamit ang sarili nitong key.",
+    "keyInsufficientFee": "Walang sapat na katutubong asset ng network ang account na ito para sa bayad sa transaksyon."
   },
   "accessibility": {
     "moreOptions": "Higit pang opsyon",

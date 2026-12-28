@@ -2251,7 +2251,20 @@
     "notYourBackup": "Este não é seu cartão de backup.",
     "yourBackup": "Este é seu cartão de backup.",
     "backupFor": "É cartão de reserva de",
-    "hasBackup": "Tem cartão de reserva"
+    "hasBackup": "Tem cartão de reserva",
+    "keyIntroTitle": "Um cartão de reserva para esta conta",
+    "keyIntroBody": "Um cartão Xaman Tangem poderá assinar transações e gastar os fundos desta conta na %{network}. Use-o se você perder seus números secretos (ou outro segredo da conta).",
+    "keySteps": "1. Leia um cartão Xaman Tangem\n2. Confira a alteração\n3. Assine com esta conta",
+    "keyWarning": "O cartão só evita que você fique sem acesso à conta se perder seus números secretos (ou outro segredo da conta). Seu segredo continua sendo o registro mais importante a manter em segurança. Se outra pessoa souber seu segredo, todos os fundos desta conta continuam em risco. O cartão não protege contra isso.",
+    "keyBackupBody": "Use um cartão Xaman Tangem. Um cartão vazio criará uma conta e será adicionado automaticamente ao Xaman. Mantenha-o no lugar até a leitura terminar.",
+    "keyReadyBody": "Em seguida, confira a alteração e assine-a com esta conta. Você não precisa adicionar fundos ao cartão de reserva.",
+    "keyReviewTitle": "Conferir e assinar",
+    "keyReviewBody": "Isso define o cartão de reserva como a Chave Regular desta conta na %{network}. O cartão recebe direitos totais de assinatura: pode assinar todas as transações e enviar todos os fundos desta conta. Seus números secretos (ou outro segredo da conta) continuam funcionando.",
+    "keyConnector": "Após a configuração, este cartão também poderá assinar por esta conta.",
+    "keyDoneBody": "A rede confirmou a ligação na %{network}. Seus números secretos (ou outro segredo da conta) continuam sendo o registro mais importante a manter em segurança. Guarde o cartão em um lugar seguro.",
+    "keyNotActivated": "Ative esta conta nesta rede antes de configurar um cartão de reserva.",
+    "keyMasterDisabled": "A chave mestra desta conta está desativada. Esta conta não pode assinar esta alteração com a própria chave.",
+    "keyInsufficientFee": "Esta conta não tem ativo nativo da rede suficiente para pagar a taxa da transação."
   },
   "accessibility": {
     "moreOptions": "Mais opções",

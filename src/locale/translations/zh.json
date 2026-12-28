@@ -2252,7 +2252,20 @@
     "notYourBackup": "这不是您的备份卡。",
     "yourBackup": "这是您的备份卡。",
     "backupFor": "是以下卡片的备用卡",
-    "hasBackup": "拥有备用卡"
+    "hasBackup": "拥有备用卡",
+    "keyIntroTitle": "为此账户设置备用卡",
+    "keyIntroBody": "一张 Xaman Tangem 卡将能在 %{network} 上为此账户签署交易并使用账户资金。如果您丢失了数字密钥（或其他账户密钥），可以使用这张卡。",
+    "keySteps": "1. 扫描一张 Xaman Tangem 卡\n2. 检查更改\n3. 使用此账户签名",
+    "keyWarning": "只有在您丢失数字密钥（或其他账户密钥）时，这张卡才能避免您无法访问账户。您的密钥仍是最需要妥善保管的记录。如果其他人知道您的密钥，此账户仍然完全处于风险之中。这张卡无法防范这种情况。",
+    "keyBackupBody": "请使用一张 Xaman Tangem 卡。空卡会创建账户，并自动添加到 Xaman。请持续将卡靠近手机，直到扫描完成。",
+    "keyReadyBody": "接下来，请检查更改并使用此账户签名。您不需要向备用卡添加资金。",
+    "keyReviewTitle": "检查并签名",
+    "keyReviewBody": "这会将备用卡设为此账户在 %{network} 上的常规密钥。这张卡将获得完整的签名权限：可以签署此账户的所有交易并发送所有资金。您的数字密钥（或其他账户密钥）仍可正常使用。",
+    "keyConnector": "设置完成后，这张卡也可以为此账户签名。",
+    "keyDoneBody": "网络已确认 %{network} 上的关联。您的数字密钥（或其他账户密钥）仍是最需要妥善保管的记录。请将这张卡存放在安全的地方。",
+    "keyNotActivated": "设置备用卡之前，请先在此网络上激活此账户。",
+    "keyMasterDisabled": "此账户的主密钥已禁用。此账户无法使用自己的密钥签署此更改。",
+    "keyInsufficientFee": "此账户的网络原生资产不足，无法支付交易手续费。"
   },
   "accessibility": {
     "moreOptions": "更多选项",

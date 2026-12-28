@@ -2153,7 +2153,20 @@
     "notYourBackup": "Det här är inte ditt reservkort.",
     "yourBackup": "Det här är ditt reservkort.",
     "backupFor": "Är reservkort för",
-    "hasBackup": "Har reservkort"
+    "hasBackup": "Har reservkort",
+    "keyIntroTitle": "Ett reservkort för det här kontot",
+    "keyIntroBody": "Ett Xaman Tangem-kort kommer att kunna signera transaktioner och använda kontots medel på %{network}. Använd det om du förlorar dina hemliga nummer (eller annan kontohemlighet).",
+    "keySteps": "1. Skanna ett Xaman Tangem-kort\n2. Kontrollera ändringen\n3. Signera med det här kontot",
+    "keyWarning": "Kortet förhindrar bara att du blir utelåst om du förlorar dina hemliga nummer (eller annan kontohemlighet). Din hemlighet är fortfarande den viktigaste uppgiften att förvara säkert. Om någon annan känner till din hemlighet är kontot fortfarande helt utsatt. Kortet skyddar inte mot det.",
+    "keyBackupBody": "Använd ett Xaman Tangem-kort. Ett tomt kort skapar ett konto och läggs automatiskt till i Xaman. Håll kvar kortet tills skanningen är klar.",
+    "keyReadyBody": "Kontrollera sedan ändringen och signera den med det här kontot. Du behöver inte lägga till pengar på reservkortet.",
+    "keyReviewTitle": "Kontrollera och signera",
+    "keyReviewBody": "Detta ställer in reservkortet som kontots Ordinarie nyckel på %{network}. Kortet får fullständiga signeringsrättigheter: det kan signera alla transaktioner och skicka alla kontots medel. Dina hemliga nummer (eller annan kontohemlighet) fortsätter att fungera.",
+    "keyConnector": "Efter konfigurationen kan även det här kortet signera för kontot.",
+    "keyDoneBody": "Nätverket har bekräftat kopplingen på %{network}. Dina hemliga nummer (eller annan kontohemlighet) är fortfarande den viktigaste uppgiften att förvara säkert. Förvara kortet på en säker plats.",
+    "keyNotActivated": "Aktivera det här kontot på det här nätverket innan du konfigurerar ett reservkort.",
+    "keyMasterDisabled": "Kontots huvudnyckel är inaktiverad. Kontot kan inte signera den här ändringen med sin egen nyckel.",
+    "keyInsufficientFee": "Det här kontot har inte tillräckligt av nätverkets inhemska tillgång för att betala transaktionsavgiften."
   },
   "accessibility": {
     "moreOptions": "Fler alternativ",

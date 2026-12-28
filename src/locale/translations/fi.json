@@ -2243,7 +2243,20 @@
     "notYourBackup": "Tämä ei ole varakorttisi.",
     "yourBackup": "Tämä on varakorttisi.",
     "backupFor": "On varakortti kortille",
-    "hasBackup": "Sillä on varakortti"
+    "hasBackup": "Sillä on varakortti",
+    "keyIntroTitle": "Varakortti tälle tilille",
+    "keyIntroBody": "Xaman Tangem -kortti voi allekirjoittaa tapahtumia ja käyttää tämän tilin varoja verkossa %{network}. Käytä sitä, jos kadotat salaiset numerosi (tai tilin muun salaisuuden).",
+    "keySteps": "1. Lue Xaman Tangem -kortti\n2. Tarkista muutos\n3. Allekirjoita tällä tilillä",
+    "keyWarning": "Kortti estää vain sen, että menetät pääsyn tiliisi, jos kadotat salaiset numerosi (tai tilin muun salaisuuden). Salaisuutesi on edelleen tärkein muistiinpano, joka sinun on säilytettävä turvassa. Jos joku muu tietää salaisuutesi, tämä tili on edelleen täysin vaarassa. Kortti ei suojaa siltä.",
+    "keyBackupBody": "Käytä Xaman Tangem -korttia. Tyhjä kortti luo tilin ja lisätään automaattisesti Xamaniin. Pidä kortti paikallaan, kunnes luku on valmis.",
+    "keyReadyBody": "Tarkista seuraavaksi muutos ja allekirjoita se tällä tilillä. Varakortille ei tarvitse lisätä varoja.",
+    "keyReviewTitle": "Tarkista ja allekirjoita",
+    "keyReviewBody": "Tämä asettaa varakortin tämän tilin tavalliseksi avaimeksi verkossa %{network}. Kortti saa täydet allekirjoitusoikeudet: se voi allekirjoittaa kaikki tapahtumat ja lähettää kaikki tämän tilin varat. Salaiset numerosi (tai tilin muu salaisuus) toimivat edelleen.",
+    "keyConnector": "Määrityksen jälkeen myös tämä kortti voi allekirjoittaa tämän tilin puolesta.",
+    "keyDoneBody": "Verkko on vahvistanut yhdistämisen verkossa %{network}. Salaiset numerosi (tai tilin muu salaisuus) ovat edelleen tärkein muistiinpano, joka sinun on säilytettävä turvassa. Säilytä korttia turvallisessa paikassa.",
+    "keyNotActivated": "Aktivoi tämä tili tässä verkossa ennen varakortin määrittämistä.",
+    "keyMasterDisabled": "Tämän tilin pääavain on poistettu käytöstä. Tämä tili ei voi allekirjoittaa tätä muutosta omalla avaimellaan.",
+    "keyInsufficientFee": "Tällä tilillä ei ole tarpeeksi verkon omaa valuuttaa tapahtumamaksuun."
   },
   "accessibility": {
     "moreOptions": "Lisää vaihtoehtoja",

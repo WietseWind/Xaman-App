@@ -46,6 +46,7 @@ import { accountIconsEnabled } from '@components/Modules/NightPrint/preference';
 import plain from '@components/Modules/NightPrint/plainStyles';
 import { accountListLabel } from '@common/helpers/accountListLabel';
 import { accountsBackedUpBy } from '@common/helpers/tangemBackupOf';
+import { canAddBackupCardWithOwnKey } from '@common/utils/tangemBackup';
 import BackendService from '@services/BackendService';
 
 /* types ==================================================================== */
@@ -113,8 +114,10 @@ const BackupOfDetails = ({ originals }: { originals: AccountModel[] }) => {
     </View>;
 };
 
+// `onSetup` absent: the row only shows the back-up card (an account with its own key, issue 884: that
+// account has no change or removal of the card in these settings).
 const BackupCardDetails = ({ account, onSetup, isBackup }: {
-    account: AccountModel; onSetup: () => void; isBackup: boolean;
+    account: AccountModel; onSetup?: () => void; isBackup: boolean;
 }) => {
     const key = account.regularKey;
     const known = key ? AccountRepository.findOne({ address: key }) : undefined;
@@ -123,11 +126,11 @@ const BackupCardDetails = ({ account, onSetup, isBackup }: {
             <Text style={[styles.cardIdLabel, styles.backupHeadingLabel]}>
                 {Localize.t(isBackup ? 'tangemBackup.hasBackup' : 'tangemBackup.title')}
             </Text>
-            <Button testID="tangem-backup-button"
+            {!!onSetup && <Button testID="tangem-backup-button"
                 label={Localize.t(key ? 'global.update' : 'tangemBackup.setUp')}
                 onPress={onSetup} roundedMini nonBlock allowFontScaling
                 hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                style={styles.backupButton} textStyle={styles.backupButtonText} />
+                style={styles.backupButton} textStyle={styles.backupButtonText} />}
         </View>
         <View style={styles.backupValue}>
             {!!key && <AccountReference address={key} label={known?.label ? accountListLabel(known) : undefined} />}
@@ -206,7 +209,10 @@ class AccountSettingsView extends Component<Props, State> {
 
     refreshBackup = () => {
         const { account } = this.state;
-        if (account.type === AccountTypes.Tangem) {
+        // The regular key is set per network. An account with its own key in the app gets the row for a back-up
+        // card by what the network in use says (issue 884), so its details are read again too.
+        if (account.type === AccountTypes.Tangem ||
+            (account.type === AccountTypes.Regular && account.accessLevel === AccessLevels.Full)) {
             AccountService.updateAccountInfo(account.address).catch(error =>
                 LoggerService.recordError('Unable to refresh Tangem back-up details', error));
         }
@@ -268,6 +274,13 @@ class AccountSettingsView extends Component<Props, State> {
                 });
             }
         });
+    };
+
+    /** Issue 884: a Tangem card as the back-up of an account that signs with its own key in the app. */
+    showOwnKeyBackup = () => {
+        const { account } = this.state;
+        if (!account.isValid() || !canAddBackupCardWithOwnKey(account)) return;
+        Navigator.push(AppScreens.Account.Edit.BackupTangemCard, { account });
     };
 
     accountLabelPressed = () => {
@@ -615,6 +628,13 @@ class AccountSettingsView extends Component<Props, State> {
         const backupOf = account.type === AccountTypes.Tangem
             ? accountsBackedUpBy(account, AccountRepository.getAccounts()).filter((other) => other.isValid())
             : [];
+        // Issue 884, an account with its own key in the app. No regular key on the network in use: the row to
+        // add a card. A regular key that is a Tangem card in the app: that card, as the back-up card. Each other
+        // regular key: no row, as before.
+        const ownKeyBackupSetUp = canAddBackupCardWithOwnKey(account);
+        const ownKeyBackupCard = account.type === AccountTypes.Regular &&
+            account.accessLevel === AccessLevels.Full && !!account.regularKey &&
+            AccountRepository.findOne({ address: account.regularKey })?.type === AccountTypes.Tangem;
         const cardSecurity = {
             [TangemSecurity.Passcode]: Localize.t('global.passcode'),
             [TangemSecurity.AccessCode]: Localize.t('global.accessCode'),
@@ -726,6 +746,13 @@ class AccountSettingsView extends Component<Props, State> {
                                 account={account}
                                 onSetup={this.showTangemBackup}
                                 isBackup={backupOf.length > 0}
+                            />
+                        )}
+                        {(ownKeyBackupSetUp || ownKeyBackupCard) && (
+                            <BackupCardDetails
+                                account={account}
+                                onSetup={ownKeyBackupSetUp ? this.showOwnKeyBackup : undefined}
+                                isBackup={false}
                             />
                         )}
                     </SettingsSection>

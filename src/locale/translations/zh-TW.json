@@ -2254,7 +2254,20 @@
     "notYourBackup": "這不是您的備份卡。",
     "yourBackup": "這是您的備份卡。",
     "backupFor": "是以下卡片的備用卡",
-    "hasBackup": "擁有備用卡"
+    "hasBackup": "擁有備用卡",
+    "keyIntroTitle": "為此帳戶設定備用卡",
+    "keyIntroBody": "一張 Xaman Tangem 卡將能在 %{network} 上為此帳戶簽署交易並使用帳戶資金。如果您遺失了私鑰號碼（或其他帳戶密鑰），可以使用這張卡。",
+    "keySteps": "1. 掃描一張 Xaman Tangem 卡\n2. 檢查變更\n3. 使用此帳戶簽名",
+    "keyWarning": "只有在您遺失私鑰號碼（或其他帳戶密鑰）時，這張卡才能避免您無法存取帳戶。您的密鑰仍是最需要妥善保管的紀錄。如果其他人知道您的密鑰，此帳戶仍然完全處於風險之中。這張卡無法防範這種情況。",
+    "keyBackupBody": "請使用一張 Xaman Tangem 卡。空卡會建立帳戶，並自動加入 Xaman。請持續將卡靠近手機，直到掃描完成。",
+    "keyReadyBody": "接下來，請檢查變更並使用此帳戶簽名。您不需要向備用卡加入資金。",
+    "keyReviewTitle": "檢查並簽名",
+    "keyReviewBody": "這會將備用卡設為此帳戶在 %{network} 上的 Regular Key。這張卡將獲得完整的簽署權限：可以簽署此帳戶的所有交易並傳送所有資金。您的私鑰號碼（或其他帳戶密鑰）仍可正常使用。",
+    "keyConnector": "設定完成後，這張卡也可以為此帳戶簽名。",
+    "keyDoneBody": "網路已確認 %{network} 上的連結。您的私鑰號碼（或其他帳戶密鑰）仍是最需要妥善保管的紀錄。請將這張卡存放在安全的地方。",
+    "keyNotActivated": "設定備用卡之前，請先在此網路上啟用此帳戶。",
+    "keyMasterDisabled": "此帳戶的主金鑰已停用。此帳戶無法使用自己的金鑰簽署這項變更。",
+    "keyInsufficientFee": "此帳戶的網路原生資產不足，無法支付交易手續費。"
   },
   "accessibility": {
     "moreOptions": "更多選項",

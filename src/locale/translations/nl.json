@@ -2237,7 +2237,20 @@
     "notYourBackup": "Dit is niet je back-upkaart.",
     "yourBackup": "Dit is je back-upkaart.",
     "backupFor": "Is back-upkaart voor",
-    "hasBackup": "Heeft back-upkaart"
+    "hasBackup": "Heeft back-upkaart",
+    "keyIntroTitle": "Een back-upkaart voor deze rekening",
+    "keyIntroBody": "Een Xaman Tangem-kaart kan transacties ondertekenen en het tegoed van deze rekening uitgeven op %{network}. Gebruik de kaart als je je geheime nummers (of ander geheim van de rekening) kwijtraakt.",
+    "keySteps": "1. Scan een Xaman Tangem-kaart\n2. Controleer de wijziging\n3. Onderteken met deze rekening",
+    "keyWarning": "De kaart voorkomt alleen dat je niet meer bij je rekening kunt als je je geheime nummers (of ander geheim van de rekening) kwijtraakt. Je geheim blijft het belangrijkste dat je veilig moet bewaren. Als iemand anders je geheim kent, loopt het hele tegoed van deze rekening nog steeds gevaar. Daartegen beschermt de kaart niet.",
+    "keyBackupBody": "Gebruik een Xaman Tangem-kaart. Een lege kaart maakt een rekening aan en wordt automatisch aan Xaman toegevoegd. Blijf de kaart vasthouden tot de scan klaar is.",
+    "keyReadyBody": "Controleer hierna de wijziging en onderteken die met deze rekening. Je hoeft geen geld op de back-upkaart te zetten.",
+    "keyReviewTitle": "Controleren en ondertekenen",
+    "keyReviewBody": "Hiermee wordt de back-upkaart ingesteld als de Regular Key van deze rekening op %{network}. De kaart krijgt volledige ondertekenrechten: de kaart kan alle transacties ondertekenen en al het tegoed van deze rekening versturen. Je geheime nummers (of ander geheim van de rekening) blijven werken.",
+    "keyConnector": "Na het instellen kan ook deze kaart voor deze rekening ondertekenen.",
+    "keyDoneBody": "Het netwerk heeft de koppeling op %{network} bevestigd. Je geheime nummers (of ander geheim van de rekening) blijven het belangrijkste dat je veilig moet bewaren. Bewaar de kaart op een veilige plek.",
+    "keyNotActivated": "Activeer deze rekening op dit netwerk voordat je een back-upkaart instelt.",
+    "keyMasterDisabled": "De hoofdsleutel van deze rekening is uitgeschakeld. Deze rekening kan deze wijziging niet met de eigen sleutel ondertekenen.",
+    "keyInsufficientFee": "Deze rekening heeft onvoldoende van de eigen munt van het netwerk om de transactiekosten te betalen."
   },
   "accessibility": {
     "moreOptions": "Meer opties",

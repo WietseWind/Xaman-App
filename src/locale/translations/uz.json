@@ -2251,7 +2251,20 @@
     "notYourBackup": "Bu sizning zaxira kartangiz emas.",
     "yourBackup": "Bu sizning zaxira kartangiz.",
     "backupFor": "Quyidagi kartaning zaxira kartasi",
-    "hasBackup": "Zaxira kartasi bor"
+    "hasBackup": "Zaxira kartasi bor",
+    "keyIntroTitle": "Bu hisob uchun zaxira karta",
+    "keyIntroBody": "Xaman Tangem kartasi %{network} tarmog'ida bu hisob tranzaksiyalarini imzolashi va mablag'larini sarflashi mumkin bo'ladi. Yashirin raqamlaringizni (yoki hisobning boshqa sirini) yo'qotsangiz, undan foydalaning.",
+    "keySteps": "1. Xaman Tangem kartasini skanerlang\n2. O'zgarishni tekshiring\n3. Shu hisob bilan imzolang",
+    "keyWarning": "Karta faqat yashirin raqamlaringizni (yoki hisobning boshqa sirini) yo'qotganingizda hisobga kira olmay qolishingizning oldini oladi. Siringiz xavfsiz saqlanishi kerak bo'lgan eng muhim yozuv bo'lib qoladi. Agar siringizni boshqa kishi bilsa, bu hisob baribir to'liq xavf ostida. Karta bundan himoya qilmaydi.",
+    "keyBackupBody": "Xaman Tangem kartasidan foydalaning. Bo'sh karta hisob yaratadi va Xaman'ga avtomatik qo'shiladi. Skanerlash tugaguncha kartani telefon yonida tuting.",
+    "keyReadyBody": "Keyin o'zgarishni tekshiring va uni shu hisob bilan imzolang. Zaxira kartaga mablag' qo'shishingiz shart emas.",
+    "keyReviewTitle": "Tekshiring va imzolang",
+    "keyReviewBody": "Bu zaxira kartani %{network} tarmog'ida shu hisobning Muntazam kaliti qilib belgilaydi. Karta to'liq imzolash huquqini oladi: u shu hisobning barcha tranzaksiyalarini imzolashi va barcha mablag'larini yuborishi mumkin. Yashirin raqamlaringiz (yoki hisobning boshqa siri) ishlashda davom etadi.",
+    "keyConnector": "Sozlashdan so'ng bu karta ham ushbu hisob uchun imzolay oladi.",
+    "keyDoneBody": "Tarmoq %{network} tarmog'ida bog'lanishni tasdiqladi. Yashirin raqamlaringiz (yoki hisobning boshqa siri) xavfsiz saqlanishi kerak bo'lgan eng muhim yozuv bo'lib qoladi. Kartani xavfsiz joyda saqlang.",
+    "keyNotActivated": "Zaxira kartani sozlashdan oldin bu hisobni shu tarmoqda faollashtiring.",
+    "keyMasterDisabled": "Bu hisobning asosiy kaliti o'chirilgan. Bu hisob ushbu o'zgarishni o'z kaliti bilan imzolay olmaydi.",
+    "keyInsufficientFee": "Bu hisobda tranzaksiya haqini to'lash uchun tarmoqning o'z aktivi yetarli emas."
   },
   "accessibility": {
     "moreOptions": "Ko'proq sozlamalar",

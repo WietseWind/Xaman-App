@@ -2257,7 +2257,20 @@
     "notYourBackup": "Hau ez da zure babeskopia-txartela.",
     "yourBackup": "Hau zure babeskopia-txartela da.",
     "backupFor": "Honen babes-txartela da",
-    "hasBackup": "Babes-txartela du"
+    "hasBackup": "Babes-txartela du",
+    "keyIntroTitle": "Babes-txartel bat kontu honentzat",
+    "keyIntroBody": "Xaman Tangem txartel batek kontu honetako transakzioak sinatu eta funtsak gastatu ahal izango ditu %{network} sarean. Erabili zure zenbaki sekretuak (edo kontuaren beste sekretu bat) galtzen badituzu.",
+    "keySteps": "1. Eskaneatu Xaman Tangem txartel bat\n2. Egiaztatu aldaketa\n3. Sinatu kontu honekin",
+    "keyWarning": "Txartelak kontura sartu ezinik geratzea baino ez du eragozten, zure zenbaki sekretuak (edo kontuaren beste sekretu bat) galtzen badituzu. Zure sekretua da oraindik ere seguru gorde beharreko erregistro garrantzitsuena. Beste norbaitek zure sekretua ezagutzen badu, kontu hau erabat arriskuan dago oraindik. Txartelak ez du horren aurka babesten.",
+    "keyBackupBody": "Erabili Xaman Tangem txartel bat. Txartel huts batek kontua sortuko du eta automatikoki Xamanera gehituko da. Eutsi txartelari eskaneatzea amaitu arte.",
+    "keyReadyBody": "Ondoren, egiaztatu aldaketa eta sinatu kontu honekin. Ez duzu funtsik gehitu behar babes-txartelean.",
+    "keyReviewTitle": "Egiaztatu eta sinatu",
+    "keyReviewBody": "Honek babes-txartela kontu honen Gako erregular gisa ezartzen du %{network} sarean. Txartelak sinatzeko eskubide osoak lortzen ditu: kontu honen transakzio guztiak sinatu eta funts guztiak bidal ditzake. Zure zenbaki sekretuek (edo kontuaren beste sekretu batek) funtzionatzen jarraituko dute.",
+    "keyConnector": "Konfiguratu ondoren, txartel honek ere kontu honen izenean sinatu ahal izango du.",
+    "keyDoneBody": "Sareak lotura berretsi du %{network} sarean. Zure zenbaki sekretuak (edo kontuaren beste sekretu bat) dira oraindik ere seguru gorde beharreko erregistro garrantzitsuena. Gorde txartela leku seguru batean.",
+    "keyNotActivated": "Babes-txartela konfiguratu aurretik, aktibatu kontu hau sare honetan.",
+    "keyMasterDisabled": "Kontu honen gako nagusia desgaituta dago. Kontu honek ezin du aldaketa hau bere gakoarekin sinatu.",
+    "keyInsufficientFee": "Kontu honek ez du sareko berezko aktibo nahikorik transakzioaren komisioa ordaintzeko."
   },
   "accessibility": {
     "moreOptions": "Aukera gehiago",

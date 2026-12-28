@@ -2153,7 +2153,20 @@
     "notYourBackup": "Ovo nije vaša pričuvna kartica.",
     "yourBackup": "Ovo je vaša pričuvna kartica.",
     "backupFor": "Pričuvna je kartica za",
-    "hasBackup": "Ima pričuvnu karticu"
+    "hasBackup": "Ima pričuvnu karticu",
+    "keyIntroTitle": "Pričuvna kartica za ovaj račun",
+    "keyIntroBody": "Xaman Tangem kartica moći će potpisivati transakcije i trošiti sredstva ovog računa na mreži %{network}. Upotrijebite je ako izgubite tajne brojeve (ili drugu tajnu računa).",
+    "keySteps": "1. Skenirajte Xaman Tangem karticu\n2. Provjerite promjenu\n3. Potpišite ovim računom",
+    "keyWarning": "Kartica samo sprječava gubitak pristupa računu ako izgubite tajne brojeve (ili drugu tajnu računa). Vaša tajna ostaje najvažniji zapis koji trebate čuvati na sigurnom. Ako netko drugi zna vašu tajnu, ovaj je račun i dalje potpuno ugrožen. Kartica od toga ne štiti.",
+    "keyBackupBody": "Upotrijebite Xaman Tangem karticu. Prazna kartica stvorit će račun i automatski se dodati u Xaman. Držite je uz telefon dok skeniranje ne završi.",
+    "keyReadyBody": "Zatim provjerite promjenu i potpišite je ovim računom. Na pričuvnu karticu ne morate dodavati sredstva.",
+    "keyReviewTitle": "Provjerite i potpišite",
+    "keyReviewBody": "Time se pričuvna kartica postavlja kao Redovni ključ ovog računa na mreži %{network}. Kartica dobiva puna prava potpisivanja: može potpisati sve transakcije i poslati sva sredstva ovog računa. Vaši tajni brojevi (ili druga tajna računa) i dalje rade.",
+    "keyConnector": "Nakon postavljanja i ova kartica može potpisivati za ovaj račun.",
+    "keyDoneBody": "Mreža je potvrdila povezivanje na mreži %{network}. Vaši tajni brojevi (ili druga tajna računa) ostaju najvažniji zapis koji trebate čuvati na sigurnom. Karticu spremite na sigurno mjesto.",
+    "keyNotActivated": "Prije postavljanja pričuvne kartice aktivirajte ovaj račun na ovoj mreži.",
+    "keyMasterDisabled": "Glavni ključ ovog računa je isključen. Ovaj račun ne može potpisati ovu promjenu vlastitim ključem.",
+    "keyInsufficientFee": "Ovaj račun nema dovoljno izvorne imovine mreže za plaćanje transakcijske naknade."
   },
   "accessibility": {
     "moreOptions": "Više opcija",

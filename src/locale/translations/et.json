@@ -2240,7 +2240,20 @@
     "notYourBackup": "See ei ole sinu varukaart.",
     "yourBackup": "See on sinu varukaart.",
     "backupFor": "On varukaart kaardile",
-    "hasBackup": "Tal on varukaart"
+    "hasBackup": "Tal on varukaart",
+    "keyIntroTitle": "Varukaart selle konto jaoks",
+    "keyIntroBody": "Xaman Tangemi kaart saab võrgus %{network} selle konto tehinguid allkirjastada ja raha kasutada. Kasuta seda, kui kaotad oma salajased numbrid (või konto muu saladuse).",
+    "keySteps": "1. Skanni Xaman Tangemi kaart\n2. Kontrolli muudatust\n3. Allkirjasta selle kontoga",
+    "keyWarning": "Kaart hoiab ära ainult selle, et jääd kontole ligipääsuta, kui kaotad oma salajased numbrid (või konto muu saladuse). Sinu saladus jääb kõige tähtsamaks ülestähenduseks, mida turvaliselt hoida. Kui keegi teine teab sinu saladust, on see konto endiselt täielikult ohus. Selle eest kaart ei kaitse.",
+    "keyBackupBody": "Kasuta Xaman Tangemi kaarti. Tühi kaart loob konto ja lisatakse automaatselt Xamanisse. Hoia kaarti paigal, kuni skannimine lõpeb.",
+    "keyReadyBody": "Järgmisena kontrolli muudatust ja allkirjasta see selle kontoga. Varukaardile ei ole vaja raha lisada.",
+    "keyReviewTitle": "Kontrolli ja allkirjasta",
+    "keyReviewBody": "See määrab varukaardi selle konto tavaliseks võtmeks võrgus %{network}. Kaart saab täielikud allkirjastamisõigused: see saab allkirjastada kõiki tehinguid ja saata kogu selle konto raha. Sinu salajased numbrid (või konto muu saladus) töötavad edasi.",
+    "keyConnector": "Pärast seadistamist saab ka see kaart selle konto eest allkirjastada.",
+    "keyDoneBody": "Võrk kinnitas seose võrgus %{network}. Sinu salajased numbrid (või konto muu saladus) jäävad kõige tähtsamaks ülestähenduseks, mida turvaliselt hoida. Hoia kaarti turvalises kohas.",
+    "keyNotActivated": "Enne varukaardi seadistamist aktiveeri see konto selles võrgus.",
+    "keyMasterDisabled": "Selle konto põhivõti on keelatud. See konto ei saa seda muudatust oma võtmega allkirjastada.",
+    "keyInsufficientFee": "Sellel kontol pole tehingutasu maksmiseks piisavalt võrgu natiivvara."
   },
   "accessibility": {
     "moreOptions": "Rohkem valikuid",

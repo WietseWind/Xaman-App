@@ -2153,7 +2153,20 @@
     "notYourBackup": "Bu sizin yedek kartınız değil.",
     "yourBackup": "Bu sizin yedek kartınız.",
     "backupFor": "Şu kartın yedek kartı",
-    "hasBackup": "Yedek kartı var"
+    "hasBackup": "Yedek kartı var",
+    "keyIntroTitle": "Bu hesap için bir yedek kart",
+    "keyIntroBody": "Bir Xaman Tangem kartı, %{network} üzerinde bu hesabın işlemlerini imzalayabilecek ve fonlarını harcayabilecektir. Gizli numaralarınızı (veya hesabın başka bir gizli bilgisini) kaybederseniz bu kartı kullanın.",
+    "keySteps": "1. Bir Xaman Tangem kartı tarayın\n2. Değişikliği kontrol edin\n3. Bu hesapla imzalayın",
+    "keyWarning": "Kart, yalnızca gizli numaralarınızı (veya hesabın başka bir gizli bilgisini) kaybederseniz hesabınıza erişimi yitirmenizi önler. Gizli bilginiz, güvende tutmanız gereken en önemli kayıt olmaya devam eder. Gizli bilginizi başka biri biliyorsa bu hesap hâlâ tamamen risk altındadır. Kart buna karşı koruma sağlamaz.",
+    "keyBackupBody": "Bir Xaman Tangem kartı kullanın. Boş kart bir hesap oluşturur ve otomatik olarak Xaman'a eklenir. Tarama bitene kadar kartı telefona yakın tutun.",
+    "keyReadyBody": "Ardından değişikliği kontrol edin ve bu hesapla imzalayın. Yedek karta para yatırmanız gerekmez.",
+    "keyReviewTitle": "Kontrol edin ve imzalayın",
+    "keyReviewBody": "Bu işlem, yedek kartı %{network} üzerinde bu hesabın Düzenli Anahtarı olarak ayarlar. Kart tam imza yetkisi alır: bu hesabın tüm işlemlerini imzalayabilir ve tüm fonlarını gönderebilir. Gizli numaralarınız (veya hesabın başka bir gizli bilgisi) çalışmaya devam eder.",
+    "keyConnector": "Kurulumdan sonra bu kart da bu hesap için imzalayabilir.",
+    "keyDoneBody": "Ağ, %{network} üzerindeki bağlantıyı onayladı. Gizli numaralarınız (veya hesabın başka bir gizli bilgisi), güvende tutmanız gereken en önemli kayıt olmaya devam eder. Kartı güvenli bir yerde saklayın.",
+    "keyNotActivated": "Yedek kart ayarlamadan önce bu hesabı bu ağda etkinleştirin.",
+    "keyMasterDisabled": "Bu hesabın ana anahtarı devre dışı. Bu hesap bu değişikliği kendi anahtarıyla imzalayamaz.",
+    "keyInsufficientFee": "Bu hesapta işlem ücretini ödeyecek kadar ağın yerel varlığı yok."
   },
   "accessibility": {
     "moreOptions": "Diğer seçenekler",

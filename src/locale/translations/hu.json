@@ -2153,7 +2153,20 @@
     "notYourBackup": "Ez nem a tartalékkártyád.",
     "yourBackup": "Ez a tartalékkártyád.",
     "backupFor": "Ennek a tartalék kártyája",
-    "hasBackup": "Van tartalék kártyája"
+    "hasBackup": "Van tartalék kártyája",
+    "keyIntroTitle": "Tartalék kártya ehhez a számlához",
+    "keyIntroBody": "Egy Xaman Tangem-kártya aláírhat tranzakciókat és elköltheti a számla pénzét a(z) %{network} hálózaton. Akkor használd, ha elveszíted a titkos számaidat (vagy a számla más titkát).",
+    "keySteps": "1. Olvass be egy Xaman Tangem-kártyát\n2. Ellenőrizd a módosítást\n3. Írj alá ezzel a számlával",
+    "keyWarning": "A kártya csak attól véd meg, hogy kizárd magad a számládból, ha elveszíted a titkos számaidat (vagy a számla más titkát). A titkod marad a legfontosabb feljegyzés, amelyet biztonságban kell tartanod. Ha valaki más ismeri a titkodat, ez a számla továbbra is teljes veszélyben van. Ez ellen a kártya nem véd.",
+    "keyBackupBody": "Használj egy Xaman Tangem-kártyát. Az üres kártya létrehoz egy számlát, és automatikusan bekerül a Xamanba. Tartsd ott a kártyát a beolvasás végéig.",
+    "keyReadyBody": "Ezután ellenőrizd a módosítást, és írd alá ezzel a számlával. A tartalék kártyára nem kell pénzt utalnod.",
+    "keyReviewTitle": "Ellenőrizd és írd alá",
+    "keyReviewBody": "Ez a tartalék kártyát állítja be a számla Regular kulcsaként a(z) %{network} hálózaton. A kártya teljes aláírási jogot kap: a számla minden tranzakcióját aláírhatja, és minden pénzét elküldheti. A titkos számaid (vagy a számla más titka) továbbra is működnek.",
+    "keyConnector": "A beállítás után ez a kártya is aláírhat ennek a számlának a nevében.",
+    "keyDoneBody": "A hálózat megerősítette az összekapcsolást a(z) %{network} hálózaton. A titkos számaid (vagy a számla más titka) maradnak a legfontosabb feljegyzés, amelyet biztonságban kell tartanod. Tárold a kártyát biztonságos helyen.",
+    "keyNotActivated": "A tartalék kártya beállítása előtt aktiváld ezt a számlát ezen a hálózaton.",
+    "keyMasterDisabled": "A számla főkulcsa le van tiltva. Ez a számla nem tudja a saját kulcsával aláírni ezt a módosítást.",
+    "keyInsufficientFee": "Ezen a számlán nincs elég a hálózat natív eszközéből a tranzakciós díjhoz."
   },
   "accessibility": {
     "moreOptions": "További lehetőségek",

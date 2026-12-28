@@ -2256,7 +2256,20 @@
     "notYourBackup": "Đây không phải thẻ dự phòng của bạn.",
     "yourBackup": "Đây là thẻ dự phòng của bạn.",
     "backupFor": "Là thẻ dự phòng của",
-    "hasBackup": "Có thẻ dự phòng"
+    "hasBackup": "Có thẻ dự phòng",
+    "keyIntroTitle": "Một thẻ dự phòng cho tài khoản này",
+    "keyIntroBody": "Một thẻ Xaman Tangem sẽ có thể ký giao dịch và sử dụng tiền trong tài khoản này trên %{network}. Hãy dùng thẻ nếu bạn làm mất số bí mật (hoặc bí mật khác của tài khoản).",
+    "keySteps": "1. Quét một thẻ Xaman Tangem\n2. Kiểm tra thay đổi\n3. Ký bằng tài khoản này",
+    "keyWarning": "Thẻ chỉ giúp bạn không bị mất quyền truy cập nếu bạn làm mất số bí mật (hoặc bí mật khác của tài khoản). Bí mật của bạn vẫn là bản ghi quan trọng nhất cần giữ an toàn. Nếu người khác biết bí mật của bạn, tài khoản này vẫn hoàn toàn gặp rủi ro. Thẻ không bảo vệ bạn trước điều đó.",
+    "keyBackupBody": "Dùng một thẻ Xaman Tangem. Thẻ trống sẽ tạo tài khoản và được tự động thêm vào Xaman. Giữ thẻ gần điện thoại đến khi quét xong.",
+    "keyReadyBody": "Tiếp theo, kiểm tra thay đổi và ký bằng tài khoản này. Bạn không cần nạp tiền vào thẻ dự phòng.",
+    "keyReviewTitle": "Kiểm tra và ký",
+    "keyReviewBody": "Thao tác này đặt thẻ dự phòng làm Chìa khóa thông thường của tài khoản này trên %{network}. Thẻ có toàn quyền ký: thẻ có thể ký mọi giao dịch và gửi toàn bộ tiền của tài khoản này. Số bí mật (hoặc bí mật khác của tài khoản) của bạn vẫn hoạt động.",
+    "keyConnector": "Sau khi thiết lập, thẻ này cũng có thể ký cho tài khoản này.",
+    "keyDoneBody": "Mạng đã xác nhận liên kết trên %{network}. Số bí mật (hoặc bí mật khác của tài khoản) của bạn vẫn là bản ghi quan trọng nhất cần giữ an toàn. Hãy cất thẻ ở nơi an toàn.",
+    "keyNotActivated": "Hãy kích hoạt tài khoản này trên mạng này trước khi thiết lập thẻ dự phòng.",
+    "keyMasterDisabled": "Khóa chính của tài khoản này đã bị tắt. Tài khoản này không thể ký thay đổi này bằng khóa của chính nó.",
+    "keyInsufficientFee": "Tài khoản này không có đủ tài sản gốc của mạng để trả phí giao dịch."
   },
   "accessibility": {
     "moreOptions": "Tùy chọn khác",

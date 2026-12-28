@@ -2153,7 +2153,20 @@
     "notYourBackup": "Aquesta no és la teva targeta de reserva.",
     "yourBackup": "Aquesta és la teva targeta de reserva.",
     "backupFor": "És targeta de reserva de",
-    "hasBackup": "Té targeta de reserva"
+    "hasBackup": "Té targeta de reserva",
+    "keyIntroTitle": "Una targeta de reserva per a aquest compte",
+    "keyIntroBody": "Una targeta Xaman Tangem podrà signar transaccions i gastar els fons d'aquest compte a %{network}. Fes-la servir si perds els números secrets (o un altre secret del compte).",
+    "keySteps": "1. Escaneja una targeta Xaman Tangem\n2. Revisa el canvi\n3. Signa amb aquest compte",
+    "keyWarning": "La targeta només evita que perdis l'accés si perds els números secrets (o un altre secret del compte). El teu secret continua sent el registre més important que has de guardar en un lloc segur. Si algú altre coneix el teu secret, aquest compte continua totalment en risc. La targeta no et protegeix d'això.",
+    "keyBackupBody": "Fes servir una targeta Xaman Tangem. Una targeta buida crearà un compte i s'afegirà automàticament a Xaman. Mantén-la al lloc fins que acabi l'escaneig.",
+    "keyReadyBody": "A continuació, revisa el canvi i signa'l amb aquest compte. No cal que afegeixis fons a la targeta de reserva.",
+    "keyReviewTitle": "Revisa i signa",
+    "keyReviewBody": "Això estableix la targeta de reserva com a Clau Normal d'aquest compte a %{network}. La targeta obté drets de signatura complets: pot signar totes les transaccions i enviar tots els fons d'aquest compte. Els teus números secrets (o un altre secret del compte) continuen funcionant.",
+    "keyConnector": "Després de la configuració, aquesta targeta també pot signar per aquest compte.",
+    "keyDoneBody": "La xarxa ha confirmat la vinculació a %{network}. Els teus números secrets (o un altre secret del compte) continuen sent el registre més important que has de guardar de manera segura. Desa la targeta en un lloc segur.",
+    "keyNotActivated": "Activa aquest compte en aquesta xarxa abans de configurar una targeta de reserva.",
+    "keyMasterDisabled": "La clau mestra d'aquest compte està desactivada. Aquest compte no pot signar aquest canvi amb la seva pròpia clau.",
+    "keyInsufficientFee": "Aquest compte no té prou actiu natiu de la xarxa per pagar la comissió de la transacció."
   },
   "accessibility": {
     "moreOptions": "Més opcions",

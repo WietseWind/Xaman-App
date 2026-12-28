@@ -2272,7 +2272,20 @@
     "notYourBackup": "Tai ne jūsų atsarginė kortelė.",
     "yourBackup": "Tai jūsų atsarginė kortelė.",
     "backupFor": "Yra atsarginė kortelė šiai kortelei",
-    "hasBackup": "Turi atsarginę kortelę"
+    "hasBackup": "Turi atsarginę kortelę",
+    "keyIntroTitle": "Atsarginė kortelė šiai paskyrai",
+    "keyIntroBody": "Xaman Tangem kortelė galės pasirašyti operacijas ir leisti šios paskyros lėšas tinkle %{network}. Naudokite ją, jei prarasite slaptus skaičius (ar kitą paskyros slaptą raktą).",
+    "keySteps": "1. Nuskaitykite Xaman Tangem kortelę\n2. Patikrinkite pakeitimą\n3. Pasirašykite šia paskyra",
+    "keyWarning": "Kortelė apsaugo tik nuo to, kad nebegalėtumėte pasiekti paskyros, jei prarastumėte slaptus skaičius (ar kitą paskyros slaptą raktą). Jūsų slaptas raktas išlieka svarbiausiu užrašu, kurį reikia saugoti. Jei jūsų slaptą raktą žino kas nors kitas, visos šios paskyros lėšos vis tiek yra pavojuje. Nuo to kortelė neapsaugo.",
+    "keyBackupBody": "Naudokite Xaman Tangem kortelę. Tuščia kortelė sukurs paskyrą ir bus automatiškai pridėta į Xaman. Laikykite ją prie telefono, kol nuskaitymas baigsis.",
+    "keyReadyBody": "Toliau patikrinkite pakeitimą ir pasirašykite jį šia paskyra. Į atsarginę kortelę lėšų pridėti nereikia.",
+    "keyReviewTitle": "Patikrinkite ir pasirašykite",
+    "keyReviewBody": "Taip atsarginė kortelė nustatoma kaip šios paskyros Įprastas Raktas tinkle %{network}. Kortelė gauna visas pasirašymo teises: ji gali pasirašyti visas šios paskyros operacijas ir išsiųsti visas jos lėšas. Jūsų slapti skaičiai (ar kitas paskyros slaptas raktas) veiks ir toliau.",
+    "keyConnector": "Atlikus sąranką, ši kortelė taip pat galės pasirašyti šios paskyros vardu.",
+    "keyDoneBody": "Tinklas patvirtino susiejimą tinkle %{network}. Jūsų slapti skaičiai (ar kitas paskyros slaptas raktas) išlieka svarbiausiu užrašu, kurį reikia saugoti. Kortelę laikykite saugioje vietoje.",
+    "keyNotActivated": "Prieš nustatydami atsarginę kortelę aktyvuokite šią paskyrą šiame tinkle.",
+    "keyMasterDisabled": "Šios paskyros pagrindinis raktas išjungtas. Ši paskyra negali pasirašyti šio pakeitimo savo raktu.",
+    "keyInsufficientFee": "Šioje paskyroje nepakanka tinklo vietinio turto operacijos mokesčiui sumokėti."
   },
   "accessibility": {
     "moreOptions": "Daugiau parinkčių",

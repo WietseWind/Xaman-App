@@ -2153,7 +2153,20 @@
     "notYourBackup": "This is not your back-up card.",
     "yourBackup": "This is your back-up card.",
     "backupFor": "Is back-up card for",
-    "hasBackup": "Has back-up card"
+    "hasBackup": "Has back-up card",
+    "keyIntroTitle": "A back-up card for this account",
+    "keyIntroBody": "A Xaman Tangem card will be able to sign transactions and spend this account's funds on %{network}. Use it if you lose your secret numbers (or other account secret).",
+    "keySteps": "1. Scan a Xaman Tangem card\n2. Check the change\n3. Sign with this account",
+    "keyWarning": "The card only prevents a lock-out if you lose your secret numbers (or other account secret). Your secret stays the most important record to keep safe. If someone else knows your secret, this account is still fully at risk. The card does not protect against that.",
+    "keyBackupBody": "Use a Xaman Tangem card. An empty card will create an account and be added to Xaman automatically. Keep holding it until the scan finishes.",
+    "keyReadyBody": "Next, check the change and sign it with this account. You do not need to add funds to the back-up card.",
+    "keyReviewTitle": "Check and sign",
+    "keyReviewBody": "This sets the back-up card as the Regular Key of this account on %{network}. The card gets full signing rights: it can sign all transactions and send all funds of this account. Your secret numbers (or other account secret) keep working.",
+    "keyConnector": "After setup, this card can also sign for this account.",
+    "keyDoneBody": "The network has confirmed the link on %{network}. Your secret numbers (or other account secret) stay the most important record to keep safe. Store the card in a safe place.",
+    "keyNotActivated": "Activate this account on this network before setting up a back-up card.",
+    "keyMasterDisabled": "The master key of this account is disabled. This account cannot sign this change with its own key.",
+    "keyInsufficientFee": "This account does not have enough of the network's native asset to pay the transaction fee."
   },
   "accessibility": {
     "moreOptions": "More options",

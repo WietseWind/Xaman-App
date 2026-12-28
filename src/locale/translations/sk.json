@@ -2237,7 +2237,20 @@
     "notYourBackup": "Toto nie je vaša záložná karta.",
     "yourBackup": "Toto je vaša záložná karta.",
     "backupFor": "Je záložnou kartou pre",
-    "hasBackup": "Má záložnú kartu"
+    "hasBackup": "Má záložnú kartu",
+    "keyIntroTitle": "Záložná karta pre tento účet",
+    "keyIntroBody": "Karta Xaman Tangem bude môcť podpisovať transakcie a míňať prostriedky tohto účtu v sieti %{network}. Použite ju, ak stratíte svoje tajné čísla (alebo iný tajný údaj účtu).",
+    "keySteps": "1. Naskenujte kartu Xaman Tangem\n2. Skontrolujte zmenu\n3. Podpíšte týmto účtom",
+    "keyWarning": "Karta zabráni strate prístupu len vtedy, ak stratíte svoje tajné čísla (alebo iný tajný údaj účtu). Váš tajný údaj zostáva najdôležitejším záznamom, ktorý musíte uchovať v bezpečí. Ak váš tajný údaj pozná niekto iný, tento účet je naďalej úplne ohrozený. Pred tým vás karta neochráni.",
+    "keyBackupBody": "Použite kartu Xaman Tangem. Prázdna karta vytvorí účet a automaticky sa pridá do Xaman. Držte ju pri telefóne až do konca skenovania.",
+    "keyReadyBody": "Teraz skontrolujte zmenu a podpíšte ju týmto účtom. Na záložnú kartu nemusíte prevádzať žiadne prostriedky.",
+    "keyReviewTitle": "Skontrolujte a podpíšte",
+    "keyReviewBody": "Týmto sa záložná karta nastaví ako Pravidelný kľúč tohto účtu v sieti %{network}. Karta získa úplné podpisové práva: môže podpisovať všetky transakcie a odoslať všetky prostriedky tohto účtu. Vaše tajné čísla (alebo iný tajný údaj účtu) budú fungovať naďalej.",
+    "keyConnector": "Po dokončení nastavenia môže za tento účet podpisovať aj táto karta.",
+    "keyDoneBody": "Sieť potvrdila prepojenie v sieti %{network}. Vaše tajné čísla (alebo iný tajný údaj účtu) zostávajú najdôležitejším záznamom, ktorý musíte uchovať v bezpečí. Kartu uložte na bezpečné miesto.",
+    "keyNotActivated": "Pred nastavením záložnej karty aktivujte tento účet v tejto sieti.",
+    "keyMasterDisabled": "Hlavný kľúč tohto účtu je vypnutý. Tento účet nemôže túto zmenu podpísať vlastným kľúčom.",
+    "keyInsufficientFee": "Tento účet nemá dosť natívneho aktíva siete na zaplatenie transakčného poplatku."
   },
   "accessibility": {
     "moreOptions": "Ďalšie možnosti",
