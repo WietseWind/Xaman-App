@@ -33,6 +33,8 @@ declare namespace XamanBackend {
                 type: string;
                 source: string;
             };
+            // the issuer is on the list of scam accounts
+            blacklisted?: boolean;
             currencies: {
                 [key: string]: {
                     id: number;
@@ -47,6 +49,7 @@ declare namespace XamanBackend {
                         source: string;
                     };
                     xapp_identifier: string | null;
+                    blacklisted?: boolean;
                 };
             };
         };

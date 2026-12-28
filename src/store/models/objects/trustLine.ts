@@ -10,6 +10,7 @@ import { EXTERNAL_ASSET_LIMIT } from '@common/helpers/externalAssets';
 
 import { ambiguousPeer } from '@common/utils/issuerHolders';
 import { NormalizeCurrencyCode } from '@common/utils/monetary';
+import { withoutScamSuffix } from '@common/utils/scamToken';
 import { trustLineSide, trustLineWarning, TrustLineWarning } from '@common/utils/trustLineSide';
 
 import CurrencyModel from '@store/models/objects/currency';
@@ -145,7 +146,10 @@ class TrustLine extends Realm.Object<TrustLine> {
         if (this.currency.name) {
             if (includeCode) {
                 const code = NormalizeCurrencyCode(this.currency.currencyCode);
-                if (code !== this.currency.name) return `${this.currency.name} (${code})`;
+                // a name that is the code with " (SCAM)" after it has the code already
+                if (code !== this.currency.name && code !== withoutScamSuffix(this.currency.name)) {
+                    return `${this.currency.name} (${code})`;
+                }
             }
             return `${this.currency.name}`;
         }

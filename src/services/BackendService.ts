@@ -14,6 +14,7 @@ import { Endpoints } from '@common/constants/endpoints';
 import { Navigator } from '@common/helpers/navigator';
 import { GetDeviceUniqueId } from '@common/helpers/device';
 import { GetAppReadableVersion } from '@common/helpers/app';
+import { isBlacklistedIssuerAnswer, scamIconOf, scamTokenName } from '@common/utils/scamToken';
 
 import { NetworkType } from '@store/types';
 
@@ -152,8 +153,13 @@ class BackendService {
 
             // try to find issuer details in the response
             const issuerDetails = Object.values(details).find((cp) =>
-                Object.values(cp.currencies).some((c) => c.issuer === issuer),
+                Object.values(cp?.currencies ?? {}).some((c) => c.issuer === issuer),
             );
+
+            // An issuer on the list of scam accounts: each of its tokens gets the scam icon and " (SCAM)" after
+            // its name, also a code that the answer does not name (issue 894)
+            const flagged = isBlacklistedIssuerAnswer(details);
+            const scamIcon = flagged ? scamIconOf(details) : '';
 
             for (const currency of issuedCurrencies) {
                 // only the entry of this code AND this issuer: one party can have more than one issuing
@@ -161,14 +167,23 @@ class BackendService {
                 const listed = issuerDetails?.currencies[currency.currencyCode];
                 const currencyDetails = listed?.issuer === issuer ? listed : undefined;
 
-                const updatedDetails = {
-                    name: currencyDetails?.name ?? '',
-                    avatarUrl: currencyDetails?.avatar ?? '',
-                    issuerAvatarUrl: issuerDetails?.avatar ?? '',
-                    issuerName: issuerDetails?.name ?? '',
-                    shortlist: currencyDetails?.shortlist === 1,
-                    xappIdentifier: currencyDetails?.xapp_identifier ?? '',
-                };
+                const updatedDetails = flagged
+                    ? {
+                        name: scamTokenName(currencyDetails?.name, currency.currencyCode),
+                        avatarUrl: scamIcon,
+                        issuerAvatarUrl: scamIcon,
+                        issuerName: issuerDetails?.name ?? '',
+                        shortlist: false,
+                        xappIdentifier: '',
+                    }
+                    : {
+                        name: currencyDetails?.name ?? '',
+                        avatarUrl: currencyDetails?.avatar ?? '',
+                        issuerAvatarUrl: issuerDetails?.avatar ?? '',
+                        issuerName: issuerDetails?.name ?? '',
+                        shortlist: currencyDetails?.shortlist === 1,
+                        xappIdentifier: currencyDetails?.xapp_identifier ?? '',
+                    };
 
                 // check if the details has been changed
                 const hasChanges = Object.entries(updatedDetails).some(
@@ -953,6 +968,12 @@ class BackendService {
                 issuer,
             })
                 .then(({ details }) => {
+                    // a token of an issuer on the list of scam accounts is never a vetted one, also when the
+                    // answer has a name for it (issue 894)
+                    if (isBlacklistedIssuerAnswer(details)) {
+                        resolve(false);
+                        return;
+                    }
                     const vettedCurrency =
                         typeof details === 'object' &&
                         Object.values(details).find((detail) => {
