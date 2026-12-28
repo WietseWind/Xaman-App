@@ -331,7 +331,25 @@ public class OttProbe {
    check("a=1".equals(row(received,"/from-page-origin").get("cookie")),"request with the Origin of the top page: cookies as before");
    jar.setCookie(own,"a=1");
    fetch(scope,view,new Request(own+"/from-frame-include","GET",false,false,"include").with("Referer",other+"/frame"));
-   check("a=1".equals(row(received,"/from-frame-include").get("cookie")),"an include stamp is used as before");
+   check(row(received,"/from-frame-include").get("cookie")==null,"an include stamp from another source origin sends no cookies");
+   check("a=1".equals(jar.getCookie(own)),"an include stamp from another source origin stores no cookie");
+   fetch(scope,view,new Request(own+"/from-origin-include","GET",false,false,"include").with("Origin",other).with("Referer",own+"/"));
+   check(row(received,"/from-origin-include").get("cookie")==null,"an include stamp with another Origin sends no cookies");
+   fetch(scope,view,new Request(own+"/from-null-include","GET",false,false,"include").with("Origin","null"));
+   check(row(received,"/from-null-include").get("cookie")==null,"an include stamp with an opaque Origin sends no cookies");
+   fetch(scope,view,new Request(own+"/from-frame-omit","GET",false,false,"omit").with("Referer",other+"/frame"));
+   check(row(received,"/from-frame-omit").get("cookie")==null,"an omit stamp is used as before");
+   jar.setCookie(own,"a=1");
+   fetch(scope,view,new Request(own+"/none-include","GET",false,false,"include"));
+   check("a=1".equals(row(received,"/none-include").get("cookie")),"an include stamp without a source is used as before");
+   jar.setCookie(own,"a=1");
+   fetch(scope,view,new Request(own+"/own-include","GET",false,false,"include").with("Origin",page).with("Referer",own+"/page"));
+   check("a=1".equals(row(received,"/own-include").get("cookie")),"an include stamp from the origin of the target is used as before");
+   // The target of the stamp rule is the target, not the top page.
+   jar.setCookie(other,"b=2");
+   fetch(scope,view,new Request(other+"/third-include","GET",false,false,"include").with("Origin",other));
+   check("b=2".equals(row(received,"/third-include").get("cookie")),"an include stamp from the origin of another target is used as before");
+   jar.setCookie(other,"b=2");jar.setCookie(own,"a=1");
    jar.setCookie(own,"a=1");
    fetch(scope,view,new Request(own+"/from-frame-main","GET",true,false,null).with("Referer",other+"/frame"));
    check("a=1".equals(row(received,"/from-frame-main").get("cookie")),"a main document sends cookies as before");
@@ -371,6 +389,24 @@ public class OttProbe {
    first.noteDocumentStatus(200);
    check(first.keeps("hop.example")&&first.keeps("real.example"),"chain of the first document is kept");
    check(!first.observe("later.example",true,true),"a later redirect is not part of the first site");
+   // A redirect in the same task: only the first site and the chain of its first document.
+   XamanOttScope note=new XamanOttScope();
+   note.setToken("xumm/xapp:310 (ott:first)");
+   note.observe("xaman.app",true,false);
+   note.noteRedirect("xaman.app","app.example.com",true);
+   note.noteRedirect("app.example.com","login.example.org",true);
+   note.noteDocumentStatus(200);
+   check(note.keeps("app.example.com")&&note.keeps("login.example.org"),"first chain with two redirects keeps both");
+   note.observe("app.example.com",true,false);
+   note.noteRedirect("app.example.com","other.example.net",true);
+   check(!note.keeps("other.example.net"),"later redirect from the xApp site adds nothing");
+   note.observe("xaman.app",true,false);
+   note.noteRedirect("xaman.app","second.example.net",true);
+   check(!note.keeps("second.example.net"),"later launch address with a redirect adds nothing");
+   check(!note.observe("second.example.net",true,false)&&note.keeps("app.example.com"),"the first site stays the xApp site");
+   XamanOttScope unknown=new XamanOttScope();
+   unknown.noteRedirect("page.example.net","app.example.com",true);
+   check(!unknown.keeps("app.example.com"),"a redirect from a host that is not ours is not a first site");
    // A frame document does not become the xApp site: it uses the token-free transport.
    XamanOttScope frameScope=new XamanOttScope();
    RNCWebView frameView=new RNCWebView();
@@ -483,6 +519,34 @@ int main() { @autoreleasepool {
  [inside noteRedirectFromHost:@"frame.example.org" toHost:@"next.example.org" document:pins];
  if ([inside keeps:@"next.example.org"] || inside.pinnedHost != nil) return 19;
  if (![inside observeHost:@"app.example.com" document:YES redirect:NO]) return 20;
+ // A redirect in the same task: only the first site and the chain of its first document.
+ XamanOttScope *note = [XamanOttScope new];
+ [note setToken:@"xumm/xapp:310 (ott:first)"];
+ [note observeHost:@"xaman.app" document:YES redirect:NO];
+ [note noteRedirectFromHost:@"xaman.app" toHost:@"app.example.com" document:YES];
+ [note noteRedirectFromHost:@"app.example.com" toHost:@"login.example.org" document:YES];
+ [note noteDocumentStatus:200];
+ if (![note keeps:@"app.example.com"] || ![note keeps:@"login.example.org"]) return 21;
+ [note observeHost:@"app.example.com" document:YES redirect:NO];
+ [note noteRedirectFromHost:@"app.example.com" toHost:@"other.example.net" document:YES];
+ if ([note keeps:@"other.example.net"]) return 22;
+ [note observeHost:@"xaman.app" document:YES redirect:NO];
+ [note noteRedirectFromHost:@"xaman.app" toHost:@"second.example.net" document:YES];
+ if ([note keeps:@"second.example.net"]) return 23;
+ if ([note observeHost:@"second.example.net" document:YES redirect:NO] || ![note keeps:@"app.example.com"]) return 24;
+ XamanOttScope *framedChain = [XamanOttScope new];
+ [framedChain setToken:@"xumm/xapp:310 (ott:first)"];
+ [framedChain observeHost:@"xaman.app" document:YES redirect:NO];
+ [framedChain noteDocumentStatus:200];
+ if (![framedChain observeHost:@"app.example.com" document:YES redirect:NO]) return 25;
+ [framedChain noteRedirectFromHost:@"app.example.com" toHost:@"login.example.org" document:YES];
+ [framedChain noteDocumentStatus:200];
+ if (![framedChain keeps:@"login.example.org"]) return 26;
+ [framedChain noteRedirectFromHost:@"login.example.org" toHost:@"other.example.net" document:YES];
+ if ([framedChain keeps:@"other.example.net"]) return 27;
+ XamanOttScope *unknown = [XamanOttScope new];
+ [unknown noteRedirectFromHost:@"page.example.net" toHost:@"app.example.com" document:YES];
+ if ([unknown keeps:@"app.example.com"]) return 28;
  puts("Objective-C: launch signal (new token only), first document chain and frame rule passed");
 } return 0; }
 ''')

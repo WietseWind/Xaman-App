@@ -688,10 +688,10 @@ index f83033b..ffb9279 100644
                  view.settings.userAgentString = mUserAgentWithApplicationName
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttInterceptor.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttInterceptor.java
 new file mode 100644
-index 0000000..285f8c6
+index 0000000..3fb1c4c
 --- /dev/null
 +++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttInterceptor.java
-@@ -0,0 +1,485 @@
+@@ -0,0 +1,487 @@
 +package com.reactnativecommunity.webview;
 +
 +import android.net.Uri;
@@ -769,13 +769,15 @@ index 0000000..285f8c6
 +     * credential mode. Page script stamps omit and include on same-origin
 +     * GET/HEAD/OPTIONS. The decision is repeated for each redirect hop.
 +     * Without a stamp, a request that names another origin than the top page as
-+     * its source (Origin, else Referer) gets no cookies.
++     * its source (Origin, else Referer) gets no cookies. An include stamp counts
++     * only when the request names no source, or the origin of the target.
 +     */
 +    private static boolean shouldSendCookies(String mode, boolean mainDocument, String page, URL target, String initiator) {
 +        if (mode != null && mode.equalsIgnoreCase("omit")) {
 +            return false;
 +        }
-+        if (mode != null && mode.equalsIgnoreCase("include")) {
++        if (mode != null && mode.equalsIgnoreCase("include") &&
++            (initiator == null || (target != null && initiator.equals(originOf(target))))) {
 +            return true;
 +        }
 +        if (mainDocument) {
@@ -1179,10 +1181,10 @@ index 0000000..285f8c6
 +}
 diff --git a/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttScope.java b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttScope.java
 new file mode 100644
-index 0000000..1868eec
+index 0000000..5be6717
 --- /dev/null
 +++ b/node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/XamanOttScope.java
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,260 @@
 +package com.reactnativecommunity.webview;
 +
 +import java.util.LinkedHashSet;
@@ -1373,6 +1375,11 @@ index 0000000..1868eec
 +        return isOwnHost(normalized) || matchesAllowed(normalized);
 +    }
 +
++    /**
++     * A document redirect that is not a new observation. The target becomes part
++     * of the xApp site only as the first site (nothing kept yet, from an own host)
++     * or while the chain of the first document is open. Later redirects add nothing.
++     */
 +    synchronized void noteRedirect(String fromHost, String toHost, boolean document) {
 +        if (!document) {
 +            return;
@@ -1382,8 +1389,8 @@ index 0000000..1868eec
 +            return;
 +        }
 +        String from = normalizeHost(fromHost);
-+        boolean fromKnown = from != null && (isOwnHost(from) || matchesAllowed(from) || chainOpen);
-+        if (!fromKnown) {
++        boolean first = pinnedHost == null && allowedHosts.isEmpty() && from != null && isOwnHost(from);
++        if (!first && !chainOpen) {
 +            return;
 +        }
 +        allowedHosts.add(to);
@@ -1853,10 +1860,10 @@ index 0000000..c0eb905
 +@end
 diff --git a/node_modules/react-native-webview/apple/XamanOttSchemeHandler.m b/node_modules/react-native-webview/apple/XamanOttSchemeHandler.m
 new file mode 100644
-index 0000000..8d058cd
+index 0000000..69339ec
 --- /dev/null
 +++ b/node_modules/react-native-webview/apple/XamanOttSchemeHandler.m
-@@ -0,0 +1,1107 @@
+@@ -0,0 +1,1111 @@
 +#import "XamanOttSchemeHandler.h"
 +
 +#import <objc/runtime.h>
@@ -2104,6 +2111,9 @@ index 0000000..8d058cd
 +  }
 +}
 +
++// A document redirect in the same task. The target becomes part of the xApp
++// site only as the first site (nothing kept yet, from an own host) or while
++// the chain of the first document is open. Later redirects add nothing.
 +- (void)noteRedirectFromHost:(NSString *)fromHost toHost:(NSString *)toHost document:(BOOL)document {
 +  @synchronized(self) {
 +    if (!document) {
@@ -2114,8 +2124,9 @@ index 0000000..8d058cd
 +      return;
 +    }
 +    NSString *from = [XamanOttScope normalizeHost:fromHost];
-+    BOOL fromKnown = from.length > 0 && ([XamanOttScope isOwnHost:from] || [self matchesAllowed:from] || self.chainOpen);
-+    if (!fromKnown) {
++    BOOL first = self.pinnedHost.length == 0 && self.allowedHosts.count == 0 &&
++      from.length > 0 && [XamanOttScope isOwnHost:from];
++    if (!first && !self.chainOpen) {
 +      return;
 +    }
 +    [self.allowedHosts addObject:to];

@@ -80,6 +80,46 @@ describe('xApp OTT host scope', () => {
         expect(scope.keeps('second.example')).toBe(true);
     });
 
+    it('adds a redirect target only for the first document and its chain', () => {
+        // own host -> 301 -> app host -> login host -> app host: all part of the first site
+        const scope = new XappOttScope();
+        scope.setToken('xumm/xapp:310 (ott:first)');
+        scope.observe({ host: 'xaman.app', document: true, redirect: false });
+        scope.noteRedirect('xaman.app', 'app.example.com', true);
+        scope.noteRedirect('app.example.com', 'login.example.org', true);
+        scope.noteDocumentStatus(200);
+        expect(scope.keeps('app.example.com')).toBe(true);
+        expect(scope.keeps('login.example.org')).toBe(true);
+
+        // later: a redirect from the xApp site to another site adds nothing
+        scope.observe({ host: 'app.example.com', document: true, redirect: false });
+        scope.noteRedirect('app.example.com', 'other.example.net', true);
+        expect(scope.keeps('other.example.net')).toBe(false);
+        // later: the launch address again, with a 301, adds nothing
+        scope.observe({ host: 'xaman.app', document: true, redirect: false });
+        scope.noteRedirect('xaman.app', 'second.example.net', true);
+        expect(scope.keeps('second.example.net')).toBe(false);
+        expect(scope.observe({ host: 'second.example.net', document: true, redirect: false })).toBe(false);
+        expect(scope.keeps('app.example.com')).toBe(true);
+
+        // a framed first document that redirects keeps its chain
+        const framed = new XappOttScope();
+        framed.setToken('xumm/xapp:310 (ott:first)');
+        framed.observe({ host: 'xaman.app', document: true, redirect: false });
+        framed.noteDocumentStatus(200);
+        expect(framed.observe({ host: 'app.example.com', document: true, redirect: false })).toBe(true);
+        framed.noteRedirect('app.example.com', 'login.example.org', true);
+        framed.noteDocumentStatus(200);
+        expect(framed.keeps('login.example.org')).toBe(true);
+        framed.noteRedirect('login.example.org', 'other.example.net', true);
+        expect(framed.keeps('other.example.net')).toBe(false);
+
+        // a redirect from a host that is not ours is not a first site
+        const unknown = new XappOttScope();
+        unknown.noteRedirect('page.example.net', 'app.example.com', true);
+        expect(unknown.keeps('app.example.com')).toBe(false);
+    });
+
     it('does not start again for an own-host document that a page loads later', () => {
         const scope = new XappOttScope();
 
