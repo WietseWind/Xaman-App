@@ -1,8 +1,8 @@
 import {
     isOwnXappHost,
-    isXappDetectLaunch,
     sameXappSite,
     stripOttUserAgent,
+    xappDocumentMayPin,
     XappOttScope,
     xappSiteRoot,
 } from '../ottScope';
@@ -26,11 +26,6 @@ describe('xApp OTT host scope', () => {
         expect(isOwnXappHost(null)).toBe(false);
     });
 
-    it('recognises the detect launch path', () => {
-        expect(isXappDetectLaunch('/detect/xapp:xaman.swap')).toBe(true);
-        expect(isXappDetectLaunch('/app/webviews/shell')).toBe(false);
-    });
-
     it('removes only the ott marker from the user agent', () => {
         expect(stripOttUserAgent('xumm/xapp:310 (ott:secret-value)')).toBe('xumm/xapp:310');
         expect(stripOttUserAgent('xumm/xapp:310')).toBe('xumm/xapp:310');
@@ -41,43 +36,34 @@ describe('xApp OTT host scope', () => {
     it('keeps the token on the sandbox and on the xApp host, not on a CDN', () => {
         const scope = new XappOttScope();
 
-        expect(
-            scope.observe({ host: 'xaman.app', path: '/detect/xapp:xaman.swap', document: true, redirect: false }),
-        ).toBe(true);
-        expect(scope.observe({ host: 'xumm.app', path: '/app/webviews/shell', document: true, redirect: true })).toBe(
-            true,
-        );
-        expect(scope.observe({ host: 'fonts.googleapis.com', path: '/css', document: false, redirect: false })).toBe(
-            false,
-        );
-        expect(scope.observe({ host: 'xapp.example.com', path: '/', document: true, redirect: false })).toBe(true);
-        expect(scope.observe({ host: 'xapp.example.com', path: '/api', document: false, redirect: false })).toBe(true);
-        expect(scope.observe({ host: 'cdn.jsdelivr.net', path: '/app.js', document: false, redirect: false })).toBe(
-            false,
-        );
-        expect(scope.observe({ host: 'xumm.app', path: '/app/asset.js', document: false, redirect: false })).toBe(true);
-        expect(scope.observe({ host: 'ads.network', path: '/', document: true, redirect: false })).toBe(false);
+        expect(scope.observe({ host: 'xaman.app', document: true, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'xumm.app', document: true, redirect: true })).toBe(true);
+        expect(scope.observe({ host: 'fonts.googleapis.com', document: false, redirect: false })).toBe(false);
+        expect(scope.observe({ host: 'xapp.example.com', document: true, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'xapp.example.com', document: false, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'cdn.jsdelivr.net', document: false, redirect: false })).toBe(false);
+        expect(scope.observe({ host: 'xumm.app', document: false, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'ads.network', document: true, redirect: false })).toBe(false);
     });
 
     it('follows direct redirects of the first xApp document and then stops', () => {
         const scope = new XappOttScope();
 
-        scope.observe({ host: 'xaman.app', path: '/detect/xapp:a', document: true, redirect: false });
-        expect(scope.observe({ host: 'hop.example', path: '/', document: true, redirect: true })).toBe(true);
-        expect(scope.observe({ host: 'fonts.gstatic.com', path: '/a.woff', document: false, redirect: false })).toBe(
-            false,
-        );
-        expect(scope.observe({ host: 'real.example', path: '/app', document: true, redirect: true })).toBe(true);
+        scope.observe({ host: 'xaman.app', document: true, redirect: false });
+        expect(scope.observe({ host: 'hop.example', document: true, redirect: true })).toBe(true);
+        expect(scope.observe({ host: 'fonts.gstatic.com', document: false, redirect: false })).toBe(false);
+        expect(scope.observe({ host: 'real.example', document: true, redirect: true })).toBe(true);
         expect(scope.keeps('hop.example')).toBe(true);
         expect(scope.keeps('real.example')).toBe(true);
-        expect(scope.observe({ host: 'real.example', path: '/app.js', document: false, redirect: false })).toBe(true);
-        expect(scope.observe({ host: 'later.example', path: '/', document: true, redirect: true })).toBe(false);
+        expect(scope.observe({ host: 'real.example', document: false, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'later.example', document: true, redirect: true })).toBe(false);
     });
 
     it('keeps a same-task redirect target and drops it after the next launch', () => {
         const scope = new XappOttScope();
 
-        scope.observe({ host: 'xaman.app', path: '/detect/xapp:a', document: true, redirect: false });
+        scope.setToken('xumm/xapp:310 (ott:first)');
+        scope.observe({ host: 'xaman.app', document: true, redirect: false });
         scope.noteRedirect('xaman.app', 'app.example.com', true);
         expect(scope.keeps('app.example.com')).toBe(true);
         expect(scope.keeps('cdn.example.com')).toBe(true);
@@ -86,29 +72,109 @@ describe('xApp OTT host scope', () => {
         scope.noteDocumentStatus(200);
         expect(scope.keeps('app.example.com')).toBe(true);
 
-        scope.observe({ host: 'xaman.app', path: '/detect/xapp:b', document: true, redirect: false });
+        // the app sets a new token: a new launch
+        scope.setToken('xumm/xapp:310 (ott:second)');
         expect(scope.keeps('app.example.com')).toBe(false);
-        expect(scope.observe({ host: 'second.example', path: '/', document: true, redirect: true })).toBe(true);
+        scope.observe({ host: 'xaman.app', document: true, redirect: false });
+        expect(scope.observe({ host: 'second.example', document: true, redirect: true })).toBe(true);
+        expect(scope.keeps('second.example')).toBe(true);
+    });
+
+    it('does not start again for an own-host document that a page loads later', () => {
+        const scope = new XappOttScope();
+
+        scope.setToken('xumm/xapp:310 (ott:first)');
+        scope.observe({ host: 'xaman.app', document: true, redirect: false });
+        expect(scope.observe({ host: 'app.example.com', document: true, redirect: false })).toBe(true);
+        scope.noteDocumentStatus(200);
+        expect(scope.observe({ host: 'app.example.com', document: false, redirect: false })).toBe(true);
+
+        // the launch address again, in the same view, with the same token
+        expect(scope.observe({ host: 'xaman.app', document: true, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'xumm.app', document: true, redirect: true })).toBe(true);
+        expect(scope.keeps('app.example.com')).toBe(true);
+        expect(scope.observe({ host: 'other.example.net', document: true, redirect: false })).toBe(false);
+        expect(scope.observe({ host: 'other.example.net', document: true, redirect: true })).toBe(false);
+
+        // the same token again is not a new launch
+        scope.setToken('xumm/xapp:310 (ott:first)');
+        expect(scope.keeps('app.example.com')).toBe(true);
+        expect(scope.observe({ host: 'other.example.net', document: true, redirect: false })).toBe(false);
+    });
+
+    it('starts again when the app sets another token, also when it takes the token away', () => {
+        const scope = new XappOttScope();
+
+        scope.setToken('xumm/xapp:310 (ott:first)');
+        expect(scope.observe({ host: 'app.example.com', document: true, redirect: false })).toBe(true);
+        scope.setToken(null);
+        expect(scope.keeps('app.example.com')).toBe(false);
+        scope.setToken('xumm/xapp:310 (ott:second)');
+        expect(scope.observe({ host: 'next.example.org', document: true, redirect: false })).toBe(true);
+        expect(scope.keeps('app.example.com')).toBe(false);
+    });
+
+    it('lets a frame document become the xApp site only on a page of an own host', () => {
+        expect(xappDocumentMayPin('main')).toBe(true);
+        expect(xappDocumentMayPin('main', 'app.example.com')).toBe(true);
+        expect(xappDocumentMayPin('frame', 'xaman.app')).toBe(true);
+        expect(xappDocumentMayPin('frame', 'www.xumm.app')).toBe(true);
+        expect(xappDocumentMayPin('frame', 'app.example.com')).toBe(false);
+        expect(xappDocumentMayPin('frame', 'xaman.app.example.com')).toBe(false);
+        expect(xappDocumentMayPin('frame', null)).toBe(false);
+        expect(xappDocumentMayPin('frame')).toBe(false);
+        expect(xappDocumentMayPin('unknown', 'xaman.app')).toBe(false);
+
+        // our page shows the xApp in a frame: the frame document is the first site
+        const framed = new XappOttScope();
+        framed.setToken('xumm/xapp:310 (ott:first)');
+        framed.observe({ host: 'xaman.app', document: true, redirect: false });
+        expect(
+            framed.observe({
+                host: 'app.example.com',
+                document: xappDocumentMayPin('frame', 'xaman.app'),
+                redirect: false,
+            }),
+        ).toBe(true);
+        expect(framed.keeps('api.example.com')).toBe(true);
+
+        // a frame inside another site does not become the first site and gets no token for its address
+        const inside = new XappOttScope();
+        inside.setToken('xumm/xapp:310 (ott:first)');
+        inside.observe({ host: 'xaman.app', document: true, redirect: false });
+        expect(
+            inside.observe({
+                host: 'frame.example.org',
+                document: xappDocumentMayPin('frame', 'page.example.net'),
+                redirect: false,
+            }),
+        ).toBe(false);
+        expect(inside.keeps('frame.example.org')).toBe(false);
+        expect(inside.pinnedHost).toBe(null);
+        // the main document after it is still the first site
+        expect(inside.observe({ host: 'app.example.com', document: true, redirect: false })).toBe(true);
+        // a frame of the xApp site keeps the token because of the site, not because of the frame
+        expect(
+            inside.observe({
+                host: 'api.example.com',
+                document: xappDocumentMayPin('frame', 'app.example.com'),
+                redirect: false,
+            }),
+        ).toBe(true);
     });
 
     it('keeps every later call on that domain and its subdomains', () => {
         const scope = new XappOttScope();
 
-        scope.observe({ host: 'xaman.app', path: '/detect/xapp:a', document: true, redirect: false });
-        expect(scope.observe({ host: 'app.example.com', path: '/', document: true, redirect: false })).toBe(true);
-        expect(scope.observe({ host: 'app.example.com', path: '/app.js', document: false, redirect: false })).toBe(
-            true,
-        );
-        expect(scope.observe({ host: 'app.example.com', path: '/settings', document: true, redirect: false })).toBe(
-            true,
-        );
-        expect(scope.observe({ host: 'api.example.com', path: '/v1', document: false, redirect: false })).toBe(true);
-        expect(scope.observe({ host: 'www.example.com', path: '/home', document: true, redirect: false })).toBe(true);
+        scope.observe({ host: 'xaman.app', document: true, redirect: false });
+        expect(scope.observe({ host: 'app.example.com', document: true, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'app.example.com', document: false, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'app.example.com', document: true, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'api.example.com', document: false, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'www.example.com', document: true, redirect: false })).toBe(true);
         expect(scope.keeps('example.com')).toBe(true);
-        expect(scope.observe({ host: 'fonts.googleapis.com', path: '/css', document: false, redirect: false })).toBe(
-            false,
-        );
-        expect(scope.observe({ host: 'other.example.net', path: '/', document: true, redirect: false })).toBe(false);
+        expect(scope.observe({ host: 'fonts.googleapis.com', document: false, redirect: false })).toBe(false);
+        expect(scope.observe({ host: 'other.example.net', document: true, redirect: false })).toBe(false);
     });
 
     it('does not treat a neighbour on a shared suffix as the same site', () => {
@@ -123,12 +189,10 @@ describe('xApp OTT host scope', () => {
     it('does not let a CDN request close the redirect chain', () => {
         const scope = new XappOttScope();
 
-        scope.observe({ host: 'xaman.app', path: '/detect/xapp:a', document: true, redirect: false });
+        scope.observe({ host: 'xaman.app', document: true, redirect: false });
         scope.noteRedirect('xaman.app', 'app.example.com', true);
-        expect(scope.observe({ host: 'fonts.googleapis.com', path: '/a.css', document: false, redirect: false })).toBe(
-            false,
-        );
-        expect(scope.observe({ host: 'www.example.com', path: '/', document: true, redirect: false })).toBe(true);
+        expect(scope.observe({ host: 'fonts.googleapis.com', document: false, redirect: false })).toBe(false);
+        expect(scope.observe({ host: 'www.example.com', document: true, redirect: false })).toBe(true);
         expect(scope.keeps('www.example.com')).toBe(true);
     });
 
@@ -150,7 +214,9 @@ describe('xApp OTT host scope', () => {
             expect(source).toContain('xumm.app');
             expect(source).toContain('xrpl-labs.com');
             expect(source).toContain('(ott:');
-            expect(source).toContain('/detect/xapp');
+            // no address starts the scope again: the native code has no launch address rule
+            expect(source).not.toContain('/detect/xapp');
+            expect(source).toContain('setToken');
             expect(source).toContain('github.io');
             expect(source).toContain('co.uk');
         }

@@ -184,7 +184,7 @@ public class OttProbe {
    received.clear();
    String own="https://127.0.0.1:"+port;
    XamanOttScope scope=new XamanOttScope();
-   scope.observe("127.0.0.1","/",true,false);scope.noteDocumentStatus(200);
+   scope.observe("127.0.0.1",true,false);scope.noteDocumentStatus(200);
    RNCWebView view=new RNCWebView();
    view.pageUrl=own+"/";
    android.webkit.CookieManager.getInstance().setCookie(own,"a=1");
@@ -341,7 +341,46 @@ public class OttProbe {
    response=XamanOttInterceptor.intercept(scope,view,new Request(own+"/to-main?u="+enc(other+"/res?type=text/html"),"GET",true));
    check(response.status==204,"main redirect to another origin restarts navigation");
    check(view.loadedUrl.equals(other+"/res?type=text/html"),"main redirect keeps the address of the next document");
+
+   // What is a new launch: only a new token from the app. Never an address.
+   XamanOttScope launch=new XamanOttScope();
+   launch.setToken("xumm/xapp:310 (ott:first)");
+   check(launch.observe("xaman.app",true,false),"own host keeps the token");
+   check(launch.observe("app.example.com",true,false),"first document of another host is the xApp site");
+   launch.noteDocumentStatus(200);
+   check(launch.observe("app.example.com",false,false),"xApp site keeps the token");
+   check(launch.observe("xaman.app",true,false),"own-host document later: keeps the token");
+   check(launch.observe("xumm.app",true,true),"own-host redirect later: keeps the token");
+   check(launch.keeps("app.example.com"),"own-host document later does not start the scope again");
+   check(!launch.observe("other.example.net",true,false),"no second xApp site after an own-host document");
+   check(!launch.observe("other.example.net",true,true),"no second xApp site after an own-host redirect");
+   launch.setToken("xumm/xapp:310 (ott:first)");
+   check(launch.keeps("app.example.com"),"the same token is not a new launch");
+   launch.setToken("xumm/xapp:310 (ott:second)");
+   check(!launch.keeps("app.example.com"),"a new token starts the scope again");
+   check(launch.observe("next.example.org",true,false),"first site of the new launch");
+   launch.setToken(null);
+   check(!launch.keeps("next.example.org"),"no token starts the scope again");
+   // The redirect chain of the first document is still part of the first site.
+   XamanOttScope first=new XamanOttScope();
+   first.setToken("xumm/xapp:310 (ott:first)");
+   first.observe("xaman.app",true,false);first.noteDocumentStatus(301);
+   check(first.observe("hop.example",true,true),"redirect of the launch document");
+   first.noteDocumentStatus(302);
+   check(first.observe("real.example",true,true),"next redirect of the launch document");
+   first.noteDocumentStatus(200);
+   check(first.keeps("hop.example")&&first.keeps("real.example"),"chain of the first document is kept");
+   check(!first.observe("later.example",true,true),"a later redirect is not part of the first site");
+   // A frame document does not become the xApp site: it uses the token-free transport.
+   XamanOttScope frameScope=new XamanOttScope();
+   RNCWebView frameView=new RNCWebView();
+   frameView.pageUrl="https://xaman.app/detect/page";
+   check(XamanOttInterceptor.intercept(frameScope,frameView,
+     new Request("https://frame.example.org/","GET",false).with("Sec-Fetch-Dest","iframe"))==null,
+     "frame document uses the token-free transport");
+   check(frameScope.pinnedHost==null&&!frameScope.keeps("frame.example.org"),"frame document does not become the xApp site");
   } finally {server.stop(0);}
+  System.out.println("Java: launch signal (new token only), first document chain and frame rule passed");
   System.out.println("Java: suffix/wildcard/exception, redirect token scope, auth/cookie isolation, gzip and main origin passed");
   System.out.println("Java: sub-request redirects (trusted hop, crossed chain, last answer check, source origin cookie rule) passed");
  }
@@ -363,6 +402,19 @@ with tempfile.TemporaryDirectory(prefix='xaman-ott-probe-') as folder:
     native_rules = ''.join(json.loads(line.strip().rstrip(',')) for line in section.splitlines() if line.strip())
     assert native_rules.splitlines() == RULES, 'Java PSL snapshot differs'
     objc = (NATIVE / 'apple/XamanOttSchemeHandler.m').read_text()
+    # A new launch comes only from the app: the view hands a new token to the scope, a document
+    # is prepared only with its frame kind, and no native file has a launch address rule.
+    view = (JAVA / 'RNCWebView.java').read_text()
+    client = (JAVA / 'RNCWebViewClient.java').read_text()
+    setter = view.split('public void setXamanOttUserAgent(String agent) {', 1)[1].split('\n    }', 1)[0]
+    assert 'mRNCWebViewClient.setXamanOttToken(agent)' in setter, 'view does not hand a new token to the scope'
+    assert 'prepareXamanOttDocument((RNCWebView) view, url, request.isForMainFrame())' in client
+    assert 'if (!mainFrame || view.xamanOttUserAgent == null) return;' in client
+    assert client.count('prepareXamanOttDocument(') == 2, 'a document is prepared without its frame kind'
+    assert view.count('prepareXamanOttDocument(this, url, true)') == 2
+    assert '[self.scope setToken:ottUserAgent]' in objc.split('- (void)setOttUserAgent:', 1)[1].split('\n}', 1)[0]
+    for source in (java, (JAVA / 'XamanOttInterceptor.java').read_text(), view, client, objc):
+        assert '/detect/xapp' not in source and 'isDetectLaunch' not in source, 'launch address rule in native code'
     section = objc.split('NSString *text = [@[', 1)[1].split('] componentsJoinedByString', 1)[0]
     native_rules = ''.join(json.loads(line.strip().lstrip('@').rstrip(',')) for line in section.splitlines() if line.strip())
     assert native_rules.splitlines() == RULES, 'Objective-C PSL snapshot differs'
@@ -382,6 +434,56 @@ int main() { @autoreleasepool {
      [XamanOttScope sameSite:@"app.a.公司.cn" asHost:@"collector.b.公司.cn"] ||
      ![XamanOttScope sameSite:@"a.www.ck" asHost:@"b.www.ck"]) return 1;
  puts("Objective-C: suffix/wildcard/exception scope passed");
+ // What is a new launch: only a new token from the app. Never an address.
+ XamanOttScope *launch = [XamanOttScope new];
+ [launch setToken:@"xumm/xapp:310 (ott:first)"];
+ if (![launch observeHost:@"xaman.app" document:YES redirect:NO]) return 2;
+ if (![launch observeHost:@"app.example.com" document:YES redirect:NO]) return 3;
+ [launch noteDocumentStatus:200];
+ if (![launch observeHost:@"app.example.com" document:NO redirect:NO]) return 4;
+ if (![launch observeHost:@"xaman.app" document:YES redirect:NO]) return 5;
+ if (![launch observeHost:@"xumm.app" document:YES redirect:YES]) return 6;
+ if (![launch keeps:@"app.example.com"]) return 7;
+ if ([launch observeHost:@"other.example.net" document:YES redirect:NO]) return 8;
+ if ([launch observeHost:@"other.example.net" document:YES redirect:YES]) return 9;
+ [launch setToken:@"xumm/xapp:310 (ott:first)"];
+ if (![launch keeps:@"app.example.com"]) return 10;
+ [launch setToken:@"xumm/xapp:310 (ott:second)"];
+ if ([launch keeps:@"app.example.com"]) return 11;
+ if (![launch observeHost:@"next.example.org" document:YES redirect:NO]) return 12;
+ [launch setToken:nil];
+ if ([launch keeps:@"next.example.org"]) return 13;
+ // The redirect chain of the first document is still part of the first site.
+ XamanOttScope *first = [XamanOttScope new];
+ [first setToken:@"xumm/xapp:310 (ott:first)"];
+ [first observeHost:@"xaman.app" document:YES redirect:NO];
+ [first noteRedirectFromHost:@"xaman.app" toHost:@"hop.example" document:YES];
+ [first noteRedirectFromHost:@"hop.example" toHost:@"real.example" document:YES];
+ [first noteDocumentStatus:200];
+ if (![first keeps:@"hop.example"] || ![first keeps:@"real.example"]) return 14;
+ if ([first observeHost:@"later.example" document:YES redirect:YES]) return 15;
+ // Frame documents: the first site only on a page of an own host.
+ if (![XamanOttScope documentMayPinTopLevel:YES frame:NO topHost:nil] ||
+     ![XamanOttScope documentMayPinTopLevel:NO frame:YES topHost:@"xaman.app"] ||
+     ![XamanOttScope documentMayPinTopLevel:NO frame:YES topHost:@"www.xumm.app"] ||
+     [XamanOttScope documentMayPinTopLevel:NO frame:YES topHost:@"app.example.com"] ||
+     [XamanOttScope documentMayPinTopLevel:NO frame:YES topHost:@"xaman.app.example.com"] ||
+     [XamanOttScope documentMayPinTopLevel:NO frame:YES topHost:nil] ||
+     [XamanOttScope documentMayPinTopLevel:NO frame:NO topHost:@"xaman.app"]) return 16;
+ XamanOttScope *framed = [XamanOttScope new];
+ [framed setToken:@"xumm/xapp:310 (ott:first)"];
+ [framed observeHost:@"xaman.app" document:YES redirect:NO];
+ BOOL pins = [XamanOttScope documentMayPinTopLevel:NO frame:YES topHost:@"xaman.app"];
+ if (![framed observeHost:@"app.example.com" document:pins redirect:NO] || ![framed keeps:@"api.example.com"]) return 17;
+ XamanOttScope *inside = [XamanOttScope new];
+ [inside setToken:@"xumm/xapp:310 (ott:first)"];
+ [inside observeHost:@"xaman.app" document:YES redirect:NO];
+ pins = [XamanOttScope documentMayPinTopLevel:NO frame:YES topHost:@"page.example.net"];
+ if ([inside observeHost:@"frame.example.org" document:pins redirect:NO] || [inside keeps:@"frame.example.org"]) return 18;
+ [inside noteRedirectFromHost:@"frame.example.org" toHost:@"next.example.org" document:pins];
+ if ([inside keeps:@"next.example.org"] || inside.pinnedHost != nil) return 19;
+ if (![inside observeHost:@"app.example.com" document:YES redirect:NO]) return 20;
+ puts("Objective-C: launch signal (new token only), first document chain and frame rule passed");
 } return 0; }
 ''')
         subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-w', '-framework', 'Foundation',
