@@ -2,17 +2,31 @@ import { printColors } from '@components/Modules/NightPrint/colors';
 import StyleService from '@services/StyleService';
 import { AppSizes, AppFonts } from '@theme';
 
+const CARD_PADDING = 15;
+// The edit button is 30 high in a 44 high touch area: 7 of the card's top padding is inside that area.
+const TOUCH_MARGIN = 7;
+
+// Where the address ends, in points from the left of the card, when the card is wide enough for it.
+// Each character of the monospace font is half as wide as the font size.
+export const addressEnd = (address: string, fontScale: number) =>
+    CARD_PADDING + address.length * AppFonts.small.size * 0.5 * fontScale;
+
 export default StyleService.create({
     list: { flex: 1, alignSelf: 'stretch' },
     listContent: { paddingHorizontal: AppSizes.paddingSml, paddingBottom: AppSizes.safeAreaBottomInset + 16 },
     listItem: { paddingBottom: 10, zIndex: 0 },
     draggedItem: { zIndex: 10, elevation: 8 },
-    rowContainer: { paddingHorizontal: 15, paddingTop: 15, borderRadius: 16, backgroundColor: '$tint' },
-    accountHeading: { flex: 1, paddingRight: 8, paddingBottom: 14 },
-    // Reserve room for the artwork above Edit and the full tap target around its smaller visible button.
-    editContainer: {
-        alignSelf: 'flex-end', justifyContent: 'center', minHeight: 44, minWidth: '24%', maxWidth: '36%',
+    rowContainer: {
+        paddingHorizontal: CARD_PADDING,
+        paddingTop: CARD_PADDING - TOUCH_MARGIN,
+        paddingBottom: 14,
+        borderRadius: 16,
+        backgroundColor: '$tint',
     },
+    rowHeader: { flexDirection: 'row', alignItems: 'flex-start' },
+    accountHeading: { flex: 1, paddingTop: TOUCH_MARGIN, paddingRight: 8 },
+    // The full touch area around the smaller visible button.
+    editContainer: { justifyContent: 'center', minHeight: 44, maxWidth: '36%' },
     editButton: {
         height: 'auto',
         alignSelf: 'flex-end',

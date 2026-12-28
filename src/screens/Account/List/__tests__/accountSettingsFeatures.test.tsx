@@ -193,18 +193,23 @@ it.each([
     },
 );
 
-it('keeps the full address beside Edit and swaps Edit for a drag handle when reordering', () => {
+it('keeps the full address on one line below Edit and swaps Edit for a drag handle when reordering', () => {
     const item = account({ address: `r${'1'.repeat(33)}` });
     jest.mocked(AccountRepository.getAccounts).mockReturnValue(listSource([item]) as any);
     const screen = new AccountList({});
     act(() => { tree = renderer.create(screen.renderItem({ item })); });
     const address = () => tree.root.findAllByType(Text).find(node => node.props.children === item.address)!;
-    // The address must be able to wrap beside Edit on narrow screens and at larger system font sizes.
-    expect(address().props).toMatchObject({ selectable: true, allowFontScaling: true });
-    expect(address().props.numberOfLines).toBeUndefined();
-    expect(address().props.adjustsFontSizeToFit).toBeFalsy();
+    // Issue 882: one line with the full width of the card. The font gets smaller when the line does not fit.
+    expect(address().props).toMatchObject({
+        selectable: true, allowFontScaling: true, numberOfLines: 1, adjustsFontSizeToFit: true,
+    });
     const edit = tree.root.findByType(Button);
-    expect(StyleSheet.flatten(edit.parent!.props.style)).toMatchObject({ alignSelf: 'flex-end', minHeight: 44 });
+    expect(StyleSheet.flatten(edit.parent!.props.style)).toMatchObject({ minHeight: 44 });
+    // the smallest block around Edit that has the name does not have the address
+    const texts = (node: ReactTestRenderer['root']) => node.findAllByType(Text).map(text => text.props.children);
+    let header = edit.parent!;
+    while (!texts(header).includes('Personal')) header = header.parent!;
+    expect(texts(header)).not.toContain(item.address);
     const { top, bottom } = edit.props.hitSlop;
     expect(StyleSheet.flatten(edit.props.style).minHeight + top + bottom).toBeGreaterThanOrEqual(44);
 

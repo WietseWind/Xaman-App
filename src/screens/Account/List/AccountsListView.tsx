@@ -7,7 +7,7 @@ import Realm from 'realm';
 import BackendService from '@services/BackendService';
 
 import React, { Component } from 'react';
-import { View, Text, Image, ImageBackground } from 'react-native';
+import { View, Text, Image, ImageBackground, PixelRatio } from 'react-native';
 
 import { EventSubscription, Navigation } from 'react-native-navigation';
 
@@ -38,7 +38,7 @@ import { CipherMigrationViewProps } from '@screens/Account/Migration/CipherMigra
 import { AccountSettingsViewProps } from '@screens/Account/Edit';
 
 import { AppStyles } from '@theme';
-import styles from './styles';
+import styles, { addressEnd } from './styles';
 import ReorderableAccountList from './ReorderableAccountList';
 
 /* types ==================================================================== */
@@ -193,8 +193,14 @@ class AccountListView extends Component<Props, State> {
         const access = [styles.accessLevelLabel, !icons && plain.secondary];
         return (
             <View style={[styles.rowContainer, !icons && plain.card]}>
-                {icons && <NightPrint address={item.address} variant="settings" />}
-                <View style={AppStyles.row}>
+                {icons && (
+                    <NightPrint
+                        address={item.address}
+                        variant="settings"
+                        lineEnd={addressEnd(item.address, PixelRatio.getFontScale())}
+                    />
+                )}
+                <View style={styles.rowHeader}>
                     <View style={styles.accountHeading}>
                         <Text style={[styles.accountLabel, !icons && plain.primary]}>
                             {accountListLabel(item)}
@@ -211,14 +217,6 @@ class AccountListView extends Component<Props, State> {
                                 </View>
                             )}
                         </View>
-                        <Text
-                            selectable={!reorderEnabled}
-                            allowFontScaling
-                            textBreakStrategy="simple"
-                            style={[styles.address, !icons && plain.secondary]}
-                        >
-                            {item.address}
-                        </Text>
                     </View>
                     <View style={styles.editContainer}>
                         {reorderEnabled ? (
@@ -245,6 +243,16 @@ class AccountListView extends Component<Props, State> {
                         )}
                     </View>
                 </View>
+                <Text
+                    selectable={!reorderEnabled}
+                    allowFontScaling
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.4}
+                    style={[styles.address, !icons && plain.secondary]}
+                >
+                    {item.address}
+                </Text>
             </View>
         );
     };
