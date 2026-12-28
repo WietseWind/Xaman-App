@@ -25,6 +25,9 @@ type Props = {
     variant: Variant;
     onPrint?: (shown?: PrintOnCard) => void;
     shade?: CardShade;
+    // Where a line of text at the bottom of the card ends, in points from the left of the card. When the artwork
+    // behind it would make that line hard to read, the bottom of the artwork fades into the card.
+    lineEnd?: number;
 };
 
 const styles = StyleSheet.create({
@@ -56,9 +59,9 @@ function calculatePlace(width: number, height: number, print: AccountPrint | nul
     const settings = variant === 'settings';
     const compact = variant === 'home' || variant === 'flow' || variant === 'single' || variant === 'reference';
     if (print && !print.bounds && !compact) {
-        // Full-bleed pictures. Shift their subject up, clear of the amount or Edit.
+        // Full-bleed pictures. Shift their subject clear of the amount below it, or of Edit above it.
         const side = Math.max(SHOWN * width, height * 1.27);
-        const top = settings ? height - side : height * (switcher ? 0.4 : 0.5) - side / 2;
+        const top = settings ? 0 : height * (switcher ? 0.4 : 0.5) - side / 2;
         return { side, left: width - side, top, fade: side };
     }
     // Fit the visible ink, including off-centre logos. Empty margins may extend outside
@@ -68,7 +71,7 @@ function calculatePlace(width: number, height: number, print: AccountPrint | nul
     const target = Math.min(height * fit, width * (settings ? 0.15 : 0.14));
     const side = target / Math.max(0.25, bounds.size);
     const cx = width * centre[variant];
-    const cy = height * (switcher ? 0.335 : settings ? 0.31 : 0.5);
+    const cy = height * (switcher ? 0.335 : settings ? 0.7 : 0.5);
     return { side, left: cx - side * bounds.x, top: cy - side * bounds.y, fade: 0 };
 }
 
@@ -123,7 +126,7 @@ export function textRoom(shown: PrintOnCard, lightText: boolean) {
 }
 
 type ArtworkProps = Omit<Props, 'address'> & { uri: string; theme: Themes };
-const Artwork = memo(({ uri, variant, onPrint, shade, theme }: ArtworkProps) => {
+const Artwork = memo(({ uri, variant, onPrint, shade, lineEnd, theme }: ArtworkProps) => {
     const [source, setSource] = useState<AccountPrint | null | undefined>(() => cachedAccountPrint(uri));
     const print = source && themedPrint(source, theme);
     const [size, setSize] = useState<Size | undefined>(() => {
@@ -157,6 +160,8 @@ const Artwork = memo(({ uri, variant, onPrint, shade, theme }: ArtworkProps) => 
     }, [onPrint, print, size, place]);
 
     const backgroundColor = printBackground(print ?? undefined, theme);
+    const veiled = !!print && !!size && !!place && lineEnd !== undefined &&
+        lineEnd > textRoom({ print, place, ...size }, theme !== 'light');
     const borderRadius = place && !place.fade && !print?.bounds ? place.side * 0.22 : 0;
     return (
         <View
@@ -190,6 +195,19 @@ const Artwork = memo(({ uri, variant, onPrint, shade, theme }: ArtworkProps) => 
                     style={[styles.overlay, { width: place.fade / FADING, tintColor: backgroundColor }]}
                 />
             )}
+            {veiled && (
+                // The same fade, turned a quarter: solid at the bottom of the card, clear at the top.
+                <Image
+                    source={fade}
+                    resizeMode="stretch"
+                    fadeDuration={0}
+                    style={[styles.artwork, {
+                        width: size.height, height: size.width, tintColor: backgroundColor,
+                        left: (size.width - size.height) / 2, top: (size.height - size.width) / 2,
+                        transform: [{ rotate: '-90deg' }],
+                    }]}
+                />
+            )}
             {!!place && !!shade && (
                 <Image
                     source={shadePicture}
@@ -204,7 +222,7 @@ const Artwork = memo(({ uri, variant, onPrint, shade, theme }: ArtworkProps) => 
 
 // Navigator refreshes active screens when the user or OS changes the theme.
 // Pass it through the memo boundary without remounting or reloading the image.
-const NightPrint = ({ address, variant, onPrint, shade }: Props) => {
+const NightPrint = ({ address, variant, onPrint, shade, lineEnd }: Props) => {
     if (!accountIconsEnabled()) {
         return (
             <View
@@ -218,7 +236,7 @@ const NightPrint = ({ address, variant, onPrint, shade }: Props) => {
         );
     }
     const uri = avatarUri(address);
-    return <Artwork key={uri} uri={uri} variant={variant} onPrint={onPrint} shade={shade}
+    return <Artwork key={uri} uri={uri} variant={variant} onPrint={onPrint} shade={shade} lineEnd={lineEnd}
         theme={StyleService.getCurrentTheme() as Themes} />;
 };
 
