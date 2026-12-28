@@ -2240,7 +2240,20 @@
     "notYourBackup": "Šī nav jūsu rezerves karte.",
     "yourBackup": "Šī ir jūsu rezerves karte.",
     "backupFor": "Ir rezerves karte šai kartei",
-    "hasBackup": "Tai ir rezerves karte"
+    "hasBackup": "Tai ir rezerves karte",
+    "keyIntroTitle": "Rezerves karte šim kontam",
+    "keyIntroBody": "Xaman Tangem karte varēs parakstīt darījumus un tērēt šī konta līdzekļus tīklā %{network}. Izmantojiet to, ja pazaudējat slepenos numurus (vai citu konta noslēpumu).",
+    "keySteps": "1. Skenējiet Xaman Tangem karti\n2. Pārbaudiet izmaiņas\n3. Parakstiet ar šo kontu",
+    "keyWarning": "Karte pasargā tikai no piekļuves zaudēšanas kontam, ja pazaudējat slepenos numurus (vai citu konta noslēpumu). Jūsu noslēpums joprojām ir svarīgākais pieraksts, kas jāglabā drošībā. Ja jūsu noslēpumu zina kāds cits, visi šī konta līdzekļi joprojām ir apdraudēti. Pret to karte neaizsargā.",
+    "keyBackupBody": "Izmantojiet Xaman Tangem karti. Tukša karte izveidos kontu un automātiski tiks pievienota Xaman. Turiet to pie tālruņa līdz skenēšanas beigām.",
+    "keyReadyBody": "Pēc tam pārbaudiet izmaiņas un parakstiet tās ar šo kontu. Rezerves kartei nav jāpievieno līdzekļi.",
+    "keyReviewTitle": "Pārbaudiet un parakstiet",
+    "keyReviewBody": "Tādējādi rezerves karte tiek iestatīta kā šī konta Regulāra atslēga tīklā %{network}. Karte iegūst pilnas parakstīšanas tiesības: tā var parakstīt visus šī konta darījumus un nosūtīt visus tā līdzekļus. Jūsu slepenie numuri (vai cits konta noslēpums) turpinās darboties.",
+    "keyConnector": "Pēc iestatīšanas arī šī karte varēs parakstīt šī konta vārdā.",
+    "keyDoneBody": "Tīkls apstiprināja saistījumu tīklā %{network}. Jūsu slepenie numuri (vai cits konta noslēpums) joprojām ir svarīgākais pieraksts, kas jāglabā drošībā. Glabājiet karti drošā vietā.",
+    "keyNotActivated": "Pirms rezerves kartes iestatīšanas aktivizējiet šo kontu šajā tīklā.",
+    "keyMasterDisabled": "Šī konta galvenā atslēga ir atspējota. Šis konts nevar parakstīt šīs izmaiņas ar savu atslēgu.",
+    "keyInsufficientFee": "Šajā kontā nepietiek tīkla vietējā aktīva, lai samaksātu darījuma maksu."
   },
   "accessibility": {
     "moreOptions": "Vairāk opciju",

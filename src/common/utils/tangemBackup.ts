@@ -17,6 +17,7 @@ export type TangemBackupAccount = {
 
 export type TangemBackupErrorCode =
     | 'cancelled'
+    | 'dismissed'
     | 'contextChanged'
     | 'sourceUnavailable'
     | 'notActivated'
@@ -91,6 +92,25 @@ export const showTangemBackupWarning = (
     BACKUP_WARNING_NETWORKS.includes(networkKey) &&
     account.type === AccountTypes.Tangem &&
     !!backupCardSerial(savedBackupCard(account)) &&
+    ((account.sequence ?? 0) > 0 || (account.balance ?? 0) > 0) &&
+    !account.flags?.disableMasterKey &&
+    !account.regularKey;
+
+/**
+ * A back-up card for an account that is not a card (issue 884): the account signs the change of its regular key
+ * with its own key. Only for an account with its own key in the app, that is activated on the network in use,
+ * has no regular key there, and whose master key is not disabled. The regular key is set per network.
+ */
+export const canAddBackupCardWithOwnKey = (account: {
+    type?: string;
+    accessLevel?: string;
+    balance?: number;
+    sequence?: number;
+    regularKey?: string;
+    flags?: { disableMasterKey?: boolean };
+}): boolean =>
+    account.type === AccountTypes.Regular &&
+    account.accessLevel === AccessLevels.Full &&
     ((account.sequence ?? 0) > 0 || (account.balance ?? 0) > 0) &&
     !account.flags?.disableMasterKey &&
     !account.regularKey;

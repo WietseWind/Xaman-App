@@ -2227,7 +2227,20 @@
     "notYourBackup": "To nie jest Twoja karta zapasowa.",
     "yourBackup": "To jest Twoja karta zapasowa.",
     "backupFor": "Jest kartą zapasową dla",
-    "hasBackup": "Ma kartę zapasową"
+    "hasBackup": "Ma kartę zapasową",
+    "keyIntroTitle": "Karta zapasowa dla tego konta",
+    "keyIntroBody": "Karta Xaman Tangem będzie mogła podpisywać transakcje i wydawać środki z tego konta w sieci %{network}. Użyj jej, jeśli utracisz tajny kod (lub inny sekret konta).",
+    "keySteps": "1. Zeskanuj kartę Xaman Tangem\n2. Sprawdź zmianę\n3. Podpisz tym kontem",
+    "keyWarning": "Karta chroni tylko przed utratą dostępu do konta, jeśli utracisz tajny kod (lub inny sekret konta). Twój sekret pozostaje najważniejszym zapisem, który musisz bezpiecznie przechowywać. Jeśli ktoś inny zna Twój sekret, wszystkie środki na tym koncie nadal są zagrożone. Przed tym karta nie chroni.",
+    "keyBackupBody": "Użyj karty Xaman Tangem. Pusta karta utworzy konto i automatycznie doda się do Xaman. Trzymaj ją przy telefonie do końca skanowania.",
+    "keyReadyBody": "Następnie sprawdź zmianę i podpisz ją tym kontem. Nie musisz zasilać karty zapasowej środkami.",
+    "keyReviewTitle": "Sprawdź i podpisz",
+    "keyReviewBody": "Ta zmiana ustawia kartę zapasową jako Klucz zwyczajny tego konta w sieci %{network}. Karta otrzymuje pełne prawa do podpisywania: może podpisywać wszystkie transakcje i wysłać wszystkie środki z tego konta. Twój tajny kod (lub inny sekret konta) nadal będzie działać.",
+    "keyConnector": "Po zakończeniu konfiguracji ta karta również będzie mogła podpisywać za to konto.",
+    "keyDoneBody": "Sieć potwierdziła powiązanie w sieci %{network}. Twój tajny kod (lub inny sekret konta) pozostaje najważniejszym zapisem, który musisz bezpiecznie przechowywać. Przechowuj kartę w bezpiecznym miejscu.",
+    "keyNotActivated": "Aktywuj to konto w tej sieci przed skonfigurowaniem karty zapasowej.",
+    "keyMasterDisabled": "Klucz główny tego konta jest wyłączony. To konto nie może podpisać tej zmiany własnym kluczem.",
+    "keyInsufficientFee": "To konto nie ma wystarczającej ilości natywnego aktywa sieci na opłatę transakcyjną."
   },
   "accessibility": {
     "moreOptions": "Więcej opcji",

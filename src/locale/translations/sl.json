@@ -2153,7 +2153,20 @@
     "notYourBackup": "To ni vaša rezervna kartica.",
     "yourBackup": "To je vaša rezervna kartica.",
     "backupFor": "Je rezervna kartica za",
-    "hasBackup": "Ima rezervno kartico"
+    "hasBackup": "Ima rezervno kartico",
+    "keyIntroTitle": "Rezervna kartica za ta račun",
+    "keyIntroBody": "Kartica Xaman Tangem bo lahko podpisovala transakcije in porabljala sredstva tega računa v omrežju %{network}. Uporabite jo, če izgubite skrivne številke (ali drugo skrivnost računa).",
+    "keySteps": "1. Skenirajte kartico Xaman Tangem\n2. Preverite spremembo\n3. Podpišite s tem računom",
+    "keyWarning": "Kartica prepreči izgubo dostopa samo, če izgubite skrivne številke (ali drugo skrivnost računa). Vaša skrivnost ostaja najpomembnejši zapis, ki ga morate varno hraniti. Če vašo skrivnost pozna kdo drug, je ta račun še vedno v celoti ogrožen. Pred tem vas kartica ne ščiti.",
+    "keyBackupBody": "Uporabite kartico Xaman Tangem. Prazna kartica bo ustvarila račun in se samodejno dodala v Xaman. Držite jo ob telefonu do konca skeniranja.",
+    "keyReadyBody": "Nato preverite spremembo in jo podpišite s tem računom. Na rezervno kartico vam ni treba dodati sredstev.",
+    "keyReviewTitle": "Preverite in podpišite",
+    "keyReviewBody": "S tem se rezervna kartica nastavi kot Običajni ključ tega računa v omrežju %{network}. Kartica dobi polne pravice podpisovanja: podpiše lahko vse transakcije in pošlje vsa sredstva tega računa. Vaše skrivne številke (ali druga skrivnost računa) bodo še naprej delovale.",
+    "keyConnector": "Po nastavitvi lahko za ta račun podpisuje tudi ta kartica.",
+    "keyDoneBody": "Omrežje je potrdilo povezavo v omrežju %{network}. Vaše skrivne številke (ali druga skrivnost računa) ostajajo najpomembnejši zapis, ki ga morate varno hraniti. Kartico shranite na varnem mestu.",
+    "keyNotActivated": "Pred nastavitvijo rezervne kartice aktivirajte ta račun v tem omrežju.",
+    "keyMasterDisabled": "Glavni ključ tega računa je onemogočen. Ta račun te spremembe ne more podpisati z lastnim ključem.",
+    "keyInsufficientFee": "Ta račun nima dovolj izvornega sredstva omrežja za plačilo transakcijske provizije."
   },
   "accessibility": {
     "moreOptions": "Več možnosti",

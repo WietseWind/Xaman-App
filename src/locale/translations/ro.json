@@ -2245,7 +2245,20 @@
     "notYourBackup": "Acesta nu este cardul tău de rezervă.",
     "yourBackup": "Acesta este cardul tău de rezervă.",
     "backupFor": "Este card de rezervă pentru",
-    "hasBackup": "Are card de rezervă"
+    "hasBackup": "Are card de rezervă",
+    "keyIntroTitle": "Un card de rezervă pentru acest cont",
+    "keyIntroBody": "Un card Xaman Tangem va putea semna tranzacții și cheltui fondurile acestui cont în %{network}. Folosiți-l dacă pierdeți numerele secrete (sau alt secret al contului).",
+    "keySteps": "1. Scanați un card Xaman Tangem\n2. Verificați modificarea\n3. Semnați cu acest cont",
+    "keyWarning": "Cardul vă ferește doar de pierderea accesului la cont dacă pierdeți numerele secrete (sau alt secret al contului). Secretul dvs. rămâne cea mai importantă notiță de păstrat în siguranță. Dacă altcineva vă cunoaște secretul, toate fondurile acestui cont sunt în continuare în pericol. Cardul nu protejează împotriva acestui lucru.",
+    "keyBackupBody": "Folosiți un card Xaman Tangem. Un card gol va crea un cont și va fi adăugat automat în Xaman. Țineți-l în poziție până la finalizarea scanării.",
+    "keyReadyBody": "În continuare, verificați modificarea și semnați-o cu acest cont. Nu trebuie să adăugați fonduri pe cardul de rezervă.",
+    "keyReviewTitle": "Verificați și semnați",
+    "keyReviewBody": "Această modificare setează cardul de rezervă drept Cheie obișnuită a acestui cont în %{network}. Cardul primește drepturi depline de semnare: poate semna toate tranzacțiile și trimite toate fondurile acestui cont. Numerele secrete (sau alt secret al contului) funcționează în continuare.",
+    "keyConnector": "După configurare, și acest card poate semna pentru acest cont.",
+    "keyDoneBody": "Rețeaua a confirmat asocierea în %{network}. Numerele secrete (sau alt secret al contului) rămân cea mai importantă notiță de păstrat în siguranță. Păstrați cardul într-un loc sigur.",
+    "keyNotActivated": "Activați acest cont în această rețea înainte de a configura un card de rezervă.",
+    "keyMasterDisabled": "Cheia principală a acestui cont este dezactivată. Acest cont nu poate semna această modificare cu propria cheie.",
+    "keyInsufficientFee": "Acest cont nu are suficient activ nativ al rețelei pentru plata comisionului de tranzacție."
   },
   "accessibility": {
     "moreOptions": "Mai multe opțiuni",

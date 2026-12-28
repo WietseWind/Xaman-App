@@ -23,7 +23,13 @@ describe('accountsBackedUpBy', () => {
         expect(accountsBackedUpBy(BACKUP, [PRIMARY, second])).toEqual([PRIMARY, second]);
     });
 
-    it('only Tangem accounts count, and never the card itself', () => {
+    it('an account with its own key in the app counts too (issue 884), a read-only account does not', () => {
+        const own = { ...REGULAR, accessLevel: 'Full' };
+        const readOnly = { ...REGULAR, address: 'rReadOnly', accessLevel: 'Readonly' };
+        expect(accountsBackedUpBy(BACKUP, [PRIMARY, own, readOnly])).toEqual([PRIMARY, own]);
+    });
+
+    it('a Regular account that is not known as full access does not count, and never the card itself', () => {
         const self = { address: 'rBackup', regularKey: 'rBackup', type: 'Tangem' };
         expect(accountsBackedUpBy(BACKUP, [REGULAR, self])).toEqual([]);
     });

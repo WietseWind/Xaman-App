@@ -2233,7 +2233,20 @@
     "notYourBackup": "Esta no es tu tarjeta de respaldo.",
     "yourBackup": "Esta es tu tarjeta de respaldo.",
     "backupFor": "Es tarjeta de respaldo de",
-    "hasBackup": "Tiene tarjeta de respaldo"
+    "hasBackup": "Tiene tarjeta de respaldo",
+    "keyIntroTitle": "Una tarjeta de respaldo para esta cuenta",
+    "keyIntroBody": "Una tarjeta Xaman Tangem podrá firmar transacciones y gastar los fondos de esta cuenta en %{network}. Úsala si pierdes tus números secretos (u otro secreto de la cuenta).",
+    "keySteps": "1. Escanea una tarjeta Xaman Tangem\n2. Revisa el cambio\n3. Firma con esta cuenta",
+    "keyWarning": "La tarjeta solo evita que pierdas el acceso si pierdes tus números secretos (u otro secreto de la cuenta). Tu secreto sigue siendo el registro más importante que debes guardar de forma segura. Si otra persona conoce tu secreto, esta cuenta sigue totalmente en riesgo. La tarjeta no protege contra eso.",
+    "keyBackupBody": "Usa una tarjeta Xaman Tangem. Una tarjeta vacía creará una cuenta y se añadirá automáticamente a Xaman. Mantenla en su lugar hasta que termine el escaneo.",
+    "keyReadyBody": "A continuación, revisa el cambio y fírmalo con esta cuenta. No necesitas añadir fondos a la tarjeta de respaldo.",
+    "keyReviewTitle": "Revisa y firma",
+    "keyReviewBody": "Esto establece la tarjeta de respaldo como Clave regular de esta cuenta en %{network}. La tarjeta obtiene derechos de firma completos: puede firmar todas las transacciones y enviar todos los fondos de esta cuenta. Tus números secretos (u otro secreto de la cuenta) seguirán funcionando.",
+    "keyConnector": "Tras la configuración, esta tarjeta también podrá firmar por esta cuenta.",
+    "keyDoneBody": "La red ha confirmado el vínculo en %{network}. Tus números secretos (u otro secreto de la cuenta) siguen siendo el registro más importante que debes guardar de forma segura. Guarda la tarjeta en un lugar seguro.",
+    "keyNotActivated": "Activa esta cuenta en esta red antes de configurar una tarjeta de respaldo.",
+    "keyMasterDisabled": "La clave maestra de esta cuenta está desactivada. Esta cuenta no puede firmar este cambio con su propia clave.",
+    "keyInsufficientFee": "Esta cuenta no tiene suficiente activo nativo de la red para pagar la comisión de la transacción."
   },
   "accessibility": {
     "moreOptions": "Más opciones",

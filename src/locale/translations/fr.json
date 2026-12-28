@@ -2251,7 +2251,20 @@
     "notYourBackup": "Ce n’est pas votre carte de secours.",
     "yourBackup": "C’est votre carte de secours.",
     "backupFor": "Est la carte de secours de",
-    "hasBackup": "A une carte de secours"
+    "hasBackup": "A une carte de secours",
+    "keyIntroTitle": "Une carte de secours pour ce compte",
+    "keyIntroBody": "Une carte Xaman Tangem pourra signer des transactions et dépenser les fonds de ce compte sur %{network}. Utilisez-la si vous perdez vos numéros secrets (ou un autre secret du compte).",
+    "keySteps": "1. Scannez une carte Xaman Tangem\n2. Vérifiez la modification\n3. Signez avec ce compte",
+    "keyWarning": "La carte évite seulement que vous perdiez l'accès à ce compte si vous perdez vos numéros secrets (ou un autre secret du compte). Votre secret reste l'élément le plus important à conserver en lieu sûr. Si quelqu'un d'autre connaît votre secret, ce compte reste entièrement exposé. La carte ne protège pas contre cela.",
+    "keyBackupBody": "Utilisez une carte Xaman Tangem. Une carte vide créera un compte et sera ajoutée automatiquement à Xaman. Maintenez-la en place jusqu'à la fin du scan.",
+    "keyReadyBody": "Vérifiez ensuite la modification et signez-la avec ce compte. Vous n'avez pas besoin d'ajouter de fonds à la carte de secours.",
+    "keyReviewTitle": "Vérifiez et signez",
+    "keyReviewBody": "Cette opération définit la carte de secours comme Clé habituelle de ce compte sur %{network}. La carte obtient tous les droits de signature : elle peut signer toutes les transactions et envoyer tous les fonds de ce compte. Vos numéros secrets (ou un autre secret du compte) continuent de fonctionner.",
+    "keyConnector": "Une fois la configuration terminée, cette carte pourra aussi signer pour ce compte.",
+    "keyDoneBody": "Le réseau a confirmé le lien sur %{network}. Vos numéros secrets (ou un autre secret du compte) restent l'élément le plus important à conserver en lieu sûr. Rangez la carte dans un endroit sûr.",
+    "keyNotActivated": "Activez ce compte sur ce réseau avant de configurer une carte de secours.",
+    "keyMasterDisabled": "La clé principale de ce compte est désactivée. Ce compte ne peut pas signer cette modification avec sa propre clé.",
+    "keyInsufficientFee": "Ce compte ne possède pas assez d'actif natif du réseau pour payer les frais de transaction."
   },
   "accessibility": {
     "moreOptions": "Plus d'options",

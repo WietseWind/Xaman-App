@@ -2244,7 +2244,20 @@
     "notYourBackup": "Dies ist nicht deine Backup-Karte.",
     "yourBackup": "Dies ist deine Backup-Karte.",
     "backupFor": "Ist Ersatzkarte für",
-    "hasBackup": "Hat Ersatzkarte"
+    "hasBackup": "Hat Ersatzkarte",
+    "keyIntroTitle": "Eine Ersatzkarte für dieses Konto",
+    "keyIntroBody": "Eine Xaman-Tangem-Karte kann Transaktionen signieren und das Guthaben dieses Kontos auf %{network} ausgeben. Verwende sie, wenn du deine Geheimzahlen (oder ein anderes Kontogeheimnis) verlierst.",
+    "keySteps": "1. Xaman-Tangem-Karte scannen\n2. Änderung prüfen\n3. Mit diesem Konto signieren",
+    "keyWarning": "Die Karte verhindert nur, dass du ausgesperrt wirst, wenn du deine Geheimzahlen (oder ein anderes Kontogeheimnis) verlierst. Dein Geheimnis bleibt die wichtigste Aufzeichnung, die du sicher aufbewahren musst. Wenn jemand anderes dein Geheimnis kennt, ist dieses Konto weiterhin vollständig gefährdet. Davor schützt die Karte nicht.",
+    "keyBackupBody": "Verwende eine Xaman-Tangem-Karte. Eine leere Karte erstellt ein Konto und wird automatisch zu Xaman hinzugefügt. Halte die Karte weiter ans Telefon, bis der Scan abgeschlossen ist.",
+    "keyReadyBody": "Prüfe als Nächstes die Änderung und signiere sie mit diesem Konto. Du musst kein Guthaben auf die Ersatzkarte übertragen.",
+    "keyReviewTitle": "Prüfen und signieren",
+    "keyReviewBody": "Damit wird die Ersatzkarte als Regulärer Schlüssel dieses Kontos auf %{network} festgelegt. Die Karte erhält volle Signierrechte: Sie kann alle Transaktionen signieren und das gesamte Guthaben dieses Kontos senden. Deine Geheimzahlen (oder ein anderes Kontogeheimnis) funktionieren weiterhin.",
+    "keyConnector": "Nach der Einrichtung kann auch diese Karte für dieses Konto signieren.",
+    "keyDoneBody": "Das Netzwerk hat die Verknüpfung auf %{network} bestätigt. Deine Geheimzahlen (oder ein anderes Kontogeheimnis) bleiben die wichtigste Aufzeichnung, die du sicher aufbewahren musst. Bewahre die Karte an einem sicheren Ort auf.",
+    "keyNotActivated": "Aktiviere dieses Konto in diesem Netzwerk, bevor du eine Ersatzkarte einrichtest.",
+    "keyMasterDisabled": "Der Hauptschlüssel dieses Kontos ist deaktiviert. Dieses Konto kann diese Änderung nicht mit seinem eigenen Schlüssel signieren.",
+    "keyInsufficientFee": "Dieses Konto hat nicht genug vom nativen Vermögenswert des Netzwerks, um die Transaktionsgebühr zu zahlen."
   },
   "accessibility": {
     "moreOptions": "Weitere Optionen",

@@ -2153,7 +2153,20 @@
     "notYourBackup": "Dette er ikke dit backupkort.",
     "yourBackup": "Dette er dit backupkort.",
     "backupFor": "Er reservekort for",
-    "hasBackup": "Har reservekort"
+    "hasBackup": "Har reservekort",
+    "keyIntroTitle": "Et reservekort til denne konto",
+    "keyIntroBody": "Et Xaman Tangem-kort vil kunne underskrive transaktioner og bruge denne kontos midler på %{network}. Brug det, hvis du mister dine hemmelige tal (eller en anden kontohemmelighed).",
+    "keySteps": "1. Scan et Xaman Tangem-kort\n2. Kontrollér ændringen\n3. Underskriv med denne konto",
+    "keyWarning": "Kortet forhindrer kun, at du bliver låst ude, hvis du mister dine hemmelige tal (eller en anden kontohemmelighed). Din hemmelighed er stadig den vigtigste optegnelse at opbevare sikkert. Hvis en anden kender din hemmelighed, er denne konto stadig fuldt udsat. Det beskytter kortet ikke imod.",
+    "keyBackupBody": "Brug et Xaman Tangem-kort. Et tomt kort opretter en konto og føjes automatisk til Xaman. Hold kortet på plads, indtil scanningen er færdig.",
+    "keyReadyBody": "Kontrollér derefter ændringen, og underskriv den med denne konto. Du behøver ikke sætte penge ind på reservekortet.",
+    "keyReviewTitle": "Kontrollér og underskriv",
+    "keyReviewBody": "Dette indstiller reservekortet som Regular Key for denne konto på %{network}. Kortet får fulde underskriftsrettigheder: det kan underskrive alle transaktioner og sende alle midler fra denne konto. Dine hemmelige tal (eller en anden kontohemmelighed) virker stadig.",
+    "keyConnector": "Efter opsætningen kan dette kort også underskrive for denne konto.",
+    "keyDoneBody": "Netværket har bekræftet tilknytningen på %{network}. Dine hemmelige tal (eller en anden kontohemmelighed) er stadig den vigtigste optegnelse at opbevare sikkert. Opbevar kortet et sikkert sted.",
+    "keyNotActivated": "Aktivér denne konto på dette netværk, før du konfigurerer et reservekort.",
+    "keyMasterDisabled": "Hovednøglen til denne konto er deaktiveret. Denne konto kan ikke underskrive denne ændring med sin egen nøgle.",
+    "keyInsufficientFee": "Denne konto har ikke nok af netværkets native aktiv til at betale transaktionsgebyret."
   },
   "accessibility": {
     "moreOptions": "Flere valgmuligheder",
