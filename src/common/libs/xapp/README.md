@@ -6,7 +6,13 @@ that a page loads never starts it again, also not the launch address. The first
 document of another host after that is the xApp site. That document is a main
 document, or on iOS a frame document on a page of an own host (the page that
 shows an xApp in a frame). A frame inside another site never becomes the xApp
-site. On Android only a main-frame document counts.
+site. On Android only a main-frame document counts. A redirect of that first
+document adds its target to the xApp site until the document has loaded. A
+later redirect, from the xApp site or from an own host, adds nothing.
+
+Android: a credential stamp `include` counts only when the request names no
+source (`Origin`, else `Referer`) or the origin of its target. From another
+source origin the request is handled as a request without a stamp.
 
 The checked-in Public Suffix List snapshot covers ICANN domains, private hosting
 suffixes, wildcard rules and exceptions. Both browser ASCII and native Unicode

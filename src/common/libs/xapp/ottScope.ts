@@ -161,7 +161,10 @@ export class XappOttScope {
 
     /**
      * Same-task redirect (iOS scheme handler). The next request is not a new
-     * observation, so the target host is recorded here.
+     * observation, so the target host is recorded here. The target becomes part
+     * of the xApp site only as the first site (nothing kept yet, from an own
+     * host) or while the chain of the first document is open. Later redirects
+     * add nothing.
      */
     noteRedirect(fromHost: string | null | undefined, toHost: string | null | undefined, document: boolean): void {
         if (!document) {
@@ -172,8 +175,8 @@ export class XappOttScope {
             return;
         }
         const from = normalizeHost(fromHost);
-        const fromKnown = !!from && (isOwnXappHost(from) || this.matchesAllowed(from) || this.chainOpen);
-        if (!fromKnown) {
+        const first = this.pinnedHost == null && this.allowedHosts.size === 0 && !!from && isOwnXappHost(from);
+        if (!first && !this.chainOpen) {
             return;
         }
         this.allowedHosts.add(to);
