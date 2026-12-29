@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "如果此卡应该是全新未使用的，请联系客服。",
     "existingDescriptionAfter": "如果此卡是您的或由您信任的人提供，则一切正常。",
     "existingButtonSupport": "联系客服",
-    "existingButtonContinue": "继续"
+    "existingButtonContinue": "继续",
+    "checkFailedTitle": "卡片检查未通过",
+    "checkFailedBody": "此卡未通过卡片检查。Xaman 无法使用此卡。\n\n如需帮助，请联系 Xaman Support。",
+    "checkFailedBackupBody": "此卡未通过卡片检查。Xaman 无法将其用作备用卡。您的账户没有任何变化。\n\n如需帮助，请联系 Xaman Support。",
+    "checkFailedImportBody": "此卡未通过卡片检查。\n\n此卡上已有账户。继续之前，请先联系 Xaman Support。\n\n只有在您了解此卡及其来源时才继续。"
   },
   "moment": {
     "calendar": {

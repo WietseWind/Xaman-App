@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Bu kartın yeni ve kullanılmamış olması gerekiyorsa, lütfen destekle iletişime geçin.",
     "existingDescriptionAfter": "Bu kart sizinse veya güvendiğiniz biri tarafından size verilmişse, her şey yolunda.",
     "existingButtonSupport": "Destekle iletişime geç",
-    "existingButtonContinue": "Devam"
+    "existingButtonContinue": "Devam",
+    "checkFailedTitle": "Kart kontrolü başarısız",
+    "checkFailedBody": "Bu kart, kart kontrolünü geçemedi. Xaman bu kartı kullanamaz.\n\nYardım için Xaman Support ile iletişime geçin.",
+    "checkFailedBackupBody": "Bu kart, kart kontrolünü geçemedi. Xaman bu kartı yedek kart olarak kullanamaz. Hesabınızda hiçbir şey değişmedi.\n\nYardım için Xaman Support ile iletişime geçin.",
+    "checkFailedImportBody": "Bu kart, kart kontrolünü geçemedi.\n\nKartta zaten bir hesap var. Devam etmeden önce Xaman Support ile iletişime geçin.\n\nYalnızca bu kartı ve nereden geldiğini biliyorsanız devam edin."
   },
   "delegation": {
     "authorisations": "Yetkiler",

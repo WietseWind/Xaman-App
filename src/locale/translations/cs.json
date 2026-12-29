@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Pokud by tato karta měla být nová a nepoužitá, kontaktujte prosím podporu.",
     "existingDescriptionAfter": "Pokud je tato karta vaše nebo jste ji dostali od někoho, komu důvěřujete, je vše v pořádku.",
     "existingButtonSupport": "Kontaktovat podporu",
-    "existingButtonContinue": "Pokračovat"
+    "existingButtonContinue": "Pokračovat",
+    "checkFailedTitle": "Kontrola karty se nezdařila",
+    "checkFailedBody": "Tato karta neprošla kontrolou karty. Xaman tuto kartu nemůže použít.\n\nO pomoc požádejte Xaman Support.",
+    "checkFailedBackupBody": "Tato karta neprošla kontrolou karty. Xaman ji nemůže použít jako záložní kartu. Na vašem účtu se nic nezměnilo.\n\nO pomoc požádejte Xaman Support.",
+    "checkFailedImportBody": "Tato karta neprošla kontrolou karty.\n\nNa kartě už je účet. Než budete pokračovat, kontaktujte Xaman Support.\n\nPokračujte jen tehdy, pokud tuto kartu znáte a víte, odkud pochází."
   },
   "moment": {
     "calendar": {

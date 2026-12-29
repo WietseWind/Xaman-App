@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Ikiwa kadi hii inapaswa kuwa mpya na haijatumika, tafadhali wasiliana na msaada.",
     "existingDescriptionAfter": "Ikiwa kadi hii ni yako au ulipewa na mtu unayemwamini, kila kitu kiko sawa.",
     "existingButtonSupport": "Wasiliana na msaada",
-    "existingButtonContinue": "Endelea"
+    "existingButtonContinue": "Endelea",
+    "checkFailedTitle": "Ukaguzi wa kadi haukufaulu",
+    "checkFailedBody": "Kadi hii haikupita ukaguzi wa kadi. Xaman haiwezi kutumia kadi hii.\n\nWasiliana na Xaman Support kwa msaada.",
+    "checkFailedBackupBody": "Kadi hii haikupita ukaguzi wa kadi. Xaman haiwezi kuitumia kama kadi ya akiba. Hakuna kilichobadilika kwenye akaunti yako.\n\nWasiliana na Xaman Support kwa msaada.",
+    "checkFailedImportBody": "Kadi hii haikupita ukaguzi wa kadi.\n\nKadi tayari ina akaunti. Wasiliana na Xaman Support kabla ya kuendelea.\n\nEndelea tu ikiwa unaijua kadi hii na unajua ilikotoka."
   },
   "moment": {
     "calendar": {

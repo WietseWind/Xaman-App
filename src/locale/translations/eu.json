@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Txartel hau berria eta erabili gabea izan behar bada, jarri harremanetan laguntzarekin.",
     "existingDescriptionAfter": "Txartel hau zurea bada edo konfiantzazko norbaitek eman badizu, dena ondo dago.",
     "existingButtonSupport": "Jarri harremanetan laguntzarekin",
-    "existingButtonContinue": "Jarraitu"
+    "existingButtonContinue": "Jarraitu",
+    "checkFailedTitle": "Txartelaren egiaztapenak huts egin du",
+    "checkFailedBody": "Txartel honek ez du txartelaren egiaztapena gainditu. Xamanek ezin du txartel hau erabili.\n\nJarri harremanetan Xaman Support-ekin laguntza jasotzeko.",
+    "checkFailedBackupBody": "Txartel honek ez du txartelaren egiaztapena gainditu. Xamanek ezin du babes-txartel gisa erabili. Zure kontuan ez da ezer aldatu.\n\nJarri harremanetan Xaman Support-ekin laguntza jasotzeko.",
+    "checkFailedImportBody": "Txartel honek ez du txartelaren egiaztapena gainditu.\n\nTxartelak badu kontu bat dagoeneko. Jarri harremanetan Xaman Support-ekin jarraitu aurretik.\n\nJarraitu soilik txartel hau ezagutzen baduzu eta nondik datorren badakizu."
   },
   "moment": {
     "calendar": {

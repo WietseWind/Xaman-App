@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Jos tämän kortin pitäisi olla uusi ja käyttämätön, ota yhteyttä tukeen.",
     "existingDescriptionAfter": "Jos tämä kortti on sinun tai olet saanut sen joltain johon luotat, kaikki on kunnossa.",
     "existingButtonSupport": "Ota yhteyttä tukeen",
-    "existingButtonContinue": "Jatka"
+    "existingButtonContinue": "Jatka",
+    "checkFailedTitle": "Kortin tarkistus epäonnistui",
+    "checkFailedBody": "Tämä kortti ei läpäissyt kortin tarkistusta. Xaman ei voi käyttää tätä korttia.\n\nOta yhteyttä Xaman Supportiin saadaksesi apua.",
+    "checkFailedBackupBody": "Tämä kortti ei läpäissyt kortin tarkistusta. Xaman ei voi käyttää sitä varakorttina. Tililläsi ei muuttunut mitään.\n\nOta yhteyttä Xaman Supportiin saadaksesi apua.",
+    "checkFailedImportBody": "Tämä kortti ei läpäissyt kortin tarkistusta.\n\nKortilla on jo tili. Ota yhteyttä Xaman Supportiin ennen kuin jatkat.\n\nJatka vain, jos tunnet tämän kortin ja tiedät, mistä se on peräisin."
   },
   "moment": {
     "calendar": {

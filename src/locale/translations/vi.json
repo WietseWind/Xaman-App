@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Nếu thẻ này phải là mới và chưa sử dụng, vui lòng liên hệ hỗ trợ.",
     "existingDescriptionAfter": "Nếu thẻ này là của bạn hoặc được tặng bởi người bạn tin tưởng, mọi thứ đều ổn.",
     "existingButtonSupport": "Liên hệ hỗ trợ",
-    "existingButtonContinue": "Tiếp tục"
+    "existingButtonContinue": "Tiếp tục",
+    "checkFailedTitle": "Kiểm tra thẻ không thành công",
+    "checkFailedBody": "Thẻ này không vượt qua bước kiểm tra thẻ. Xaman không thể sử dụng thẻ này.\n\nHãy liên hệ Xaman Support để được trợ giúp.",
+    "checkFailedBackupBody": "Thẻ này không vượt qua bước kiểm tra thẻ. Xaman không thể dùng thẻ này làm thẻ dự phòng. Tài khoản của bạn không có gì thay đổi.\n\nHãy liên hệ Xaman Support để được trợ giúp.",
+    "checkFailedImportBody": "Thẻ này không vượt qua bước kiểm tra thẻ.\n\nThẻ đã có sẵn một tài khoản. Hãy liên hệ Xaman Support trước khi tiếp tục.\n\nChỉ tiếp tục nếu bạn biết thẻ này và biết thẻ đến từ đâu."
   },
   "moment": {
     "calendar": {

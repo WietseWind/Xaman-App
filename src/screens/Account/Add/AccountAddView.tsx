@@ -36,6 +36,8 @@ import {
 } from '@common/utils/tangemSession';
 import { showTangemWrongCard } from '@common/helpers/tangemWrongCard';
 import { showTangemCardNotRead } from '@common/helpers/tangemCardNotRead';
+import { prepareSupport, showTangemCardCheckFailed } from '@common/helpers/tangemCardCheck';
+import { cardCheckFailed } from '@common/utils/tangemCardCheck';
 
 import { AppScreens } from '@common/constants';
 
@@ -249,6 +251,45 @@ class AccountAddView extends Component<Props, State> {
 
             if (!card || !Array.isArray(wallets)) {
                 throw new Error('response is not contain card details or wallet details');
+            }
+
+            // the card did not pass the card check
+            if (cardCheckFailed(card)) {
+                if (isEmpty(wallets)) {
+                    // a card with no wallet: the app does not take it, no wallet is made
+                    showTangemCardCheckFailed('new');
+                    return;
+                }
+                // A card that has a wallet can be the way to an account in use: a warning, and the user decides.
+                const openSupport = prepareSupport();
+                Navigator.showAlertModal({
+                    testID: 'tangem-card-check-import-warning',
+                    type: 'warning',
+                    title: Localize.t('tangemImportMsgs.checkFailedTitle'),
+                    text: Localize.t('tangemImportMsgs.checkFailedImportBody'),
+                    stackedButtons: true,
+                    buttons: [
+                        { text: Localize.t('global.cancel'), testID: 'tangem-card-check-cancel', type: 'dismiss' },
+                        {
+                            text: Localize.t('tangemImportMsgs.existingButtonSupport'),
+                            testID: 'tangem-card-check-support',
+                            onPress: () => {
+                                openSupport();
+                            },
+                            light: true,
+                        },
+                        {
+                            text: Localize.t('tangemImportMsgs.existingButtonContinue'),
+                            testID: 'tangem-card-check-continue',
+                            onPress: () => {
+                                this.validateAndImportCard(card);
+                            },
+                            light: true,
+                            destructive: true,
+                        },
+                    ],
+                });
+                return;
             }
 
             // card already contains existing wallet

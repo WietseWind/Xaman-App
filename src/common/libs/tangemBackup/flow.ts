@@ -1,6 +1,7 @@
 import { Card } from 'tangem-sdk-react-native';
 import BigNumber from 'bignumber.js';
 import { AccessLevels, AccountTypes } from '@store/types';
+import { cardCheckFailed } from '@common/utils/tangemCardCheck';
 
 import {
     backupCardSerial,
@@ -235,6 +236,9 @@ export class TangemBackupFlow {
             const serial = backupCardSerial(card);
             if (!serial) throw new TangemBackupError('invalidCard');
             if (serial === backupCardSerial(this.source.card)) throw new TangemBackupError('sameCard');
+            // The card did not pass the card check: it does not become a back-up card. Nothing was written to
+            // the card and no transaction was made.
+            if (cardCheckFailed(card)) throw new TangemBackupError('cardCheckFailed');
             const empty = Array.isArray(card.wallets) && card.wallets.length === 0;
             // Finish the scan before showing the normal import/create confirmation.
             // Wallet creation is a separate, user-initiated NFC operation on the same card.

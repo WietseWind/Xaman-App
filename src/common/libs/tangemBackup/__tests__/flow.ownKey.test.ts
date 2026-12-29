@@ -123,6 +123,30 @@ describe('back-up card for an account with its own key: the flow', () => {
         expect(deps.scan).not.toHaveBeenCalled();
     });
 
+    // issue 901
+    it.each([
+        ['an empty card', []],
+        ['a card with a wallet', backupCard.wallets],
+    ])('stops %s that did not pass the card check, before anything is written or made', async (_name, wallets) => {
+        const { flow, deps } = setup();
+        await flow.start();
+        deps.scan = jest.fn(async () => ({
+            ...backupCard,
+            wallets,
+            attestation: { ...backupCard.attestation, cardKeyAttestation: 'failed' },
+        })) as any;
+        await flow.scanBackup();
+        expect(flow.state).toMatchObject({ step: 'backup', error: 'cardCheckFailed', busy: false });
+        expect(flow.state.backup).toBeUndefined();
+        expect(deps.confirmImport).not.toHaveBeenCalled();
+        expect(deps.create).not.toHaveBeenCalled();
+        expect(deps.save).not.toHaveBeenCalled();
+        await flow.review();
+        expect(flow.state.transaction).toBeUndefined();
+        expect(deps.sign).not.toHaveBeenCalled();
+        expect(deps.submit).not.toHaveBeenCalled();
+    });
+
     it('scans one card, builds the SetRegularKey for the address of the card, and the own key signs it', async () => {
         const { flow, deps, events, root } = setup();
         await flow.start();

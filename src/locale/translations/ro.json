@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Dacă acest card ar trebui să fie nou și neutilizat, te rugăm să contactezi suportul.",
     "existingDescriptionAfter": "Dacă acest card este al tău sau ți l-a dat cineva în care ai încredere, totul este în regulă.",
     "existingButtonSupport": "Contactează suportul",
-    "existingButtonContinue": "Continuă"
+    "existingButtonContinue": "Continuă",
+    "checkFailedTitle": "Verificarea cardului a eșuat",
+    "checkFailedBody": "Acest card nu a trecut verificarea cardului. Xaman nu poate folosi acest card.\n\nContactează Xaman Support pentru ajutor.",
+    "checkFailedBackupBody": "Acest card nu a trecut verificarea cardului. Xaman nu îl poate folosi drept card de rezervă. Nimic nu s-a schimbat în contul tău.\n\nContactează Xaman Support pentru ajutor.",
+    "checkFailedImportBody": "Acest card nu a trecut verificarea cardului.\n\nCardul are deja un cont. Contactează Xaman Support înainte de a merge mai departe.\n\nContinuă doar dacă cunoști acest card și știi de unde provine."
   },
   "moment": {
     "calendar": {

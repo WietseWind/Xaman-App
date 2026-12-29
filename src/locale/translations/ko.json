@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "이 카드가 새 것이어야 하고 사용된 적이 없어야 한다면, 고객지원에 문의하세요.",
     "existingDescriptionAfter": "이 카드가 본인 소유이거나 신뢰할 수 있는 사람에게 받은 것이라면 문제없습니다.",
     "existingButtonSupport": "고객지원 문의",
-    "existingButtonContinue": "계속"
+    "existingButtonContinue": "계속",
+    "checkFailedTitle": "카드 확인 실패",
+    "checkFailedBody": "이 카드는 카드 확인을 통과하지 못했습니다. Xaman에서 이 카드를 사용할 수 없습니다.\n\n도움이 필요하면 Xaman Support에 문의하세요.",
+    "checkFailedBackupBody": "이 카드는 카드 확인을 통과하지 못했습니다. Xaman에서 이 카드를 백업 카드로 사용할 수 없습니다. 계정에는 변경된 것이 없습니다.\n\n도움이 필요하면 Xaman Support에 문의하세요.",
+    "checkFailedImportBody": "이 카드는 카드 확인을 통과하지 못했습니다.\n\n이 카드에는 이미 계정이 있습니다. 계속하기 전에 Xaman Support에 문의하세요.\n\n이 카드를 알고 있고 어디에서 받은 것인지 아는 경우에만 계속하세요."
   },
   "moment": {
     "calendar": {

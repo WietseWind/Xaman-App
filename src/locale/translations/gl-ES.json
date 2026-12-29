@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Se esta tarxeta debería ser nova e sen usar, por favor contacta co soporte.",
     "existingDescriptionAfter": "Se esta tarxeta é túa ou a deucha alguén de confianza, todo está ben.",
     "existingButtonSupport": "Contactar soporte",
-    "existingButtonContinue": "Continuar"
+    "existingButtonContinue": "Continuar",
+    "checkFailedTitle": "A comprobación da tarxeta fallou",
+    "checkFailedBody": "Esta tarxeta non superou a comprobación da tarxeta. Xaman non pode usar esta tarxeta.\n\nContacta con Xaman Support para obter axuda.",
+    "checkFailedBackupBody": "Esta tarxeta non superou a comprobación da tarxeta. Xaman non pode usala como tarxeta de reserva. Non cambiou nada na túa conta.\n\nContacta con Xaman Support para obter axuda.",
+    "checkFailedImportBody": "Esta tarxeta non superou a comprobación da tarxeta.\n\nA tarxeta xa ten unha conta. Contacta con Xaman Support antes de continuar.\n\nContinúa só se coñeces esta tarxeta e sabes de onde vén."
   },
   "delegation": {
     "authorisations": "Autorizacións",

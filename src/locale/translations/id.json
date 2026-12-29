@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Jika kartu ini seharusnya baru dan belum digunakan, silakan hubungi dukungan.",
     "existingDescriptionAfter": "Jika kartu ini milik Anda atau diberikan oleh seseorang yang Anda percaya, semuanya baik-baik saja.",
     "existingButtonSupport": "Hubungi dukungan",
-    "existingButtonContinue": "Lanjutkan"
+    "existingButtonContinue": "Lanjutkan",
+    "checkFailedTitle": "Pemeriksaan kartu gagal",
+    "checkFailedBody": "Kartu ini tidak lolos pemeriksaan kartu. Xaman tidak dapat menggunakan kartu ini.\n\nHubungi Xaman Support untuk mendapatkan bantuan.",
+    "checkFailedBackupBody": "Kartu ini tidak lolos pemeriksaan kartu. Xaman tidak dapat menggunakannya sebagai kartu cadangan. Tidak ada yang berubah pada akun Anda.\n\nHubungi Xaman Support untuk mendapatkan bantuan.",
+    "checkFailedImportBody": "Kartu ini tidak lolos pemeriksaan kartu.\n\nKartu ini sudah berisi akun. Hubungi Xaman Support sebelum Anda melanjutkan.\n\nLanjutkan hanya jika Anda mengenal kartu ini dan tahu dari mana asalnya."
   },
   "moment": {
     "calendar": {

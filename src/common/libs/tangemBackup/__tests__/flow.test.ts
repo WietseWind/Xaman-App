@@ -223,6 +223,55 @@ describe('Tangem back-up card security and lifecycle', () => {
         expect(deps.create).not.toHaveBeenCalled();
         expect(deps.save).not.toHaveBeenCalled();
     });
+    // issue 901
+    it.each([
+        ['an empty card', []],
+        ['a card with a wallet', backupCard.wallets],
+    ])('stops %s that did not pass the card check: no wallet, no save, no transaction', async (_name, wallets) => {
+        const { flow, deps } = setup();
+        await flow.start();
+        await flow.scanSource();
+        deps.scan = jest.fn(async () => ({
+            ...backupCard,
+            wallets,
+            attestation: { ...backupCard.attestation, cardKeyAttestation: 'failed' },
+        })) as any;
+        await flow.scanBackup();
+        expect(flow.state).toMatchObject({ step: 'backup', error: 'cardCheckFailed', busy: false });
+        expect(flow.state.backup).toBeUndefined();
+        expect(deps.confirmImport).not.toHaveBeenCalled();
+        expect(deps.create).not.toHaveBeenCalled();
+        expect(deps.save).not.toHaveBeenCalled();
+        await flow.review();
+        expect(flow.state.transaction).toBeUndefined();
+        expect(deps.sign).not.toHaveBeenCalled();
+        expect(deps.submit).not.toHaveBeenCalled();
+        // a card that passes goes on after it, as before
+        deps.scan = jest.fn(async () => backupCard);
+        await flow.scanBackup();
+        expect(flow.state).toMatchObject({ step: 'ready', error: undefined });
+    });
+    it('a card with no result of the card check goes on as before', async () => {
+        const { flow, deps } = setup();
+        await flow.start();
+        await flow.scanSource();
+        const { attestation, ...older } = backupCard as any;
+        expect(attestation.cardKeyAttestation).toBe('verifiedOffline');
+        deps.scan = jest.fn(async () => older);
+        await flow.scanBackup();
+        expect(flow.state).toMatchObject({ step: 'ready', error: undefined });
+        expect(deps.save).toHaveBeenCalledTimes(1);
+    });
+    it('the original card is not stopped by the result: only a card for the role of back-up card', async () => {
+        const { flow, deps } = setup();
+        await flow.start();
+        deps.scan = jest.fn(async () => ({
+            ...sourceCard,
+            attestation: { ...sourceCard.attestation, cardKeyAttestation: 'failed' },
+        })) as any;
+        await flow.scanSource();
+        expect(flow.state).toMatchObject({ step: 'backup', sourceVerified: true, error: undefined });
+    });
     it('blocks a different serial with the same address', () => {
         expect(() => inspectBackupCard({ ...sourceCard, cardId: 'OTHER' }, source, [])).toThrow('sameCard');
     });

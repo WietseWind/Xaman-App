@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "جيڪڏهن هي ڪارڊ نئون ۽ اڻ استعمال ٿيل هجڻ گهرجي، مهرباني ڪري سپورٽ سان رابطو ڪريو.",
     "existingDescriptionAfter": "جيڪڏهن هي ڪارڊ توهان جو آهي يا ڪنهن قابل اعتماد ماڻهوءَ ڏنو آهي، سڀ ڪجهه ٺيڪ آهي.",
     "existingButtonSupport": "سپورٽ سان رابطو ڪريو",
-    "existingButtonContinue": "جاري رکو"
+    "existingButtonContinue": "جاري رکو",
+    "checkFailedTitle": "ڪارڊ جي جاچ ناڪام ٿي",
+    "checkFailedBody": "هي ڪارڊ ڪارڊ جي جاچ ۾ پاس نه ٿيو. Xaman هي ڪارڊ استعمال نٿو ڪري سگهي.\n\nمدد لاءِ Xaman Support سان رابطو ڪريو.",
+    "checkFailedBackupBody": "هي ڪارڊ ڪارڊ جي جاچ ۾ پاس نه ٿيو. Xaman ان کي بيڪ اپ ڪارڊ طور استعمال نٿو ڪري سگهي. توهان جي اڪائونٽ ۾ ڪجهه به تبديل نه ٿيو آهي.\n\nمدد لاءِ Xaman Support سان رابطو ڪريو.",
+    "checkFailedImportBody": "هي ڪارڊ ڪارڊ جي جاچ ۾ پاس نه ٿيو.\n\nهن ڪارڊ تي اڳ ۾ ئي هڪ اڪائونٽ موجود آهي. اڳتي وڌڻ کان اڳ Xaman Support سان رابطو ڪريو.\n\nصرف تڏهن جاري رکو جڏهن توهان هن ڪارڊ کي سڃاڻو ٿا ۽ ڄاڻو ٿا ته اهو ڪٿان آيو آهي."
   },
   "moment": {
     "calendar": {

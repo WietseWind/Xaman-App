@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Si esta tarjeta debería ser nueva y sin usar, por favor contacta con soporte.",
     "existingDescriptionAfter": "Si esta tarjeta es tuya o te la dio alguien de confianza, todo está bien.",
     "existingButtonSupport": "Contactar soporte",
-    "existingButtonContinue": "Continuar"
+    "existingButtonContinue": "Continuar",
+    "checkFailedTitle": "Falló la verificación de la tarjeta",
+    "checkFailedBody": "Esta tarjeta no pasó la verificación de la tarjeta. Xaman no puede usar esta tarjeta.\n\nContacta a Xaman Support para obtener ayuda.",
+    "checkFailedBackupBody": "Esta tarjeta no pasó la verificación de la tarjeta. Xaman no puede usarla como tarjeta de respaldo. No cambió nada en tu cuenta.\n\nContacta a Xaman Support para obtener ayuda.",
+    "checkFailedImportBody": "Esta tarjeta no pasó la verificación de la tarjeta.\n\nLa tarjeta ya tiene una cuenta. Contacta a Xaman Support antes de continuar.\n\nContinúa solo si conoces esta tarjeta y sabes de dónde viene."
   },
   "moment": {
     "calendar": {

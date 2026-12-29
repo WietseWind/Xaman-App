@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "إذا كان يجب أن تكون هذه البطاقة جديدة وغير مستخدمة، يرجى التواصل مع الدعم.",
     "existingDescriptionAfter": "إذا كانت هذه البطاقة ملكك أو أعطاها لك شخص تثق به، فكل شيء على ما يرام.",
     "existingButtonSupport": "التواصل مع الدعم",
-    "existingButtonContinue": "متابعة"
+    "existingButtonContinue": "متابعة",
+    "checkFailedTitle": "فشل فحص البطاقة",
+    "checkFailedBody": "لم تجتز هذه البطاقة فحص البطاقة. لا يمكن لـ Xaman استخدام هذه البطاقة.\n\nتواصل مع Xaman Support للحصول على المساعدة.",
+    "checkFailedBackupBody": "لم تجتز هذه البطاقة فحص البطاقة. لا يمكن لـ Xaman استخدامها كبطاقة احتياطية. لم يتغير أي شيء في حسابك.\n\nتواصل مع Xaman Support للحصول على المساعدة.",
+    "checkFailedImportBody": "لم تجتز هذه البطاقة فحص البطاقة.\n\nيوجد حساب على هذه البطاقة بالفعل. تواصل مع Xaman Support قبل المتابعة.\n\nتابع فقط إذا كنت تعرف هذه البطاقة وتعرف مصدرها."
   },
   "moment": {
     "calendar": {
