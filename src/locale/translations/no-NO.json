@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Hvis dette kortet burde være nytt og ubrukt, ta kontakt med support.",
     "existingDescriptionAfter": "Hvis dette kortet er ditt eller du har fått det av noen du stoler på, er alt i orden.",
     "existingButtonSupport": "Kontakt support",
-    "existingButtonContinue": "Fortsett"
+    "existingButtonContinue": "Fortsett",
+    "checkFailedTitle": "Kortkontrollen mislyktes",
+    "checkFailedBody": "Dette kortet besto ikke kortkontrollen. Xaman kan ikke bruke dette kortet.\n\nKontakt Xaman Support for hjelp.",
+    "checkFailedBackupBody": "Dette kortet besto ikke kortkontrollen. Xaman kan ikke bruke det som reservekort. Ingenting er endret på kontoen din.\n\nKontakt Xaman Support for hjelp.",
+    "checkFailedImportBody": "Dette kortet besto ikke kortkontrollen.\n\nKortet har allerede en konto. Kontakt Xaman Support før du går videre.\n\nFortsett bare hvis du kjenner dette kortet og vet hvor det kommer fra."
   },
   "moment": {
     "calendar": {

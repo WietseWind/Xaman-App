@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Se questa carta dovrebbe essere nuova e inutilizzata, contatta il supporto.",
     "existingDescriptionAfter": "Se questa carta è tua o ti è stata data da qualcuno di cui ti fidi, va tutto bene.",
     "existingButtonSupport": "Contatta il supporto",
-    "existingButtonContinue": "Continua"
+    "existingButtonContinue": "Continua",
+    "checkFailedTitle": "Controllo della carta non riuscito",
+    "checkFailedBody": "Questa carta non ha superato il controllo della carta. Xaman non può usare questa carta.\n\nContatta Xaman Support per ricevere aiuto.",
+    "checkFailedBackupBody": "Questa carta non ha superato il controllo della carta. Xaman non può usarla come carta di riserva. Sul tuo conto non è cambiato nulla.\n\nContatta Xaman Support per ricevere aiuto.",
+    "checkFailedImportBody": "Questa carta non ha superato il controllo della carta.\n\nSulla carta c'è già un conto. Contatta Xaman Support prima di proseguire.\n\nContinua solo se conosci questa carta e sai da dove proviene."
   },
   "moment": {
     "calendar": {

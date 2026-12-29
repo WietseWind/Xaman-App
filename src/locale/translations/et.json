@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Kui see kaart peaks olema uus ja kasutamata, võta palun ühendust toega.",
     "existingDescriptionAfter": "Kui see kaart on sinu oma või said selle kelleltki, keda usaldad, on kõik korras.",
     "existingButtonSupport": "Võta ühendust toega",
-    "existingButtonContinue": "Jätka"
+    "existingButtonContinue": "Jätka",
+    "checkFailedTitle": "Kaardi kontroll ebaõnnestus",
+    "checkFailedBody": "See kaart ei läbinud kaardi kontrolli. Xaman ei saa seda kaarti kasutada.\n\nAbi saamiseks võta ühendust Xaman Supportiga.",
+    "checkFailedBackupBody": "See kaart ei läbinud kaardi kontrolli. Xaman ei saa seda varukaardina kasutada. Sinu kontol ei muutunud midagi.\n\nAbi saamiseks võta ühendust Xaman Supportiga.",
+    "checkFailedImportBody": "See kaart ei läbinud kaardi kontrolli.\n\nKaardil on juba konto. Enne jätkamist võta ühendust Xaman Supportiga.\n\nJätka ainult siis, kui tunned seda kaarti ja tead, kust see pärit on."
   },
   "moment": {
     "calendar": {

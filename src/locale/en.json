@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "If you expect this card to be new and unused, please contact support.",
     "existingDescriptionAfter": "If this card is yours or was given to you by someone you trust, everything is fine.",
     "existingButtonSupport": "Contact support",
-    "existingButtonContinue": "Continue anyway"
+    "existingButtonContinue": "Continue anyway",
+    "checkFailedTitle": "Card check failed",
+    "checkFailedBody": "This card did not pass the card check. Xaman cannot use this card.\n\nContact Xaman Support for help.",
+    "checkFailedBackupBody": "This card did not pass the card check. Xaman cannot use it as a back-up card. Nothing changed on your account.\n\nContact Xaman Support for help.",
+    "checkFailedImportBody": "This card did not pass the card check.\n\nThe card has an account on it already. Contact Xaman Support before you go on.\n\nContinue only if you know this card and where it came from."
   },
   "delegation": {
     "authorisations": "Authorisations",

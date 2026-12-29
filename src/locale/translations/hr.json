@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Ako bi ova kartica trebala biti nova i nekorištena, obratite se podršci.",
     "existingDescriptionAfter": "Ako je ova kartica vaša ili ste je dobili od nekoga kome vjerujete, sve je u redu.",
     "existingButtonSupport": "Kontaktirajte podršku",
-    "existingButtonContinue": "Nastavi"
+    "existingButtonContinue": "Nastavi",
+    "checkFailedTitle": "Provjera kartice nije uspjela",
+    "checkFailedBody": "Ova kartica nije prošla provjeru kartice. Xaman ne može koristiti ovu karticu.\n\nZa pomoć se obratite službi Xaman Support.",
+    "checkFailedBackupBody": "Ova kartica nije prošla provjeru kartice. Xaman je ne može koristiti kao pričuvnu karticu. Na vašem računu ništa se nije promijenilo.\n\nZa pomoć se obratite službi Xaman Support.",
+    "checkFailedImportBody": "Ova kartica nije prošla provjeru kartice.\n\nNa kartici već postoji račun. Prije nego što nastavite, obratite se službi Xaman Support.\n\nNastavite samo ako poznajete ovu karticu i znate odakle je došla."
   },
   "delegation": {
     "authorisations": "Ovlaštenja",

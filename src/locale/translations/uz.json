@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Agar bu karta yangi va ishlatilmagan bo'lishi kerak bo'lsa, iltimos, qo'llab-quvvatlash bilan bog'laning.",
     "existingDescriptionAfter": "Agar bu karta sizniki yoki ishongan odamingiz bergan bo'lsa, hammasi yaxshi.",
     "existingButtonSupport": "Qo'llab-quvvatlash bilan bog'lanish",
-    "existingButtonContinue": "Davom etish"
+    "existingButtonContinue": "Davom etish",
+    "checkFailedTitle": "Karta tekshiruvi muvaffaqiyatsiz",
+    "checkFailedBody": "Bu karta karta tekshiruvidan o'tmadi. Xaman bu kartadan foydalana olmaydi.\n\nYordam uchun Xaman Support bilan bog'laning.",
+    "checkFailedBackupBody": "Bu karta karta tekshiruvidan o'tmadi. Xaman undan zaxira karta sifatida foydalana olmaydi. Hisobingizda hech narsa o'zgarmadi.\n\nYordam uchun Xaman Support bilan bog'laning.",
+    "checkFailedImportBody": "Bu karta karta tekshiruvidan o'tmadi.\n\nKartada allaqachon hisob bor. Davom etishdan oldin Xaman Support bilan bog'laning.\n\nFaqat bu kartani va u qayerdan kelganini bilsangiz, davom eting."
   },
   "moment": {
     "calendar": {

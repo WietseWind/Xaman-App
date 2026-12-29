@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Ja šai kartei vajadzētu būt jaunai un nelietotai, lūdzu, sazinies ar atbalstu.",
     "existingDescriptionAfter": "Ja šī karte ir tava vai tu to saņēmi no kāda, kuram uzticies, viss ir kārtībā.",
     "existingButtonSupport": "Sazināties ar atbalstu",
-    "existingButtonContinue": "Turpināt"
+    "existingButtonContinue": "Turpināt",
+    "checkFailedTitle": "Kartes pārbaude neizdevās",
+    "checkFailedBody": "Šī karte neizturēja kartes pārbaudi. Xaman nevar izmantot šo karti.\n\nLai saņemtu palīdzību, sazinies ar Xaman Support.",
+    "checkFailedBackupBody": "Šī karte neizturēja kartes pārbaudi. Xaman nevar to izmantot kā rezerves karti. Tavā kontā nekas nav mainījies.\n\nLai saņemtu palīdzību, sazinies ar Xaman Support.",
+    "checkFailedImportBody": "Šī karte neizturēja kartes pārbaudi.\n\nKartē jau ir konts. Pirms turpini, sazinies ar Xaman Support.\n\nTurpini tikai tad, ja pazīsti šo karti un zini, no kurienes tā nākusi."
   },
   "moment": {
     "calendar": {

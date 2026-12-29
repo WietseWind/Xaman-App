@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "אם כרטיס זה אמור להיות חדש ולא בשימוש, אנא צור קשר עם התמיכה.",
     "existingDescriptionAfter": "אם הכרטיס הזה שלך או שקיבלת אותו ממישהו שאתה סומך עליו, הכל בסדר.",
     "existingButtonSupport": "צור קשר עם התמיכה",
-    "existingButtonContinue": "המשך"
+    "existingButtonContinue": "המשך",
+    "checkFailedTitle": "בדיקת הכרטיס נכשלה",
+    "checkFailedBody": "כרטיס זה לא עבר את בדיקת הכרטיס. Xaman לא יכול להשתמש בכרטיס זה.\n\nצור קשר עם Xaman Support לקבלת עזרה.",
+    "checkFailedBackupBody": "כרטיס זה לא עבר את בדיקת הכרטיס. Xaman לא יכול להשתמש בו ככרטיס גיבוי. דבר לא השתנה בחשבון שלך.\n\nצור קשר עם Xaman Support לקבלת עזרה.",
+    "checkFailedImportBody": "כרטיס זה לא עבר את בדיקת הכרטיס.\n\nבכרטיס כבר יש חשבון. צור קשר עם Xaman Support לפני שתמשיך.\n\nהמשך רק אם אתה מכיר את הכרטיס הזה ויודע מאין הוא הגיע."
   },
   "delegation": {
     "authorisations": "הרשאות",

@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "このカードが新品で未使用のはずの場合は、サポートにお問い合わせください。",
     "existingDescriptionAfter": "このカードがご自身のものか、信頼できる方から受け取ったものであれば問題ありません。",
     "existingButtonSupport": "サポートに連絡",
-    "existingButtonContinue": "続ける"
+    "existingButtonContinue": "続ける",
+    "checkFailedTitle": "カードチェックに失敗しました",
+    "checkFailedBody": "このカードはカードチェックに合格しませんでした。Xamanはこのカードを使用できません。\n\nXaman Supportにお問い合わせください。",
+    "checkFailedBackupBody": "このカードはカードチェックに合格しませんでした。Xamanはこのカードをバックアップカードとして使用できません。アカウントに変更はありません。\n\nXaman Supportにお問い合わせください。",
+    "checkFailedImportBody": "このカードはカードチェックに合格しませんでした。\n\nこのカードには既にアカウントがあります。先に進む前にXaman Supportにお問い合わせください。\n\nこのカードとその入手元をご存じの場合のみ続けてください。"
   },
   "moment": {
     "calendar": {

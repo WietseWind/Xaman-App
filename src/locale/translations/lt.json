@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Jei ši kortelė turėtų būti nauja ir nenaudota, susisiekite su palaikymo komanda.",
     "existingDescriptionAfter": "Jei ši kortelė yra jūsų arba gavote ją iš žmogaus, kuriuo pasitikite, viskas gerai.",
     "existingButtonSupport": "Susisiekti su palaikymu",
-    "existingButtonContinue": "Tęsti"
+    "existingButtonContinue": "Tęsti",
+    "checkFailedTitle": "Kortelės patikra nepavyko",
+    "checkFailedBody": "Ši kortelė nepraėjo kortelės patikros. Xaman negali naudoti šios kortelės.\n\nPagalbos kreipkitės į Xaman Support.",
+    "checkFailedBackupBody": "Ši kortelė nepraėjo kortelės patikros. Xaman negali jos naudoti kaip atsarginės kortelės. Jūsų paskyroje niekas nepasikeitė.\n\nPagalbos kreipkitės į Xaman Support.",
+    "checkFailedImportBody": "Ši kortelė nepraėjo kortelės patikros.\n\nKortelėje jau yra paskyra. Prieš tęsdami susisiekite su Xaman Support.\n\nTęskite tik tada, jei pažįstate šią kortelę ir žinote, iš kur ji gauta."
   },
   "moment": {
     "calendar": {

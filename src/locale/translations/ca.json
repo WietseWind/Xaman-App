@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Si aquesta targeta hauria de ser nova i no utilitzada, contacta amb el suport.",
     "existingDescriptionAfter": "Si aquesta targeta és teva o te l'ha donat algú de confiança, tot està bé.",
     "existingButtonSupport": "Contacta amb el suport",
-    "existingButtonContinue": "Continua"
+    "existingButtonContinue": "Continua",
+    "checkFailedTitle": "La comprovació de la targeta ha fallat",
+    "checkFailedBody": "Aquesta targeta no ha superat la comprovació de la targeta. Xaman no pot utilitzar aquesta targeta.\n\nContacta amb Xaman Support per obtenir ajuda.",
+    "checkFailedBackupBody": "Aquesta targeta no ha superat la comprovació de la targeta. Xaman no la pot utilitzar com a targeta de reserva. No ha canviat res al teu compte.\n\nContacta amb Xaman Support per obtenir ajuda.",
+    "checkFailedImportBody": "Aquesta targeta no ha superat la comprovació de la targeta.\n\nLa targeta ja té un compte. Contacta amb Xaman Support abans de continuar.\n\nContinua només si coneixes aquesta targeta i saps d'on prové."
   },
   "delegation": {
     "authorisations": "Autoritzacions",

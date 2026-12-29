@@ -43,6 +43,7 @@ import {
 import { registerTangemIdentifyExit } from '@common/utils/tangemIdentifyNavigation';
 import { accountListLabel } from '@common/helpers/accountListLabel';
 import { Navigator } from '@common/helpers/navigator';
+import { showTangemCardCheckFailed } from '@common/helpers/tangemCardCheck';
 import { Button } from '@components/General/Button';
 import { Footer } from '@components/General/Footer';
 import { Header } from '@components/General/Header';
@@ -412,6 +413,12 @@ class BackupTangemCardView extends Component<Props, State> {
         const { error } = this.state;
         // the user closed the signing overlay of the app: nothing to tell
         if (!error || error === 'dismissed') return;
+        if (error === 'cardCheckFailed') {
+            showTangemCardCheckFailed('backup').catch((failure) => {
+                LoggerService.recordError('Unable to show the card check message', failure);
+            });
+            return;
+        }
         const name = this.flow.source.label?.trim();
         const ownKeyText: Partial<Record<TangemBackupErrorCode, string>> = {
             notActivated: 'tangemBackup.keyNotActivated',

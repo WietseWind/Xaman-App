@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Če bi ta kartica morala biti nova in neuporabljena, se obrnite na podporo.",
     "existingDescriptionAfter": "Če je ta kartica vaša ali ste jo dobili od nekoga, ki mu zaupate, je vse v redu.",
     "existingButtonSupport": "Kontaktirajte podporo",
-    "existingButtonContinue": "Nadaljuj"
+    "existingButtonContinue": "Nadaljuj",
+    "checkFailedTitle": "Preverjanje kartice ni uspelo",
+    "checkFailedBody": "Ta kartica ni prestala preverjanja kartice. Xaman te kartice ne more uporabiti.\n\nZa pomoč se obrnite na Xaman Support.",
+    "checkFailedBackupBody": "Ta kartica ni prestala preverjanja kartice. Xaman je ne more uporabiti kot rezervno kartico. Na vašem računu se ni nič spremenilo.\n\nZa pomoč se obrnite na Xaman Support.",
+    "checkFailedImportBody": "Ta kartica ni prestala preverjanja kartice.\n\nNa kartici je že račun. Preden nadaljujete, se obrnite na Xaman Support.\n\nNadaljujte samo, če to kartico poznate in veste, od kod prihaja."
   },
   "delegation": {
     "authorisations": "Pooblastila",

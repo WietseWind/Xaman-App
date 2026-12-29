@@ -240,6 +240,34 @@ describe('back-up card screen for an account with its own key', () => {
         expect(next()).toMatchObject({ label: Localize.t('global.confirm'), isDisabled: false });
     });
 
+    // issue 901
+    it('a card that did not pass the card check: the message with Support, no wallet, no change', async () => {
+        deps.scan = jest.fn(async () => ({
+            ...backup,
+            attestation: { ...(backup as any).attestation, cardKeyAttestation: 'failed' },
+        })) as any;
+        await start();
+        await press();
+        expect(tree.root.instance.state).toMatchObject({ step: 'backup', error: 'cardCheckFailed', busy: false });
+        const alert = alerts().pop()!;
+        expect(alert).toMatchObject({
+            testID: 'tangem-card-check-failed',
+            type: 'error',
+            title: Localize.t('tangemImportMsgs.checkFailedTitle'),
+            text: Localize.t('tangemImportMsgs.checkFailedBackupBody'),
+        });
+        expect(alert.buttons.map((button) => button.text)).toEqual([
+            Localize.t('tangemImportMsgs.existingButtonSupport'),
+            Localize.t('global.close'),
+        ]);
+        expect(alerts().filter((item) => item.testID === 'backup-error-alert')).toHaveLength(0);
+        expect(deps.confirmImport).not.toHaveBeenCalled();
+        expect(deps.create).not.toHaveBeenCalled();
+        expect(deps.save).not.toHaveBeenCalled();
+        // the scan can start again, with another card
+        expect(next().label).toBe(Localize.t('tangemBackup.scanBackup'));
+    });
+
     it('tells that the card scan was cancelled, and the scan can start again', async () => {
         deps.scan = jest.fn(async () => {
             throw Object.assign(new Error('The user cancelled the operation'), { code: '50002' });

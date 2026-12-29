@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "As hierdie kaart nuut en ongebruik moet wees, kontak asseblief ondersteuning.",
     "existingDescriptionAfter": "As hierdie kaart joune is of aan jou gegee is deur iemand wat jy vertrou, is alles reg.",
     "existingButtonSupport": "Kontak ondersteuning",
-    "existingButtonContinue": "Gaan voort"
+    "existingButtonContinue": "Gaan voort",
+    "checkFailedTitle": "Kaartkontrole het misluk",
+    "checkFailedBody": "Hierdie kaart het nie die kaartkontrole geslaag nie. Xaman kan nie hierdie kaart gebruik nie.\n\nKontak Xaman Support vir hulp.",
+    "checkFailedBackupBody": "Hierdie kaart het nie die kaartkontrole geslaag nie. Xaman kan dit nie as ’n rugsteunkaart gebruik nie. Niks het aan jou rekening verander nie.\n\nKontak Xaman Support vir hulp.",
+    "checkFailedImportBody": "Hierdie kaart het nie die kaartkontrole geslaag nie.\n\nDaar is reeds ’n rekening op die kaart. Kontak Xaman Support voordat jy voortgaan.\n\nGaan slegs voort as jy hierdie kaart ken en weet waar dit vandaan kom."
   },
   "moment": {
     "calendar": {

@@ -104,6 +104,26 @@ const common = {
 };
 
 describe('replace the back-up card with the own key of the account', () => {
+    // issue 901
+    it('stops a new card that did not pass the card check: the present back-up card stays', async () => {
+        const { flow, deps } = setup('replace');
+        await flow.start();
+        deps.scan = jest.fn(async () => ({
+            ...newCard,
+            attestation: { ...newCard.attestation, cardKeyAttestation: 'failed' },
+        })) as any;
+        await flow.scanBackup();
+        expect(flow.state).toMatchObject({ step: 'backup', error: 'cardCheckFailed', existingKey: presentAddress });
+        expect(flow.state.backup).toBeUndefined();
+        expect(deps.confirmImport).not.toHaveBeenCalled();
+        expect(deps.create).not.toHaveBeenCalled();
+        expect(deps.save).not.toHaveBeenCalled();
+        await flow.review();
+        expect(flow.state.transaction).toBeUndefined();
+        expect(deps.sign).not.toHaveBeenCalled();
+        expect(deps.submit).not.toHaveBeenCalled();
+    });
+
     it('one scan of the new card, a SetRegularKey to the address of the new card, signed by the own key', async () => {
         const { flow, deps, events, root } = setup('replace');
         await flow.start();

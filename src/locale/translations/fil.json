@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Kung dapat ay bago at hindi pa nagagamit ang card na ito, mangyaring makipag-ugnayan sa suporta.",
     "existingDescriptionAfter": "Kung sa iyo ang card na ito o ibinigay sa iyo ng taong pinagkakatiwalaan mo, walang problema.",
     "existingButtonSupport": "Makipag-ugnayan sa suporta",
-    "existingButtonContinue": "Magpatuloy"
+    "existingButtonContinue": "Magpatuloy",
+    "checkFailedTitle": "Hindi pumasa ang card sa pagsusuri",
+    "checkFailedBody": "Hindi pumasa ang card na ito sa pagsusuri ng card. Hindi magagamit ng Xaman ang card na ito.\n\nMakipag-ugnayan sa Xaman Support para sa tulong.",
+    "checkFailedBackupBody": "Hindi pumasa ang card na ito sa pagsusuri ng card. Hindi ito magagamit ng Xaman bilang back-up na card. Walang nabago sa iyong account.\n\nMakipag-ugnayan sa Xaman Support para sa tulong.",
+    "checkFailedImportBody": "Hindi pumasa ang card na ito sa pagsusuri ng card.\n\nMay account na sa card na ito. Makipag-ugnayan sa Xaman Support bago ka magpatuloy.\n\nMagpatuloy lang kung kilala mo ang card na ito at alam mo kung saan ito nanggaling."
   },
   "delegation": {
     "authorisations": "Mga awtorisasyon",

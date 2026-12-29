@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Ha ennek a kártyának újnak és használatlannak kellene lennie, kérjük, lépjen kapcsolatba a támogatással.",
     "existingDescriptionAfter": "Ha ez a kártya az Öné, vagy valaki adta, akiben megbízik, minden rendben van.",
     "existingButtonSupport": "Kapcsolat a támogatással",
-    "existingButtonContinue": "Tovább"
+    "existingButtonContinue": "Tovább",
+    "checkFailedTitle": "A kártyaellenőrzés sikertelen",
+    "checkFailedBody": "Ez a kártya nem ment át a kártyaellenőrzésen. A Xaman nem tudja használni ezt a kártyát.\n\nSegítségért lépjen kapcsolatba a Xaman Support csapatával.",
+    "checkFailedBackupBody": "Ez a kártya nem ment át a kártyaellenőrzésen. A Xaman nem tudja tartalék kártyaként használni. A számláján semmi sem változott.\n\nSegítségért lépjen kapcsolatba a Xaman Support csapatával.",
+    "checkFailedImportBody": "Ez a kártya nem ment át a kártyaellenőrzésen.\n\nA kártyán már van egy számla. Mielőtt továbblép, lépjen kapcsolatba a Xaman Support csapatával.\n\nCsak akkor lépjen tovább, ha ismeri ezt a kártyát, és tudja, honnan származik."
   },
   "delegation": {
     "authorisations": "Engedélyek",

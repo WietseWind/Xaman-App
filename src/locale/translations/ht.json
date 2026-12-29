@@ -1992,7 +1992,11 @@
     "existingDescriptionBoldAfter": "Si kat sa a ta dwe nouvo e pa itilize, tanpri kontakte sipò.",
     "existingDescriptionAfter": "Si kat sa a se pa ou oswa yon moun ou fè konfyans te ba ou li, tout bagay anfòm.",
     "existingButtonSupport": "Kontakte sipò",
-    "existingButtonContinue": "Kontinye"
+    "existingButtonContinue": "Kontinye",
+    "checkFailedTitle": "Verifikasyon kat la echwe",
+    "checkFailedBody": "Kat sa a pa pase verifikasyon kat la. Xaman pa ka itilize kat sa a.\n\nKontakte Xaman Support pou jwenn èd.",
+    "checkFailedBackupBody": "Kat sa a pa pase verifikasyon kat la. Xaman pa ka itilize li kòm kat sekou. Anyen pa chanje nan kont ou a.\n\nKontakte Xaman Support pou jwenn èd.",
+    "checkFailedImportBody": "Kat sa a pa pase verifikasyon kat la.\n\nKat la gen yon kont sou li deja. Kontakte Xaman Support anvan ou kontinye.\n\nKontinye sèlman si ou konnen kat sa a epi ou konnen ki kote li soti."
   },
   "moment": {
     "calendar": {
