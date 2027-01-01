@@ -192,6 +192,9 @@ it.each(['TrustSet', 'AccountSet', 'Invoke'])('gates %s templates after the exis
     expect(pending.requestExit).toHaveBeenCalledTimes(1);
     pending.cleanup.resolve(); await flush();
     expect(Navigator.showModal).toHaveBeenCalledTimes(1);
+    // issue 905: only a TrustSet from a link has the mark for "rippling off" in the review
+    const { payload } = (Navigator.showModal as jest.Mock).mock.calls[0][1];
+    expect(payload.fromTemplate).toBe(type === 'TrustSet' ? true : undefined);
 });
 
 it.each(services)('%s rechecks a new Identify owner at actual delayed dispatch', async (_name, service) => {

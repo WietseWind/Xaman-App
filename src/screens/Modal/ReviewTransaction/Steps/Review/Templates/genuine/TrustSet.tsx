@@ -150,6 +150,15 @@ class TrustSetTemplate extends Component<Props, State> {
                         />
                     </View>
                 )}
+                {!issuerLineRepair && payload?.ripplingTurnedOff === true && transaction.Flags?.tfSetNoRipple && (
+                    <View style={styles.signersContainer}>
+                        <InfoMessage
+                            testID="trustset-rippling-off-info"
+                            type="info"
+                            label={Localize.t('asset.ripplingTurnedOffForRequest')}
+                        />
+                    </View>
+                )}
                 <Text style={styles.label}>{Localize.t('global.asset')}</Text>
                 {/* the token first, then who issues it. In the repair of an issuer the account itself issues it */}
                 <TokenDetails

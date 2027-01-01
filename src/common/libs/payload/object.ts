@@ -68,6 +68,13 @@ export class Payload {
      * step, only when the transaction has exactly the shape of that step (`tokenRemovalStepOf`). Not signed.
      */
     tokenRemoval?: TokenRemovalStep;
+    /**
+     * The transaction comes from a scanned QR code or a link (a transaction template), not from the app itself
+     * (issue 905). The review turns rippling off for such a TrustSet (`templateTrustSetFlags`).
+     */
+    fromTemplate?: boolean;
+    /** Display only (issue 905): the review changed the No Ripple flags of this request. The review says so. */
+    ripplingTurnedOff?: boolean;
     risk!: { __warn_user: boolean } & { [key: string]: number | boolean };
 
     /**

@@ -265,6 +265,54 @@ const tfClearFreeze = 0x00200000;
 const tfClearDeepFreeze = 0x00800000;
 
 /**
+ * The flags of a TrustSet that comes from a scanned QR code or a link (a transaction template, issue 905), for
+ * the account that signs it. The app's own "Add token" always sets No Ripple; such a request gets the same:
+ * tfSetNoRipple is set and tfClearNoRipple is taken away. Each other bit stays exactly what it is.
+ *
+ * Not changed (`changed: false`, the flags as they came):
+ *  - the flags already say it (tfSetNoRipple set, tfClearNoRipple not set);
+ *  - the account has DefaultRipple: rippling is the normal setting of such an account (an issuer);
+ *  - the flags of the account are not known: no guess. A wrong guess can make the ledger refuse the
+ *    transaction of an issuer;
+ *  - the account issued a balance on this line (a balance below zero as the account sees it): the ledger
+ *    refuses tfSetNoRipple there (tecNO_PERMISSION);
+ *  - the flags are not a whole number of 32 bits (a number, or a text of digits): the value is left alone.
+ *
+ * A limit of 0 has no rule of its own. The default state of the side of a holder without DefaultRipple is
+ * No Ripple set, so the ledger deletes a line with limit 0 and no balance only with this flag.
+ *
+ * @param flags the `Flags` of the request
+ * @param facts.defaultRipple the DefaultRipple flag of the account that signs (undefined: not known)
+ * @param facts.balance the balance of the line as that account sees it (no line: undefined)
+ */
+const templateTrustSetFlags = (
+    flags: unknown,
+    facts: { defaultRipple?: boolean; balance?: string | number },
+): { flags: unknown; changed: boolean } => {
+    if (facts.defaultRipple !== false || Number(facts.balance ?? 0) < 0) {
+        return { flags, changed: false };
+    }
+
+    let bits: number;
+    if (flags === undefined || flags === null) {
+        bits = 0;
+    } else if (typeof flags === 'number' || (typeof flags === 'string' && /^\d+$/.test(flags))) {
+        bits = Number(flags);
+    } else {
+        return { flags, changed: false };
+    }
+
+    if (!Number.isInteger(bits) || bits < 0 || bits > 0xffffffff) {
+        return { flags, changed: false };
+    }
+
+    // eslint-disable-next-line no-bitwise
+    const next = ((bits | tfSetNoRipple) & ~tfClearNoRipple) >>> 0;
+
+    return next === bits ? { flags, changed: false } : { flags: next, changed: true };
+};
+
+/**
  * The flags of the TrustSet of "Remove" (limit 0).
  *  - No Ripple as the default of the account: with DefaultRipple the default is "rippling on" (clear the
  *    flag), without it the default is No Ripple (set the flag).
@@ -563,6 +611,7 @@ export {
     canRemoveTrustLine,
     isFlaggedIssuer,
     canRemoveFlaggedTrustLine,
+    templateTrustSetFlags,
     trustLineRemoveFlags,
     trustLineRemoveTransaction,
     canUnfreezeTrustLine,

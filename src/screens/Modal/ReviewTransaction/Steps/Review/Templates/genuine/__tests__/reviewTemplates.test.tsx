@@ -152,6 +152,35 @@ describe('Review templates', () => {
         }
     });
 
+    // issue 905: the info line of a TrustSet from a QR code or a link, only when the app changed its flags
+    it.each([
+        ['the app turned rippling off', { ripplingTurnedOff: true }, { tfSetNoRipple: true }, true],
+        ['the request had the flag already', { ripplingTurnedOff: false }, { tfSetNoRipple: true }, false],
+        ['a request of an app', {}, { tfSetNoRipple: true }, false],
+        ['a request of an app without the flag', {}, {}, false],
+        ['the mark without the flag in the transaction', { ripplingTurnedOff: true }, {}, false],
+    ])('TrustSet: the line "rippling turned off" (%s)', async (_name, payload, Flags, shown) => {
+        const originalRate = LedgerService.getAccountTransferRate;
+        LedgerService.getAccountTransferRate = jest.fn().mockResolvedValue(0);
+        const transaction = { Issuer, Currency: 'ABC', Limit: 1000, Flags, JsonRaw: {} };
+        const source = { address: Holder, flags: { defaultRipple: false }, lines: [] };
+        let tree!: ReactTestRenderer;
+        try {
+            await act(async () => {
+                tree = renderer.create(React.createElement(TrustSetTemplate, { source, transaction, payload } as any));
+            });
+            const info = tree.root.findAll((node) => node.props?.testID === 'trustset-rippling-off-info');
+            expect(info.length > 0).toBe(shown);
+            if (shown) {
+                expect(info[0].props.label)
+                    .toBe('Xaman turned rippling off for this trust line. This is the safe setting for normal use.');
+            }
+        } finally {
+            act(() => tree?.unmount());
+            LedgerService.getAccountTransferRate = originalRate;
+        }
+    });
+
     // issue 725: the review of the Fix of an issuer, from the TrustSet and the notes of the dialog (display only)
     const renderRepair = async (raw: object, payload: object) => {
         const originalRate = LedgerService.getAccountTransferRate;

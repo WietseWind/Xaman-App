@@ -30,6 +30,22 @@ class TrustSet extends BaseGenuineTransaction {
         this.TransactionType = TrustSet.Type;
     }
 
+    /**
+     * Sets the flags as the value that is signed (issue 905). The `Flags` setter takes names and makes a new
+     * number from them; here each bit stays exactly what the caller gives. `undefined` takes the field away.
+     */
+    setFlagBits(value: number | string | undefined) {
+        if (value === undefined) {
+            delete this._tx.Flags;
+            return;
+        }
+        const bits = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+        if (typeof bits !== 'number' || !Number.isInteger(bits) || bits < 0 || bits > 0xffffffff) {
+            throw new Error('Flags must be a whole number of 32 bits');
+        }
+        this._tx.Flags = value as number;
+    }
+
     get Currency(): string {
         return (this._tx?.LimitAmount as AmountType).currency;
     }

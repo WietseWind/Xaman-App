@@ -32,7 +32,7 @@ import { TemplateProps } from '../types';
 import { MPToken, MPTokenIssuance } from '@common/libs/ledger/objects';
 import { ComponentTypes } from '@services/NavigationService';
 import { paymentReceivesAmount, sendMaxIssuedBySender, showSpendableNextToSendMax } from './paymentReviewBalance';
-import { availableWithAmountPrecision, showMinimumReceiveFirst } from './paymentAmountPresentation';
+import { availableWithAmountPrecision, canDeliverLess, showMinimumReceiveFirst } from './paymentAmountPresentation';
 import { tokenRemovalStepOf } from '@common/utils/flaggedTokenRemoval';
 import AmountIssuer, {
     anyIssuerOfPayment, classicAccount, classicIssuer, currencyCodesWithMoreIssuers, destinationIssuersForAccount,
@@ -594,6 +594,12 @@ class PaymentTemplate extends Component<Props, State> {
         // Keep a user-entered amount editable; this presentation is for fixed receive caps.
         const minimumReceiveFirst = !editableAmount && showMinimumReceiveFirst(transaction);
         const displayAmount = minimumReceiveFirst ? transaction.DeliverMin!.value : amount;
+        // issue 905: the Amount of a partial payment without DeliverMin is the most that is delivered
+        const deliversUpTo = canDeliverLess(transaction);
+        let amountLabelKey = receivesAmount ? 'global.amountToReceive' : 'global.amount';
+        if (deliversUpTo) {
+            amountLabelKey = receivesAmount ? 'global.amountToReceiveUpTo' : 'global.amountUpTo';
+        }
         const spendableNextToSendMax =
             minimumReceiveFirst || showSpendableNextToSendMax(transaction.SendMax, Boolean(selectedPath));
         // the issuer of the amount that is delivered (an MPT amount has its issuer block above)
@@ -702,7 +708,7 @@ class PaymentTemplate extends Component<Props, State> {
                     <Text style={styles.label}>
                         {minimumReceiveFirst
                             ? Localize.t('global.deliverMin')
-                            : Localize.t(receivesAmount ? 'global.amountToReceive' : 'global.amount')}
+                            : Localize.t(amountLabelKey)}
                     </Text>
                     <View style={[
                         styles.contentBox,
@@ -815,6 +821,11 @@ class PaymentTemplate extends Component<Props, State> {
                             )}
                         </View>
                     </View>
+                    {deliversUpTo && (
+                        <View testID="amount-can-deliver-less-warning" style={AppStyles.paddingBottomSml}>
+                            <InfoMessage type="warning" label={Localize.t('payload.paymentCanDeliverLess')} />
+                        </View>
+                    )}
                 </>
 
                 {this.isMPTAmount() && (
