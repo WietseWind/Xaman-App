@@ -61,13 +61,19 @@ describe('ScanModal transaction templates', () => {
             Delegate,
         };
 
-        expect(scan(template).payload.request_json).toEqual(template);
+        const payload = scan(template);
+        expect(payload.payload.request_json).toEqual(template);
+        // issue 905: the mark for "rippling off" in the review; the request itself stays as it came
+        expect(payload.fromTemplate).toBe(true);
+        expect(payload.isGenerated()).toBe(true);
     });
 
     it('should keep every field of an AccountSet template in the payload it reviews (developer mode)', () => {
         jest.spyOn(CoreRepository, 'isDeveloperModeEnabled').mockReturnValue(true);
         const template = { TransactionType: 'AccountSet', Account, SetFlag: 8, Delegate };
 
-        expect(scan(template).payload.request_json).toEqual(template);
+        const payload = scan(template);
+        expect(payload.payload.request_json).toEqual(template);
+        expect(payload.fromTemplate).toBeUndefined();
     });
 });

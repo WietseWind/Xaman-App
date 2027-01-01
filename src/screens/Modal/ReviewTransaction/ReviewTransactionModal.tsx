@@ -36,6 +36,7 @@ import ErrorView from './Shared/ErrorView';
 import { StepsContext } from './Context';
 import { Props, State, Steps } from './types';
 import { shouldIgnoreSourceChange } from './settleLedgerFetches';
+import { applyTemplateRippling } from './templateRippling';
 import LedgerService from '@services/LedgerService';
 import BackendService from '@services/BackendService';
 import { VerifyResultType } from '@common/libs/ledger/types';
@@ -758,6 +759,9 @@ class ReviewTransactionModal extends Component<Props, State> {
         } else if (!payload.isMultiSign() && transaction.Type !== TransactionTypes.Import) {
             transaction.Account = account.address;
         }
+
+        // issue 905: a TrustSet from a scanned QR code or a link gets rippling off for the account that signs
+        applyTemplateRippling(payload, transaction as any, account);
 
         // change state
         this.setState({
