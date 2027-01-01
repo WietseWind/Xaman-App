@@ -1,6 +1,5 @@
 import renderer, { act, ReactTestRenderer } from 'react-test-renderer';
 import { Dimensions, StyleSheet, Text } from 'react-native';
-import { ActionSheet } from '@common/helpers/interface';
 import NetworkService from '@services/NetworkService';
 import StyleService from '@services/StyleService';
 import * as preference from '@components/Modules/NightPrint/preference';
@@ -28,7 +27,10 @@ jest.mock('@common/helpers/device', () => ({
     HasBottomNotch: () => true,
 }));
 jest.mock('@common/helpers/navigator',
-    () => ({ Navigator: { push: jest.fn(), pop: jest.fn(), showAlertModal: jest.fn(async () => 'alert') } }));
+    () => ({ Navigator: {
+        push: jest.fn(), pop: jest.fn(), showAlertModal: jest.fn(async () => 'alert'),
+        showOverlay: jest.fn(async () => 'sheet'),
+    } }));
 jest.mock('@components/Modules', () => ({ ProBadge: () => null }));
 
 jest.mock('@common/helpers/interface',
@@ -193,18 +195,23 @@ it.each([
     },
 );
 
-it('keeps the full address beside Edit and swaps Edit for a drag handle when reordering', () => {
+it('keeps the full address on one line below Edit and swaps Edit for a drag handle when reordering', () => {
     const item = account({ address: `r${'1'.repeat(33)}` });
     jest.mocked(AccountRepository.getAccounts).mockReturnValue(listSource([item]) as any);
     const screen = new AccountList({});
     act(() => { tree = renderer.create(screen.renderItem({ item })); });
     const address = () => tree.root.findAllByType(Text).find(node => node.props.children === item.address)!;
-    // The address must be able to wrap beside Edit on narrow screens and at larger system font sizes.
-    expect(address().props).toMatchObject({ selectable: true, allowFontScaling: true });
-    expect(address().props.numberOfLines).toBeUndefined();
-    expect(address().props.adjustsFontSizeToFit).toBeFalsy();
+    // Issue 882: one line with the full width of the card. The font gets smaller when the line does not fit.
+    expect(address().props).toMatchObject({
+        selectable: true, allowFontScaling: true, numberOfLines: 1, adjustsFontSizeToFit: true,
+    });
     const edit = tree.root.findByType(Button);
-    expect(StyleSheet.flatten(edit.parent!.props.style)).toMatchObject({ alignSelf: 'flex-end', minHeight: 44 });
+    expect(StyleSheet.flatten(edit.parent!.props.style)).toMatchObject({ minHeight: 44 });
+    // the smallest block around Edit that has the name does not have the address
+    const texts = (node: ReactTestRenderer['root']) => node.findAllByType(Text).map(text => text.props.children);
+    let header = edit.parent!;
+    while (!texts(header).includes('Personal')) header = header.parent!;
+    expect(texts(header)).not.toContain(item.address);
     const { top, bottom } = edit.props.hitSlop;
     expect(StyleSheet.flatten(edit.props.style).minHeight + top + bottom).toBeGreaterThanOrEqual(44);
 
@@ -366,14 +373,22 @@ const menu = () => {
     const screen = renderEdit({ type: AccountTypes.Tangem,
         regularKey: 'rBackup', additionalInfo: { cardId: 'SYNTHETIC' } });
     screen.showTangemBackup();
-    const [options, callback] = jest.mocked(ActionSheet).mock.calls[0];
-    return { screen, options, select: callback as (index: number) => void };
+    // the sheet of the app: it runs the action of the chosen button after it is closed, else onClose
+    const [name, options] = jest.mocked(Navigator.showOverlay).mock.calls[0] as [string, any];
+    expect(name).toBe(AppScreens.Overlay.OptionsSheet);
+    const order = ['remove', 'replace', 'identify', 'close'];
+    const select = (index: number) => {
+        const chosen = options.buttons.find((item: any) => item.testID === `backup-choice-${order[index]}`);
+        (chosen.onPress ?? options.onClose)();
+    };
+    return { screen, options, select };
 };
 it('offers all three backup actions from Update and can cancel the menu', () => {
     const { options, select } = menu();
-    expect(options.options.slice(0,
-        3)).toEqual(['Remove back-up card', 'Replace back-up card', 'Identify back-up card']);
-    expect(options.destructiveButtonIndex).toBe(0);
+    expect(options.buttons.map((item: any) => [item.label, item.kind])).toEqual([
+        ['Replace back-up card', 'primary'], ['Identify back-up card', 'light'],
+        ['Remove back-up card', 'destructive'], ['Not now', 'text'],
+    ]);
     select(3); expect(Navigator.push).not.toHaveBeenCalled();
 });
 it('keeps Cancel primary and Remove secondary red, and does nothing until removal is confirmed', () => {

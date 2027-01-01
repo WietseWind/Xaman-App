@@ -88,7 +88,8 @@ it('puts the artwork against the right end at 38% of the card and fades only ove
     const photo = accountPrint(new Array(1024).fill(0xff174cdf))!;
     expect(artworkPlace(350, 80, photo, 'switcher')).toEqual({ side: 133, left: 217, top: -34.5, fade: 133 });
     const settings = artworkPlace(200, 100, photo, 'settings');
-    expect(settings.top + settings.side).toBe(100);
+    // Edit is at the top right of the settings card: the subject of a photo goes below it
+    expect(settings.top).toBe(0);
     // A hashicon has clear space around it: the drawn part ends past the card, so it fills the right end.
     const place = artworkPlace(350, 80, accountPrint(samples.pink)!, 'detail');
     const drawn = Math.max(1.5 * 80, 0.38 * 350 / 0.84);
@@ -137,6 +138,20 @@ it('paints from the stored colour at once: full colour artwork, one fade in the 
         { right: 0, top: 0, bottom: 0, width: place.fade * 256 / 240, tintColor: 'rgb(252,207,230)' });
     // the artwork has no layer over it other than the fade: it shows at full strength
     expect(tree.root.findAllByType(View)).toHaveLength(1);
+});
+
+it('fades the bottom of the artwork only when a line of text reaches too far over it', () => {
+    jest.mocked(cachedAccountPrint).mockReturnValue(accountPrint(samples.cyan));
+    const fades = () => tree.root.findAllByType(Image).filter(node => !node.props.source.uri?.includes('_180_50.png'));
+    render(<NightPrint variant="settings" address={first.address} lineEnd={200} />);
+    layout(320, 100);
+    expect(fades()).toHaveLength(1);
+    act(() => tree.update(<NightPrint variant="settings" address={first.address} lineEnd={300} />));
+    expect(fades()).toHaveLength(2);
+    // a box of 100 x 320 with the centre of the card as its centre: a quarter turn makes it cover the card
+    expect(StyleSheet.flatten(fades()[1].props.style)).toMatchObject({
+        width: 100, height: 320, left: 110, top: -110, transform: [{ rotate: '-90deg' }], tintColor: background(),
+    });
 });
 
 const luminance = (rgb: number[]) => {

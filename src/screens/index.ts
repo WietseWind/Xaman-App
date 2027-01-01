@@ -66,6 +66,7 @@ import SwitchAssetCategory from './Overlay/SwitchAssetCategory';
 import SwitchNetwork from './Overlay/SwitchNetwork';
 import XAppInfo from './Overlay/XAppInfo';
 import NetworkRailsSync from './Overlay/NetworkRailsSync';
+import OptionsSheet from './Overlay/OptionsSheet';
 
 // Transaction
 import Send from './Send';
@@ -176,6 +177,7 @@ export {
     SwitchNetwork,
     XAppInfo,
     NetworkRailsSync,
+    OptionsSheet,
     PurchaseProduct,
     Send,
     NFTAction,

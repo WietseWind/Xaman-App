@@ -615,6 +615,9 @@ class LinkingService {
                     }),
                 );
 
+                // issue 905: the review turns rippling off for this TrustSet, as "Add token" of the app does
+                payload.fromTemplate = true;
+
                 if (templateNetwork) {
                     // review flow will offer switching if not connected to the declared network
                     payload.meta.force_network = templateNetwork.key;

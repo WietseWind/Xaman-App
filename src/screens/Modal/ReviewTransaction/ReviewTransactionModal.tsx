@@ -14,6 +14,7 @@ import { AccountModel } from '@store/models';
 
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
 import { transactionHasCriticalDelegation } from '@common/libs/ledger/utils/delegationDetails';
+import { tokenRemovalStepOf } from '@common/utils/flaggedTokenRemoval';
 
 import { MutatedTransaction, SignableTransaction } from '@common/libs/ledger/transactions/types';
 import ValidationFactory from '@common/libs/ledger/factory/validation';
@@ -35,6 +36,7 @@ import ErrorView from './Shared/ErrorView';
 import { StepsContext } from './Context';
 import { Props, State, Steps } from './types';
 import { shouldIgnoreSourceChange } from './settleLedgerFetches';
+import { applyTemplateRippling } from './templateRippling';
 import LedgerService from '@services/LedgerService';
 import BackendService from '@services/BackendService';
 import { VerifyResultType } from '@common/libs/ledger/types';
@@ -517,7 +519,18 @@ class ReviewTransactionModal extends Component<Props, State> {
                 return;
             }
 
-            if (transaction.Type === TransactionTypes.Payment) {
+            // Step 1 of "Remove token" of the app (issue 894): the balance of a token goes back to its own
+            // issuer. The app explained it before this screen (the tokens are destroyed), also for a black-holed
+            // issuer: no second warning about the destination, and no stop when its details are not known.
+            const isTokenReturn =
+                payload.tokenRemoval === 'return' &&
+                transaction.Type === TransactionTypes.Payment &&
+                tokenRemovalStepOf(
+                    { generated: payload.isGenerated(), step: payload.tokenRemoval },
+                    transaction.JsonRaw,
+                ) === 'return';
+
+            if (transaction.Type === TransactionTypes.Payment && !isTokenReturn) {
                 try {
                     const destinationInfo = await ResolverService.getAccountAdvisoryInfo(transaction.Destination);
 
@@ -746,6 +759,9 @@ class ReviewTransactionModal extends Component<Props, State> {
         } else if (!payload.isMultiSign() && transaction.Type !== TransactionTypes.Import) {
             transaction.Account = account.address;
         }
+
+        // issue 905: a TrustSet from a scanned QR code or a link gets rippling off for the account that signs
+        applyTemplateRippling(payload, transaction as any, account);
 
         // change state
         this.setState({

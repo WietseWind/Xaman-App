@@ -26,6 +26,8 @@ export interface State {
     peerFroze: boolean;
     isUnfreezing: boolean;
     issuerTransferFee?: number;
+    /** issue 894: the issuer of the token has the confirmed scam flag of the account advisory */
+    issuerFlagged?: boolean;
     /** issue 725: the ledger said that this line of the issuer does not block transfers (any more) */
     issuerLineRepaired?: boolean;
 }

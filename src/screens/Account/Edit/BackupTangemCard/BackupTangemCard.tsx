@@ -14,15 +14,24 @@ import {
     View,
 } from 'react-native';
 import { get } from 'lodash';
-import { Navigation } from 'react-native-navigation';
+import BigNumber from 'bignumber.js';
+import {
+    Navigation,
+    OptionsModalPresentationStyle,
+    OptionsModalTransitionStyle,
+} from 'react-native-navigation';
 import NetworkService from '@services/NetworkService';
 import AppService, { AppStateStatus } from '@services/AppService';
 import NavigationService from '@services/NavigationService';
 import StyleService from '@services/StyleService';
 import LoggerService from '@services/LoggerService';
+import BackendService from '@services/BackendService';
 import { AccountModel } from '@store/models';
+import { AccountTypes } from '@store/types';
 import { AccountRepository } from '@store/repositories';
-import { AppScreens } from '@common/constants';
+import { AppConfig, AppScreens } from '@common/constants';
+import { XAppOrigin } from '@common/libs/payload/types';
+import type { XAppBrowserModalProps } from '@screens/Modal/XAppBrowser';
 import { TangemBackupFlow, BackupState } from '@common/libs/tangemBackup/flow';
 import { nativeBackupDependencies } from '@common/libs/tangemBackup/native';
 import {
@@ -34,10 +43,12 @@ import {
 import { registerTangemIdentifyExit } from '@common/utils/tangemIdentifyNavigation';
 import { accountListLabel } from '@common/helpers/accountListLabel';
 import { Navigator } from '@common/helpers/navigator';
+import { showTangemCardCheckFailed } from '@common/helpers/tangemCardCheck';
 import { Button } from '@components/General/Button';
 import { Footer } from '@components/General/Footer';
 import { Header } from '@components/General/Header';
 import { Icon } from '@components/General/Icon';
+import { InfoMessage } from '@components/General/InfoMessage';
 import { LoadingIndicator } from '@components/General/LoadingIndicator';
 import { Spacer } from '@components/General/Spacer';
 import Localize from '@locale';
@@ -48,10 +59,21 @@ export interface Props {
     account: AccountModel;
     componentId?: string;
     removeKey?: string;
+    // an account with its own key: the back-up card that it has now, to replace with another card
+    replaceKey?: string;
 }
+/**
+ * Before the set-up with the own key, when the app has no Tangem card account: does the user have a card?
+ * - 'ask': the question;
+ * - 'checking': the user has none, the app asks the backend if the order page is there;
+ * - 'order': what the cards are, with the way to the order page;
+ * - 'explain': what the cards are, and no more (no order page for this user now).
+ */
+export type CardQuestion = 'ask' | 'checking' | 'order' | 'explain';
 interface State extends BackupState {
     androidBottomInset: number;
     moreBelow: boolean;
+    cardQuestion?: CardQuestion;
 }
 
 const errorKey = (error: TangemBackupErrorCode) => {
@@ -71,6 +93,8 @@ const errorText = (error: TangemBackupErrorCode) =>
 class BackupTangemCardView extends Component<Props, State> {
     static screenName = AppScreens.Account.Edit.BackupTangemCard;
     static QUIET_AFTER_CARD_MS = 700;
+    // the most time for the answer on the order page; after it: the text with no order page
+    static ORDER_CHECK_MS = 4000;
     static options() {
         return {
             bottomTabs: { visible: false },
@@ -94,23 +118,52 @@ class BackupTangemCardView extends Component<Props, State> {
     // Touches count again from this moment. The NFC prompt of the Tangem SDK covers the lower half
     // of the screen; a tap that was meant for it, just after it closed, must not land on a button.
     private quietUntil = 0;
+    // The account is not a card: it has its own key in the app, and signs the change with it (issue 884).
+    private readonly ownKey: boolean;
+    private readonly networkName: string;
+    private warningOpen = false;
+    private orderCheckTimer?: ReturnType<typeof setTimeout>;
+    private orderCheckOff?: () => void;
 
     constructor(props: Props) {
         super(props);
+        this.ownKey = props.account.type !== AccountTypes.Tangem;
+        this.networkName = NetworkService.getNetwork()?.name ?? '';
         const source = {
             address: props.account.address,
             label: props.account.label,
-            card: JSON.parse(JSON.stringify(savedBackupCard(props.account) || {})),
+            card: this.ownKey ? {} : JSON.parse(JSON.stringify(savedBackupCard(props.account) || {})),
         };
         this.flow = new TangemBackupFlow(
             source,
-            nativeBackupDependencies(props.account, () => this.mounted && !this.interrupted && !this.exiting),
+            nativeBackupDependencies(
+                props.account,
+                () => this.mounted && !this.interrupted && !this.exiting,
+                this.ownKey,
+            ),
             (state) => {
                 if (this.mounted && !this.exiting) this.setState(state);
             },
             props.removeKey,
+            this.ownKey,
+            this.ownKey ? props.replaceKey : undefined,
         );
-        this.state = { ...this.flow.state, androidBottomInset: 0, moreBelow: false };
+        // Only the set-up with the own key asks: a user of a card account has a card, and a user who replaces
+        // or removes a back-up card has one too.
+        let hasCard = true;
+        try {
+            hasCard =
+                !this.ownKey || !!props.removeKey || !!props.replaceKey ||
+                Array.from(AccountRepository.getAccounts()).some((item) => item.type === AccountTypes.Tangem);
+        } catch {
+            // the account list cannot be read: no question, the flow starts as before
+        }
+        this.state = {
+            ...this.flow.state,
+            androidBottomInset: 0,
+            moreBelow: false,
+            cardQuestion: hasCard ? undefined : 'ask',
+        };
     }
     componentDidMount() {
         this.mounted = true;
@@ -135,7 +188,8 @@ class BackupTangemCardView extends Component<Props, State> {
             const { busy, step } = this.state;
             // during a card operation the back key belongs to the NFC prompt
             if (busy && step !== 'checking') return true;
-            if (this.canStepBack()) this.flow.back();
+            if (this.canAskAgain()) this.askAgain();
+            else if (this.canStepBack()) this.flow.back();
             else this.leave();
             return true;
         });
@@ -144,7 +198,8 @@ class BackupTangemCardView extends Component<Props, State> {
             () => back.remove(),
         );
         const { removeKey } = this.props;
-        if (removeKey) this.flow.start();
+        // a removal, and a replacement with the own key: the user confirmed it on the screen before this one
+        if (removeKey || this.replacing()) this.flow.start();
     }
     componentDidUpdate(_props: Props, previous: State) {
         const { step, busy, error } = this.state;
@@ -175,11 +230,74 @@ class BackupTangemCardView extends Component<Props, State> {
         this.mounted = false;
         this.interrupted = true;
         if (this.statusTimer) clearTimeout(this.statusTimer);
+        this.endOrderCheck();
         NetworkService.off('networkChange', this.interrupt);
         NavigationService.off('setRoot', this.interrupt);
         this.disposers.forEach((dispose) => dispose());
         this.flow.exit();
     }
+    /** The own key variant: the account has a back-up card, and the user replaces it with another card. */
+    private replacing = () => {
+        const { replaceKey } = this.props;
+        return this.ownKey && !!replaceKey;
+    };
+    private endOrderCheck = () => {
+        if (this.orderCheckTimer) clearTimeout(this.orderCheckTimer);
+        this.orderCheckTimer = undefined;
+        this.orderCheckOff?.();
+        this.orderCheckOff = undefined;
+    };
+    /** "Yes, I have a card": the set-up goes on as it is. */
+    hasCard = () => {
+        this.endOrderCheck();
+        this.setState({ cardQuestion: undefined });
+    };
+    /**
+     * "No, not yet": what the cards are. The way to the order page is shown only when the backend knows that
+     * page for this user (the same answer as for the buttons on Home that open an xApp). No answer in a short
+     * time, or no such page: the text with no order page.
+     */
+    hasNoCard = () => {
+        const order = AppConfig.xappIdentifiers.tangemOrder;
+        this.endOrderCheck();
+        if (BackendService.isXAppAvailable(order)) {
+            this.setState({ cardQuestion: 'order' });
+            return;
+        }
+        this.setState({ cardQuestion: 'checking' });
+        const answer = (final: boolean) => {
+            const { cardQuestion } = this.state;
+            if (!this.mounted || cardQuestion !== 'checking') return;
+            const available = BackendService.isXAppAvailable(order);
+            if (!available && !final) return;
+            this.endOrderCheck();
+            this.setState({ cardQuestion: available ? 'order' : 'explain' });
+        };
+        this.orderCheckOff = BackendService.onXApp(() => answer(false));
+        this.orderCheckTimer = setTimeout(() => answer(true), BackupTangemCardView.ORDER_CHECK_MS);
+        BackendService.needXApp(order);
+    };
+    /** Opens the order page in the xApp view of the app, and closes this flow: nothing was changed. */
+    openOrderPage = () => {
+        Navigator.showModal<XAppBrowserModalProps>(
+            AppScreens.Modal.XAppBrowser,
+            { identifier: AppConfig.xappIdentifiers.tangemOrder, origin: XAppOrigin.XUMM },
+            {
+                modalTransitionStyle: OptionsModalTransitionStyle.coverVertical,
+                modalPresentationStyle: OptionsModalPresentationStyle.overFullScreen,
+            },
+        );
+        this.leave();
+    };
+    /** From the text about the cards, one step back: the question. */
+    canAskAgain = () => {
+        const { cardQuestion } = this.state;
+        return !!cardQuestion && cardQuestion !== 'ask';
+    };
+    askAgain = () => {
+        this.endOrderCheck();
+        this.setState({ cardQuestion: 'ask' });
+    };
     interrupt = () => {
         this.interrupted = true;
         this.leave();
@@ -257,10 +375,56 @@ class BackupTangemCardView extends Component<Props, State> {
         this.statusChecks = 0;
         this.flow.checkStatus();
     };
+    /**
+     * The own key variant: the user confirms what the card does and does not do, before the first scan. A
+     * warning with a confirmation, not a refusal.
+     */
+    confirmOwnKeyStart = () => {
+        if (this.warningOpen) return;
+        this.warningOpen = true;
+        let confirmed = false;
+        Navigator.showAlertModal({
+            testID: 'backup-own-key-warning',
+            type: 'warning',
+            title: Localize.t('global.pleaseNote'),
+            text: Localize.t('tangemBackup.keyWarning'),
+            buttons: [
+                { text: Localize.t('global.cancel'), testID: 'backup-own-key-cancel', type: 'dismiss', light: true },
+                {
+                    text: Localize.t('global.IUnderstand'),
+                    testID: 'backup-own-key-confirm',
+                    type: 'continue',
+                    onPress: () => {
+                        if (confirmed || !this.mounted || this.exiting || this.interrupted) return;
+                        confirmed = true;
+                        this.flow.start();
+                    },
+                },
+            ],
+            onDismissed: () => {
+                this.warningOpen = false;
+            },
+        }).catch((failure) => {
+            this.warningOpen = false;
+            LoggerService.recordError('Unable to show Tangem back-up warning', failure);
+        });
+    };
     showStepError = () => {
         const { error } = this.state;
-        if (!error) return;
+        // the user closed the signing overlay of the app: nothing to tell
+        if (!error || error === 'dismissed') return;
+        if (error === 'cardCheckFailed') {
+            showTangemCardCheckFailed('backup').catch((failure) => {
+                LoggerService.recordError('Unable to show the card check message', failure);
+            });
+            return;
+        }
         const name = this.flow.source.label?.trim();
+        const ownKeyText: Partial<Record<TangemBackupErrorCode, string>> = {
+            notActivated: 'tangemBackup.keyNotActivated',
+            masterDisabled: 'tangemBackup.keyMasterDisabled',
+            insufficientFee: 'tangemBackup.keyInsufficientFee',
+        };
         const message =
             error === 'wrongSource'
                 ? name
@@ -268,7 +432,9 @@ class BackupTangemCardView extends Component<Props, State> {
                     : Localize.t('tangemBackup.sourceTitle')
                 : error === 'cardNotRead'
                   ? Localize.t('account.tangemCardNotReadExplain')
-                  : errorText(error);
+                  : this.ownKey && ownKeyText[error]
+                    ? Localize.t(ownKeyText[error]!)
+                    : errorText(error);
         const warning = ['cancelled', 'feeChanged'].includes(error);
         Navigator.showAlertModal({
             testID: 'backup-error-alert',
@@ -318,20 +484,58 @@ class BackupTangemCardView extends Component<Props, State> {
             </View>
         </View>
     );
+    /** The own key variant: the review says that this is a key change, with its network and fee. */
+    renderOwnKeyReview = () => {
+        const { transaction } = this.state;
+        return (
+            <View testID="backup-own-key-review" style={styles.ownKeyReview}>
+                <InfoMessage type="error">
+                    <Text style={styles.dangerTitle}>{Localize.t('payload.dangerTypeTitle')}</Text>
+                    <Text style={styles.dangerBody}>{Localize.t('payload.dangerTypeBody')}</Text>
+                </InfoMessage>
+                <Spacer size={10} />
+                <View style={styles.reviewRow}>
+                    <Text style={styles.reviewLabel}>{Localize.t('global.network')}</Text>
+                    <Text testID="backup-review-network" style={styles.reviewValue}>{this.networkName}</Text>
+                </View>
+                {!!transaction && (
+                    <View style={styles.reviewRow}>
+                        <Text style={styles.reviewLabel}>{Localize.t('global.fee')}</Text>
+                        <Text testID="backup-review-fee" style={styles.reviewValue}>
+                            {`${new BigNumber(transaction.Fee).dividedBy(1e6).toFixed()} ${NetworkService.getNativeAsset()}`}
+                        </Text>
+                    </View>
+                )}
+            </View>
+        );
+    };
+    /** The back-up card that the account has now (the card to remove or to replace). */
+    renderPresentCard = (address: string, heading: string) => {
+        const known = AccountRepository.findOne({ address });
+        const card = known?.type === 'Tangem' ? savedBackupCard(known) : undefined;
+        return this.renderCard(
+            { type: 'Tangem', address, label: known?.label || Localize.t('tangemBackup.title') },
+            heading,
+            backupCardSerial(card),
+        );
+    };
     renderArt = () => {
         const { step } = this.state;
         return (
             <View style={[styles.artwork, step !== 'intro' && styles.smallArtwork]} accessible={false}>
-                <Image
-                    source={StyleService.getImage('ImageIdentifyTangem')}
-                    resizeMode="contain"
-                    style={[
-                        styles.blueCard,
-                        step !== 'intro' && styles.smallBlueCard,
-                        step === 'source' && styles.front,
-                        ['backup', 'ready'].includes(step) && styles.faded,
-                    ]}
-                />
+                {/* the original card: the own key variant has none */}
+                {!this.ownKey && (
+                    <Image
+                        source={StyleService.getImage('ImageIdentifyTangem')}
+                        resizeMode="contain"
+                        style={[
+                            styles.blueCard,
+                            step !== 'intro' && styles.smallBlueCard,
+                            step === 'source' && styles.front,
+                            ['backup', 'ready'].includes(step) && styles.faded,
+                        ]}
+                    />
+                )}
                 <Image
                     source={StyleService.getImage('ImageBackupTangem')}
                     resizeMode="contain"
@@ -339,33 +543,115 @@ class BackupTangemCardView extends Component<Props, State> {
                         styles.goldCard,
                         step !== 'intro' && styles.smallGoldCard,
                         step === 'source' && styles.faded,
+                        this.ownKey && (step === 'intro' ? styles.singleCard : styles.smallSingleCard),
                     ]}
                 />
             </View>
         );
     };
+    renderCardQuestion = (question: CardQuestion) => {
+        const ask = question === 'ask';
+        return (
+            <>
+                {this.renderArt()}
+                <Spacer size={8} />
+                <Text testID="backup-step-title" accessibilityRole="header" style={styles.title}>
+                    {Localize.t(ask ? 'tangemBackup.cardAskTitle' : 'tangemBackup.cardExplainTitle')}
+                </Text>
+                <Spacer size={6} />
+                {question === 'checking' ? (
+                    <View testID="backup-order-checking" style={styles.confirming}>
+                        <LoadingIndicator />
+                    </View>
+                ) : (
+                    <Text testID="backup-step-body" style={styles.explain}>
+                        {Localize.t(ask ? 'tangemBackup.cardAskBody' : 'tangemBackup.cardExplainBody')}
+                    </Text>
+                )}
+                {question === 'order' && (
+                    <Text testID="backup-order-body" style={[styles.instruction, styles.centeredSectionLabel]}>
+                        {Localize.t('tangemBackup.cardOrderBody')}
+                    </Text>
+                )}
+            </>
+        );
+    };
+    renderCardQuestionFooter = (question: CardQuestion) => {
+        if (question === 'checking') return null;
+        if (question === 'explain') {
+            return (
+                <Button
+                    testID="backup-card-back"
+                    label={Localize.t('global.back')}
+                    onPress={this.leave}
+                    style={styles.button}
+                    textStyle={styles.primaryButtonText}
+                />
+            );
+        }
+        const ask = question === 'ask';
+        return (
+            <>
+                <Button
+                    testID={ask ? 'backup-card-yes' : 'backup-order-open'}
+                    label={Localize.t(ask ? 'tangemBackup.cardAskYes' : 'tangemBackup.cardOrderOpen')}
+                    onPress={ask ? this.hasCard : this.openOrderPage}
+                    style={styles.button}
+                    textStyle={styles.primaryButtonText}
+                />
+                <Spacer size={6} />
+                <Button
+                    testID={ask ? 'backup-card-no' : 'backup-order-not-now'}
+                    label={Localize.t(ask ? 'tangemBackup.cardAskNo' : 'tangemBackup.cardOrderNotNow')}
+                    onPress={ask ? this.hasNoCard : this.leave}
+                    light
+                    style={[styles.button, styles.secondaryButton]}
+                    textStyle={styles.secondaryButtonText}
+                />
+            </>
+        );
+    };
     renderBody = () => {
-        const { step, backup, sourceVerified } = this.state;
+        const { step, backup, sourceVerified, cardQuestion } = this.state;
+        if (cardQuestion && step === 'intro') return this.renderCardQuestion(cardQuestion);
         const { removeKey } = this.props;
-        const source = { type: 'Tangem', address: this.flow.source.address, label: this.flow.source.label };
+        const { ownKey, networkName: network } = this;
+        const { account: sourceAccount } = this.props;
+        const source = {
+            type: ownKey ? sourceAccount.type : 'Tangem',
+            address: this.flow.source.address,
+            label: this.flow.source.label,
+        };
         if (removeKey) {
-            const known = AccountRepository.findOne({ address: removeKey });
-            const card = known?.type === 'Tangem' ? savedBackupCard(known) : undefined;
             const phase = step === 'done' ? 'removeDone' : step === 'checking' ? 'removeChecking' : 'remove';
+            // the own key signs: no original card in the texts
+            const ownKeyRemoveBody = { remove: 'keyRemoveBody', removeChecking: 'removeCheckingBody',
+                removeDone: 'keyRemoveDoneBody' }[phase];
             return <>
+                {ownKey && step === 'done' && (
+                    <View style={[styles.resultSymbol, styles.resultGreen]}>
+                        <Icon name="IconCheck" size={32} style={styles.iconGreen} />
+                    </View>
+                )}
                 <Text testID="backup-step-title" accessibilityRole="header" style={[styles.title, styles.compactTitle]}>
                     {Localize.t(phase === 'remove' ? 'tangemBackup.remove' : `tangemBackup.${phase}Title`)}
                 </Text>
                 <Spacer size={8} />
-                <Text style={styles.explain}>{Localize.t(`tangemBackup.${phase}Body`)}</Text>
+                <Text testID="backup-step-body" style={styles.explain}>
+                    {Localize.t(`tangemBackup.${ownKey ? ownKeyRemoveBody : `${phase}Body`}`, { network })}
+                </Text>
+                {ownKey && step === 'review' && this.renderOwnKeyReview()}
                 <Spacer size={16} />
                 {this.renderCard(source, Localize.t('account.tangemSelectedAccount'))}
                 {step !== 'done' && <>
                     <Spacer size={12} />
-                    {this.renderCard(
-                        { type: 'Tangem', address: removeKey, label: known?.label || Localize.t('tangemBackup.title') },
-                        Localize.t('tangemBackup.title'),
-                        backupCardSerial(card),
+                    {this.renderPresentCard(
+                        removeKey, Localize.t(ownKey ? 'tangemBackup.keyPresentCard' : 'tangemBackup.title'),
+                    )}
+                    {ownKey && (
+                        <Text testID="backup-after-remove" style={styles.connector}>
+                            {Localize.t('tangemBackup.keyAfterRemove')}
+                        </Text>
                     )}
                 </>}
             </>;
@@ -388,7 +674,31 @@ class BackupTangemCardView extends Component<Props, State> {
             checking: 'checkingBody',
             done: 'doneBody',
         }[step];
-        const number = step === 'source' ? 1 : ['backup', 'ready'].includes(step) ? 2 : 3;
+        // the texts of the own key variant, where they are not the texts of the two card flow
+        const ownKeyTitle: Partial<Record<typeof step, string>> = { intro: 'keyIntroTitle', review: 'keyReviewTitle' };
+        const ownKeyBody: Partial<Record<typeof step, string>> = {
+            intro: 'keyIntroBody',
+            backup: 'keyBackupBody',
+            ready: 'keyReadyBody',
+            review: 'keyReviewBody',
+            checking: 'removeCheckingBody',
+            done: 'keyDoneBody',
+        };
+        // the own key variant, a card replaces the back-up card that the account has now
+        const replacing = this.replacing();
+        const replaceTitle: Partial<Record<typeof step, string>> = { intro: 'replaceAction' };
+        const replaceBody: Partial<Record<typeof step, string>> = {
+            intro: 'keyReplaceWarning',
+            backup: 'keyReplaceBackupBody',
+            review: 'keyReplaceReviewBody',
+            done: 'keyReplaceDoneBody',
+        };
+        const title = (replacing && replaceTitle[step]) || (ownKey && ownKeyTitle[step]) || titleKey;
+        const body = (replacing && replaceBody[step]) || (ownKey && ownKeyBody[step]) || bodyKey;
+        const { replaceKey } = this.props;
+        const number = ownKey
+            ? step === 'backup' ? 1 : step === 'ready' ? 2 : 3
+            : step === 'source' ? 1 : ['backup', 'ready'].includes(step) ? 2 : 3;
         return (
             <>
                 {!['intro', 'done'].includes(step) && (
@@ -423,21 +733,44 @@ class BackupTangemCardView extends Component<Props, State> {
                     accessibilityRole="header"
                     style={[styles.title, step !== 'intro' && styles.compactTitle]}
                 >
-                    {Localize.t(`tangemBackup.${titleKey}`)}
+                    {Localize.t(`tangemBackup.${title}`)}
                 </Text>
                 <Spacer size={6} />
-                <Text style={styles.explain}>{Localize.t(`tangemBackup.${bodyKey}`)}</Text>
-                {step === 'intro' && <Text style={styles.instruction}>{Localize.t('tangemBackup.steps')}</Text>}
+                <Text testID="backup-step-body" style={styles.explain}>
+                    {Localize.t(`tangemBackup.${body}`, { network })}
+                </Text>
+                {step === 'intro' && !replacing && (
+                    <Text style={styles.instruction}>
+                        {Localize.t(ownKey ? 'tangemBackup.keySteps' : 'tangemBackup.steps')}
+                    </Text>
+                )}
+                {ownKey && step === 'review' && this.renderOwnKeyReview()}
                 <Spacer size={12} />
                 {this.renderCard(
                     source,
-                    Localize.t('tangemBackup.sourceLabel'),
+                    Localize.t(ownKey ? 'account.tangemSelectedAccount' : 'tangemBackup.sourceLabel'),
                     backupCardSerial(this.flow.source.card),
-                    sourceVerified ? Localize.t('tangemBackup.verified') : undefined,
+                    sourceVerified && !ownKey ? Localize.t('tangemBackup.verified') : undefined,
+                )}
+                {replacing && step !== 'done' && (
+                    <>
+                        <Spacer size={12} />
+                        {this.renderPresentCard(replaceKey!, Localize.t('tangemBackup.keyPresentCard'))}
+                    </>
                 )}
                 {!!backup && step !== 'intro' && step !== 'source' && (
                     <>
-                        <Text style={styles.connector}>{Localize.t('tangemBackup.connector')}</Text>
+                        {replacing && step === 'done' ? (
+                            <Spacer size={12} />
+                        ) : (
+                            <Text testID="backup-connector" style={styles.connector}>
+                                {Localize.t(
+                                    replacing
+                                        ? 'tangemBackup.keyReplaceConnector'
+                                        : ownKey ? 'tangemBackup.keyConnector' : 'tangemBackup.connector',
+                                )}
+                            </Text>
+                        )}
                         {this.renderCard(
                             backup.account,
                             Localize.t('tangemBackup.title'),
@@ -450,9 +783,13 @@ class BackupTangemCardView extends Component<Props, State> {
         );
     };
     renderFooter = () => {
-        const { step, busy, error } = this.state;
+        const { step, busy, error, cardQuestion } = this.state;
+        if (cardQuestion && step === 'intro') return this.renderCardQuestionFooter(cardQuestion);
         const { removeKey } = this.props;
         const removing = !!removeKey;
+        // only the set-up with the own key has its warning here: a replacement and a removal were confirmed
+        // before this screen opened
+        const ownKeySetUp = this.ownKey && !removing && !this.replacing();
         const terminal = error === 'contextChanged' || error === 'accountChanged' || error === 'masterDisabled';
         const label =
             step === 'intro'
@@ -469,7 +806,7 @@ class BackupTangemCardView extends Component<Props, State> {
                           ? Localize.t('global.tryAgain')
                           : Localize.t('global.done');
         const action = {
-            intro: this.flow.start,
+            intro: ownKeySetUp ? this.confirmOwnKeyStart : this.flow.start,
             source: this.flow.scanSource,
             backup: this.flow.scanBackup,
             ready: this.flow.review,
@@ -487,9 +824,11 @@ class BackupTangemCardView extends Component<Props, State> {
         ) : (
             <Button
                 testID="backup-next"
-                label={terminal ? Localize.t('global.close') : removing && step === 'review'
+                // a removal: the original card signs it (a scan), or the own key of the account (no scan)
+                label={terminal ? Localize.t('global.close') : removing && step === 'review' && !this.ownKey
                     ? Localize.t('tangemBackup.scanOriginal') : label}
-                icon={!terminal && (['source', 'backup'].includes(step) || (removing && step === 'review'))
+                icon={!terminal &&
+                    (['source', 'backup'].includes(step) || (removing && step === 'review' && !this.ownKey))
                     ? 'IconScanCard' : undefined}
                 iconStyle={styles.buttonIcon}
                 onPress={this.pressed(terminal ? this.leave : action)}
@@ -531,7 +870,9 @@ class BackupTangemCardView extends Component<Props, State> {
                                   iconSize: 20,
                                   iconStyle: styles.headerIcon,
                                   accessibilityLabel: Localize.t('global.back'),
-                                  onPress: this.pressed(stepBack ? this.flow.back : this.leave),
+                                  onPress: this.pressed(
+                                      this.canAskAgain() ? this.askAgain : stepBack ? this.flow.back : this.leave,
+                                  ),
                               }
                             : undefined
                     }

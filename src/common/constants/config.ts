@@ -24,6 +24,8 @@ export default {
         buysell: 'xumm.buysellxrp',
         teleport: 'xahau.teleport',
         tokentrasher: 'nixer.tokentrasher',
+        // the order page of the Xaman Tangem cards
+        tangemOrder: 'xumm.tangem-order',
     },
 
     // localization config

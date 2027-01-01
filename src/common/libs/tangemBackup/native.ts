@@ -1,7 +1,7 @@
 import Realm from 'realm';
 import BigNumber from 'bignumber.js';
 import RNTangemSdk, { Card, EllipticCurve } from 'tangem-sdk-react-native';
-import { rawSigning, utils } from 'xrpl-accountlib';
+import { binary, rawSigning, utils } from 'xrpl-accountlib';
 
 import NetworkService from '@services/NetworkService';
 import LedgerService from '@services/LedgerService';
@@ -18,6 +18,9 @@ import {
 } from '@common/utils/tangemSession';
 import { waitForTangemIdentifyCleanup } from '@common/utils/tangemIdentifyNavigation';
 import { Navigator } from '@common/helpers/navigator';
+import { AppScreens } from '@common/constants';
+import { SignMixin } from '@common/libs/ledger/mixin';
+import { SetRegularKey } from '@common/libs/ledger/transactions';
 import { NormalizeFeeDataSet, PrepareTxForHookFee } from '@common/utils/fee';
 import { assertSignedAsShown, namesWithOtherDetails } from '@common/libs/ledger/utils/signedAsShown';
 import { DefinitionsCheck } from '@common/libs/ledger/utils/checkDefinitions';
@@ -25,11 +28,12 @@ import {
     backupCardSerial,
     savedBackupCard,
     inspectBackupCard,
+    ownKeyIsMasterKey,
     TangemBackupError,
 } from '@common/utils/tangemBackup';
 import Localize from '@locale';
 
-import { BackupDependencies, BackupNetwork } from './flow';
+import { BackupDependencies, BackupNetwork, BackupSigned, BackupTransaction } from './flow';
 
 export const backupNetwork = (): BackupNetwork => {
     const network = NetworkService.getNetwork();
@@ -54,8 +58,18 @@ const notRead = (error: unknown): never => {
     throw notReadOr(error);
 };
 
-export const nativeBackupDependencies = (source: AccountModel, valid: () => boolean): BackupDependencies => {
-    const card = JSON.parse(JSON.stringify(savedBackupCard(source) || {})) as Card;
+/**
+ * The own key variant (issue 884): the account is not a card, it signs with its own key in the app's signing
+ * overlay (passcode, biometrics or password, as for every other transaction of that account).
+ */
+export const nativeBackupDependencies = (
+    source: AccountModel,
+    valid: () => boolean,
+    ownKey = false,
+): BackupDependencies => {
+    const card = (ownKey ? {} : JSON.parse(JSON.stringify(savedBackupCard(source) || {}))) as Card;
+    // the signature of the own key variant that waits for the user
+    let endOwnKeySign: (() => void) | undefined;
     const definitions = NetworkService.getNetworkDefinitions();
     const network = backupNetwork();
     const current = () => {
@@ -64,10 +78,13 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
                 valid() &&
                 JSON.stringify(network) === JSON.stringify(backupNetwork()) &&
                 source.isValid() &&
-                source.type === AccountTypes.Tangem &&
                 source.accessLevel === AccessLevels.Full &&
-                backupCardSerial(source.additionalInfo) === backupCardSerial(card) &&
-                GetWalletDerivedPublicKey(source.additionalInfo!) === GetWalletDerivedPublicKey(card)
+                // own key: the key in the app must be the master key of the account, only that key signs here
+                (ownKey
+                    ? source.type === AccountTypes.Regular && ownKeyIsMasterKey(source)
+                    : source.type === AccountTypes.Tangem &&
+                      backupCardSerial(source.additionalInfo) === backupCardSerial(card) &&
+                      GetWalletDerivedPublicKey(source.additionalInfo!) === GetWalletDerivedPublicKey(card))
             );
         } catch {
             return false;
@@ -80,9 +97,57 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
     // for which the node gives other details than the app has is not signed here.
     const otherDetails = (json: Record<string, any>) =>
         DefinitionsCheck.mode !== 'log' && namesWithOtherDetails(json, definitions).length > 0;
+    /*
+     * The own key signs. The transaction goes to the signing overlay of the app as it is (all its values are
+     * set: the overlay adds nothing). What comes back is read again: it must be the transaction of the review,
+     * signed with the key of the account.
+     */
+    const signWithOwnKey = async (transaction: BackupTransaction): Promise<BackupSigned> => {
+        const SignableKeyChange = SignMixin(SetRegularKey);
+        // a copy: the transaction class writes into the object it gets
+        const instance = new SignableKeyChange({ ...transaction } as any);
+        const signedBlob = await new Promise<string>((resolve, reject) => {
+            endOwnKeySign = () => {
+                endOwnKeySign = undefined;
+                instance.abort();
+                Navigator.dismissOverlay(AppScreens.Overlay.Vault).catch(() => undefined);
+                reject(new TangemBackupError('contextChanged'));
+            };
+            // Only the own key: the back-up card of the account (its regular key) is an account in the app too,
+            // and the signing overlay would offer it. This change is not one for the card to sign.
+            instance.sign(source, false, true).then(resolve, (error?: Error) =>
+                // the user closed the signing overlay (no error), or the signing did not start (an error)
+                reject(error ? new TangemBackupError('unavailable') : new TangemBackupError('dismissed')),
+            );
+        }).finally(() => {
+            endOwnKeySign = undefined;
+        });
+        check();
+        let decoded: Record<string, any>;
+        try {
+            decoded = binary.decode(signedBlob, definitions);
+        } catch {
+            throw new TangemBackupError('failed');
+        }
+        const { SigningPubKey, TxnSignature, ...signedFields } = decoded;
+        const names = Object.keys(transaction) as (keyof BackupTransaction)[];
+        if (
+            Object.keys(signedFields).length !== names.length ||
+            names.some((name) => signedFields[name] !== transaction[name]) ||
+            typeof SigningPubKey !== 'string' ||
+            typeof TxnSignature !== 'string' ||
+            utils.deriveAddress(SigningPubKey) !== source.address ||
+            !utils.verifySignature(binary.encodeForSigning(decoded, definitions), TxnSignature, SigningPubKey) ||
+            !instance.hash
+        ) {
+            throw new TangemBackupError('failed');
+        }
+        return { id: instance.hash, signedTransaction: signedBlob };
+    };
     return {
         network: backupNetwork,
         valid: current,
+        abort: () => endOwnKeySign?.(),
         // No back-up on a node whose definitions do not agree with the built-in table, or that gives other
         // details for a name of the transaction of this flow: nothing is signed there, so the flow stops
         // before it asks for a card.
@@ -225,6 +290,11 @@ export const nativeBackupDependencies = (source: AccountModel, valid: () => bool
             check();
             // no signature on a node whose definitions do not agree with the built-in table (issue 627)
             if (NetworkService.hasRejectedDefinitions?.()) throw new TangemBackupError('nodeDefinitions');
+            if (ownKey) {
+                assertSignedAsShown(transaction, definitions);
+                if (otherDetails(transaction)) throw new TangemBackupError('nodeDefinitions');
+                return signWithOwnKey(transaction);
+            }
             const publicKey = GetWalletDerivedPublicKey(original);
             if (utils.deriveAddress(publicKey) !== source.address) throw new TangemBackupError('cardChanged');
             assertSignedAsShown(transaction, definitions);

@@ -4,7 +4,7 @@
 
 import { first, filter } from 'lodash';
 import React, { Component } from 'react';
-import { Alert, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 
 import { Payload } from '@common/libs/payload';
 import { TransactionTypes } from '@common/libs/ledger/types/enums';
@@ -15,8 +15,9 @@ import NetworkService from '@services/NetworkService';
 import NavigationService from '@services/NavigationService';
 import { issuerDefaultRippleWarning } from '@common/utils/trustLineSide';
 import PushNotificationsService from '@services/PushNotificationsService';
+import StyleService from '@services/StyleService';
 
-import { ActionSheet, Prompt } from '@common/helpers/interface';
+import { Prompt } from '@common/helpers/interface';
 import { Navigator } from '@common/helpers/navigator';
 
 import { GetCardEnforcedSecurity, GetCardId, TangemSecurity } from '@common/utils/tangem';
@@ -35,6 +36,7 @@ import { AccountImportViewProps } from '@screens/Account/Add/Import';
 import { ChangePassphraseViewProps } from '@screens/Account/Edit/ChangePassphrase';
 import { ChangeTangemSecurityViewProps } from '@screens/Account/Edit/ChangeTangemSecurity';
 import { IdentifyTangemCardViewProps } from '@screens/Account/Edit/IdentifyTangemCard';
+import { OptionsSheetOverlayProps } from '@screens/Overlay/OptionsSheet';
 import { AuthenticateOverlayProps } from '@screens/Overlay/Authenticate';
 import { PassphraseAuthenticationOverlayProps } from '@screens/Overlay/PassphraseAuthentication';
 
@@ -46,6 +48,11 @@ import { accountIconsEnabled } from '@components/Modules/NightPrint/preference';
 import plain from '@components/Modules/NightPrint/plainStyles';
 import { accountListLabel } from '@common/helpers/accountListLabel';
 import { accountsBackedUpBy } from '@common/helpers/tangemBackupOf';
+import {
+    canAddBackupCardWithOwnKey,
+    ownKeyBackupCardState,
+    ownKeyChangePreflight,
+} from '@common/utils/tangemBackup';
 import BackendService from '@services/BackendService';
 
 /* types ==================================================================== */
@@ -113,8 +120,10 @@ const BackupOfDetails = ({ originals }: { originals: AccountModel[] }) => {
     </View>;
 };
 
-const BackupCardDetails = ({ account, onSetup, isBackup }: {
-    account: AccountModel; onSetup: () => void; isBackup: boolean;
+// `onSetup` absent: the row only shows the back-up card. `note`: why the card is not changed here (an account
+// with its own key that cannot sign on the network in use, issue 884).
+const BackupCardDetails = ({ account, onSetup, isBackup, note }: {
+    account: AccountModel; onSetup?: () => void; isBackup: boolean; note?: string;
 }) => {
     const key = account.regularKey;
     const known = key ? AccountRepository.findOne({ address: key }) : undefined;
@@ -123,16 +132,17 @@ const BackupCardDetails = ({ account, onSetup, isBackup }: {
             <Text style={[styles.cardIdLabel, styles.backupHeadingLabel]}>
                 {Localize.t(isBackup ? 'tangemBackup.hasBackup' : 'tangemBackup.title')}
             </Text>
-            <Button testID="tangem-backup-button"
+            {!!onSetup && <Button testID="tangem-backup-button"
                 label={Localize.t(key ? 'global.update' : 'tangemBackup.setUp')}
                 onPress={onSetup} roundedMini nonBlock allowFontScaling
                 hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                style={styles.backupButton} textStyle={styles.backupButtonText} />
+                style={styles.backupButton} textStyle={styles.backupButtonText} />}
         </View>
         <View style={styles.backupValue}>
             {!!key && <AccountReference address={key} label={known?.label ? accountListLabel(known) : undefined} />}
             {!!key && !known && <Text style={styles.backupNote}>{Localize.t('tangemBackup.notImported')}</Text>}
             {!key && <Text style={styles.backupNotSet}>{Localize.t('tangemBackup.notSet')}</Text>}
+            {!!note && <Text testID="tangem-backup-locked-note" style={styles.backupNote}>{note}</Text>}
         </View>
     </View>;
 };
@@ -142,6 +152,7 @@ class AccountSettingsView extends Component<Props, State> {
     static screenName = AppScreens.Account.Edit.Settings;
     private backupAlive = true;
     private backupMenuOpen = false;
+    private backupCheckRunning = false;
     // issue 725: one AccountSet of DefaultRipple at a time (a second tap while the first one reads the ledger)
     private enablingDefaultRipple = false;
 
@@ -206,7 +217,10 @@ class AccountSettingsView extends Component<Props, State> {
 
     refreshBackup = () => {
         const { account } = this.state;
-        if (account.type === AccountTypes.Tangem) {
+        // The regular key is set per network. An account with its own key in the app gets the row for a back-up
+        // card by what the network in use says (issue 884), so its details are read again too.
+        if (account.type === AccountTypes.Tangem ||
+            (account.type === AccountTypes.Regular && account.accessLevel === AccessLevels.Full)) {
             AccountService.updateAccountInfo(account.address).catch(error =>
                 LoggerService.recordError('Unable to refresh Tangem back-up details', error));
         }
@@ -220,27 +234,13 @@ class AccountSettingsView extends Component<Props, State> {
             return;
         }
         if (this.backupMenuOpen) return;
-        const network = NetworkService.getNetwork().id.toString();
+        const network = NetworkService.getNetwork();
+        const networkId = network.id.toString();
         const current = () => this.backupAlive && account.isValid() && account.regularKey === key &&
             NavigationService.getCurrentOverlay() !== AppScreens.Overlay.Lock &&
-            NetworkService.getNetwork().id.toString() === network;
-        this.backupMenuOpen = true;
-        let selected = false;
-        ActionSheet({
-            options: [
-                Localize.t('tangemBackup.remove'),
-                Localize.t('tangemBackup.replaceAction'),
-                Localize.t('tangemBackup.identify'),
-                ...(Platform.OS === 'ios' ? [Localize.t('global.cancel')] : []),
-            ],
-            cancelButtonIndex: 3,
-            destructiveButtonIndex: 0,
-        }, (index: number) => {
-            if (selected) return;
-            selected = true;
-            this.backupMenuOpen = false;
-            if (!current()) return;
-            if (index === 0) {
+            NetworkService.getNetwork().id.toString() === networkId;
+        this.showBackupChoices('card', network.name, current, {
+            remove: () => {
                 let confirmed = false;
                 Navigator.showAlertModal({
                     testID: 'backup-remove-warning',
@@ -260,13 +260,170 @@ class AccountSettingsView extends Component<Props, State> {
                         },
                     ],
                 }).catch(error => LoggerService.recordError('Unable to show back-up removal warning', error));
-            } else if (index === 1) {
-                Navigator.push(AppScreens.Account.Edit.BackupTangemCard, { account });
-            } else if (index === 2) {
-                Navigator.push<IdentifyTangemCardViewProps>(AppScreens.Account.Edit.IdentifyTangemCard, {
-                    account, backupAddress: key,
-                });
-            }
+            },
+            replace: () => Navigator.push(AppScreens.Account.Edit.BackupTangemCard, { account }),
+            identify: () => Navigator.push<IdentifyTangemCardViewProps>(AppScreens.Account.Edit.IdentifyTangemCard, {
+                account, backupAddress: key,
+            }),
+        });
+    };
+
+    /**
+     * The choices for the back-up card that an account has: replace, identify, remove. One sheet of the app for
+     * a card account and for an account with its own key, the same on Android and iOS. Each choice has a line
+     * that says what it does; the texts of the two account kinds differ where the meaning differs.
+     */
+    showBackupChoices = (
+        kind: 'card' | 'ownKey', networkName: string, current: () => boolean,
+        actions: { remove: () => void; replace: () => void; identify: () => void },
+    ) => {
+        this.backupMenuOpen = true;
+        const choose = (action?: () => void) => () => {
+            if (!this.backupMenuOpen) return;
+            this.backupMenuOpen = false;
+            if (action && current()) action();
+        };
+        Navigator.showOverlay<OptionsSheetOverlayProps>(AppScreens.Overlay.OptionsSheet, {
+            testID: 'backup-choices-sheet',
+            image: StyleService.getImage('ImageBackupTangem'),
+            title: Localize.t('tangemBackup.title'),
+            body: Localize.t(kind === 'card' ? 'tangemBackup.choicesBodyCard' : 'tangemBackup.choicesBodyKey', {
+                network: networkName,
+            }),
+            buttons: [
+                {
+                    label: Localize.t('tangemBackup.replaceAction'),
+                    explanation: Localize.t('tangemBackup.choiceReplace'),
+                    kind: 'primary',
+                    testID: 'backup-choice-replace',
+                    onPress: choose(actions.replace),
+                },
+                {
+                    label: Localize.t('tangemBackup.identify'),
+                    explanation: Localize.t('tangemBackup.choiceIdentify'),
+                    kind: 'light',
+                    testID: 'backup-choice-identify',
+                    onPress: choose(actions.identify),
+                },
+                {
+                    label: Localize.t('tangemBackup.remove'),
+                    explanation: Localize.t(
+                        kind === 'card' ? 'tangemBackup.choiceRemoveCard' : 'tangemBackup.choiceRemoveKey',
+                    ),
+                    kind: 'destructive',
+                    testID: 'backup-choice-remove',
+                    onPress: choose(actions.remove),
+                },
+                { label: Localize.t('global.notNow'), kind: 'text', testID: 'backup-choice-close' },
+            ],
+            onClose: choose(),
+        }).then((shown) => {
+            // no sheet came: the row can ask again
+            if (shown === false) this.backupMenuOpen = false;
+        }).catch((error) => {
+            this.backupMenuOpen = false;
+            LoggerService.recordError('Unable to show the back-up card choices', error);
+        });
+    };
+
+    /** Issue 884: a Tangem card as the back-up of an account that signs with its own key in the app. */
+    showOwnKeyBackup = () => {
+        const { account } = this.state;
+        if (!account.isValid() || !canAddBackupCardWithOwnKey(account)) return;
+        Navigator.push(AppScreens.Account.Edit.BackupTangemCard, { account });
+    };
+
+    /**
+     * Issue 884: replace or remove the back-up card of an account that signs with its own key in the app. The
+     * same choices as a card has for its back-up card. Before the change starts: a check on what the ledger says
+     * now, and a warning that the user confirms.
+     */
+    showOwnKeyBackupChange = () => {
+        const { account } = this.state;
+        const key = account.regularKey;
+        if (!account.isValid() || !key || this.backupMenuOpen) return;
+        const card = AccountRepository.findOne({ address: key });
+        if (ownKeyBackupCardState(account, card) !== 'change') return;
+        const network = NetworkService.getNetwork();
+        const networkId = network.id.toString();
+        const current = () => this.backupAlive && account.isValid() && account.regularKey === key &&
+            NavigationService.getCurrentOverlay() !== AppScreens.Overlay.Lock &&
+            NetworkService.getNetwork().id.toString() === networkId;
+        this.showBackupChoices('ownKey', network.name, current, {
+            remove: () => {
+                this.confirmOwnKeyBackupChange('remove', key, network.name, current)
+                    .catch(error => LoggerService.recordError('Unable to start back-up card change', error));
+            },
+            replace: () => {
+                this.confirmOwnKeyBackupChange('replace', key, network.name, current)
+                    .catch(error => LoggerService.recordError('Unable to start back-up card change', error));
+            },
+            identify: () => Navigator.push<IdentifyTangemCardViewProps>(AppScreens.Account.Edit.IdentifyTangemCard, {
+                account, backupAddress: key,
+            }),
+        });
+    };
+
+    confirmOwnKeyBackupChange = async (
+        change: 'remove' | 'replace', key: string, networkName: string, current: () => boolean,
+    ) => {
+        if (this.backupCheckRunning) return;
+        this.backupCheckRunning = true;
+        const { account } = this.state;
+        let info: any;
+        let signers: string[] | undefined;
+        try {
+            [info, signers] = await Promise.all([
+                LedgerService.getAccountInfo(account.address).catch((): undefined => undefined),
+                LedgerService.getAccountSignerList(account.address),
+            ]);
+        } finally {
+            this.backupCheckRunning = false;
+        }
+        if (!current()) return;
+        const { stop, signerList } = ownKeyChangePreflight(account, key, info, signers);
+        if (stop) {
+            // the row follows the ledger: it then shows what is true now
+            if (stop !== 'unavailable') this.refreshBackup();
+            await Navigator.showAlertModal({
+                testID: 'backup-own-key-stop',
+                type: 'error',
+                title: Localize.t('global.error'),
+                text: stop === 'masterDisabled'
+                    ? Localize.t('tangemBackup.keyCannotChange', { network: networkName })
+                    : Localize.t(stop === 'accountChanged' ? 'tangemBackup.contextChanged' : 'tangemBackup.retry'),
+                buttons: [{ text: Localize.t('global.ok'), testID: 'backup-own-key-stop-ok' }],
+            });
+            return;
+        }
+        const remove = change === 'remove';
+        const warning = Localize.t(remove ? 'tangemBackup.keyRemoveWarning' : 'tangemBackup.keyReplaceWarning', {
+            network: networkName,
+        });
+        let confirmed = false;
+        await Navigator.showAlertModal({
+            testID: remove ? 'backup-own-key-remove-warning' : 'backup-own-key-replace-warning',
+            type: 'warning',
+            title: Localize.t(remove ? 'tangemBackup.remove' : 'tangemBackup.replaceAction'),
+            text: signerList ? `${warning}\n\n${Localize.t('tangemBackup.keySignerListNote')}` : warning,
+            buttons: [
+                {
+                    text: Localize.t('global.cancel'), testID: 'backup-own-key-change-cancel',
+                    type: 'dismiss', light: !remove,
+                },
+                {
+                    text: Localize.t(remove ? 'tangemBackup.keyRemoveConfirm' : 'global.continue'),
+                    testID: 'backup-own-key-change-confirm',
+                    ...(remove ? { light: true, destructive: true } : { type: 'continue' as const }),
+                    onPress: () => {
+                        if (confirmed || !current()) return;
+                        confirmed = true;
+                        Navigator.push(AppScreens.Account.Edit.BackupTangemCard, {
+                            account, ...(remove ? { removeKey: key } : { replaceKey: key }),
+                        });
+                    },
+                },
+            ],
         });
     };
 
@@ -615,6 +772,15 @@ class AccountSettingsView extends Component<Props, State> {
         const backupOf = account.type === AccountTypes.Tangem
             ? accountsBackedUpBy(account, AccountRepository.getAccounts()).filter((other) => other.isValid())
             : [];
+        // Issue 884, an account with its own key in the app. No regular key on the network in use: the row to
+        // add a card. A regular key that is a Tangem card in the app: that card, as the back-up card. Each other
+        // regular key: no row, as before.
+        const ownKeyBackupSetUp = canAddBackupCardWithOwnKey(account);
+        // That card is replaced or removed here with the own key of the account, when that key can sign on this
+        // network. If it cannot (the master key is disabled): the card and why, no button.
+        const ownKeyBackupCard = ownKeyBackupCardState(
+            account, account.regularKey ? AccountRepository.findOne({ address: account.regularKey }) : undefined,
+        );
         const cardSecurity = {
             [TangemSecurity.Passcode]: Localize.t('global.passcode'),
             [TangemSecurity.AccessCode]: Localize.t('global.accessCode'),
@@ -726,6 +892,20 @@ class AccountSettingsView extends Component<Props, State> {
                                 account={account}
                                 onSetup={this.showTangemBackup}
                                 isBackup={backupOf.length > 0}
+                            />
+                        )}
+                        {(ownKeyBackupSetUp || ownKeyBackupCard !== 'none') && (
+                            <BackupCardDetails
+                                account={account}
+                                onSetup={ownKeyBackupSetUp
+                                    ? this.showOwnKeyBackup
+                                    : ownKeyBackupCard === 'change' ? this.showOwnKeyBackupChange : undefined}
+                                note={ownKeyBackupCard === 'locked'
+                                    ? Localize.t('tangemBackup.keyCannotChange', {
+                                        network: NetworkService.getNetwork()?.name ?? '',
+                                    })
+                                    : undefined}
+                                isBackup={false}
                             />
                         )}
                     </SettingsSection>

@@ -204,7 +204,7 @@ describe('Send Max row of an issuer (issue 729)', () => {
         // what it holds of the code (not what it issued)
         const available = elements(tree).find(el => el.type === Text &&
             React.Children.toArray(el.props.children)[0] === Localize.t('global.available'));
-        expect(elements(available.props.children).find(el => el.type === AmountText).props.value).toBe(12);
+        expect(elements(available.props.children).find(el => el.type === AmountText).props.value).toBe('12');
     });
 
     it('keeps the available balance of a holder that pays with any issuer of a code', () => {
@@ -290,4 +290,61 @@ it('keeps the real payment unchanged when password-manager text reaches the back
     act(() => input.props.onFocus());
     act(() => input.props.onChangeText('1.25'));
     expect(transaction.JsonForSigning.Amount).toBe('1250000');
+});
+
+// issue 905: a partial payment without DeliverMin can deliver less than the Amount, with no lower limit
+describe('a payment that can deliver less', () => {
+    const caution = (tree: any) => elements(tree).filter(el => el.props.testID === 'amount-can-deliver-less-warning');
+    const cautionText = (tree: any) => elements(caution(tree)[0].props.children).map(el => el.props.label);
+
+    it('a swap form (with SendMax): "Amount to receive (up to)" and the caution under the amount', () => {
+        const { labels, fields, tree } = render({ DeliverMin: undefined });
+        expect(labels).toEqual([Localize.t('global.amountToReceiveUpTo'), Localize.t('global.sendMax')]);
+        expect(fields[0].props.value).toBe(MAXIMUM);
+        expect(caution(tree)).toHaveLength(1);
+        expect(cautionText(tree)).toEqual([Localize.t('payload.paymentCanDeliverLess')]);
+    });
+
+    it('a payment without SendMax to another account: "Amount (up to)" and the caution', () => {
+        const { labels, tree } = render({ DeliverMin: undefined, SendMax: undefined, Destination: OTHER });
+        expect(labels).toEqual([Localize.t('global.amountUpTo')]);
+        expect(caution(tree)).toHaveLength(1);
+    });
+
+    it('a native amount: the same', () => {
+        const { labels, tree } = render({
+            DeliverMin: undefined, Amount: '1000000', Destination: OTHER,
+            SendMax: { currency: 'USD', issuer: ISSUER, value: '5' },
+        });
+        expect(labels[0]).toBe(Localize.t('global.amountToReceiveUpTo'));
+        expect(caution(tree)).toHaveLength(1);
+    });
+
+    it('an amount that the user can edit: still "up to" and the caution', () => {
+        const { labels, tree } = render(
+            { DeliverMin: undefined, SendMax: undefined, Destination: OTHER }, { editableAmount: true },
+        );
+        expect(labels).toEqual([Localize.t('global.amountUpTo')]);
+        expect(caution(tree)).toHaveLength(1);
+    });
+
+    it.each([
+        ['with DeliverMin', {}],
+        ['with DeliverMin and the two-times boundary', { Amount: { ...wire.Amount, value: '2.55780104' } }],
+        ['without the flag', { DeliverMin: undefined, Flags: 0 }],
+        ['without the flag and without SendMax', { DeliverMin: undefined, SendMax: undefined, Flags: 0 }],
+        ['with another flag only', { DeliverMin: undefined, Flags: 0x00010000 }],
+    ])('no "up to" label and no caution %s', (_name, changes) => {
+        const { labels, tree } = render(changes as Record<string, unknown>);
+        expect(labels).not.toContain(Localize.t('global.amountToReceiveUpTo'));
+        expect(labels).not.toContain(Localize.t('global.amountUpTo'));
+        expect(caution(tree)).toHaveLength(0);
+    });
+
+    it('the labels are whole texts of their own', () => {
+        expect(Localize.t('global.amountToReceiveUpTo')).toBe('Amount to receive (up to)');
+        expect(Localize.t('global.amountUpTo')).toBe('Amount (up to)');
+        expect(Localize.t('payload.paymentCanDeliverLess'))
+            .toBe('This payment can deliver less than this amount. No minimum is set.');
+    });
 });

@@ -1,6 +1,7 @@
 import { Card } from 'tangem-sdk-react-native';
 import BigNumber from 'bignumber.js';
 import { AccessLevels, AccountTypes } from '@store/types';
+import { cardCheckFailed } from '@common/utils/tangemCardCheck';
 
 import {
     backupCardSerial,
@@ -54,6 +55,8 @@ export interface BackupDependencies {
     confirmImport: (card: Card, empty: boolean) => Promise<boolean>;
     create: (card: Card) => Promise<Card>;
     sign: (card: Card, transaction: BackupTransaction) => Promise<BackupSigned>;
+    /** Ends a signature that waits for the user (the own key variant: the app's signing overlay). */
+    abort?: () => void;
     submit: (blob: string, hash: string) => Promise<unknown>;
     lookup: (hash: string) => Promise<{
         validated?: boolean;
@@ -78,6 +81,17 @@ export class TangemBackupFlow {
         private readonly deps: BackupDependencies,
         private readonly changed: (state: BackupState) => void,
         readonly removeKey?: string,
+        /**
+         * The account is not a card: it has its own key in the app (issue 884). There is no original card to
+         * scan, and the account signs the change with its own key.
+         */
+        readonly ownKey = false,
+        /**
+         * The own key variant: the back-up card that the account has now, and that the user wants to replace
+         * with another card. Absent: the account must have no regular key (the card is added), or `removeKey`
+         * is set (the card is removed).
+         */
+        readonly replaceKey?: string,
     ) {
         this.network = { ...deps.network() };
     }
@@ -176,8 +190,18 @@ export class TangemBackupFlow {
             if (this.removeKey && root.RegularKey !== this.removeKey) {
                 throw new TangemBackupError('accountChanged');
             }
+            // The own key variant changes only the regular key that the user saw and confirmed: none (the card
+            // is added), or the back-up card to replace. Each other key on the ledger ends the flow.
+            if (this.ownKey && !this.removeKey && root.RegularKey !== this.replaceKey) {
+                throw new TangemBackupError('accountChanged');
+            }
             this.initialKey = root.RegularKey;
             this.initialized = true;
+            if (this.ownKey && !this.removeKey) {
+                // no original card to confirm: the account is the one of the screen the user came from
+                this.update({ existingKey: root.RegularKey, sourceVerified: true, step: 'backup' });
+                return;
+            }
             if (this.removeKey) {
                 this.update({ existingKey: root.RegularKey, step: 'ready' });
                 const transaction = await this.prepare();
@@ -212,10 +236,15 @@ export class TangemBackupFlow {
             const serial = backupCardSerial(card);
             if (!serial) throw new TangemBackupError('invalidCard');
             if (serial === backupCardSerial(this.source.card)) throw new TangemBackupError('sameCard');
+            // The card did not pass the card check: it does not become a back-up card. Nothing was written to
+            // the card and no transaction was made.
+            if (cardCheckFailed(card)) throw new TangemBackupError('cardCheckFailed');
             const empty = Array.isArray(card.wallets) && card.wallets.length === 0;
             // Finish the scan before showing the normal import/create confirmation.
             // Wallet creation is a separate, user-initiated NFC operation on the same card.
             const candidate = empty ? undefined : inspectBackupCard(card, this.source, this.deps.accounts());
+            // the card that is the back-up card now: nothing to replace it with (before anything is saved)
+            if (this.replaceKey && candidate?.address === this.replaceKey) throw new TangemBackupError('sameCard');
             if (empty || !candidate?.existing || candidate.existing.accessLevel !== AccessLevels.Full) {
                 const confirmed = await this.deps.confirmImport(card, empty);
                 this.check();
@@ -230,6 +259,7 @@ export class TangemBackupFlow {
             }
             // Re-read at the write boundary: another import may have completed during NFC.
             const current = inspectBackupCard(card, this.source, this.deps.accounts());
+            if (this.replaceKey && current.address === this.replaceKey) throw new TangemBackupError('sameCard');
             const needsSave =
                 !current.existing ||
                 current.existing.type !== AccountTypes.Tangem ||
@@ -308,7 +338,10 @@ export class TangemBackupFlow {
                 this.update({ transaction, error: 'feeChanged' });
                 return;
             }
-            const signed = await this.withCard(() => this.deps.sign(this.source.card, transaction));
+            // a card signs in a card session; the own key signs in the app's signing overlay
+            const signed = this.ownKey
+                ? await this.deps.sign(this.source.card, transaction)
+                : await this.withCard(() => this.deps.sign(this.source.card, transaction));
             this.check();
             const signingFee = await this.deps.fee(transaction);
             this.check();
@@ -383,12 +416,18 @@ export class TangemBackupFlow {
         if (this.state.busy || this.pending || this.closed) return;
         if (this.removeKey) return;
         if (this.state.step === 'done') return;
-        const step = this.state.step === 'review' ? 'ready' : this.state.sourceVerified ? 'backup' : 'intro';
+        const step =
+            this.state.step === 'review'
+                ? 'ready'
+                : this.state.sourceVerified && !(this.ownKey && this.state.step === 'backup')
+                  ? 'backup'
+                  : 'intro';
         this.update({ step, error: undefined, transaction: undefined });
     };
 
     exit = async () => {
         this.closed = true;
+        this.deps.abort?.();
         await this.cardOperation;
     };
 }
